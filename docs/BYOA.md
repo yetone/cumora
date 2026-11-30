@@ -45,16 +45,17 @@ and `memories.use_memories=false` to disable Codex's native memory; agents keep
 using Cumora's memory files.
 
 When the runtime has no independent login, Cumora reuses the personal
-`CODEX_HOME/auth.json` (default `~/.codex/auth.json`) through a hard link.
-Both clients refresh the same credential file. Before each new process or idle
-agent turn, Cumora follows replacement, account changes and logout in the
-personal home. A changed login restarts an idle app-server with its saved thread
-ID; an active turn finishes first. Existing independent runtime credentials
+`CODEX_HOME/auth.json` (default `~/.codex/auth.json`) through a symbolic link.
+Cumora migrates its existing credential hard links when it next prepares or
+checks the Codex runtime. Both clients refresh the same credential file. Before
+each new process or idle agent turn, Cumora checks for account changes and logout
+in the personal home. A changed login restarts an idle app-server with its saved
+thread ID. An active turn finishes first. Existing independent runtime credentials
 are preserved.
 
-Sharing requires file-backed credentials on the same filesystem. If the personal
-login exists only in the OS keyring, or the filesystem cannot create hard links,
-sign in separately for Cumora:
+Sharing requires file-backed credentials and permission to create a file
+symbolic link. If your login is stored only in the OS keyring or Cumora cannot
+create the link, sign in separately for Cumora.
 
 ```sh
 cumora agent computer --codex-login
