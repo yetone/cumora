@@ -354,6 +354,15 @@ let lowPriDroppedInWindow = 0
 // trips it; low enough to cap a ping-pong.
 const AGENT_TURN_RATE_PER_MINUTE = 30
 
+// Start a fresh window for a missing key or a legacy counter with no expiry.
+const AGENT_TURN_COUNTER_SCRIPT = `
+  if redis.call('TTL', KEYS[1]) < 0 then
+    redis.call('SET', KEYS[1], 1, 'EX', 60)
+    return 1
+  end
+  return redis.call('INCR', KEYS[1])
+`
+
 /** Consume one agent-turn token (rolling 60s window). Returns false when the
  *  agent is over its content-blind activation budget. Fail-open on Redis errors.
  *  Shared by the cloud fan-out and the BYOA triage endpoint so one agent has one
@@ -361,8 +370,7 @@ const AGENT_TURN_RATE_PER_MINUTE = 30
 export async function consumeAgentTurnToken(agentId: string): Promise<boolean> {
   try {
     const key = `cumora:turn-rate:${agentId}`
-    const count = await redis.incr(key)
-    if (count === 1) await redis.expire(key, 60).catch(() => { /* best-effort */ })
+    const count = await redis.eval(AGENT_TURN_COUNTER_SCRIPT, 1, key) as number
     return count <= AGENT_TURN_RATE_PER_MINUTE
   } catch {
     return true // fail-open
