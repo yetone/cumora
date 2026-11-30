@@ -762,21 +762,21 @@ test('Codex one-shot paths send prompts through stdin', async () => {
 
 test('Codex persistent turns preserve queued native image input', { skip: IS_WIN, timeout: 5000 }, async () => {
   const source = `
+const { writeFileSync } = require('node:fs')
 const send = (msg) => process.stdout.write(JSON.stringify(msg) + '\\n')
-const log = (msg) => process.stderr.write(JSON.stringify(msg) + '\\n')
 require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
   const msg = JSON.parse(line)
   if (msg.method === 'initialize') send({ id: msg.id, result: {} })
   if (msg.method === 'thread/start') send({ id: msg.id, result: { thread: { id: 'fixture-thread' } } })
   if (msg.method === 'turn/start') {
-    log(msg)
+    writeFileSync('turn-input.json', JSON.stringify(msg.params.input))
     send({ id: msg.id, result: { turn: { id: 'fixture-turn' } } })
     send({ method: 'turn/completed', params: { turn: { id: 'fixture-turn', status: 'completed' } } })
   }
 })`
 
   for (const vision of ['supported', 'unknown', 'unsupported'] as const) {
-    const { session, logs, home } = await startFakeCodexSession({ vision, source })
+    const { session, home } = await startFakeCodexSession({ vision, source })
     const image = join(home, 'attachments', 'diagram.png')
     const outsideImage = join(dirname(home), 'outside.png')
     await mkdir(dirname(image), { recursive: true })
@@ -785,11 +785,8 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
 
     const result = await session.send('describe the image', [image, image, 'relative.png', outsideImage])
     assert.equal(result.exitCode, 0)
-    const turn = logs
-      .filter((line) => line.startsWith('{'))
-      .map((line) => JSON.parse(line) as { method?: string; params?: { input?: unknown } })
-      .find((request) => request.method === 'turn/start')
-    assert.deepEqual(turn?.params?.input, [
+    const input: unknown = JSON.parse(await readFile(join(home, 'turn-input.json'), 'utf8'))
+    assert.deepEqual(input, [
       { type: 'text', text: 'describe the image', text_elements: [] },
       ...(vision === 'supported' ? [{ type: 'localImage', path: image }] : []),
     ])
