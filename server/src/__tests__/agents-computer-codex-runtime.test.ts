@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { writeFileSync } from 'node:fs'
-import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import fs, { writeFileSync } from 'node:fs'
+import { chmod, link, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { afterEach, beforeEach, test } from 'node:test'
@@ -29,6 +30,24 @@ const revision = '00000000-0000-4000-8000-000000000002'
 const other = '00000000-0000-4000-8000-000000000003'
 const sqliteModule = 'node:sqlite'
 const sqlite = await import(sqliteModule).catch(() => null)
+const fileSymlinksAvailable = await supportsFileSymlinks()
+const sharedAuthTestOptions = { skip: fileSymlinksAvailable ? false : 'File symlinks are unavailable' }
+
+async function supportsFileSymlinks(): Promise<boolean> {
+  if (!IS_WIN) return true
+  const probe = await mkdtemp(join(tmpdir(), 'cumora-codex-symlink-'))
+  try {
+    const file = join(probe, 'file')
+    await writeFile(file, '')
+    await symlink(file, join(probe, 'link'), 'file')
+    return true
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'EPERM') return false
+    throw err
+  } finally {
+    await rm(probe, { recursive: true, force: true })
+  }
+}
 
 // Real child processes verify the environment at the process boundary, not
 // just the output of an argv builder. No authentication or model calls.
@@ -124,6 +143,15 @@ async function writeAuth(home: string, account: string): Promise<string> {
   return path
 }
 
+async function createLegacyAuthLink(personal: string): Promise<string> {
+  await mkdir(destination, { recursive: true })
+  const runtime = join(destination, 'auth.json')
+  await link(personal, runtime)
+  const { dev, ino } = await stat(personal, { bigint: true })
+  await writeFile(join(destination, 'auth.shared.json'), JSON.stringify({ source: personal, fileId: `${dev}:${ino}` }))
+  return runtime
+}
+
 test('Codex environment overrides personal storage without mutating the parent or copying personal data', async () => {
   const env = { ...process.env }
   const child = codexRuntimeEnv(env)
@@ -134,7 +162,7 @@ test('Codex environment overrides personal storage without mutating the parent o
   assert.deepEqual(await readdir(child.CODEX_HOME!), [])
 })
 
-test('authentication stays shared in both directions without sharing personal config or history', async () => {
+test('authentication stays shared in both directions without sharing personal config or history', sharedAuthTestOptions, async () => {
   const personal = await writeAuth(source, 'original-account')
   await writeFile(join(source, 'config.toml'), 'personal settings')
   await writeFile(join(source, 'history.jsonl'), 'personal history')
@@ -144,8 +172,12 @@ test('authentication stays shared in both directions without sharing personal co
   const alias = join(root, 'runtime-alias')
   await symlink(destination, alias, IS_WIN ? 'junction' : 'dir')
   codexRuntimeEnv({ ...process.env, CODEX_HOME: alias })
+  const authAliasHome = join(root, 'auth-alias')
+  await mkdir(authAliasHome)
+  await symlink(runtime, join(authAliasHome, 'auth.json'), 'file')
+  codexRuntimeEnv({ ...process.env, CODEX_HOME: authAliasHome })
   assert.equal(JSON.parse(await readFile(join(destination, 'auth.shared.json'), 'utf8')).source, personal)
-  assert.equal((await lstat(runtime)).ino, (await lstat(personal)).ino)
+  assert.equal((await stat(personal)).nlink, 1)
   assert.equal(await readFile(runtime, 'utf8'), await readFile(personal, 'utf8'))
   const before = codexAuthFingerprint()
   await writeAuth(destination, 'runtime-refreshed-token')
@@ -156,27 +188,93 @@ test('authentication stays shared in both directions without sharing personal co
   assert.deepEqual(await readdir(destination), ['auth.json', 'auth.shared.json'])
   assert.equal(await readFile(join(source, 'config.toml'), 'utf8'), 'personal settings')
   assert.equal(await readFile(join(source, 'history.jsonl'), 'utf8'), 'personal history')
+
+  await rm(personal)
+  codexRuntimeEnv({ ...process.env, CODEX_HOME: authAliasHome })
+  assert.equal(codexAuthFingerprint(), null)
+  await writeAuth(source, 'signed-in-again')
+  assert.notEqual(codexAuthFingerprint(), null)
+  assert.equal(await readFile(runtime, 'utf8'), await readFile(personal, 'utf8'))
 })
 
-test('hard-linked authentication follows atomic replacement, logout and login after restart', async () => {
+test('legacy hard-linked authentication is detached and follows replacement, logout and login after restart', sharedAuthTestOptions, async () => {
   const personal = await writeAuth(source, 'original-account')
-  codexRuntimeEnv()
-  const runtime = join(destination, 'auth.json')
+  const runtime = await createLegacyAuthLink(personal)
+  assert.equal((await stat(personal)).nlink, 2)
+  const before = codexAuthFingerprint()
+  assert.equal((await stat(personal)).nlink, 1)
+  assert.equal(await readFile(runtime, 'utf8'), await readFile(personal, 'utf8'))
+
   const replacement = await writeAuth(join(root, 'replacement'), 'new-account')
   await rename(replacement, personal)
-  codexRuntimeEnv()
   assert.equal(await readFile(runtime, 'utf8'), await readFile(personal, 'utf8'))
+  assert.notEqual(codexAuthFingerprint(), before)
   await rm(personal)
   assert.equal(codexAuthFingerprint(), null)
   await assert.rejects(readFile(runtime), { code: 'ENOENT' })
   await writeAuth(source, 'signed-in-again')
-  // A new process must reconstruct the binding from disk, not an in-memory cache.
-  await runComputer('--codex-login')
+  await runComputer('--codex-login', { ...process.env, CODEX_HOME: destination })
   assert.equal(await readFile(runtime, 'utf8'), await readFile(personal, 'utf8'))
   assert.equal((await calls()).find(call => call.argv?.includes('login'))!.authAccount, 'signed-in-again')
 })
 
-test('an independent runtime login is preserved, including replacement of a previously shared file', async () => {
+test('a hard link without metadata is migrated when it shares the selected personal login', sharedAuthTestOptions, async () => {
+  const personal = await writeAuth(source, 'personal-account')
+  const runtime = await createLegacyAuthLink(personal)
+  await rm(join(destination, 'auth.shared.json'))
+  codexRuntimeEnv()
+  assert.equal((await stat(personal)).nlink, 1)
+  const replacement = await writeAuth(join(root, 'replacement'), 'new-account')
+  await rename(replacement, personal)
+  assert.equal(await readFile(runtime, 'utf8'), await readFile(personal, 'utf8'))
+})
+
+test('an interrupted migration preserves the sharing relationship for a later home change', sharedAuthTestOptions, async () => {
+  const personal = await writeAuth(source, 'personal-account')
+  const runtime = await createLegacyAuthLink(personal)
+  await rm(runtime)
+  await symlink(personal, runtime, 'file')
+  assert.notEqual(codexAuthFingerprint(), null)
+  const nextHome = join(root, 'next-personal-home')
+  const next = await writeAuth(nextHome, 'new-account')
+  codexRuntimeEnv({ ...process.env, CODEX_HOME: nextHome })
+  assert.equal(await readFile(runtime, 'utf8'), await readFile(next, 'utf8'))
+  assert.equal(JSON.parse(await readFile(personal, 'utf8')).tokens.account_id, 'personal-account')
+})
+
+test('a legacy runtime file is kept when the personal auth path points to it', sharedAuthTestOptions, async () => {
+  const personal = await writeAuth(source, 'personal-account')
+  const runtime = await createLegacyAuthLink(personal)
+  await rm(personal)
+  await symlink(runtime, personal, 'file')
+  codexRuntimeEnv()
+  assert.equal((await stat(runtime)).nlink, 1)
+  assert.equal(JSON.parse(await readFile(personal, 'utf8')).tokens.account_id, 'personal-account')
+})
+
+test('refused symbolic links still release the personal hard link and allow a separate login', async context => {
+  const personal = await writeAuth(source, 'personal-account')
+  const runtime = await createLegacyAuthLink(personal)
+  const symlinkMock = context.mock.method(fs, 'symlinkSync', () => {
+    throw Object.assign(new Error('Symbolic link permission denied'), { code: 'EPERM' })
+  })
+  syncBuiltinESMExports()
+  try {
+    codexRuntimeEnv()
+  } finally {
+    symlinkMock.mock.restore()
+    syncBuiltinESMExports()
+  }
+  assert.equal((await stat(personal)).nlink, 1)
+  await assert.rejects(readFile(runtime), { code: 'ENOENT' })
+
+  await writeAuth(destination, 'independent-account')
+  codexRuntimeEnv()
+  assert.equal(JSON.parse(await readFile(runtime, 'utf8')).tokens.account_id, 'independent-account')
+  assert.equal(JSON.parse(await readFile(personal, 'utf8')).tokens.account_id, 'personal-account')
+})
+
+test('an independent runtime login is preserved, including replacement of a previously shared file', sharedAuthTestOptions, async () => {
   const personal = await writeAuth(source, 'personal-account')
   const runtime = await writeAuth(destination, 'independent-account')
   const independent = await readFile(runtime, 'utf8')
@@ -202,7 +300,7 @@ test('unreadable shared-auth metadata fails closed without replacing either logi
   await assert.rejects(readFile(join(destination, 'auth.json')), { code: 'ENOENT' })
 })
 
-test('a changed personal home cannot resurrect authentication from the previous home', async () => {
+test('a changed personal home cannot resurrect authentication from the previous home', sharedAuthTestOptions, async () => {
   await writeAuth(source, 'old-account')
   codexRuntimeEnv()
   const nextHome = join(root, 'next-personal-home')
@@ -215,7 +313,7 @@ test('a changed personal home cannot resurrect authentication from the previous 
 })
 
 test('exec, triage, doctor and catalog share the isolated home in secure and compatibility modes', async () => {
-  await writeAuth(source, 'shared-account')
+  await writeAuth(fileSymlinksAvailable ? source : destination, 'runtime-account')
   const adapter = getAdapter('codex')
   for (const mode of ['0', '1']) {
     process.env.CUMORA_BYOA_ALLOW_UNSANDBOXED = mode
@@ -233,7 +331,7 @@ test('exec, triage, doctor and catalog share the isolated home in secure and com
   for (const call of spawns) {
     assert.equal(call.home, codexRuntimeHome())
     assert.equal(call.sqlite, codexRuntimeHome())
-    assert.equal(call.authAccount, 'shared-account')
+    assert.equal(call.authAccount, 'runtime-account')
     assert.ok(call.argv.includes('memories.generate_memories=false'))
     assert.ok(call.argv.includes('memories.use_memories=false'))
   }
