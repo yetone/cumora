@@ -6,8 +6,6 @@ import { attachmentsFromMessage, apiAttachmentsFromMessage } from '@/lib/message
 import { useApp } from '@/stores/app'
 import { getMeId } from '@/stores/auth'
 
-const EMPTY_MESSAGES: Message[] = []
-
 /** Default page size for both initial load and "load older". Matches the
  *  server's default cap; keep these in sync. */
 export const MESSAGES_PAGE_SIZE = 80
@@ -642,22 +640,6 @@ export const useMessages = create<MessagesState>((set, get) => ({
   },
 }))
 
-export const messagesFor = (s: MessagesState, convoId: string | null): Message[] => {
-  if (!convoId) return EMPTY_MESSAGES
-  const base = s.byConvo[convoId] ?? EMPTY_MESSAGES
-  const streaming = Object.entries(s.streaming)
-    .filter(([id, x]) => x.conversationId === convoId && !base.some((m) => m.id === id))
-    .map(([id, x]) => ({
-      id,
-      conversationId: convoId,
-      authorId: x.authorId,
-      kind: 'text' as const,
-      body: x.body,
-      at: timeFromIso(),
-    }))
-  if (streaming.length === 0) return base
-  return [...base, ...streaming]
-}
 
 function newTempId(): string {
   const rnd =

@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import { AnimatePresence, motion, useTransform, type MotionValue } from 'framer-motion'
 import { useApp } from '@/stores/app'
 import { useT } from '@/lib/i18n'
-import { MobileChat, MobileChatInfo } from './MobileChat'
+import { MobileChatInfo } from './MobileChatInfo'
 import { TabBar, libraryTabOf } from '@/next/TabBar'
 import { MobileWhispersList, MobileWhisperRoom } from './MobileWhispers'
 import { MobileConvene } from './MobileConvene'
@@ -20,6 +20,7 @@ import { ViewBoundary } from './ViewBoundary'
 import { goBack, href, navigate, useRoute } from '@/next/router'
 import { Sidebar } from '@/next/chat/Sidebar'
 import { RecentRooms } from '@/next/chat/RecentRooms'
+import { ChatView } from '@/next/chat/ChatView'
 
 const ShippingWorkspace = lazy(() => import('@/components/ShippingWorkspace').then((module) => ({ default: module.ShippingWorkspace })))
 
@@ -226,7 +227,7 @@ export function MobileApp() {
                     transition={slideTransition}
                     {...chatSwipe.props}
                     style={{ ...chatSwipe.props.style, background: 'var(--paper)', zIndex: 1 }}>
-                    <MobileChat />
+                    {convoId && <ChatView convoId={convoId} phone />}
                   </motion.div>
                 )}
                 {/* Info card sits ABOVE the chat (zIndex 2). */}

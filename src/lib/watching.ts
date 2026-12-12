@@ -7,7 +7,7 @@
  *
  *   - the window goes behind another app (still selected, socket still live)
  *   - desktop leaves `view === 'conversations'` — DesktopApp mounts views
- *     conditionally, so the whole ChatPane is unmounted (see the note in
+ *     conditionally, so the whole conversation is unmounted (see the note in
  *     stores/app.ts about composer drafts, which exists for the same reason)
  *   - mobile swipes back to the list or opens the info overlay, which only
  *     moves `mobileStack`

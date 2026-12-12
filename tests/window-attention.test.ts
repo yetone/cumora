@@ -87,7 +87,7 @@ describe('isWatchingConversation', () => {
   })
 
   it('desktop is not watching once the view leaves conversations', () => {
-    // DesktopApp mounts views conditionally, so ChatPane is unmounted here —
+    // DesktopApp mounts views conditionally, so the conversation is unmounted here —
     // the thread is not merely unfocused, it is not rendered at all.
     for (const view of ['boards', 'documents', 'calendar', 'agents', 'me', 'shipping']) {
       assert.equal(isWatchingConversation(w({ view })), false, `view=${view}`)

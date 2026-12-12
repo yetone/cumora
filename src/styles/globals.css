@@ -116,7 +116,6 @@
   --toast-frost-shadow: 0 18px 40px -14px rgba(10, 30, 60, 0.24), 0 6px 14px -8px rgba(10, 30, 60, 0.14), 0 0 0 1px rgba(255, 255, 255, 0.55) inset;
   /* Chat surface atmosphere + a few chrome pieces that were frozen as
    * light RGBA. Dark remaps these; light stays pixel-identical. */
-  --chat-wash: radial-gradient(ellipse 80% 40% at 0% 0%, rgba(194, 230, 251, 0.3), transparent 60%), radial-gradient(ellipse 60% 40% at 100% 100%, rgba(255, 217, 210, 0.25), transparent 60%), var(--cloud);
   --whispers-wash: radial-gradient(ellipse 80% 60% at 50% 0%, rgba(210, 201, 233, 0.30), transparent 60%), linear-gradient(180deg, var(--paper) 0%, var(--whisper-50) 100%);
   --whisper-room-wash: radial-gradient(ellipse 70% 50% at 0% 0%, rgba(210, 201, 233, 0.28), transparent 60%), radial-gradient(ellipse 60% 40% at 100% 100%, rgba(255, 217, 210, 0.18), transparent 60%), var(--paper);
   --error-card: linear-gradient(180deg, rgba(255, 255, 255, 0.72), rgba(255, 217, 210, 0.18));
@@ -231,7 +230,6 @@ html.dark {
   --toast-frost-bg: rgb(var(--cloud-rgb) / 0.88);
   --toast-frost-border: rgb(var(--ink-200-rgb) / 0.85);
   --toast-frost-shadow: 0 18px 40px -14px rgba(0, 0, 0, 0.55), 0 6px 14px -8px rgba(0, 0, 0, 0.35), 0 0 0 1px rgb(255 255 255 / 0.04) inset;
-  --chat-wash: rgb(var(--cloud-rgb));
   --whispers-wash: rgb(var(--cloud-rgb));
   --whisper-room-wash: rgb(var(--paper-rgb));
   --error-card: rgb(var(--sky-50-rgb));
@@ -459,28 +457,6 @@ html.dark body:not(.electron)::after {
   to   { transform: scaleX(0); }
 }
 
-/* ChatPane empty-state loader — three breathing dots that lift and fade
- * in sequence. The stagger lives in inline animation-delay so each dot
- * shares the same keyframes but offsets its phase. */
-@keyframes cumora-pulse-dot {
-  0%, 80%, 100% { transform: translateY(0) scale(0.85); opacity: 0.35; }
-  40%           { transform: translateY(-6px) scale(1); opacity: 1; }
-}
-
-/* Soft halo around the loader — slow, ambient pulse so the empty state
- * doesn't feel inert while the dots animate above it. */
-@keyframes cumora-halo {
-  0%, 100% { transform: scale(0.9); opacity: 0.35; }
-  50%      { transform: scale(1.05); opacity: 0.7; }
-}
-
-/* Empty-state container — gentle fade + lift on mount so loading/error
- * panels don't pop in jarringly when a conversation is first opened. */
-@keyframes cumora-empty-in {
-  from { opacity: 0; transform: translateY(6px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-
 /* Empty-conversation hero — gentle Y wave for the floating chat bubbles.
  * Three bubbles share the same keyframes but offset their phase via
  * animation-delay so the cluster reads as a "drifting cloud" rather than
@@ -491,86 +467,12 @@ html.dark body:not(.electron)::after {
   50%      { transform: translateY(-5px); }
 }
 
-/* Cute-cloud bob for the empty-state hero — a four-stop circuit that
- * mixes a gentle X sway with a Y lift so the cumulus puff reads as
- * WEIGHTLESS (lazily floating in a breeze), not as a metronome. The
- * rotation is tiny on purpose — anything past ~1.5° starts looking like
- * a logo animation. */
-@keyframes cumora-cloud-bob {
-  0%, 100% { transform: translate(0, 0)     rotate(0deg); }
-  25%      { transform: translate(2px, -4px) rotate(0.6deg); }
-  50%      { transform: translate(0, -6px)   rotate(0deg); }
-  75%      { transform: translate(-2px, -3px) rotate(-0.6deg); }
-}
-.cumora-cloud-float {
-  animation: cumora-cloud-bob 9.5s ease-in-out infinite;
-  transform-origin: center 68%;
-  will-change: transform;
-}
-
-/* Hover reaction for the empty-state cloud button — pure CSS so it
- * stays smooth even when the React tree isn't repainting. JUST scale,
- * no rotation: rotation was reading as "the cloud shakes its head"
- * instead of "the cloud notices you and puffs up a tiny bit". Pure
- * uniform scale is the cleaner / more elegant signal. Amplitude kept
- * tiny (1.03 ≈ +7px at 240 px wide) so the motion is FELT but never
- * looks like a big jump. */
-.cumora-cloud-poke:hover  { transform: scale(1.03); }
-.cumora-cloud-poke:active { transform: scale(0.985); }
-
-/* Eye-blink keyframe — asymmetric timing modeled on real eyelid
- * biology: fast snap shut, brief hold closed, slower open. A symmetric
- * fade (the previous 60 ms ease-out in both directions) reads as a
- * "flash" — both ends moving at the same speed feels like a strobe.
- * Real blinks have the eyelid accelerating shut and decelerating open,
- * with the closed phase being the briefest part. 220 ms total = 62 ms
- * close, 53 ms held closed, 105 ms open. */
-@keyframes cumora-eye-blink {
-  0%   { opacity: 0; }     /* eyes open (rest) */
-  28%  { opacity: 1; }     /* fully closed (fast snap shut) */
-  52%  { opacity: 1; }     /* briefly held closed */
-  100% { opacity: 0; }     /* eyes back open (slower opening phase) */
-}
-
-/* Click "pop" keyframe — happy spring-jump for the cloud, retuned for
- * a softer, jellier (Q 弹) feel. Two changes from the previous version:
- *   (1) amplitudes halved across the board (translateY -7 instead of
- *       -14, scale 1.04 instead of 1.08, rotate ±2° instead of ±5°)
- *       so the motion is FELT but not BIG.
- *   (2) added an extra micro-rebound frame around 82% (tiny lift +
- *       1.005 scale + 0.2° tilt) before the rest pose. This is the
- *       damped second oscillation that turns a single-bounce into the
- *       jelly-wobble that reads as "Q 弹". `both` fill-mode in the
- *       inline animation prop holds the final state through the React
- *       state-clear window so it doesn't snap mid-frame. */
-@keyframes cumora-cloud-pop {
-  0%   { transform: translateY(0)     scale(1)     rotate(0deg); }
-  18%  { transform: translateY(-7px)  scale(1.04)  rotate(-2deg); }   /* apex */
-  40%  { transform: translateY(-2px)  scale(1.02)  rotate(1deg); }
-  62%  { transform: translateY(2px)   scale(0.985) rotate(-0.5deg); } /* squash */
-  82%  { transform: translateY(-1px)  scale(1.005) rotate(0.2deg); }  /* micro-rebound */
-  100% { transform: translateY(0)     scale(1)     rotate(0deg); }
-}
-
 /* Sparkle twinkle for the gold ★ accents on the empty-state hero —
  * shrinks + dims at the trough so the stars feel like they're "breathing"
  * rather than flashing. Paired with a soft text-shadow on the element. */
 @keyframes cumora-twinkle {
   0%, 100% { transform: scale(1);   opacity: 0.95; }
   50%      { transform: scale(1.25); opacity: 0.45; }
-}
-
-/* Click-on-quote → scroll + brief flash on the jumped-to bubble. The
- * MessageRow wrapper carries `id="m-<id>"`; QuoteCard adds this class for
- * ~1.4s after a jump so the user can spot which message was quoted. */
-@keyframes cumora-quote-flash {
-  0%   { background-color: transparent; }
-  20%  { background-color: rgba(96, 165, 250, 0.18); }
-  100% { background-color: transparent; }
-}
-.quote-jump-flash {
-  animation: cumora-quote-flash 1.4s ease-out;
-  border-radius: 12px;
 }
 
 /* ─── Cumora code-block syntax theme ─────────────────────────────────────
@@ -700,17 +602,6 @@ html.dark .ship-workspace option {
   background-color: rgb(var(--cloud-rgb));
   color: rgb(var(--ink-900-rgb));
 }
-
-/* RichInput contenteditable placeholder. The composer drops a
- * `data-placeholder` attribute on the editor; this rule surfaces it
- * only when the editor has zero content. */
-.rich-input:empty::before {
-  content: attr(data-placeholder);
-  color: var(--ink-300);
-  pointer-events: none;
-  white-space: pre-wrap;
-}
-.rich-input { outline: none; word-break: break-word; overflow-wrap: anywhere; }
 
 /* Skype emoticon CSS sprite animation. Each instance is a span sized
  * to `size` × `size`; the sprite is a vertical strip of N frames at
@@ -1003,15 +894,6 @@ input:focus, textarea:focus, button:focus { outline: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cumora-cloud-float,
-  .cumora-cloud-poke,
-  .cumora-cloud-poke img {
-    animation: none !important;
-    transition: none !important;
-    transform: none !important;
-    will-change: auto !important;
-  }
-
   .reaction-control,
   .reaction-quick-tray {
     transition: none !important;

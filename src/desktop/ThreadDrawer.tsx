@@ -17,7 +17,7 @@ import { useParticipants } from '@/stores/participants'
 import { api, type ApiMessage } from '@/api/client'
 import { attachmentsFromMessage } from '@/lib/messageAttachments'
 import { MessageRow } from '@/components/Message'
-import { Composer } from '@/desktop/ChatPane'
+import { Composer } from '@/next/chat/Composer'
 import type { Message, Participant } from '@/types'
 import { useT } from '@/lib/i18n'
 
@@ -159,12 +159,7 @@ export function ThreadDrawer() {
         <div className="text-[10.5px] text-ink-400 mb-1.5">
           {t('thread.replyingTo')} <span className="text-skype-deep font-semibold">{rootAuthor?.name ?? root.authorId}</span>
         </div>
-        <Composer
-          convoId={openThread.convoId}
-          typingNames={[]}
-          threadRootId={openThread.rootId}
-          placeholder={t('thread.placeholder')}
-        />
+        <Composer convoId={openThread.convoId} threadRootId={openThread.rootId} />
       </div>
     </aside>
   )

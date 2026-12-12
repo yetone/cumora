@@ -101,7 +101,7 @@ function Bubble({ msg }: { msg: ApiWhisperMessage }) {
   // System rows (joined / left / kicked) carry a JSON payload in `body`
   // and have kind='system'. Without this branch the JSON leaks into the
   // bubble as raw text. Render the shared centered "X left the group"
-  // row, same as the desktop ChatPane.
+  // row, same as the conversation screen.
   if (msg.kind === 'system') return <SystemRow msg={msg} />
   const author = byId[msg.authorId]
   if (!author) return null
@@ -273,7 +273,7 @@ export function WhisperRoom({ pairId }: { pairId: string }) {
       </div>
 
       {/* Composer — fully transparent wrapper so the shared gradient bleeds
-          through; inner pill matches the main ChatPane register. */}
+          through. */}
       <div className="px-6 py-3 pb-[18px]">
         <div className="bg-cloud rounded-[14px] py-2.5 px-3.5 flex items-center gap-2.5"
           style={{ border: '1.5px solid var(--whisper-100)' }}>

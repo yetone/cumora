@@ -35,8 +35,8 @@ interface AppState {
   setReplyingTo: (convoId: string, messageId: string | null) => void
 
   /**
-   * Centralized "scroll to a message" — set this and the active ChatPane (or
-   * MobileChat) picks it up, calls Virtuoso scrollToIndex (which MOUNTS
+   * Centralized "scroll to a message" — set this and the open conversation
+   * pages back until the message loads, calls Virtuoso scrollToIndex (which MOUNTS
    * off-screen rows reliably, unlike getElementById), flashes the row, then
    * clears the field. Quote-jumps and `#N` chips both go through here so
    * neither silently no-ops when the target isn't currently mounted.
@@ -49,21 +49,16 @@ interface AppState {
    * Composer drafts, keyed by composer SCOPE (a conversation id, or
    * `<id>::thread::<rootId>` for the desktop thread drawer).
    *
-   * Both shells route through here for the same reason: their composer is
-   * unmounted by ordinary navigation. Mobile loses MobileChat on chat → list
-   * → chat; desktop loses the whole ChatPane the moment `view` leaves
-   * `conversations`, because DesktopApp mounts views conditionally. Component
-   * state cannot survive either, so a half-typed message can't live there.
+   * The composer is remounted on every room switch and unmounted whenever the
+   * conversation leaves the screen, so component state cannot hold a
+   * half-typed message.
    * The store is also mirrored to localStorage (see
    * ./composerDraftsStorage), so a
    * reload or an app restart doesn't lose it either. Cleared on send, and on
    * sign-out so drafts don't cross accounts on a shared device.
    */
   composerDrafts: Record<string, ComposerDraft>
-  /** Text-only convenience for the mobile composer. */
-  setComposerDraft: (convoId: string, text: string) => void
-  /** Full read-modify-write, used by the desktop composer (which also carries
-   *  an attachment). The updater sees the current draft and returns the next. */
+  /** Read-modify-write: the updater sees the current draft and returns the next. */
   updateComposerDraft: (scope: string, updater: (current: ComposerDraft) => ComposerDraft) => void
   clearComposerDrafts: () => void
 
@@ -135,7 +130,7 @@ export const useApp = create<AppState>((set) => ({
   }),
 
   pendingJumpMessageId: null,
-  // The ChatPane effect clears this after consuming it (scrollToIndex + flash),
+  // The message list clears this after consuming it (scrollToIndex + flash),
   // so repeated jumps to the same id transition null→id each time and re-fire.
   jumpToMessage: (messageId) => set({ pendingJumpMessageId: messageId }),
   clearPendingJump: () => set({ pendingJumpMessageId: null }),
@@ -149,9 +144,6 @@ export const useApp = create<AppState>((set) => ({
     saveComposerDrafts(next)
     return { composerDrafts: next }
   }),
-  setComposerDraft: (convoId, text) => {
-    useApp.getState().updateComposerDraft(convoId, (current) => ({ ...current, text }))
-  },
   clearComposerDrafts: () => set(() => {
     saveComposerDrafts({})
     return { composerDrafts: {} }

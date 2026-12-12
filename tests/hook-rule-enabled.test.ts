@@ -3,8 +3,8 @@
  * and it has to stay on.
  *
  * The project has been bitten by this class three times. Twice it was caught by
- * hand and left a comment behind (`ChatPane.tsx`, `EmailComposer.tsx`, both
- * describing the same hoist); the third — a `useMemo` below three early returns
+ * hand and left a comment behind describing the hoist (`EmailComposer.tsx`
+ * keeps one); the third — a `useMemo` below three early returns
  * in the memoized `MessageRow` — survived in `main` because every call site
  * happened to pre-guard the branch that would have changed the hook count.
  * Nothing caught any of them, because `biome.json` had the rule set to `"off"`,

@@ -133,7 +133,6 @@ html.nx {
   --chrome-pane: var(--background);
   --chrome-whisper: var(--background);
   --chrome-warm: var(--background);
-  --chat-wash: var(--card);
   --whispers-wash: var(--background);
   --whisper-room-wash: var(--card);
   --error-card: var(--card);

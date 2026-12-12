@@ -1,5 +1,60 @@
-import { useCallback, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { copyText } from '@/lib/clipboard'
+import { useT } from '@/lib/i18n'
 import { haptic } from './haptics'
+import { bindSwipe } from './swipe'
+
+/* One shared 1 Hz clock for every elapsed-time label, instead of an
+   interval per component. Subscribers only exist while something live
+   is on screen, so an idle app runs no timer at all. */
+let now = Date.now()
+const listeners = new Set<() => void>()
+let timer: number | null = null
+
+function subscribeNow(cb: () => void): () => void {
+  listeners.add(cb)
+  if (timer === null) {
+    // The clock was idle, so the value the first render read is stale:
+    // refresh it and repaint the new subscriber at once, not a second later.
+    now = Date.now()
+    queueMicrotask(cb)
+    timer = window.setInterval(() => {
+      now = Date.now()
+      for (const l of listeners) l()
+    }, 1000)
+  }
+  return () => {
+    listeners.delete(cb)
+    if (listeners.size === 0 && timer !== null) {
+      window.clearInterval(timer)
+      timer = null
+    }
+  }
+}
+
+const noopSubscribe = () => () => {}
+
+export function useNow(enabled = true): number {
+  return useSyncExternalStore(enabled ? subscribeNow : noopSubscribe, () => (enabled ? now : 0))
+}
+
+/** A copy button's state: `copy(text)` copies, and `done` and `label` say how
+ *  it went for 1.5 s, so the button can show a check, or a failure, which
+ *  plays the error haptic. */
+export function useCopy(): { done: 'copied' | 'failed' | null; label: string; copy: (text: string) => void } {
+  const t = useT()
+  const [done, setDone] = useState<'copied' | 'failed' | null>(null)
+  useEffect(() => {
+    if (!done) return
+    const timeout = window.setTimeout(() => setDone(null), 1500)
+    return () => window.clearTimeout(timeout)
+  }, [done])
+  const copy = useCallback((text: string) => {
+    copyText(text).then(() => setDone('copied'), () => { haptic('error'); setDone('failed') })
+  }, [])
+  const label = done === 'copied' ? t('msg.copied') : done === 'failed' ? t('msg.copyFailed') : t('msg.copy')
+  return { done, label, copy }
+}
 
 /** How long a finger rests before a press becomes a hold. */
 export const HOLD_MS = 420
@@ -69,6 +124,28 @@ export function useHold(onHold: (x: number, y: number) => void) {
       e.stopPropagation()
     },
   }
+}
+
+/** Swipe a row left to act on it (swipe.ts bindSwipe), on touch. Spread the
+ *  ref on the row; `stopRowHold` is the row's own useHold cancel, since a
+ *  finger that swipes is not holding. Null `onSwipe` binds nothing. */
+export function useSwipe(onSwipe: (() => void) | null, stopRowHold?: () => void) {
+  // A ref object, not element state: a state update on mount would render
+  // every row twice while Virtuoso mounts rows during a scroll.
+  const ref = useRef<HTMLDivElement>(null)
+  const latest = useRef({ onSwipe, stopRowHold })
+  latest.current = { onSwipe, stopRowHold }
+  const enabled = onSwipe !== null
+  useEffect(() => {
+    const row = ref.current
+    if (!row || !enabled) return
+    return bindSwipe(row, {
+      swipe: () => latest.current.onSwipe?.(),
+      take: () => latest.current.stopRowHold?.(),
+      threshold: () => haptic('threshold'),
+    }, HOLD_MS)
+  }, [enabled])
+  return ref
 }
 
 /** The last value that was not null. A dialog keeps showing what it was

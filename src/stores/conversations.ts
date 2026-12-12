@@ -177,9 +177,8 @@ function fromApi(c: ApiConversation): Conversation {
  *
  * A conversation can disappear without the viewer acting: the other side of a
  * direct chat was off-boarded, or the viewer was removed by someone else.
- * Without this, the chat pane keeps rendering a thread for a room the user can
- * no longer see, and ChatPane's own `if (!c) return null` only blanks pieces
- * of it. Matches the 404 path in stores/messages.
+ * Without this, the conversation screen keeps showing a room the user can no
+ * longer see. Matches the 404 path in stores/messages.
  */
 function dropSelectionIfGone(conversations: Conversation[]): void {
   const active = useApp.getState().selectedConversationId

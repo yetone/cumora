@@ -28,8 +28,8 @@ import { useBoards } from '@/stores/boards'
 import { useCalendar } from '@/stores/calendar'
 import { PollBubble } from './PollBubble'
 import { LinkPreview, firstUrlInBody } from './LinkPreview'
-import { useT } from '@/lib/i18n'
-import { useChatLayoutStore } from '@/lib/chatLayout'
+import { useLocale, useT, type Locale } from '@/lib/i18n'
+import { relative } from '@/next/format'
 
 function MentionChip({ id }: { id: string }) {
   const t = useT()
@@ -178,6 +178,7 @@ function MentionCard({ p, x, y }: { p: Participant; x: number; y: number }) {
  *  comments italic --ink-300. Deliberately NOT a heavy dark card — sits
  *  inside the bubble as a calm inset instead. */
 export function CodeBlock({ lang, code }: { lang: string; code: string }) {
+  const t = useT()
   const [copied, setCopied] = useState(false)
   const onCopy = () => {
     void navigator.clipboard?.writeText(code).then(() => {
@@ -228,7 +229,7 @@ export function CodeBlock({ lang, code }: { lang: string; code: string }) {
             background: copied ? 'rgba(110, 197, 106, 0.10)' : 'transparent',
           }}
         >
-          {copied ? 'COPIED' : 'COPY'}
+          {copied ? t('msgview.codeCopied') : t('msgview.copyCode')}
         </button>
       </div>
       <pre
@@ -295,6 +296,7 @@ const ConversationIdContext = createContext<string | null>(null)
  *  message hasn't been loaded yet, falls back to plain `#N` text so the
  *  reference is never silently dropped. */
 function MessageRefChip({ n }: { n: number }) {
+  const t = useT()
   const convoId = useContext(ConversationIdContext)
   const target = useMessages((s) => {
     if (!convoId) return null
@@ -333,7 +335,7 @@ function MessageRefChip({ n }: { n: number }) {
         // the chip on the CJK glyph center; -0.15em (the MentionChip value)
         // visibly sits low here because there's no avatar to anchor it.
         style={{ verticalAlign: '-0.05em' }}
-        title={`Jump to message #${n}`}
+        title={t('msgview.jumpToRef', { n })}
         role="link"
       >
         {/* Cap the inner height + line-height so the chip is a stable 20px
@@ -568,18 +570,16 @@ export function artifactRefsForMessage(msg: Message): ArtifactRef[] {
   return Array.from(out.values())
 }
 
-function timeAgo(iso: string): string {
-  const then = new Date(iso).getTime()
-  const ms = Date.now() - then
-  if (!Number.isFinite(then)) return 'recently'
-  if (ms < 60_000) return 'just now'
-  if (ms < 3_600_000) return `${Math.floor(ms / 60_000)}m ago`
-  if (ms < 86_400_000) return `${Math.floor(ms / 3_600_000)}h ago`
-  return new Date(iso).toLocaleDateString()
+/** "5 minutes ago" within a day, else the date, in the viewer's language. */
+function timeAgo(iso: string, locale: Locale): string {
+  const then = new Date(iso)
+  if (Number.isNaN(then.getTime())) return ''
+  return Date.now() - then.getTime() < 86_400_000 ? relative(then, locale) : then.toLocaleDateString(locale)
 }
 
 export function DocumentArtifactCard({ id: rawId, conversationId }: { id: string; conversationId: string }) {
   const t = useT()
+  const locale = useLocale()
   const id = useResolvedDocumentId(rawId) // git-style short-id → full id
   const loaded = useDocuments((s) => s.loaded)
   const loadDocuments = useDocuments((s) => s.load)
@@ -594,7 +594,7 @@ export function DocumentArtifactCard({ id: rawId, conversationId }: { id: string
 
   const title = doc?.title?.trim() || (loaded ? t('docs.unavailable') : t('docs.opening'))
   const author = doc ? byId[doc.createdBy]?.name ?? doc.createdBy : null
-  const updated = doc ? timeAgo(doc.updatedAt) : null
+  const updated = doc ? timeAgo(doc.updatedAt, locale) : null
   const isPinnedHere = doc?.conversationId === conversationId
 
   const open = () => {
@@ -607,7 +607,7 @@ export function DocumentArtifactCard({ id: rawId, conversationId }: { id: string
       type="button"
       onClick={open}
       className="mt-2 group block w-full max-w-[min(100%,580px)] text-left rounded-[12px] border border-ink-100 bg-cloud overflow-hidden transition hover:border-sky2-200 hover:shadow-[0_16px_34px_-22px_rgba(0,80,140,0.42)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky2-300"
-      aria-label={`Open document ${title}`}
+      aria-label={t('msgview.openDocument', { title })}
     >
       <div className="grid grid-cols-[52px_minmax(0,1fr)_auto] gap-3 px-3 py-3 items-center">
         <div
@@ -636,7 +636,7 @@ export function DocumentArtifactCard({ id: rawId, conversationId }: { id: string
           <div className="mt-1 flex items-center gap-1.5 min-w-0 text-[11.5px] text-ink-500">
             {author && <span className="truncate">{author}</span>}
             {author && updated && <span className="w-1 h-1 rounded-full bg-ink-200 shrink-0" />}
-            {updated && <span className="shrink-0">Updated {updated}</span>}
+            {updated && <span className="shrink-0">{t('msgview.updated', { when: updated })}</span>}
             {isPinnedHere && (
               <>
                 <span className="w-1 h-1 rounded-full bg-ink-200 shrink-0" />
@@ -659,6 +659,7 @@ export function DocumentArtifactCard({ id: rawId, conversationId }: { id: string
 
 export function BoardArtifactCard({ id: rawId }: { id: string }) {
   const t = useT()
+  const locale = useLocale()
   const id = useResolvedBoardId(rawId) // git-style short-id → full id
   const loadList = useBoards((s) => s.loadList)
   const loadingList = useBoards((s) => s.loadingList)
@@ -702,7 +703,7 @@ export function BoardArtifactCard({ id: rawId }: { id: string }) {
       type="button"
       onClick={open}
       className="mt-2 group block w-full max-w-[min(100%,580px)] text-left rounded-[12px] border border-ink-100 bg-cloud overflow-hidden transition hover:border-sky2-200 hover:shadow-[0_16px_34px_-24px_rgba(0,80,140,0.24)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky2-200"
-      aria-label={`Open board ${title}`}
+      aria-label={t('msgview.openBoard', { title })}
     >
       <div className="grid grid-cols-[52px_minmax(0,1fr)_auto] gap-3 px-3 py-3 items-center">
         <div className="relative w-[52px] h-[64px] rounded-[9px] bg-white border border-sky2-100 shadow-[0_10px_24px_-22px_rgba(0,80,140,0.22)] overflow-hidden" aria-hidden>
@@ -725,13 +726,13 @@ export function BoardArtifactCard({ id: rawId }: { id: string }) {
           </div>
           <div className="mt-1 text-[14px] font-semibold text-ink-900 truncate">{title}</div>
           <div className="mt-1 flex items-center gap-1.5 min-w-0 text-[11.5px] text-ink-500">
-            {columns !== null && <span>{columns} columns</span>}
+            {columns !== null && <span>{t('msgview.columnCount', { n: columns })}</span>}
             {columns !== null && cards !== null && <span className="w-1 h-1 rounded-full bg-ink-200 shrink-0" />}
-            {cards !== null && <span>{cards} cards</span>}
+            {cards !== null && <span>{t('msgview.cardCount', { n: cards })}</span>}
             {updated && (
               <>
                 <span className="w-1 h-1 rounded-full bg-ink-200 shrink-0" />
-                <span className="shrink-0">Updated {timeAgo(updated)}</span>
+                <span className="shrink-0">{t('msgview.updated', { when: timeAgo(updated, locale) })}</span>
               </>
             )}
           </div>
@@ -750,6 +751,7 @@ export function BoardArtifactCard({ id: rawId }: { id: string }) {
 
 export function CardArtifactCard({ id: rawId }: { id: string }) {
   const t = useT()
+  const locale = useLocale()
   const id = useResolvedCardId(rawId) // git-style short-id → full id (best-effort for cards)
   const lookup = useBoards((s) => s.cardLookups[id])
   const loadingCardId = useBoards((s) => s.loadingCardId)
@@ -769,7 +771,7 @@ export function CardArtifactCard({ id: rawId }: { id: string }) {
   const card = lookup?.card ?? null
   const assignee = card?.assigneeId ? byId[card.assigneeId]?.name ?? card.assigneeId : null
   const title = card?.title.trim() || (failed ? t('boards.cardUnavailable') : t('boards.openingCard'))
-  const updated = card?.updatedAt ? timeAgo(card.updatedAt) : null
+  const updated = card?.updatedAt ? timeAgo(card.updatedAt, locale) : null
   const location = lookup ? `${lookup.board.title} -> ${lookup.column.title}` : id
 
   const open = () => {
@@ -791,7 +793,7 @@ export function CardArtifactCard({ id: rawId }: { id: string }) {
       type="button"
       onClick={open}
       className="mt-2 group block w-full max-w-[min(100%,580px)] text-left rounded-[12px] border border-ink-100 bg-cloud overflow-hidden transition hover:border-sky2-200 hover:shadow-[0_16px_34px_-24px_rgba(0,80,140,0.24)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky2-200"
-      aria-label={`Open card ${title}`}
+      aria-label={t('msgview.openCard', { title })}
     >
       <div className="grid grid-cols-[52px_minmax(0,1fr)_auto] gap-3 px-3 py-3 items-center">
         <div className="relative w-[52px] h-[64px] rounded-[9px] bg-white border border-sky2-100 shadow-[0_10px_24px_-22px_rgba(0,80,140,0.22)] overflow-hidden" aria-hidden>
@@ -824,7 +826,7 @@ export function CardArtifactCard({ id: rawId }: { id: string }) {
             {updated && (
               <>
                 <span className="w-1 h-1 rounded-full bg-ink-200 shrink-0" />
-                <span className="shrink-0">Updated {updated}</span>
+                <span className="shrink-0">{t('msgview.updated', { when: updated })}</span>
               </>
             )}
           </div>
@@ -871,7 +873,7 @@ export function CalendarArtifactCard({ id: rawId }: { id: string }) {
       type="button"
       onClick={() => openCalendarEventPeek(id)}
       className="mt-2 group block w-full max-w-[min(100%,580px)] text-left rounded-[12px] border border-ink-100 bg-cloud overflow-hidden transition hover:border-sky2-200 hover:shadow-[0_16px_34px_-24px_rgba(0,168,240,0.20)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky2-200"
-      aria-label={`Open calendar event ${title}`}
+      aria-label={t('msgview.openEvent', { title })}
     >
       <div className="grid grid-cols-[52px_minmax(0,1fr)_auto] gap-3 px-3 py-3 items-center">
         <div className="relative w-[52px] h-[64px] rounded-[9px] bg-white border border-sky2-100 shadow-[0_10px_24px_-22px_rgba(0,168,240,0.18)] overflow-hidden" aria-hidden>
@@ -898,7 +900,7 @@ export function CalendarArtifactCard({ id: rawId }: { id: string }) {
             {event?.kind === 'agent_task' && assignee && (
               <>
                 <span className="w-1 h-1 rounded-full bg-ink-200 shrink-0" />
-                <span className="truncate">for {assignee}</span>
+                <span className="truncate">{t('msgview.forAssignee', { name: assignee })}</span>
               </>
             )}
             {event?.status && (
@@ -1326,12 +1328,12 @@ export function SystemRow({ msg, delay = 0, animate = true }: { msg: { body: str
   }
 
   if (payload.kind === 'calendar_event') {
-    const title = typeof payload.title === 'string' && payload.title.trim() ? payload.title.trim() : 'Calendar event'
+    const title = typeof payload.title === 'string' && payload.title.trim() ? payload.title.trim() : t('msgview.calendarEvent')
     return (
       <div className={cn('flex justify-center my-3', riseCls)} style={riseStyle}>
         <div className="max-w-[min(100%,540px)] flex items-center gap-2 px-3 py-1.5 rounded-md bg-skype/10 border border-skype/20 text-skype text-[11.5px] font-display">
           <span className="leading-[1.4] shrink-0">📅</span>
-          <span className="leading-[1.4]">Calendar fired: {title}</span>
+          <span className="leading-[1.4]">{t('msgview.calendarFired', { title })}</span>
           {typeof payload.eventId === 'string' && <CalendarLink id={payload.eventId} />}
         </div>
       </div>
@@ -1365,9 +1367,9 @@ export function SystemRow({ msg, delay = 0, animate = true }: { msg: { body: str
         ) : (
           <>
             <SystemActor p={subject} onClick={onClick} />
-            <span>— {payload.kind === 'joined' ? 'joined the group'
-              : payload.kind === 'left'     ? 'left the group'
-              : payload.kind ?? 'updated the group'}</span>
+            <span>— {payload.kind === 'joined' ? t('msgview.joinedGroup')
+              : payload.kind === 'left' ? t('msgview.leftGroup')
+              : t('msgview.updatedGroup')}</span>
           </>
         )}
       </div>
@@ -1400,7 +1402,7 @@ function QuoteCard({ msg }: { msg: Message }) {
   const jumpToMessage = useApp((s) => s.jumpToMessage)
   if (!msg.quotedMessageId) return null
   const summary = msg.quoted
-  // Always go through useApp.jumpToMessage — ChatPane resolves via
+  // Always go through useApp.jumpToMessage — the message list resolves it via
   // virtuoso.scrollToIndex, which mounts a row that's been recycled OR was
   // never mounted. The old getElementById path silently no-op'd in those
   // cases — the bug the user hit.
@@ -1465,7 +1467,6 @@ function MessageRowImpl({ msg, author, delay = 0, animate = true }: MessageRowPr
   const openAgentInfo = useApp((s) => s.openAgentInfo)
   const openThreadView = useApp((s) => s.openThreadView)
   const meId = useMe()
-  const split = useChatLayoutStore((s) => s.layout === 'bubble')
   // Hoisted ABOVE the branches below on purpose. `MessageRow` is memoized and
   // both lists key rows by `m.clientId ?? m.id`, so a props change re-renders
   // the SAME fiber: a message that starts out author-less and gains its author
@@ -1499,7 +1500,6 @@ function MessageRowImpl({ msg, author, delay = 0, animate = true }: MessageRowPr
   const onAvatarClick = () => {
     if (!isMine) openAgentInfo(author.id)
   }
-  const alignEnd = split && isMine
 
   const body = (
     <>
@@ -1509,8 +1509,8 @@ function MessageRowImpl({ msg, author, delay = 0, animate = true }: MessageRowPr
         <div
           className={cn(
             'inline-block py-2.5 px-3.5 text-[14px] leading-[1.55] break-words',
-            split ? 'max-w-full' : 'max-w-[min(100%,580px)]',
-            alignEnd
+            'max-w-full',
+            isMine
               ? 'border rounded-tl-[14px] rounded-tr-[4px] rounded-br-[14px] rounded-bl-[14px]'
               : cn(
                 'rounded-tl-[4px] rounded-tr-[14px] rounded-br-[14px] rounded-bl-[14px]',
@@ -1563,7 +1563,7 @@ function MessageRowImpl({ msg, author, delay = 0, animate = true }: MessageRowPr
       id={`m-${msg.id}`}
       className={cn(
         'group gap-3 items-start scroll-mt-20',
-        alignEnd ? 'flex flex-row-reverse' : 'grid grid-cols-[38px_1fr]',
+        isMine ? 'flex flex-row-reverse' : 'grid grid-cols-[38px_1fr]',
         animate && 'animate-rise',
       )}
       style={animate ? { animationDelay: `${delay}ms` } : undefined}
@@ -1577,26 +1577,21 @@ function MessageRowImpl({ msg, author, delay = 0, animate = true }: MessageRowPr
       >
         <Avatar p={author} size={38} ringColor="var(--cloud)" />
       </button>
-      <div className={cn('min-w-0', alignEnd ? 'flex-1 flex flex-col items-end' : '')}>
-        {(!split || !isMine) && (
+      <div className={cn('min-w-0', isMine && 'flex-1 flex flex-col items-end')}>
+        {!isMine && (
           <div className="flex items-baseline gap-2 mb-1">
             <span className="font-bold text-[13.5px] text-ink-900">{author.name}</span>
             {author.role && !isHuman && (
               <span className="text-[10.5px] text-ink-300 font-semibold tracking-wider uppercase">{author.role}</span>
             )}
-            {isHuman && !isMine && <HumanBadge />}
-            {!split && (
-              <span className="ml-auto text-[10.5px] text-ink-300 tabular-nums">{msg.at}</span>
-            )}
+            {isHuman && <HumanBadge />}
           </div>
         )}
 
-        {split ? (
-          <div className={cn('flex items-end gap-1.5 max-w-full', isMine && 'flex-row-reverse')}>
-            <div className="min-w-0 max-w-[min(100%,580px)]">{body}</div>
-            <span className="shrink-0 text-[10.5px] text-ink-300 tabular-nums leading-none pb-1">{msg.at}</span>
-          </div>
-        ) : body}
+        <div className={cn('flex items-end gap-1.5 max-w-full', isMine && 'flex-row-reverse')}>
+          <div className="min-w-0 max-w-[min(100%,580px)]">{body}</div>
+          <span className="shrink-0 text-[10.5px] text-ink-300 tabular-nums leading-none pb-1">{msg.at}</span>
+        </div>
 
         {(msg.failed || msg.unconfirmed) && (
           <div className="mt-1 flex items-center gap-2 text-[11px] text-coral-deep">
@@ -1659,48 +1654,3 @@ function MessageRowImpl({ msg, author, delay = 0, animate = true }: MessageRowPr
  *  resolved upstream from a Map that is replaced on participant churn;
  *  that's fine — participant churn is rare. */
 export const MessageRow = memo(MessageRowImpl)
-
-/**
- * The typing indicator. Always reserves its own row height so the thread
- * doesn't shift up/down when typers come and go — only the inner content
- * fades in/out. Supports any number of typers ("Iris is typing…",
- * "Iris and Bram are typing…", "Iris, Bram and 2 more are typing…").
- */
-export function TypingRow({ names }: { names: string[] }) {
-  const t = useT()
-  const visible = names.length > 0
-  let body: React.ReactNode = null
-  if (names.length === 1) {
-    body = <><b className="text-ink-700 font-semibold">{names[0]}</b>{t('msgview.typingIs')}</>
-  } else if (names.length === 2) {
-    body = <><b className="text-ink-700 font-semibold">{names[0]}</b>{t('msgview.and')}<b className="text-ink-700 font-semibold">{names[1]}</b>{t('msgview.typingAre')}</>
-  } else if (names.length >= 3) {
-    body = (
-      <>
-        <b className="text-ink-700 font-semibold">{names[0]}</b>{t('msgview.typingSep')}<b className="text-ink-700 font-semibold">{names[1]}</b>
-        {names.length === 3
-          ? <>{t('msgview.and')}<b className="text-ink-700 font-semibold">{names[2]}</b>{t('msgview.typingAre')}</>
-          : <>{t('msgview.and')}<b className="text-ink-700 font-semibold">{t('msgview.nMore', { n: names.length - 2 })}</b>{t('msgview.typingAre')}</>}
-      </>
-    )
-  }
-
-  return (
-    <div
-      // Fixed height + opacity transition = no layout shift when typers
-      // appear/disappear, and the dots/name fade smoothly. No internal
-      // left-padding — the parent decides positioning, since this row is
-      // used both inside the message stream and right above the composer.
-      aria-live="polite"
-      className="flex items-center gap-2 text-ink-500 text-[12px] transition-opacity duration-200"
-      style={{ height: 18, opacity: visible ? 1 : 0, pointerEvents: visible ? 'auto' : 'none' }}
-    >
-      <span className="inline-flex gap-[3px]">
-        <span className="w-[5px] h-[5px] rounded-full bg-skype animate-bounce-dot" />
-        <span className="w-[5px] h-[5px] rounded-full bg-skype animate-bounce-dot" style={{ animationDelay: '0.15s' }} />
-        <span className="w-[5px] h-[5px] rounded-full bg-skype animate-bounce-dot" style={{ animationDelay: '0.3s' }} />
-      </span>
-      <span>{body}</span>
-    </div>
-  )
-}

@@ -77,7 +77,6 @@ const config: Config = {
         'pulse-soft': 'pulse-soft 1.5s ease-in-out infinite',
         'rise': 'rise 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) backwards',
         'drift': 'drift 40s ease-in-out infinite',
-        'bounce-dot': 'bounce-dot 1.2s ease-in-out infinite',
         'shine': 'shine 2s linear infinite',
         'fade-in': 'fade-in 200ms ease-out',
         'slide-in-right': 'slide-in-right 220ms cubic-bezier(0.2, 0.8, 0.2, 1)',
@@ -94,10 +93,6 @@ const config: Config = {
         'drift': {
           '0%, 100%': { transform: 'translate(0, 0)' },
           '50%': { transform: 'translate(60px, 30px)' },
-        },
-        'bounce-dot': {
-          '0%, 60%, 100%': { transform: 'translateY(0)', opacity: '0.5' },
-          '30%': { transform: 'translateY(-4px)', opacity: '1' },
         },
         'shine': {
           '0%': { transform: 'translateX(-100%)' },

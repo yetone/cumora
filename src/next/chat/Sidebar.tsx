@@ -23,7 +23,7 @@ import { useAuth, useMe } from '@/stores/auth'
 import { useConversations } from '@/stores/conversations'
 import { useMessages } from '@/stores/messages'
 import { useParticipants } from '@/stores/participants'
-import type { Conversation } from '@/types'
+import type { Conversation, Participant } from '@/types'
 import { dateFormatter, dateTime, listStamp } from '../format'
 import { haptic } from '../haptics'
 import { openPalette, useHold, useLastPresent } from '../hooks'
@@ -214,7 +214,7 @@ const openDialog = (dialog: DialogKind, target: ListMenuState['target'] = useLis
 
 /** How long a group's name may be: the server cuts a longer one
  *  (`POST /conversations/:id/title` in server/src/api/router.ts). */
-const MAX_GROUP_TITLE = 80
+export const MAX_GROUP_TITLE = 80
 
 /** Asks for a category's or a group's name. `onSubmit` answers false when the
  *  name was not taken, or a promise when the server has to answer first: the
@@ -768,12 +768,16 @@ function useTypingNames(roomId: string): string[] {
     .filter((id) => id !== me)
     .flatMap((id) => {
       const p = s.byId[id]
-      if (!p) return []
-      return [p.name?.trim() || (p.kind === 'agent' ? t('mclist.fallbackAgent') : t('mclist.fallbackSomeone'))]
+      return p ? [nameOf(t, p)] : []
     })))
 }
 
-function typingLine(t: Translate, names: string[]): string {
+/** A participant's name, a blank one read as "An agent" or "Someone". */
+export function nameOf(t: Translate, p: Participant): string {
+  return p.name?.trim() || (p.kind === 'agent' ? t('mclist.fallbackAgent') : t('mclist.fallbackSomeone'))
+}
+
+export function typingLine(t: Translate, names: string[]): string {
   if (names.length === 1) return t('convo.typingOne', { name: names[0] })
   if (names.length === 2) return t('convo.typingTwo', { a: names[0], b: names[1] })
   return t('convo.typingMore', { a: names[0], n: names.length - 1 })

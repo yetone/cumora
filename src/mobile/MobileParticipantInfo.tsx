@@ -5,7 +5,7 @@
  * cloud-card surfaces, font-display italic personality text) rather
  * than feeling bolted-on from desktop.
  *
- * Triggered by tapping an avatar or @mention chip inside MobileChat;
+ * Triggered by tapping an avatar or @mention chip inside a conversation;
  * MobileApp watches `useApp.infoAgentId` and slides this view in.
  *
  * Actions:

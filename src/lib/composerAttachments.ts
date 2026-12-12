@@ -2,10 +2,7 @@ import {
   ATTACHMENT_MAX_FILE_BYTES,
   ATTACHMENT_MAX_FILES,
   ATTACHMENT_MAX_TOTAL_BYTES,
-  type AttachmentDescriptor,
 } from '../../shared/attachments'
-import { canSelectAttachments } from './attachmentPolicy'
-import { descriptorFromApiAttachment } from './messageAttachments'
 import type { ApiAttachment } from '@/api/client'
 
 export type ComposerAttachmentState = 'uploading' | 'ready' | 'error'
@@ -39,15 +36,6 @@ export function createComposerAttachment(file: File): ComposerAttachment {
   }
 }
 
-/** Runtime attachments mirror the persisted ones, but only ready uploads
- *  participate in aggregate policy. A failed file still reserves its place in
- *  the visual order and can retry independently. */
-export function runtimeToDescriptors(items: readonly ComposerAttachment[]): AttachmentDescriptor[] {
-  return items.flatMap((item) => item.state === 'ready' && item.attachment
-    ? [descriptorFromApiAttachment(item.attachment)]
-    : [])
-}
-
 export function descriptorsToRuntime(attachments: readonly ApiAttachment[]): ComposerAttachment[] {
   return attachments.map((attachment, index) => ({
     id: `draft-${index}-${attachment.key ?? attachment.url}`,
@@ -58,42 +46,6 @@ export function descriptorsToRuntime(attachments: readonly ApiAttachment[]): Com
     state: 'ready',
     attachment,
   }))
-}
-
-/** Rehydrate ready runtime rows with descriptors from the persisted draft. */
-export function reconcileRuntimeWithDraft(
-  runtime: readonly ComposerAttachment[] | undefined,
-  persisted: readonly ApiAttachment[],
-): ComposerAttachment[] {
-  const restored = descriptorsToRuntime(persisted)
-  if (!runtime) return restored
-  if (runtime.length === 0) return restored
-  const restoredByKey = new Map(restored.map((item) => [
-    item.attachment?.key ?? item.attachment?.url ?? item.id,
-    item,
-  ]))
-  return runtime.map((item) => item.state === 'ready' && item.attachment
-    ? restoredByKey.get(item.attachment.key ?? item.attachment.url) ?? item
-    : item)
-}
-
-export function checkRuntimeSelection(
-  current: readonly ComposerAttachment[],
-  incomingFiles: readonly File[],
-): { ok: true; incoming: ComposerAttachment[] } | { ok: false; error: string } {
-  const incoming = incomingFiles.map(createComposerAttachment)
-  // Count every visible row, including failed uploads. Otherwise repeatedly
-  // failing files could exceed the 16-item message ceiling.
-  if (current.length + incoming.length > ATTACHMENT_MAX_FILES) {
-    return { ok: false, error: `Attach at most ${ATTACHMENT_MAX_FILES} files.` }
-  }
-  const readyCurrent = runtimeToDescriptors(current.filter((item) => item.state === 'ready'))
-  const result = canSelectAttachments(
-    readyCurrent,
-    incoming.map((item) => ({ name: item.name, kind: item.kind, size: item.size })),
-  )
-  if (!result.ok) return result
-  return { ok: true, incoming }
 }
 
 export type SelectionSkip = 'too-many-files' | 'file-too-large' | 'total-too-large'
@@ -164,8 +116,4 @@ export function markAttachmentUploading(
 
 export function readyAttachments(items: readonly ComposerAttachment[]): ApiAttachment[] {
   return items.flatMap((item) => item.state === 'ready' && item.attachment ? [item.attachment] : [])
-}
-
-export function hasPendingAttachments(items: readonly ComposerAttachment[]): boolean {
-  return items.some((item) => item.state === 'uploading')
 }

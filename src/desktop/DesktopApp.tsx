@@ -2,7 +2,6 @@ import { lazy, Suspense, useEffect } from 'react'
 import { useApp } from '@/stores/app'
 import { useDevtools } from '@/stores/devtools'
 import { useResizableWidth } from '@/lib/useResizableWidth'
-import { ChatPane } from './ChatPane'
 import { InfoPane } from './InfoPane'
 import { ThreadDrawer } from './ThreadDrawer'
 import { DocumentPeekPane } from './DocumentPeekPane'
@@ -18,9 +17,20 @@ import { ObservabilityView } from './ObservabilityView'
 import { MeView } from './MeView'
 import { EmailComposer } from '@/components/EmailComposer'
 import { Sidebar } from '@/next/chat/Sidebar'
+import { ChatEmpty, ChatView } from '@/next/chat/ChatView'
+import { useRoute } from '@/next/router'
+import { useConversations } from '@/stores/conversations'
 import { useT } from '@/lib/i18n'
 
 const ShippingView = lazy(() => import('./ShippingView').then((module) => ({ default: module.ShippingView })))
+
+/** The open room, or the cloud while none is open. A room the list does not
+ *  hold (yet, or any more after a workspace switch) shows the cloud too. */
+function ChatColumn() {
+  const id = useRoute().id
+  const listed = useConversations((s) => id !== null && s.list.some((c) => c.id === id))
+  return id && listed ? <ChatView convoId={id} /> : <ChatEmpty />
+}
 
 function ConversationsLayout() {
   const infoOpen = useApp((s) => s.infoAgentId !== null)
@@ -42,7 +52,7 @@ function ConversationsLayout() {
       style={{ gridTemplateColumns: rightOpen ? `${width}px minmax(0, 1fr) ${rightColumn}` : `${width}px minmax(0, 1fr)` }}
     >
       <Sidebar onResizeStart={onResizeStart} />
-      <ChatPane />
+      <ChatColumn />
       {threadOpen
         ? <ThreadDrawer />
         : documentOpen
