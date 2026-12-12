@@ -4,7 +4,7 @@ import { useAuth } from '@/stores/auth'
 import { createPrefsWriter, type Prefs } from '@/lib/prefsWriter'
 
 /** Every preferences write in the app goes through this one writer. */
-const writer = createPrefsWriter({ get: api.getPreferences, put: api.putPreferences })
+const writer = createPrefsWriter({ get: () => api.getPreferences(), put: (prefs) => api.putPreferences(prefs) })
 
 /** Writes still on their way. The server's copy replaces the local one only
  *  when none is left, so a second quick change never flickers back. */
