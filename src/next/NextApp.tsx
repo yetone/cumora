@@ -342,6 +342,7 @@ function MeButton({ active }: { active: boolean }) {
       <button
         type="button"
         className="nx-rail__me"
+        data-haptic
         aria-current={active ? 'page' : undefined}
         aria-label={me.name}
         aria-haspopup="menu"

@@ -253,11 +253,6 @@ function NameDialog({ open, initial = '', title, action, label, failedText, maxL
   const value = name.trim()
   // Closing mid-request would leave its outcome nowhere to show.
   const close = () => { if (!busy) onClose() }
-  const done = (ok: boolean) => {
-    haptic(ok ? 'success' : 'error')
-    if (ok) onClose()
-    else setFailed(true)
-  }
   return (
     <Dialog open={open} onClose={close} title={title}>
       <form
@@ -267,14 +262,17 @@ function NameDialog({ open, initial = '', title, action, label, failedText, maxL
           if (!value || busy) return
           const answer = onSubmit(value)
           if (typeof answer === 'boolean') {
-            done(answer)
+            if (answer) onClose()
+            else setFailed(true)
             return
           }
           setBusy(true)
           setFailed(false)
           void answer.then((ok) => {
+            haptic(ok ? 'success' : 'error')
             setBusy(false)
-            done(ok)
+            if (ok) onClose()
+            else setFailed(true)
           })
         }}
       >
@@ -542,7 +540,6 @@ function useDragSource(id: string, swipes = false) {
       const r = e.currentTarget.getBoundingClientRect()
       e.dataTransfer.setDragImage(e.currentTarget, e.clientX - r.left, e.clientY - r.top)
       e.dataTransfer.effectAllowed = 'move'
-      haptic('hold')
       // The browser takes the drag image right after this handler returns; a
       // commit before that would fade the ghost and grow drop zones under the pointer.
       dragFrame = requestAnimationFrame(() => useRoomLayout.getState().setDragging(id))
@@ -575,7 +572,6 @@ function useCategoryDragSource(id: string | null) {
       const r = e.currentTarget.getBoundingClientRect()
       e.dataTransfer.setDragImage(e.currentTarget, e.clientX - r.left, e.clientY - r.top)
       e.dataTransfer.effectAllowed = 'move'
-      haptic('hold')
       // Every group folds to its header while one moves, so the whole order fits on screen.
       dragFrame = requestAnimationFrame(() => useRoomLayout.getState().setDraggingCategory(id))
     },
@@ -599,7 +595,6 @@ function groupDropProps(key: string, categoryId: string | null) {
       useGroupDrop.setState({ key: null })
       // A dropped row often moves and unmounts, so its own dragend never fires.
       useRoomLayout.getState().setDragging(null)
-      haptic('success')
       fileRoom(id, categoryId)
     },
   }
@@ -627,7 +622,6 @@ function useDropTarget(onDrop: (e: DragEvent) => void) {
         e.stopPropagation()
         setOver(false)
         useRoomLayout.getState().setDragging(null)
-        haptic('success')
         onDrop(e)
       },
     },
@@ -666,9 +660,7 @@ function useTileTarget(id: string) {
         const after = useTileDrop.getState().side === 'after' ? 1 : 0
         useTileDrop.setState({ id: null, side: null })
         useRoomLayout.getState().setDragging(null)
-        if (!moved || moved === id) return
-        haptic('success')
-        placeTile(moved, tileIds().filter((x) => x !== moved).indexOf(id) + after)
+        if (moved && moved !== id) placeTile(moved, tileIds().filter((x) => x !== moved).indexOf(id) + after)
       },
     },
   }
@@ -897,7 +889,6 @@ function useCategoryTarget(g: RoomGroup) {
         const after = useCategoryDrop.getState().side === 'after' ? 1 : 0
         endCategoryDrag()
         if (id === g.key) return
-        haptic('success')
         const rest = useRoomLayout.getState().categories.filter((c) => !c.hidden && c.id !== id)
         moveCategoryTo(id, g.category ? rest.findIndex((c) => c.id === g.key) + after : rest.length)
       },

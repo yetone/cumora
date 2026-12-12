@@ -1,8 +1,9 @@
 /**
- * The recent rooms panel. On a touch screen, a swipe to the left anywhere on
- * the chat list slides it in over the list's right side, following the
- * finger, like Slack's: the rooms this device opened, the newest first,
- * without the one on screen. A tap opens a room; a swipe to the right, a tap
+ * The recent rooms panel. On a touch screen, a swipe to the left on the chat
+ * list, outside a room row (a row swipes to its own actions), slides it in
+ * over the list's right side, following the finger, like Slack's: the rooms
+ * this device opened, the newest first, without the one on screen. A tap
+ * opens a room; a swipe to the right, a tap
  * beside the panel, its X or Back closes it. A mouse reaches the same rooms at
  * the top of the ⌘K palette (chat/Palette.tsx). The gesture and the order
  * live in chat/recent.ts.
