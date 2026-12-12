@@ -7,7 +7,7 @@ import { AnimatePresence, motion, PresenceContext } from 'framer-motion'
 import { isMac } from '@/lib/runtime'
 import { claimHardwareBack } from '../hardwareBack'
 import { useT } from '@/lib/i18n'
-import { IX } from './icons'
+import { IChevronLeft, IChevronRight, IX } from './icons'
 import { shortcutItem } from './menuKeys'
 
 /* ── Motion presets (transitions-dev tokens in seconds) ─────────────── */
@@ -206,9 +206,15 @@ export interface MenuItem {
   shortcut?: string
   danger?: boolean
   disabled?: boolean
-  onSelect: () => void
+  /** Picking the item opens these entries in place of the menu's own, with a
+   *  row on top that goes back; `onSelect` is then not called. */
+  submenu?: MenuEntry[]
+  onSelect?: () => void
 }
 export type MenuEntry = MenuItem | 'sep' | { label: string }
+
+/** The key of the row that leaves a submenu. */
+const BACK = '__back'
 
 export interface MenuAnchor { x: number; y: number; align?: 'start' | 'end' }
 
@@ -246,7 +252,21 @@ export function Menu({ open, anchor, entries, onClose, header }: {
   const ref = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState<{ left: number; top: number; origin: string } | null>(null)
   const [hi, setHi] = useState(-1)
-  const items = entries.filter((e): e is MenuItem => typeof e === 'object' && 'key' in e && !e.disabled)
+  /** The item whose submenu is showing. */
+  const [page, setPage] = useState<MenuItem | null>(null)
+  const shown: MenuEntry[] = page
+    ? [{ key: BACK, label: page.label, icon: <IChevronLeft /> }, 'sep', ...(page.submenu ?? [])]
+    : entries
+  const items = shown.filter((e): e is MenuItem => typeof e === 'object' && 'key' in e && !e.disabled)
+  const activate = (it: MenuItem) => {
+    if (it.submenu || it.key === BACK) {
+      setPage(it.submenu ? it : null)
+      setHi(-1)
+      return
+    }
+    it.onSelect?.()
+    onClose()
+  }
 
   useLayoutEffect(() => {
     if (!open || coarse || !anchor || !ref.current) return
@@ -261,23 +281,26 @@ export function Menu({ open, anchor, entries, onClose, header }: {
       origin = anchor.align === 'end' ? 'bottom right' : 'bottom left'
     }
     setPos({ left, top, origin })
-  }, [open, coarse, anchor])
+  }, [open, coarse, anchor, page])
 
   useEffect(() => {
-    if (!open) { setPos(null); setHi(-1); return }
+    if (!open) { setPos(null); setHi(-1); setPage(null); return }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.preventDefault(); onClose() }
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        if (page) { setPage(null); setHi(-1) } else onClose()
+      }
       if (e.key === 'ArrowDown') { e.preventDefault(); setHi((i) => (i + 1) % items.length) }
       if (e.key === 'ArrowUp') { e.preventDefault(); setHi((i) => (i - 1 + items.length) % items.length) }
-      if (e.key === 'Enter' && hi >= 0 && items[hi]) { e.preventDefault(); items[hi].onSelect(); onClose() }
+      if (e.key === 'Enter' && hi >= 0 && items[hi]) { e.preventDefault(); activate(items[hi]) }
       const hit = shortcutItem(items, e)
-      if (hit) { e.preventDefault(); hit.onSelect(); onClose() }
+      if (hit) { e.preventDefault(); activate(hit) }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [open, onClose, items, hi])
+  }, [open, onClose, items, hi, page])
 
-  const body = entries.map((e, i) => {
+  const body = shown.map((e, i) => {
     if (e === 'sep') return <div key={`sep-${i}`} className="nx-menu__sep" aria-hidden />
     if (!('key' in e)) return <div key={`label-${i}`} className="nx-menu__label">{e.label}</div>
     return (
@@ -289,12 +312,13 @@ export function Menu({ open, anchor, entries, onClose, header }: {
         data-highlighted={items[hi]?.key === e.key || undefined}
         className={e.danger ? 'nx-menu__item nx-menu__item--danger' : 'nx-menu__item'}
         onMouseEnter={() => setHi(items.findIndex((x) => x.key === e.key))}
-        onClick={() => { e.onSelect(); onClose() }}
+        onClick={() => activate(e)}
       >
         {e.icon}
         <span className="nx-menu__text">{e.label}</span>
         {e.detail && <span className="nx-menu__detail">{e.detail}</span>}
         {e.shortcut && !coarse && <Kbd>{e.shortcut}</Kbd>}
+        {e.submenu && <IChevronRight className="nx-menu__more" />}
       </button>
     )
   })
@@ -325,7 +349,13 @@ export function Menu({ open, anchor, entries, onClose, header }: {
                 >
                   <span className="nx-sheet__grip" aria-hidden />
                   {header}
-                  {body}
+                  <div
+                    className="nx-sheet__body nx-scroll"
+                    // A list taller than the sheet scrolls; the sheet's own drag would take the finger.
+                    onPointerDown={(ev) => { if (ev.currentTarget.scrollHeight > ev.currentTarget.clientHeight) ev.stopPropagation() }}
+                  >
+                    {body}
+                  </div>
                 </motion.div>
               </>
             ) : (

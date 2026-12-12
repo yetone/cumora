@@ -139,6 +139,44 @@
   white-space: nowrap;
 }
 
+/* ── Avatar ────────────────────────────────────────────────────────── */
+.nx-avatar {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border-radius: 999px;
+  color: #fff;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  user-select: none;
+}
+.nx-avatar img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  object-fit: cover;
+}
+/* Presence is a ring, never a dot: emerald when idle online, amber while
+   waiting, breathing emerald while an agent works. As the avatar's last child
+   it paints over the photo in tree order; a z-index would open a stacking
+   context in every chat-list row that shows one. */
+.nx-avatar__ring,
+.nx-avatar__live {
+  position: absolute;
+  inset: -3px;
+  border-radius: 999px;
+  box-shadow: 0 0 0 2px var(--live);
+  pointer-events: none;
+}
+.nx-avatar__ring[data-s="waiting"] { box-shadow: 0 0 0 2px var(--warn); }
+.nx-avatar__live { animation: nx-breathe 1.6s ease-in-out infinite; }
+.nx-avatar-stack { display: inline-flex; align-items: center; }
+.nx-avatar-stack > * + * { margin-left: -8px; }
+.nx-avatar-stack .nx-avatar { box-shadow: 0 0 0 2px var(--nx-avatar-ring, var(--card)); }
+
 /* ── Segmented tabs with a sliding pill (transitions-dev 16) ───────── */
 .nx-seg {
   position: relative;
@@ -248,6 +286,8 @@ textarea.nx-input { height: auto; min-height: 72px; padding: 8px 12px; line-heig
   background: var(--popover);
   box-shadow: var(--shadow-float);
   transform-origin: var(--nx-origin, top left);
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
 }
 .nx-menu__item {
   display: flex;
@@ -276,6 +316,8 @@ textarea.nx-input { height: auto; min-height: 72px; padding: 8px 12px; line-heig
 .nx-menu__detail + .nx-kbd { margin-left: 8px; }
 .nx-menu__sep { height: 1px; margin: 4px 0; background: var(--border); }
 .nx-menu__label { padding: 8px 8px 4px; font-size: var(--text-caption); color: var(--muted-foreground); }
+.nx-menu__item .nx-menu__more { width: 14px; height: 14px; margin-left: auto; }
+.nx-menu__detail + .nx-menu__more { margin-left: 4px; }
 
 
 /* Touch: menus become bottom sheets with 44px rows. */
@@ -301,6 +343,7 @@ textarea.nx-input { height: auto; min-height: 72px; padding: 8px 12px; line-heig
   border-radius: 99px;
   background: var(--input);
 }
+.nx-sheet__body { min-height: 0; }
 .nx-sheet .nx-menu__item { min-height: 44px; padding: 0 12px; font-size: var(--text-title); }
 
 .nx-tooltip {

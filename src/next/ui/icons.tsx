@@ -65,6 +65,7 @@ export const ILink = (p: P) => <svg {...base} {...p}><path d="M10 14a4.5 4.5 0 0
 export const ICompose = (p: P) => <svg {...base} {...p}><path d="M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6" /><path d="M18.4 3.6a2 2 0 0 1 2.8 2.8L13 14.6 9.5 15.5l.9-3.5Z" /></svg>
 export const IComputer = (p: P) => <svg {...base} {...p}><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M7 20h10M9 16l-1 4M15 16l1 4" /></svg>
 export const ICode = (p: P) => <svg {...base} {...p}><path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14" /></svg>
+export const IListFilter = (p: P) => <svg {...base} {...p}><path d="M4 6h16M7 12h10M10 18h4" /></svg>
 export const IGrid = (p: P) => <svg {...base} {...p}><rect x="4" y="4" width="6.5" height="6.5" rx="1.5" /><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" /><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" /><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" /></svg>
 export const IPoll = (p: P) => <svg {...base} {...p}><path d="M5 20V11M12 20V4M19 20v-6" /></svg>
 export const IPlug = (p: P) => <svg {...base} {...p}><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0V8ZM12 17v4" /></svg>
