@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { api, ws, type ApiConversation, type ApiMessage } from '@/api/client'
 import type { Conversation } from '@/types'
-import { bySidebarOrder, lastMessageFromWs, timeFromIso } from '@/lib/conversationRow'
+import { bySidebarOrder, lastMessageFromWs } from '@/lib/conversationRow'
 import { useApp } from '@/stores/app'
 import { commitIfContextCurrent, useAuth } from '@/stores/auth'
 import { useMessages } from '@/stores/messages'
@@ -162,7 +162,6 @@ function fromApi(c: ApiConversation): Conversation {
     mutedUntil: c.mutedUntil,
     unread: c.unreadCount > 0 ? c.unreadCount : undefined,
     lastMessageId: last?.id ?? null,
-    lastAt: timeFromIso(last?.createdAt ?? c.updatedAt),
     lastAtIso: last?.createdAt ?? c.updatedAt,
     preview: previewOf(last),
     tag: (c.tag ?? undefined) as Conversation['tag'],
@@ -255,7 +254,6 @@ export const useConversations = create<ConversationsState>((set, get) => ({
     const next: Conversation = {
       ...existing,
       lastMessageId: last.id,
-      lastAt: timeFromIso(last.createdAt),
       lastAtIso: last.createdAt,
       preview: previewOf(last),
       unread,

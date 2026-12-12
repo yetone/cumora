@@ -156,7 +156,6 @@ export interface Conversation {
   /** Latest persisted message id from the conversation list payload. Used to
    *  detect when the sidebar preview has advanced past the open transcript. */
   lastMessageId?: string | null
-  lastAt: string
   /** Raw ISO timestamp the row was last touched (last message time, or
    *  the conversation's own updatedAt when there are no messages yet).
    *  Server returns the list in this order; we keep the raw value so any

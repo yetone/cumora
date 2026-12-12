@@ -12,7 +12,7 @@ import { buildSections, matchesFilter, unreadOf, type ListFilter } from '../src/
 import type { Conversation } from '../src/types'
 
 const room = (id: string, patch: Partial<Conversation> = {}): Conversation => ({
-  id, kind: 'group', title: id, members: ['me'], lastAt: '', lastAtIso: '', preview: '', ...patch,
+  id, kind: 'group', title: id, members: ['me'], lastAtIso: '', preview: '', ...patch,
 })
 
 describe('layout normalization', () => {
