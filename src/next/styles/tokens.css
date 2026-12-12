@@ -88,6 +88,110 @@ html.nx.dark {
 }
 
 
+/*
+ * Legacy remap. Classic screens hosted in the shell paint with the classic
+ * `--*-rgb` channels and the `--chrome-*` washes. Pointing them at the new
+ * palette makes them read as part of this design without touching their code.
+ * Each renewal stage moves its screens onto the tokens above; the renewal
+ * ends with this block deleted (docs/DESIGN_RENEWAL.md). Values are the sRGB
+ * equivalents of the OKLCH tokens above.
+ */
+html.nx {
+  --paper-rgb: 250 250 250;
+  --cloud-rgb: 255 255 255;
+  --ink-900-rgb: 15 15 16;
+  --ink-700-rgb: 63 63 69;
+  --ink-500-rgb: 107 114 128;
+  --ink-300-rgb: 156 161 170;
+  --ink-200-rgb: 210 212 216;
+  --ink-100-rgb: 235 235 237;
+  --skype-rgb: 94 106 210;
+  --skype-deep-rgb: 71 79 182;
+  --skype-ink-rgb: 49 55 134;
+  --sky-50-rgb: 245 246 252;
+  --sky-100-rgb: 235 237 250;
+  --sky-200-rgb: 214 218 245;
+  --sky-300-rgb: 177 184 235;
+  --sky-glow-rgb: 94 106 210;
+  --whisper-rgb: 94 106 210;
+  --whisper-deep-rgb: 71 79 182;
+  --whisper-50-rgb: 245 246 252;
+  --whisper-100-rgb: 235 237 250;
+  --whisper-200-rgb: 214 218 245;
+  --coral-rgb: 231 0 11;
+  --coral-soft-rgb: 253 228 228;
+  --coral-deep-rgb: 185 28 28;
+  --gold-rgb: 254 154 0;
+  --gold-deep-rgb: 180 100 0;
+  --avail-rgb: 0 188 125;
+  --working-rgb: 0 188 125;
+  --thinking-rgb: 0 188 125;
+  --waiting-rgb: 254 154 0;
+  --resting-rgb: 156 161 170;
+  --chrome: var(--background);
+  --chrome-rail: var(--background);
+  --chrome-pane: var(--background);
+  --chrome-whisper: var(--background);
+  --chrome-warm: var(--background);
+  --chat-wash: var(--card);
+  --whispers-wash: var(--background);
+  --whisper-room-wash: var(--card);
+  --error-card: var(--card);
+  --select-face: var(--card);
+  --select-shadow: var(--shadow-card);
+  --select-menu-shadow: var(--shadow-float);
+  --select-menu-border: var(--border);
+  --toast-bg: var(--popover);
+  --toast-border: var(--border);
+  --toast-shadow: var(--shadow-card);
+  --toast-frost-bg: var(--glass);
+  --toast-frost-border: var(--border);
+  --toast-frost-shadow: var(--shadow-float);
+  --modal-scrim: var(--scrim);
+  --email-backdrop: var(--scrim);
+  --unread-fresh: var(--primary);
+  --unread-fresh-fg: var(--primary-foreground);
+  --ship-canvas: var(--background);
+  --ship-face: var(--card);
+}
+
+html.nx.dark {
+  --paper-rgb: 10 10 11;
+  --cloud-rgb: 20 20 22;
+  --ink-900-rgb: 237 237 239;
+  --ink-700-rgb: 195 195 201;
+  --ink-500-rgb: 138 143 152;
+  --ink-300-rgb: 101 105 112;
+  --ink-200-rgb: 61 61 64;
+  --ink-100-rgb: 38 38 40;
+  --sky-50-rgb: 28 29 40;
+  --sky-100-rgb: 34 36 54;
+  --sky-200-rgb: 46 49 80;
+  --sky-300-rgb: 70 76 130;
+  --whisper-50-rgb: 28 29 40;
+  --whisper-100-rgb: 34 36 54;
+  --whisper-200-rgb: 46 49 80;
+  --coral-soft-rgb: 60 22 22;
+}
+/* @mention chips (Message.tsx MentionChip, RichInput's chips) write a name in
+   the deep accent on its dark wash. The deep accents keep their light values
+   in dark mode because buttons fill with them under white text, so on the
+   chips alone they turn light: oklch(0.74 0.12 275) and oklch(0.74 0.13 22),
+   above 6:1 on the chip, the bubble and the page (tests/mention-contrast.test.ts). */
+html.nx.dark :is([data-mention], [data-mention-id]) {
+  --skype-deep-rgb: 149 164 246;
+  --skype-deep: rgb(var(--skype-deep-rgb));
+  --coral-deep-rgb: 242 136 133;
+  --coral-deep: rgb(var(--coral-deep-rgb));
+}
+
+/* Classic components set Manrope through Tailwind's font utilities. */
+html.nx body,
+html.nx .font-display,
+html.nx .font-body {
+  font-family: var(--font-sans);
+}
+
 html.nx body {
   margin: 0;
   background: var(--background);
