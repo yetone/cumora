@@ -470,6 +470,7 @@ export const ko: Partial<Record<keyof typeof en, string>> = {
   'chats.renameGroup': '그룹 이름 바꾸기',
   'chats.groupName': '그룹 이름',
   'chats.renameGroupFailed': '그룹 이름을 바꾸지 못했어요. 다시 시도해 주세요.',
+  'chats.hireAgent': '에이전트 채용하기',
   'chats.recent': '최근',
   'chats.recentEmpty': '열었던 대화가 여기에 표시돼요.',
   'palette.recent': '최근',

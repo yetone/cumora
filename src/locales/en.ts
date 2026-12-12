@@ -1290,6 +1290,7 @@ export const en = {
   'chats.renameGroup': 'Rename group',
   'chats.groupName': 'Group name',
   'chats.renameGroupFailed': 'Couldn\'t rename the group. Try again.',
+  'chats.hireAgent': 'Hire an agent',
   'chats.recent': 'Recent',
   'chats.recentEmpty': 'Rooms you open show up here.',
   'palette.recent': 'Recent',

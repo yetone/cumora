@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useApp } from '@/stores/app'
 import { useMe } from '@/stores/auth'
 import { useParticipants } from '@/stores/participants'
@@ -11,6 +11,7 @@ import { api } from '@/api/client'
 import { useT, type MessageKey } from '@/lib/i18n'
 import { engineLabel } from '@/lib/engines'
 import type { Participant } from '@/types'
+import { navigate, useRoute, withRoute } from '@/next/router'
 
 const STATUS_LABEL_KEY: Record<string, MessageKey> = {
   avail: 'agents.statusAvail', working: 'agents.statusWorking', thinking: 'agents.statusThinking', waiting: 'agents.statusWaiting', resting: 'agents.statusResting',
@@ -332,6 +333,13 @@ export function AgentsView() {
 
   const openCreate = () => { setEditing(null); setEditorOpen(true) }
   const openEdit = (p: Participant) => { setEditing(p); setEditorOpen(true) }
+  // The chat list's "Hire an agent" lands here with ?new=1.
+  const route = useRoute()
+  useEffect(() => {
+    if (route.search.get('new') !== '1') return
+    openCreate()
+    navigate(withRoute(route, { params: { new: null } }), { replace: true })
+  }, [route])
   const rehire = async (p: Participant) => {
     try {
       await api.rehireAgent(p.id)

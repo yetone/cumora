@@ -30,7 +30,7 @@ import { openPalette, useHold, useLastPresent } from '../hooks'
 import { getRoute, href, linkClick, navigate, useRoute } from '../router'
 import { unreadBadge } from '../shellState'
 import {
-  IArrowDown, IArrowLeft, IArrowRight, IArrowUp, IBell, IBellOff, IChat, ICheck, IChecks, IChevronDown, IClock, ICompose, IExit, IEye, IEyeOff,
+  IAgents, IArrowDown, IArrowLeft, IArrowRight, IArrowUp, IBell, IBellOff, IChat, ICheck, IChecks, IChevronDown, IClock, ICompose, IExit, IEye, IEyeOff,
   IFolder, IListFilter, IMail, IPencil, IPin, IPlus, ISearch, ITrash, IUsers, IX,
 } from '../ui/icons'
 import { IconButton, Menu, MOD, Spinner, useCoarse, useMenu, useTooltip, Dialog, type MenuAnchor, type MenuEntry } from '../ui/primitives'
@@ -1214,6 +1214,8 @@ function Header({ phone, filter, setFilter, projects, add }: {
           { key: 'group', label: t('chats.newGroup'), icon: <IUsers />, onSelect: () => setCreating(true) },
           // The email composer is a desktop drawer (desktop/DesktopApp.tsx).
           ...(phone ? [] : [{ key: 'mail', label: t('chats.newEmail'), icon: <IMail />, onSelect: () => useApp.getState().openComposeNew() }]),
+          // The agents screen opens its own hire flow for ?new=1 (AgentsView, MobileAgents).
+          { key: 'agent', label: t('chats.hireAgent'), icon: <IAgents />, onSelect: () => navigate(href({ section: 'agents', params: { new: '1' } })) },
           ...(admin ? [{ key: 'invite', label: t('chats.invite'), icon: <IPlus />, onSelect: () => openDialog('invite', null) }] : []),
           ...(editable ? ['sep' as const, { key: 'category', label: t('chats.newCategory'), icon: <IFolder />, onSelect: () => openDialog('newCategory', null) }] : []),
         ]}

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { api } from '@/api/client'
 import { Avatar } from '@/components/Avatar'
 import { useMe } from '@/stores/auth'
@@ -10,6 +10,7 @@ import { AgentEditor } from '@/components/AgentEditor'
 import { HumanBadge } from '@/components/HumanBadge'
 import { type MessageKey, useTLabel } from '@/lib/i18n'
 import type { Participant } from '@/types'
+import { navigate, useRoute, withRoute } from '@/next/router'
 
 // statusLabels kept as the source of truth (English fallback), so the
 // author's copy edits stay in sync. The parallel statusLabelsKey gives t()
@@ -48,6 +49,14 @@ export function MobileAgents() {
   const meId = useMe()
   const [editing, setEditing] = useState<Participant | null>(null)
   const [editorOpen, setEditorOpen] = useState(false)
+  // The chat list's "Hire an agent" lands here with ?new=1.
+  const route = useRoute()
+  useEffect(() => {
+    if (route.search.get('new') !== '1') return
+    setEditing(null)
+    setEditorOpen(true)
+    navigate(withRoute(route, { params: { new: null } }), { replace: true })
+  }, [route])
   // Which agent's DM is being created right now, so a double-tap on a slow
   // network cannot fire two openDirect calls.
   const [opening, setOpening] = useState<string | null>(null)

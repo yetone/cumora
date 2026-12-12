@@ -1290,6 +1290,7 @@ export const zhCN: Partial<Record<keyof typeof en, string>> = {
   'chats.renameGroup': '重命名群聊',
   'chats.groupName': '群聊名称',
   'chats.renameGroupFailed': '无法重命名群聊，请重试。',
+  'chats.hireAgent': '招募智能体',
   'chats.recent': '最近',
   'chats.recentEmpty': '打开过的对话会显示在这里。',
   'palette.recent': '最近',
