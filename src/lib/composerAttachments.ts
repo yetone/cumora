@@ -1,5 +1,7 @@
 import {
+  ATTACHMENT_MAX_FILE_BYTES,
   ATTACHMENT_MAX_FILES,
+  ATTACHMENT_MAX_TOTAL_BYTES,
   type AttachmentDescriptor,
 } from '../../shared/attachments'
 import { canSelectAttachments } from './attachmentPolicy'
@@ -92,6 +94,43 @@ export function checkRuntimeSelection(
   )
   if (!result.ok) return result
   return { ok: true, incoming }
+}
+
+export type SelectionSkip = 'too-many-files' | 'file-too-large' | 'total-too-large'
+
+/** Sizes that count toward a message's total: every file but a failed one,
+ *  which sends nothing until it uploads. */
+function sendingBytes(items: readonly ComposerAttachment[], except?: string): number {
+  return items.reduce((n, it) => n + (it.state === 'error' || it.id === except ? 0 : it.size), 0)
+}
+
+/** The picked files that fit the per-message limits (shared/attachments.ts,
+ *  the ones the server enforces), in the order picked, and why the first one
+ *  left out stayed out. Every row on screen counts toward the file limit,
+ *  failed ones too, so files that keep failing cannot pile up past it. */
+export function fitSelection(
+  current: readonly ComposerAttachment[],
+  files: readonly File[],
+): { incoming: ComposerAttachment[]; skip: SelectionSkip | null } {
+  let count = current.length
+  let total = sendingBytes(current)
+  const incoming: ComposerAttachment[] = []
+  let skip: SelectionSkip | null = null
+  for (const file of files) {
+    if (count >= ATTACHMENT_MAX_FILES) { skip ??= 'too-many-files'; break }
+    if (file.size > ATTACHMENT_MAX_FILE_BYTES) { skip ??= 'file-too-large'; continue }
+    if (total + file.size > ATTACHMENT_MAX_TOTAL_BYTES) { skip ??= 'total-too-large'; continue }
+    incoming.push(createComposerAttachment(file))
+    count++
+    total += file.size
+  }
+  return { incoming, skip }
+}
+
+/** Whether a failed file can upload again without the message going over its total. */
+export function canRetry(current: readonly ComposerAttachment[], id: string): boolean {
+  const item = current.find((it) => it.id === id)
+  return !!item?.file && sendingBytes(current, id) + item.size <= ATTACHMENT_MAX_TOTAL_BYTES
 }
 
 export function markAttachmentUploaded(

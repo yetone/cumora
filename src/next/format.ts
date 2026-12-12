@@ -32,6 +32,76 @@ export function listStamp(iso: string | null | undefined, locale: Locale): strin
   return dateFormatter(locale, { month: 'short', day: 'numeric' }).format(d)
 }
 
+/** Day separator label for the transcript. */
+export function dayLabel(d: Date, locale: Locale, today: string, yesterday: string): string {
+  const days = Math.round((startOfDay(new Date()) - startOfDay(d)) / 86_400_000)
+  if (days === 0) return today
+  if (days === 1) return yesterday
+  const sameYear = d.getFullYear() === new Date().getFullYear()
+  return dateFormatter(locale, sameYear ? { weekday: 'short', month: 'short', day: 'numeric' } : { year: 'numeric', month: 'short', day: 'numeric' }).format(d)
+}
+
+export function clock(d: Date, locale: Locale): string {
+  return dateFormatter(locale, { hour: '2-digit', minute: '2-digit' }).format(d)
+}
+
+/** "9:07 – 9:28 PM": Intl writes the shared part once. A line never crosses a
+ *  day (buildItems), whose chip above it gives the date. */
+export function clockRange(from: Date, to: Date, locale: Locale): string {
+  return dateFormatter(locale, { hour: '2-digit', minute: '2-digit' }).formatRange(from, to)
+}
+
+/** "Monday, October 19, 2026" */
+export function fullDate(d: Date, locale: Locale): string {
+  return dateFormatter(locale, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }).format(d)
+}
+
+/** "06:31:40 PM GMT+9": to the second, with the viewer's UTC offset. */
+export function exactTime(d: Date, locale: Locale): string {
+  return dateFormatter(locale, { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: 'shortOffset' }).format(d)
+}
+
+const UNITS: Array<[Intl.RelativeTimeFormatUnit, number]> = [
+  ['week', 604_800_000],
+  ['day', 86_400_000],
+  ['hour', 3_600_000],
+]
+
+/** "in 6 days", "2 hours ago", in the viewer's language. */
+export function relative(d: Date, locale: Locale): string {
+  const ms = d.getTime() - Date.now()
+  const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' })
+  for (const [unit, size] of UNITS) if (Math.abs(ms) >= size) return rtf.format(Math.round(ms / size), unit)
+  return rtf.format(Math.round(ms / 60_000), 'minute')
+}
+
+/** How long a pause line says a silence lasted: exact minutes under an hour,
+ *  5-minute steps under three hours, whole hours beyond. */
+export function pauseLength(ms: number): { h: number; m: number } {
+  const min = Math.floor(ms / 60_000)
+  if (min < 60) return { h: 0, m: min }
+  if (min < 180) {
+    const r = Math.round(min / 5) * 5
+    return { h: Math.floor(r / 60), m: r % 60 }
+  }
+  return { h: Math.round(min / 60), m: 0 }
+}
+
+/** "0:42", "12:05", "1:02:09": elapsed time for live work. */
+export function elapsed(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000))
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const sec = String(s % 60).padStart(2, '0')
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`
+}
+
+export function bytes(n: number): string {
+  if (n < 1024) return `${n} B`
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10 * 1024 ? 1 : 0)} KB`
+  return `${(n / 1024 / 1024).toFixed(1)} MB`
+}
+
 /** The time today, with the date before that, and the year before this one. */
 export function dateTime(iso: string, locale: Locale): string {
   const d = new Date(iso)
