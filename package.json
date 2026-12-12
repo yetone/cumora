@@ -1,7 +1,7 @@
 {
   "name": "cumora",
   "private": true,
-  "version": "0.18.10",
+  "version": "0.20.0",
   "type": "module",
   "main": "electron/main.cjs",
   "bin": {
