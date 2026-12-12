@@ -1,5 +1,5 @@
 import { useCallback, useRef } from 'react'
-import { mediumHaptic } from '@/lib/native'
+import { haptic } from './haptics'
 
 /** How long a finger rests before a press becomes a hold. */
 export const HOLD_MS = 420
@@ -31,7 +31,7 @@ export function useHold(onHold: (x: number, y: number) => void) {
       timer.current = window.setTimeout(() => {
         clear()
         fired.current = true
-        void mediumHaptic()
+        haptic('hold')
         onHold(start.current.x, start.current.y)
       }, HOLD_MS)
     },

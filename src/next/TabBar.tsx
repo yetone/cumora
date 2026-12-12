@@ -42,6 +42,7 @@ export function TabBar() {
       onClick={(e) => linkClick(e, { replace: true })}
       className="nx-tabbar__item"
       aria-current={active ? 'page' : undefined}
+      data-haptic
     >
       <span className="nx-tabbar__icon">
         {icon}
@@ -60,6 +61,7 @@ export function TabBar() {
         className="nx-tabbar__item"
         aria-current={moreActive ? 'page' : undefined}
         aria-haspopup="menu"
+        data-haptic
         onClick={(e) => menu.toggleFrom(e.currentTarget)}
       >
         <span className="nx-tabbar__icon"><IGrid /></span>

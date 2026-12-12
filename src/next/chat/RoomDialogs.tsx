@@ -8,6 +8,7 @@ import { useMe } from '@/stores/auth'
 import { useConversations } from '@/stores/conversations'
 import { useParticipants } from '@/stores/participants'
 import type { Conversation } from '@/types'
+import { haptic } from '../haptics'
 import { useLastPresent } from '../hooks'
 import { Avatar } from '../ui/Avatar'
 import { ICheck, IPlus } from '../ui/icons'
@@ -47,8 +48,10 @@ export function ConfirmDialog({ open, title, body, action, busyLabel, onClose, o
             setErr(null)
             try {
               await onConfirm()
+              haptic('success')
               onClose()
             } catch (e) {
+              haptic('error')
               setErr(errorText(e))
             } finally {
               setBusy(false)
@@ -90,7 +93,9 @@ export function AddMembersDialog({ group: target, onClose }: { group: Conversati
       await api.addMember(group.id, id)
       setAdded((a) => [...a, id])
       await useConversations.getState().reload()
+      haptic('success')
     } catch (e) {
+      haptic('error')
       setErr(errorText(e))
     } finally {
       setBusyId(null)
@@ -159,8 +164,10 @@ export function AddToGroupDialog({ person: target, onClose }: { person: { id: st
     try {
       await api.addMember(g.id, person.id)
       await useConversations.getState().reload()
+      haptic('success')
       setDone(g.title)
     } catch (e) {
+      haptic('error')
       setErr(errorText(e))
     } finally {
       setBusy(false)

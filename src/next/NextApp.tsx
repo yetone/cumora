@@ -24,6 +24,7 @@ import { href, linkClick, navigate, useRoute, useRouteBridge, type Section } fro
 import { unreadBadge, useDaemonOutdated, useIsOwner, useMeParticipant, useUnreadTotal } from './shellState'
 import { Dialog, Menu, TooltipLayer, useMenu, useTooltip } from './ui/primitives'
 import { Palette } from './chat/Palette'
+import { bindPressHaptics } from './haptics'
 import {
   IAgents, IBoard, ICalendar, IChat, ICheck, IDoc, IMonitor, IMoon, IObserve, IShip, ISun, IWhisper,
 } from './ui/icons'
@@ -35,6 +36,7 @@ export function NextApp() {
   const phone = useIsMobile()
   const bound = useRouteBridge(phone)
   useGoneRoomGuard()
+  useEffect(() => bindPressHaptics(), [])
   if (!bound) return null
   return (
     <TooltipLayer>
@@ -140,6 +142,7 @@ function RailLink({ item, active }: { item: NavItem; active: boolean }) {
       href={href({ section: item.section, id: item.section === 'chats' ? room : null })}
       onClick={linkClick}
       className="nx-rail__item"
+      data-haptic
       aria-current={active ? 'page' : undefined}
       aria-label={t(item.label)}
       {...tip}
