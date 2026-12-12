@@ -397,7 +397,7 @@ textarea.nx-input { height: auto; min-height: 72px; padding: 8px 12px; line-heig
   overflow: hidden;
 }
 /* The dialog takes focus itself when it opens (Dialog in ui/primitives.tsx); its controls show their own rings. */
-.nx-dialog:focus { outline: none; }
+html.nx .nx-dialog:focus-visible { outline: none; }
 .nx-dialog--wide { width: min(720px, 100%); }
 .nx-dialog__head {
   flex: none;
