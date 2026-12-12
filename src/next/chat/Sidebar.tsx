@@ -28,7 +28,7 @@ import { dateFormatter, dateTime, listStamp } from '../format'
 import { haptic } from '../haptics'
 import { openPalette, useHold, useLastPresent } from '../hooks'
 import { getRoute, href, linkClick, navigate, useRoute } from '../router'
-import { unreadBadge } from '../shellState'
+import { unreadBadge, useDepartedIds } from '../shellState'
 import {
   IAgents, IArrowDown, IArrowLeft, IArrowRight, IArrowUp, IBell, IBellOff, IChat, ICheck, IChecks, IChevronDown, IClock, ICompose, IExit, IEye, IEyeOff,
   IFolder, IListFilter, IMail, IPencil, IPin, IPlus, ISearch, ITrash, IUsers, IX,
@@ -139,11 +139,6 @@ function prefetch(id: string): void {
 }
 
 /** Members who have left the workspace: off-boarded agents, removed people. */
-function useDepartedIds(): ReadonlySet<string> {
-  const ids = useParticipants(useShallow((s) => Object.values(s.byId).filter((p) => p.departedAt).map((p) => p.id)))
-  return useMemo(() => new Set(ids), [ids])
-}
-
 /** The rooms the client holds, without 1:1 rooms whose other member has left
  *  (listModel `peerLeft`). The list, the tiles, the palette and the recent
  *  rooms all read rooms through it. */

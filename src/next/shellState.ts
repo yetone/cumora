@@ -3,13 +3,26 @@ import { useT } from '@/lib/i18n'
 import { useAuth, useMe } from '@/stores/auth'
 import { useComputers } from '@/stores/computers'
 import { useConversations } from '@/stores/conversations'
-import { isMuted } from '@/lib/conversationRow'
+import { useMemo } from 'react'
+import { useShallow } from 'zustand/react/shallow'
+import { peerLeft, unreadOf } from './chat/listModel'
 import { useParticipants } from '@/stores/participants'
 import type { Participant } from '@/types'
 
 /** Unread rooms the user hears about: muting a room is a promise of quiet. */
+/** Participants who have left the workspace. A 1:1 room with one of them is
+ *  hidden from the chat list (chat/listModel `peerLeft`). */
+export function useDepartedIds(): ReadonlySet<string> {
+  const ids = useParticipants(useShallow((s) => Object.values(s.byId).filter((p) => p.departedAt).map((p) => p.id)))
+  return useMemo(() => new Set(ids), [ids])
+}
+
+/** Unread rooms the user hears about: muted rooms and the hidden 1:1 rooms
+ *  of departed members stay out, so the badge matches the list. */
 export function useUnreadTotal(): number {
-  return useConversations((s) => s.list.reduce((n, c) => n + (isMuted(c) ? 0 : (c.unread ?? 0)), 0))
+  const list = useConversations((s) => s.list)
+  const gone = useDepartedIds()
+  return useMemo(() => unreadOf(list.filter((c) => !peerLeft(c, gone))), [list, gone])
 }
 
 export function unreadBadge(n: number): string {
