@@ -20,16 +20,17 @@ Paths in the right column are under opgginc/cumora's `src/next/`.
 
 | Stage | Classic code | Fork code to compare |
 | --- | --- | --- |
-| 3. Conversation | `src/desktop/ChatPane.tsx`, `src/mobile/MobileChat.tsx`, `src/components/Message.tsx` | `chat/ChatView.tsx`, `chat/MessageList.tsx`, `chat/Composer.tsx` |
 | 4. Settings | `src/desktop/MeView.tsx`, `src/mobile/MobileMe.tsx`, `src/components/CompanySwitcher.tsx` | `sections/me/` |
 | 5. Agents | `src/desktop/AgentsView.tsx`, `src/mobile/MobileAgents.tsx`, `src/components/AgentEditor.tsx` | `sections/agents/` |
 | 6. Schedule | `src/desktop/CalendarView.tsx`, `src/mobile/MobileCalendar.tsx`, `src/components/EventEditor.tsx` | `sections/calendar/` |
-| 7. Room panel, threads and peeks | `src/desktop/InfoPane.tsx`, `ThreadDrawer.tsx`, `*PeekPane.tsx`; `src/mobile/MobileParticipantInfo.tsx` | `panel/` |
+| 7. Room panel, threads and peeks | `src/desktop/InfoPane.tsx`, `ThreadDrawer.tsx`, `*PeekPane.tsx`; `src/mobile/MobileParticipantInfo.tsx`, `MobileChatInfo.tsx`; `MessageRow` in `src/components/Message.tsx` | `panel/` |
 | 8. Boards, docs and library | `src/desktop/BoardsView.tsx`, `DocumentsView.tsx`; `src/mobile/MobileLibrary.tsx`; `src/components/DocumentEditor.tsx` | `sections/boards/`, `sections/docs/`, `sections/library/`, which still renders the classic `MobileCalendar`; use stage 6's screen there |
-| 9. Whispers, convene, shipping and observability | `src/desktop/WhispersView.tsx`, `ConveneView.tsx`, `ShippingView.tsx`, `ObservabilityView.tsx`; `src/mobile/MobileWhispers.tsx`, `MobileConvene.tsx`; the hosts `src/desktop/DesktopApp.tsx` and `src/mobile/MobileApp.tsx` | `sections/whispers/`, `sections/convene/`, `sections/shipping/`, `sections/observability/` |
+| 9. Whispers, convene, shipping and observability | `src/desktop/WhispersView.tsx`, `ConveneView.tsx`, `ShippingView.tsx`, `ObservabilityView.tsx`; `src/mobile/MobileWhispers.tsx`, `MobileConvene.tsx`; `src/components/WhisperRoom.tsx` and the `CodeBlock` and `SystemRow` it and `ObservabilityView.tsx` take from `Message.tsx`; the hosts `src/desktop/DesktopApp.tsx` and `src/mobile/MobileApp.tsx` | `sections/whispers/`, `sections/convene/`, `sections/shipping/`, `sections/observability/` |
 | 10. Sign-in, onboarding, admin console, public web shell and classic styles | `src/components/AuthScreen.tsx`, `src/desktop/Onboarding.tsx` and its `TitleBar.tsx`, `src/admin/`, `src/web/WebShell.tsx`; `src/styles/globals.css` (imported by `src/main.tsx`), the fonts and boot colors in `index.html`, `tailwind.config.ts`, `postcss.config.js` and their packages | `auth/SignIn.tsx`; nothing for the rest |
 
 Each stage also moves onto the new tokens, or rebuilds, the classic components from `src/components/` that its screens render, and deletes the `src/mobile/` helpers that nothing uses after it. Stage 10 takes what is left.
+
+The renewed conversation in `src/next/chat/` still renders these classic components: `RichBody`, `SystemRow` and the artifact cards from `src/components/Message.tsx`, and `PollComposer`, `PollBubble`, `LinkPreview`, `ImageViewer`, `RichInput` and `TwEmoji`. Stage 9, the last stage whose screens import `Message.tsx`, moves those pieces into `src/next/` and deletes the file; stage 10 restyles the rest.
 
 The marketing site in `website/` is not part of the renewal.
 
