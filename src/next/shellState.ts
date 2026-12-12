@@ -2,7 +2,8 @@
 import { useT } from '@/lib/i18n'
 import { useAuth, useMe } from '@/stores/auth'
 import { useComputers } from '@/stores/computers'
-import { useConversations, isMuted } from '@/stores/conversations'
+import { useConversations } from '@/stores/conversations'
+import { isMuted } from '@/lib/conversationRow'
 import { useParticipants } from '@/stores/participants'
 import type { Participant } from '@/types'
 

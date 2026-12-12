@@ -57,3 +57,17 @@ export function bySidebarOrder(a: Conversation, b: Conversation): number {
   if (a.pinned !== b.pinned) return a.pinned ? -1 : 1
   return (b.lastAtIso ?? '').localeCompare(a.lastAtIso ?? '')
 }
+
+/**
+ * "Effective" mute state: server says muted=true, AND any per-row expiry
+ * hasn't lapsed since the last list reload. The server already filters
+ * expired mutes out, but if the user keeps the app open past the expiry
+ * (e.g. muted "for 15 min" and no traffic happens for 20), the local
+ * cached row would still claim muted=true. Recompute against `now` so the
+ * silence wears off without waiting for the next WS-triggered reload.
+ */
+export function isMuted(c: Pick<Conversation, 'muted' | 'mutedUntil'>): boolean {
+  if (!c.muted) return false
+  if (!c.mutedUntil) return true  // muted forever
+  return new Date(c.mutedUntil).getTime() > Date.now()
+}
