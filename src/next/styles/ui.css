@@ -339,6 +339,40 @@ textarea.nx-input { height: auto; min-height: 72px; padding: 8px 12px; line-heig
   animation: nx-shimmer 1.4s linear infinite;
 }
 
+/* ── Dialog ────────────────────────────────────────────────────────── */
+.nx-dialog-layer { display: grid; place-items: center; padding: 16px; }
+.nx-dialog {
+  position: relative;
+  z-index: 1;
+  width: min(440px, 100%);
+  max-height: min(640px, 86dvh);
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-lg);
+  background: var(--popover);
+  box-shadow: var(--shadow-float);
+  overflow: hidden;
+}
+/* The dialog takes focus itself when it opens (Dialog in ui/primitives.tsx); its controls show their own rings. */
+.nx-dialog:focus { outline: none; }
+.nx-dialog--wide { width: min(720px, 100%); }
+.nx-dialog__head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 48px;
+  padding: 0 8px 0 16px;
+  border-bottom: 1px solid var(--border);
+}
+.nx-dialog__head h2 { margin: 0; font-size: var(--text-title); font-weight: 600; text-wrap: balance; }
+.nx-dialog__body { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
+@media (pointer: coarse) {
+  .nx-dialog-layer { place-items: end stretch; padding: 0; }
+  .nx-dialog { width: 100%; border-radius: var(--radius-lg) var(--radius-lg) 0 0; max-height: 90dvh; padding-bottom: var(--safe-bottom); }
+}
+
 /* ── Touch sizing: every target reaches 44px under a coarse pointer ── */
 @media (pointer: coarse) {
   .nx-btn { height: 44px; padding: 0 16px; font-size: var(--text-title); }

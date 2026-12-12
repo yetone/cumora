@@ -4,7 +4,7 @@
  * strip and the section rail around the screens; on a phone the classic phone
  * host draws the tab bar (TabBar.tsx).
  */
-import { useState, type MouseEvent as ReactMouseEvent } from 'react'
+import { useEffect, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { DesktopApp } from '@/desktop/DesktopApp'
 import { MobileApp } from '@/mobile/MobileApp'
 import { InvitePeopleModal } from '@/components/InvitePeopleModal'
@@ -17,6 +17,7 @@ import { useLocaleStore, useT, type MessageKey } from '@/lib/i18n'
 import { useAppearanceStore, type Appearance } from '@/lib/theme'
 import { useApp } from '@/stores/app'
 import { useAuth } from '@/stores/auth'
+import { useConversations } from '@/stores/conversations'
 import { useDevtools } from '@/stores/devtools'
 import { useNativeChrome, useNextDocument } from './document'
 import { href, linkClick, navigate, useRoute, useRouteBridge, type Section } from './router'
@@ -32,12 +33,25 @@ export function NextApp() {
   useNativeChrome()
   const phone = useIsMobile()
   const bound = useRouteBridge(phone)
+  useGoneRoomGuard()
   if (!bound) return null
   return (
     <TooltipLayer>
       {phone ? <MobileApp /> : <DesktopShell />}
     </TooltipLayer>
   )
+}
+
+/** A room URL whose room is gone (deleted, left, another workspace) falls back
+ *  to the chat list once the list has loaded. */
+function useGoneRoomGuard(): void {
+  const route = useRoute()
+  const loaded = useConversations((s) => s.loaded)
+  const exists = useConversations((s) => route.id === null || s.list.some((c) => c.id === route.id))
+  useEffect(() => {
+    if (route.section !== 'chats' || !loaded || exists) return
+    navigate(href({ section: 'chats' }), { replace: true })
+  }, [route.section, loaded, exists])
 }
 
 /** The title strip exists where the desktop app draws its own window frame. */

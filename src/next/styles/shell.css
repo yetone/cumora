@@ -134,6 +134,10 @@
   -webkit-backdrop-filter: saturate(180%) blur(16px);
   backdrop-filter: saturate(180%) blur(16px);
   box-shadow: 0 -1px 0 var(--border);
+  /* No iOS magnifier or Copy callout on a long press over the bar. */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 .nx-tabbar__item {
   display: flex;

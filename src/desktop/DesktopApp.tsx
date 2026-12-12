@@ -76,7 +76,7 @@ export function DesktopApp() {
 
   return (
     <>
-      <div className="h-full min-h-0 overflow-hidden bg-cloud">
+      <div className="grid h-full min-h-0 overflow-hidden bg-cloud">
         {view === 'conversations' && <ConversationsLayout />}
         {view === 'whispers' && <WhispersView />}
         {view === 'convene' && <ConveneView />}

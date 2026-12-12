@@ -230,7 +230,8 @@ html.nx ::selection {
   background: color-mix(in oklch, var(--primary) 24%, transparent);
 }
 
-html.nx *:focus-visible {
+/* Text fields show focus with their own caret and border. */
+html.nx *:focus-visible:not(input, textarea, [contenteditable="true"]) {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }

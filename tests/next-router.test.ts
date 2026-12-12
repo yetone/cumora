@@ -68,6 +68,34 @@ describe('phone projection', () => {
     off()
   })
 
+  it('keeps the room selected on the way back to the list, and a tap on it reopens it', () => {
+    setUrl('/c/r1')
+    projectRoute(getRoute(), true)
+    setUrl('/')
+    projectRoute(getRoute(), true)
+    assert.equal(useApp.getState().selectedConversationId, 'r1')
+    assert.equal(useApp.getState().mobileStack, 'list')
+    const off = bindLegacyWrites()
+    useApp.getState().selectConversation('r1')
+    assert.deepEqual(calls, ['push /c/r1'])
+    off()
+  })
+
+  it('opens a thread without bringing back the peek it closed', () => {
+    setUrl('/c/r1?peek=doc:d1')
+    projectRoute(getRoute(), false)
+    const off = bindLegacyWrites()
+    useApp.getState().openThreadView('r1', 'm1')
+    assert.deepEqual(calls, ['push /c/r1/t/m1'])
+    off()
+  })
+
+  it('leaves the desktop stack alone, so a room the list picked by itself is not marked read', () => {
+    useApp.setState({ mobileStack: 'list' })
+    projectRoute(parseRoute('/c/r1', ''), false)
+    assert.equal(useApp.getState().mobileStack, 'list')
+  })
+
   it('replaces the empty chat list when a room gets picked for it', () => {
     setUrl('/')
     projectRoute(getRoute(), false)

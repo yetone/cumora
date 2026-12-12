@@ -217,15 +217,17 @@ let projecting = false
 /**
  * Write the route into `useApp`. `stacked` = the phone layout, where the chat
  * is its own screen: `mobileStack` must say whether it is on top, because
- * App.tsx only marks a conversation read while it is being watched.
+ * App.tsx only marks a conversation read while it is being watched. On a
+ * desktop only the classic chat list moves `mobileStack`, by picking a room.
  */
 export function projectRoute(route: Route, stacked: boolean): void {
   const s = useApp.getState()
   const isChat = route.section === 'chats' && route.id !== null
   const next: Partial<ReturnType<typeof useApp.getState>> = {
     view: SECTION_VIEW[route.section],
-    selectedConversationId: route.section === 'chats' ? route.id : s.selectedConversationId,
-    mobileStack: stacked ? (isChat ? (route.panel ? 'info' : 'chat') : 'list') : 'chat',
+    // Back to the phone's list keeps the room selected, so the chat sliding out
+    // still shows its messages. The desktop list picks its first room on null.
+    selectedConversationId: route.section === 'chats' && (route.id !== null || !stacked) ? route.id : s.selectedConversationId,
     openThread: isChat && route.threadId ? { convoId: route.id!, rootId: route.threadId } : null,
     infoAgentId: route.peek?.kind === 'agent' ? route.peek.id : null,
     openDocumentId: route.peek?.kind === 'doc' ? route.peek.id : null,
@@ -233,6 +235,7 @@ export function projectRoute(route: Route, stacked: boolean): void {
     openBoardCardId: route.peek?.kind === 'board' ? route.peek.cardId : null,
     openCalendarEventId: route.peek?.kind === 'event' ? route.peek.id : null,
   }
+  if (stacked) next.mobileStack = isChat ? (route.panel ? 'info' : 'chat') : 'list'
   const changed = (Object.keys(next) as Array<keyof typeof next>).some((k) => {
     const a = s[k]
     const b = next[k]
@@ -247,6 +250,14 @@ export function projectRoute(route: Route, stacked: boolean): void {
   } finally {
     projecting = false
   }
+}
+
+function peekOf(s: ReturnType<typeof useApp.getState>): Peek | null {
+  return s.infoAgentId ? { kind: 'agent', id: s.infoAgentId }
+    : s.openDocumentId ? { kind: 'doc', id: s.openDocumentId }
+      : s.openBoardId ? { kind: 'board', id: s.openBoardId, cardId: s.openBoardCardId }
+        : s.openCalendarEventId ? { kind: 'event', id: s.openCalendarEventId }
+          : null
 }
 
 /** Translate writes that classic code makes to `useApp` into navigations. */
@@ -276,21 +287,21 @@ export function bindLegacyWrites(): () => void {
     }
     // The classic phone shell moves between the chat list, the chat and the
     // room info by writing `mobileStack`, and its swipe-back gestures land here.
-    if (s.mobileStack !== prev.mobileStack && cur.section === 'chats' && cur.id) {
-      if (s.mobileStack === 'info' && !cur.panel) navigate(withRoute(cur, { panel: 'info' }))
+    if (s.mobileStack !== prev.mobileStack && cur.section === 'chats') {
+      // Tapping the room that stayed selected after Back changes only the stack.
+      if (!cur.id) {
+        if (s.mobileStack === 'chat' && s.selectedConversationId) navigate(href({ section: 'chats', id: s.selectedConversationId }))
+      } else if (s.mobileStack === 'info' && !cur.panel) navigate(withRoute(cur, { panel: 'info' }))
       else if (s.mobileStack === 'chat' && cur.panel) goBack(withRoute(cur, { panel: null }))
       else if (s.mobileStack === 'list') goBack(href({ section: 'chats' }))
       return
     }
+    const peek = peekOf(s)
     if (s.openThread !== prev.openThread) {
-      navigate(withRoute(cur, { threadId: s.openThread?.rootId ?? null }))
+      // Opening a thread closes the peek in the same write.
+      navigate(withRoute(cur, { threadId: s.openThread?.rootId ?? null, peek }))
       return
     }
-    const peek: Peek | null = s.infoAgentId ? { kind: 'agent', id: s.infoAgentId }
-      : s.openDocumentId ? { kind: 'doc', id: s.openDocumentId }
-        : s.openBoardId ? { kind: 'board', id: s.openBoardId, cardId: s.openBoardCardId }
-          : s.openCalendarEventId ? { kind: 'event', id: s.openCalendarEventId }
-            : null
     const prevPeek = cur.peek
     const same = (peek === null && prevPeek === null)
       || (peek !== null && prevPeek !== null && encodePeek(peek) === encodePeek(prevPeek))
