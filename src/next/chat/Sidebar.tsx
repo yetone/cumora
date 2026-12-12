@@ -201,7 +201,7 @@ function moveCategoryTo(id: string, index: number): void {
 
 /* ── The list's one menu and the dialogs it opens ───────────────────── */
 
-type DialogKind = 'newGroup' | 'newCategory' | 'renameCategory' | 'deleteCategory' | 'addMembers' | 'addToGroup' | 'leave' | 'invite'
+type DialogKind = 'newGroup' | 'newCategory' | 'renameCategory' | 'deleteCategory' | 'renameGroup' | 'addMembers' | 'addToGroup' | 'leave' | 'invite'
 
 /** One host for room and category menus, rendered once in the list rather
  *  than per row, so an action that moves or removes its row (Move to, Pin,
@@ -217,18 +217,28 @@ export const useListMenu = create<ListMenuState>(() => ({ target: null, anchor: 
 const openListMenu = (target: NonNullable<ListMenuState['target']>, x: number, y: number) => useListMenu.setState({ target, anchor: { x, y } })
 const openDialog = (dialog: DialogKind, target: ListMenuState['target'] = useListMenu.getState().target) => useListMenu.setState({ dialog, target })
 
-/** Asks for a category's name. */
-function NameDialog({ open, initial = '', title, action, onClose, onSubmit }: {
+/** How long a group's name may be: the server cuts a longer one
+ *  (`POST /conversations/:id/title` in server/src/api/router.ts). */
+const MAX_GROUP_TITLE = 80
+
+/** Asks for a category's or a group's name. `onSubmit` answers false when the
+ *  name was not taken, or a promise when the server has to answer first: the
+ *  dialog then stays open and busy, and keeps the name on failure. */
+function NameDialog({ open, initial = '', title, action, label, failedText, maxLength, onClose, onSubmit }: {
   open: boolean
   initial?: string
   title: string
   action: string
+  /** The field's placeholder and accessible name. */
+  label: string
+  failedText: string
+  maxLength: number
   onClose: () => void
-  /** False when the layout cannot change (it never loaded). */
-  onSubmit: (name: string) => boolean
+  onSubmit: (name: string) => boolean | Promise<boolean>
 }) {
   const t = useT()
   const [name, setName] = useState(initial)
+  const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   // Starts from `initial` only when it opens, so a rename from another device
   // never replaces what is being typed.
@@ -241,30 +251,48 @@ function NameDialog({ open, initial = '', title, action, onClose, onSubmit }: {
     }
   }
   const value = name.trim()
+  // Closing mid-request would leave its outcome nowhere to show.
+  const close = () => { if (!busy) onClose() }
+  const done = (ok: boolean) => {
+    haptic(ok ? 'success' : 'error')
+    if (ok) onClose()
+    else setFailed(true)
+  }
   return (
-    <Dialog open={open} onClose={onClose} title={title}>
+    <Dialog open={open} onClose={close} title={title}>
       <form
         className="nx-category-form"
         onSubmit={(e) => {
           e.preventDefault()
-          if (!value) return
-          if (onSubmit(value)) onClose()
-          else setFailed(true)
+          if (!value || busy) return
+          const answer = onSubmit(value)
+          if (typeof answer === 'boolean') {
+            done(answer)
+            return
+          }
+          setBusy(true)
+          setFailed(false)
+          void answer.then((ok) => {
+            setBusy(false)
+            done(ok)
+          })
         }}
       >
         <input
           className="nx-input"
           autoFocus
           value={name}
-          maxLength={MAX_CATEGORY_NAME}
-          placeholder={t('chats.categoryName')}
-          aria-label={t('chats.categoryName')}
+          maxLength={maxLength}
+          placeholder={label}
+          aria-label={label}
           onChange={(e) => setName(e.target.value)}
         />
-        {failed && <p className="nx-category-form__error" role="alert">{t('chats.layoutReadOnly')}</p>}
+        {failed && <p className="nx-category-form__error" role="alert">{failedText}</p>}
         <div className="nx-category-form__actions">
-          <button type="button" className="nx-btn" onClick={onClose}>{t('common.cancel')}</button>
-          <button type="submit" className="nx-btn nx-btn--primary" disabled={!value}>{action}</button>
+          <button type="button" className="nx-btn" disabled={busy} onClick={close}>{t('common.cancel')}</button>
+          <button type="submit" className="nx-btn nx-btn--primary" disabled={!value || busy} aria-busy={busy || undefined}>
+            {busy && <Spinner />}{action}
+          </button>
         </div>
       </form>
     </Dialog>
@@ -342,6 +370,8 @@ function roomEntries(c: Conversation, ctx: {
     ...moveTo,
     ...(c.kind === 'group'
       ? ['sep' as const,
+          // Only a group has a name of its own: a 1:1 shows the peer's.
+          { key: 'rename', label: t('chats.renameGroup'), icon: <IPencil />, onSelect: () => openDialog('renameGroup') },
           { key: 'add', label: t('convo.addMembers'), icon: <IUsers />, onSelect: () => openDialog('addMembers') },
           leave]
       : []),
@@ -424,6 +454,9 @@ function ListMenu({ phone }: { phone: boolean }) {
         initial={dialog === 'renameCategory' ? category?.name : ''}
         title={t(dialog === 'renameCategory' ? 'chats.renameCategory' : 'chats.newCategory')}
         action={t(dialog === 'renameCategory' ? 'common.save' : 'chats.create')}
+        label={t('chats.categoryName')}
+        failedText={t('chats.layoutReadOnly')}
+        maxLength={MAX_CATEGORY_NAME}
         onClose={closeDialog}
         onSubmit={(name) => {
           const layout = useRoomLayout.getState()
@@ -436,6 +469,24 @@ function ListMenu({ phone }: { phone: boolean }) {
           const created = layout.createCategory(name)
           if (created && roomId) fileRoom(roomId, created.id)
           return created !== null
+        }}
+      />
+      {/* Its own dialog, so the category dialog's labels never show while it closes. */}
+      <NameDialog
+        open={dialog === 'renameGroup' && room !== undefined}
+        initial={room?.title}
+        title={t('chats.renameGroup')}
+        action={t('common.save')}
+        label={t('chats.groupName')}
+        failedText={t('chats.renameGroupFailed')}
+        maxLength={MAX_GROUP_TITLE}
+        onClose={closeDialog}
+        onSubmit={(name) => {
+          if (!room || name === room.title) return true
+          return api.setTitle(room.id, name).then(() => reload()).then(() => true, (e) => {
+            console.warn('[chat] rename group failed', e)
+            return false
+          })
         }}
       />
       <ConfirmDialog
