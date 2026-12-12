@@ -12,7 +12,7 @@ Take the stages below in order, one at a time. The shell in `src/next/NextApp.ts
 4. Run the checks in [CONTRIBUTING.md](../CONTRIBUTING.md#before-you-open-a-pr), and check every feature on the list in the new UI, on desktop and in a phone layout, in light and dark mode, in English, Simplified Chinese and Korean.
 5. In the same stage, delete the stage's classic code and the components, styles and strings that nothing else uses. Update any doc that describes the replaced screens, and delete the stage below.
 6. When a commit keeps fork code, end its message with the trailer `Ported-from: opgginc/cumora@<sha>`.
-7. Report the stage to the maintainer, and start the next one only after they approve it.
+7. Report the stage to the maintainer. Once they approve it, merge it into `design-renewal` and start the next stage.
 
 ## Stages
 

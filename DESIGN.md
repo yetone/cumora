@@ -2,14 +2,12 @@
 
 The app UI follows the redesign of [opgginc/cumora](https://github.com/opgginc/cumora) as of commit `7ad3acd`: its `DESIGN.md` and the design rules of its `src/next/AGENTS.md`. Port later changes to those rules into this file.
 
-## Source
+## Building blocks
 
-- Read the `design-frontend-sangrak` skill 0.9.1 ([kargnas/skills@fdd5749](https://github.com/kargnas/skills/tree/fdd57498056933c6026153222be604071f25b7c2/skills/design-frontend-sangrak)) before you build, change or review UI. Its rules apply unless this file or an `AGENTS.md` has a rule on the same point.
-- The UI is plain CSS with `nx-` classes, not shadcn or Tailwind. Skip the skill's Stack section and map its Tailwind classes onto the same-named tokens.
-- `src/next/styles/tokens.css` decides which tokens exist and what they hold. Where the skill or its transitions guide lists other values or more tokens, the file wins.
-- The skill's transitions guide is a reference, not code to paste. Rebuild a recipe with the motion tokens, and build menus and dialogs on `Menu` and `Dialog` from `src/next/ui/primitives.tsx`.
-- Do not carry the recipes' bugs over. A closed menu, dialog or panel is `inert` or unmounted, not only transparent. Dark mode is the `dark` class on `<html>`, not `data-theme`. Recipe 13's `cubic-bezier()` parser rejects the spaced values the recipe uses, and its reduced-motion guard does not stop its `requestAnimationFrame` loop. Recipe 32 writes `innerHTML`, so it never receives chat or agent text.
-- Where the skill fetches the Vercel guidelines, fetch `command.md` at [`434b7f9`](https://raw.githubusercontent.com/vercel-labs/web-interface-guidelines/434b7f91364665f2f733b310ec54809bf8f37937/command.md) instead of `main`.
+- The UI is plain CSS with `nx-` classes, not Tailwind or shadcn. `src/next/styles/tokens.css` decides which tokens exist and what they hold.
+- Build menus, dialogs, tooltips, segmented controls and switches on the primitives in `src/next/ui/primitives.tsx`.
+- A closed menu, dialog or panel is `inert` or unmounted, not only transparent. Dark mode is the `dark` class on `<html>`.
+- Never write chat or agent text into `innerHTML`.
 
 ## Look
 

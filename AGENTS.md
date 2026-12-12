@@ -20,7 +20,8 @@ The `design-renewal` branch replaces the app UI with the redesign from [opgginc/
 
 ### Branch and version
 
-- Work locally. Commit each stage on the local `design-renewal` branch, and do not push or open a pull request unless the maintainer asks for one.
+- Work in a local git worktree on a branch from `design-renewal`. When the maintainer approves a stage, merge it into `design-renewal` locally. Open a pull request only when the maintainer asks for one.
+- Push `design-renewal` whenever it changes. Push no other branch unless the maintainer asks for it.
 - Bring `main` in with `git merge origin/main`, never a rebase. When `main` changed a classic file that this branch has deleted, apply the change to the screen that replaced it. Keep the version at 0.20.0.
 - Do not create or push a `v*` tag: a tag publishes a desktop release. The maintainer releases v0.20.0 after this branch merges into `main`.
 - When every item under "Done when" in docs/DESIGN_RENEWAL.md holds, delete that file and this section, then ask the maintainer to merge the branch.
