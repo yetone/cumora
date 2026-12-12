@@ -266,6 +266,9 @@ export interface Message {
   kind: MessageKind
   body: string
   at: string
+  /** When the message was written, as an ISO timestamp: the server's time,
+   *  or the send time on a message still on its way. */
+  createdAt?: string
   reactions?: ReactionEntry[]
   /** for tool messages */
   tool?: {

@@ -268,6 +268,7 @@ function fromApi(m: ApiMessage): Message {
     kind: m.kind as Message['kind'],
     body: m.body,
     at,
+    createdAt: m.createdAt ?? (m.at && ISO_RE.test(m.at) ? m.at : undefined),
     reactions: deriveMineForReactions(m.reactions),
     tool: raw.tool ?? undefined,
     attachments: attachmentsFromMessage(m),
@@ -720,6 +721,7 @@ export async function sendUserMessage(
     kind: 'text',
     body: v,
     at: timeFromIso(),
+    createdAt: new Date().toISOString(),
     attachments: attachments.map((attachment) => ({
       name: attachment.name,
       kind: attachment.kind,

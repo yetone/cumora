@@ -138,7 +138,6 @@ export async function http<T>(path: string, init?: RequestInit): Promise<T> {
 
 export interface ApiMessage extends Message {
   sequence: number
-  createdAt?: string
   /** Older reads and WS frames still carry the singular column value. */
   attachments?: readonly AttachmentDescriptor[]
   reactions?: Array<{ emoji: string; count: number; mine?: boolean; users?: string[] }>
