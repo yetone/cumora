@@ -1161,8 +1161,6 @@ export const zhCN: Partial<Record<keyof typeof en, string>> = {
   'info.dmOpening': '正在打开…',
   'info.about': '关于 {name}',
   // ─── 邮件消息渲染（聊天气泡内） ─────────────────────────────────
-  'email.deliveryFailedPrefix': '发送失败：',
-  'email.reply': '回复',
   // ─── 邮件撰写抽屉 ────────────────────────────────────────────────
   'email.composerNewEmail': '新邮件',
   'email.composerReplyByEmail': '邮件回复',
@@ -1916,9 +1914,6 @@ export const zhCN: Partial<Record<keyof typeof en, string>> = {
   'msgview.cardKanban': '看板',
   'msgview.cardKanbanCard': '看板卡片',
   'msgview.cardCalendar': '日历',
-  'msgview.emailFrom': '发件人',
-  'msgview.loadingHtml': '正在加载 HTML…',
-  'msgview.htmlEmailBody': 'HTML 邮件正文',
   'msgview.and': ' 和 ',
   'msgview.whisperingSuffix': ' 正在私语 —',
   'msgview.peekArrow': '查看 →',

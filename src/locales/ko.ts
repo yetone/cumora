@@ -325,8 +325,6 @@ export const ko: Partial<Record<keyof typeof en, string>> = {
   'peek.deleteConfirm': '"{title}" 일정을 삭제할까요?',
 
   // ─── email message rendering (inline in chat bubbles) ─────────────
-  'email.deliveryFailedPrefix': '전송 실패:',
-  'email.reply': '답장',
 
   // ─── email composer drawer ────────────────────────────────────────
   'email.composerNewEmail': '새 이메일',
@@ -607,9 +605,6 @@ export const ko: Partial<Record<keyof typeof en, string>> = {
   'msgview.cardKanban': '보드',
   'msgview.cardKanbanCard': '보드 카드',
   'msgview.cardCalendar': '캘린더',
-  'msgview.emailFrom': '발신',
-  'msgview.loadingHtml': 'HTML을 불러오는 중…',
-  'msgview.htmlEmailBody': 'HTML 이메일 본문',
   'msgview.and': ', ',
   'msgview.whisperingSuffix': '의 귓속말:',
   'msgview.peekArrow': '미리 보기 →',

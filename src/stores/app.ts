@@ -101,7 +101,6 @@ interface AppState {
    */
   composeEmail: { mode: 'new' } | { mode: 'reply'; replyToMessageId: string } | null
   openComposeNew: () => void
-  openComposeReply: (replyToMessageId: string) => void
   closeCompose: () => void
 }
 
@@ -179,6 +178,5 @@ export const useApp = create<AppState>((set) => ({
 
   composeEmail: null,
   openComposeNew: () => set({ composeEmail: { mode: 'new' } }),
-  openComposeReply: (replyToMessageId) => set({ composeEmail: { mode: 'reply', replyToMessageId } }),
   closeCompose: () => set({ composeEmail: null }),
 }))

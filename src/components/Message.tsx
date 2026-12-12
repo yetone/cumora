@@ -12,13 +12,12 @@ import { MermaidBlock } from './MermaidBlock'
 import { SkypeEmoji } from './SkypeEmoji'
 import { TwEmoji } from './TwEmoji'
 import { cn, parseBody, parseBlocks } from '@/lib/utils'
-import { IBoard, ICalendar, IFile, IFigma, IMail } from './icons'
+import { IBoard, ICalendar, IFile, IFigma } from './icons'
 import { ImageViewer } from './ImageViewer'
 import { useParticipants } from '@/stores/participants'
 import { useApp } from '@/stores/app'
 import { useMe } from '@/stores/auth'
 import { toggleReaction, retryFailedMessage, discardFailedMessage, useMessages } from '@/stores/messages'
-import { api } from '@/api/client'
 import { DocumentLink } from './DocumentLink'
 import { BoardLink } from './BoardLink'
 import { CardLink } from './CardLink'
@@ -523,9 +522,9 @@ export function RichBody({ body, conversationId }: { body: string; conversationI
   )
 }
 
-type ArtifactRef = { type: 'document' | 'board' | 'card' | 'calendar'; id: string }
+export type ArtifactRef = { type: 'document' | 'board' | 'card' | 'calendar'; id: string }
 
-function artifactKey(ref: ArtifactRef): string {
+export function artifactKey(ref: ArtifactRef): string {
   return `${ref.type}:${ref.id}`
 }
 
@@ -560,7 +559,7 @@ function artifactRefsFromPlainText(text: string): ArtifactRef[] {
   return Array.from(out.values())
 }
 
-function artifactRefsForMessage(msg: Message): ArtifactRef[] {
+export function artifactRefsForMessage(msg: Message): ArtifactRef[] {
   const out = new Map<string, ArtifactRef>()
   for (const ref of artifactRefsFromBody(msg.body)) addArtifactRef(out, ref)
   if (msg.tool) {
@@ -579,7 +578,7 @@ function timeAgo(iso: string): string {
   return new Date(iso).toLocaleDateString()
 }
 
-function DocumentArtifactCard({ id: rawId, conversationId }: { id: string; conversationId: string }) {
+export function DocumentArtifactCard({ id: rawId, conversationId }: { id: string; conversationId: string }) {
   const t = useT()
   const id = useResolvedDocumentId(rawId) // git-style short-id → full id
   const loaded = useDocuments((s) => s.loaded)
@@ -658,7 +657,7 @@ function DocumentArtifactCard({ id: rawId, conversationId }: { id: string; conve
   )
 }
 
-function BoardArtifactCard({ id: rawId }: { id: string }) {
+export function BoardArtifactCard({ id: rawId }: { id: string }) {
   const t = useT()
   const id = useResolvedBoardId(rawId) // git-style short-id → full id
   const loadList = useBoards((s) => s.loadList)
@@ -749,7 +748,7 @@ function BoardArtifactCard({ id: rawId }: { id: string }) {
   )
 }
 
-function CardArtifactCard({ id: rawId }: { id: string }) {
+export function CardArtifactCard({ id: rawId }: { id: string }) {
   const t = useT()
   const id = useResolvedCardId(rawId) // git-style short-id → full id (best-effort for cards)
   const lookup = useBoards((s) => s.cardLookups[id])
@@ -842,7 +841,7 @@ function CardArtifactCard({ id: rawId }: { id: string }) {
   )
 }
 
-function CalendarArtifactCard({ id: rawId }: { id: string }) {
+export function CalendarArtifactCard({ id: rawId }: { id: string }) {
   const t = useT()
   const id = useResolvedCalendarId(rawId) // git-style short-id → full event id
   const loadingEventId = useCalendar((s) => s.loadingEventId)
@@ -1069,275 +1068,6 @@ function AttachmentCard({ msg }: { msg: Message }) {
         <SingleAttachmentCard key={`${attachment.key ?? attachment.url ?? attachment.name}-${index}`} attachment={attachment} />
       ))}
     </div>
-  )
-}
-
-/* ============== email ==============
- * Distinct chrome from chat bubbles: pale parchment background, subject as
- * a serif headline, then a header row (from / to / cc collapsed onto one
- * line), then the body. Direction is conveyed by a tiny chip in the
- * subject row (↓ in / ↑ out) and by a leading edge color.
- *
- * Failed sends get a red border + inline note. The default body is the
- * plain-text version (server strips HTML on inbound for searchability).
- * When the message has a richer HTML version, the "html" chip becomes a
- * toggle that opens the rendered HTML inside a sandboxed iframe — the
- * server sanitizes and the sandbox forbids scripts, so even residual
- * hostile markup can't escape.
- *
- * Dormant: nothing renders it today (email rows fall through to the ordinary
- * text bubble). Kept under its real PascalCase name rather than an `_` prefix
- * so `useHookAtTopLevel` still sees a component and keeps checking its six
- * hooks — an underscore-prefixed function reads as a plain function to the
- * rule, which is how it went unchecked before. */
-// biome-ignore lint/correctness/noUnusedVariables: dormant email renderer — see above
-function EmailCard({ msg }: { msg: Message }) {
-  const t = useT()
-  const openComposeReply = useApp((s) => s.openComposeReply)
-  const [showHtml, setShowHtml] = useState(false)
-  const [htmlBody, setHtmlBody] = useState<string | null>(null)
-  const [htmlError, setHtmlError] = useState<string | null>(null)
-  const [htmlLoading, setHtmlLoading] = useState(false)
-
-  useEffect(() => {
-    if (!showHtml || htmlBody !== null || htmlError) return
-    let cancelled = false
-    setHtmlLoading(true)
-    api.fetchEmailHtml(msg.id)
-      .then((html) => { if (!cancelled) setHtmlBody(html ?? '') })
-      .catch((e: unknown) => { if (!cancelled) setHtmlError(e instanceof Error ? e.message : String(e)) })
-      .finally(() => { if (!cancelled) setHtmlLoading(false) })
-    return () => { cancelled = true }
-  }, [showHtml, htmlBody, htmlError, msg.id])
-
-  if (!msg.email) return null
-  const e = msg.email
-  const isOut = e.direction === 'out'
-  const isFailed = e.transportStatus === 'failed'
-  const isQueued = e.transportStatus === 'queued'
-  // Parchment palette — distinct from the chat coral / sky bubble pair so
-  // an email reads as "different artifact, takes more attention" without
-  // being loud about it.
-  const ringColor = isFailed
-    ? 'rgba(196, 60, 50, 0.55)'
-    : isOut
-      ? 'rgba(0, 168, 240, 0.35)'
-      : 'rgba(120, 110, 95, 0.30)'
-  const dirChipBg = isFailed
-    ? 'var(--coral-soft)'
-    : isOut
-      ? 'var(--sky-100, #E1F3FD)'
-      : '#F4EEDD'
-  const dirChipColor = isFailed
-    ? '#B23A2A'
-    : isOut
-      ? 'var(--skype-deep)'
-      : '#7A6A3F'
-  const recipients = [
-    ...e.to.map((t) => ({ label: 'To', value: t })),
-    ...e.cc.map((c) => ({ label: 'Cc', value: c })),
-  ]
-  return (
-    <div
-      className="mt-1 max-w-[min(100%,640px)] overflow-hidden"
-      style={{
-        background: 'var(--chrome-warm)',
-        border: `1px solid ${ringColor}`,
-        borderRadius: '14px',
-        boxShadow: '0 1px 0 rgba(0,0,0,0.02), 0 8px 20px -16px rgba(60, 50, 30, 0.18)',
-      }}
-    >
-      <div className="px-4 pt-3 pb-2 border-b border-[rgba(120,110,95,0.18)]">
-        <div className="flex items-center gap-2 mb-1.5">
-          <span
-            className="inline-flex items-center gap-1 text-[10px] font-bold py-0.5 px-1.5 rounded uppercase tracking-wider"
-            style={{ background: dirChipBg, color: dirChipColor }}
-          >
-            <IMail className="w-3 h-3" strokeWidth={2} />
-            {isFailed ? 'failed' : isQueued ? 'queued' : isOut ? 'sent' : 'received'}
-          </span>
-          {e.hasHtml && (
-            <button
-              type="button"
-              onClick={() => setShowHtml((v) => !v)}
-              className={cn(
-                'text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded transition',
-                showHtml
-                  ? 'bg-[#7A6A3F] text-[#FBF8F0]'
-                  : 'text-ink-400 hover:text-ink-700 hover:bg-[rgba(120,110,95,0.10)]',
-              )}
-              aria-pressed={showHtml}
-              title={showHtml ? 'Hide HTML version' : 'Show HTML version'}
-            >
-              {showHtml ? 'plain' : 'html'}
-            </button>
-          )}
-          {e.smtpMessageId && (
-            <span
-              className="ml-auto text-[10px] text-ink-300 font-mono truncate max-w-[180px]"
-              title={e.smtpMessageId}
-            >
-              {e.smtpMessageId}
-            </span>
-          )}
-        </div>
-        <div className="font-display font-medium text-[16px] leading-snug text-ink-900 break-words">
-          {e.subject || <span className="text-ink-400 italic">{t('email.noSubject')}</span>}
-        </div>
-      </div>
-      <div className="px-4 py-2.5 text-[11.5px] text-ink-500 space-y-0.5 border-b border-[rgba(120,110,95,0.18)]">
-        <div className="flex gap-2">
-          <span className="font-semibold w-7 shrink-0 text-ink-300 uppercase tracking-wider text-[10px] pt-0.5">{t('msgview.emailFrom')}</span>
-          <span className="text-ink-700 break-all">{e.from}</span>
-        </div>
-        {recipients.length > 0 && recipients.map((r, i) => (
-          <div key={i} className="flex gap-2">
-            <span className="font-semibold w-7 shrink-0 text-ink-300 uppercase tracking-wider text-[10px] pt-0.5">{r.label}</span>
-            <span className="text-ink-700 break-all">{r.value}</span>
-          </div>
-        ))}
-      </div>
-      {showHtml ? (
-        <div className="px-2 py-2 bg-white">
-          {htmlLoading && (
-            <div className="px-3 py-6 text-[12px] text-ink-400 italic">{t('msgview.loadingHtml')}</div>
-          )}
-          {htmlError && (
-            <div className="px-3 py-3 text-[12px] text-coral-deep">
-              couldn't load html: {htmlError}
-            </div>
-          )}
-          {htmlBody !== null && !htmlError && (
-            <EmailHtmlFrame html={htmlBody} />
-          )}
-        </div>
-      ) : (
-        <div className="px-4 py-3 text-[14px] leading-[1.55] text-ink-700 break-words">
-          <RichBody body={msg.body} conversationId={msg.conversationId} />
-        </div>
-      )}
-      {e.attachments && e.attachments.length > 0 && (
-        <div className="px-4 py-2.5 border-t border-[rgba(120,110,95,0.18)] space-y-1">
-          {e.attachments.map((a) => (
-            <EmailAttachmentRow key={a.id} att={a} />
-          ))}
-        </div>
-      )}
-      {isFailed && e.transportError && (
-        <div
-          className="px-4 py-2 text-[11.5px] text-coral-deep border-t border-[rgba(196,60,50,0.25)]"
-          style={{ background: 'rgba(196, 60, 50, 0.06)' }}
-        >
-          {t('email.deliveryFailedPrefix')} {e.transportError}
-        </div>
-      )}
-      <div className="flex items-center gap-2 px-4 py-2 border-t border-[rgba(120,110,95,0.18)]">
-        <button
-          type="button"
-          onClick={() => openComposeReply(msg.id)}
-          className="inline-flex items-center gap-1.5 py-1.5 px-3 text-[11.5px] font-semibold text-ink-700 bg-cloud border border-ink-100 rounded-[7px] hover:border-sky2-200 hover:text-skype-deep transition"
-        >
-          <IMail className="w-3.5 h-3.5" strokeWidth={2} />
-          {t('email.reply')}
-        </button>
-      </div>
-    </div>
-  )
-}
-
-function humanSize(n: number): string {
-  if (n < 1024) return `${n} B`
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
-  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`
-  return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`
-}
-
-function EmailAttachmentRow({ att }: { att: NonNullable<NonNullable<Message['email']>['attachments']>[number] }) {
-  const isImg = att.mimeType.startsWith('image/')
-  const isPdf = att.mimeType === 'application/pdf'
-  const icon = isImg ? '🖼' : isPdf ? '📄' : '📎'
-  return (
-    <div className="flex items-center gap-2 text-[12px] text-ink-700">
-      <span className="text-[14px] leading-none">{icon}</span>
-      <div className="min-w-0 flex-1">
-        <div className="truncate font-medium">{att.filename}</div>
-        <div className="text-[10.5px] text-ink-400 uppercase tracking-wider">
-          {att.mimeType}{att.sizeBytes > 0 && ` · ${humanSize(att.sizeBytes)}`}
-          {att.truncated && ' · skipped (too large)'}
-        </div>
-      </div>
-      {att.url ? (
-        <a
-          href={att.url}
-          target="_blank"
-          rel="noreferrer noopener"
-          download={att.filename}
-          className="shrink-0 text-[11.5px] font-semibold text-skype-deep hover:underline"
-        >
-          download
-        </a>
-      ) : (
-        <span className="shrink-0 text-[11.5px] text-ink-300 italic">unavailable</span>
-      )}
-    </div>
-  )
-}
-
-/** Sandboxed HTML email viewer. The iframe's `sandbox` attribute omits
- *  `allow-scripts` and `allow-top-navigation`, so even if the server-side
- *  sanitizer missed a vector, scripts can't run and the page can't be
- *  hijacked. `allow-popups` is the one capability we keep so a clicked
- *  link can open in a new tab; everything is forced to target=_blank +
- *  rel=noopener via a CSP-friendly wrapper around the body. */
-function EmailHtmlFrame({ html }: { html: string }) {
-  const t = useT()
-  const ref = useRef<HTMLIFrameElement | null>(null)
-  const [h, setH] = useState(120)
-  // Wrap the sanitized body in a minimal HTML skeleton with a base target
-  // so every link opens in a new tab (no top-frame navigation). The body
-  // gets a reasonable default font + word-wrap so plain-text-shaped HTML
-  // doesn't overflow horizontally.
-  const wrapped = useMemo(() => `<!doctype html>
-<html><head>
-<meta charset="utf-8" />
-<base target="_blank" />
-<style>
-  html, body { margin:0; padding:0; }
-  body { font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; color: #2A2823; word-wrap: break-word; overflow-wrap: break-word; }
-  body > * { max-width: 100% !important; }
-  img, table { max-width: 100% !important; height: auto; }
-  a { color: #00A8F0; }
-  blockquote { border-left: 3px solid rgba(120,110,95,0.3); margin: 0; padding: 4px 0 4px 12px; color: #6B6859; }
-</style>
-</head><body>${html}</body></html>`, [html])
-  // Resize the iframe to its content height. We measure body.scrollHeight
-  // after load, plus a small buffer so the last line never sits flush
-  // against the chrome.
-  useEffect(() => {
-    const f = ref.current
-    if (!f) return
-    const measure = () => {
-      try {
-        const doc = f.contentDocument
-        if (!doc?.body) return
-        const next = Math.min(800, Math.max(120, doc.body.scrollHeight + 8))
-        setH(next)
-      } catch { /* cross-origin defensiveness, ignore */ }
-    }
-    f.addEventListener('load', measure)
-    // Re-measure after images stream in (height can grow significantly).
-    const id = window.setTimeout(measure, 500)
-    return () => { f.removeEventListener('load', measure); window.clearTimeout(id) }
-  }, [wrapped])
-  return (
-    <iframe
-      ref={ref}
-      srcDoc={wrapped}
-      sandbox="allow-popups allow-popups-to-escape-sandbox"
-      referrerPolicy="no-referrer"
-      style={{ width: '100%', height: h, border: 0, background: 'white', borderRadius: 6 }}
-      title={t('msgview.htmlEmailBody')}
-    />
   )
 }
 

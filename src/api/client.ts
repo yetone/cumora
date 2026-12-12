@@ -1224,24 +1224,6 @@ export const api = {
       `/email/reply/${encodeURIComponent(messageId)}`,
       { method: 'POST', body: JSON.stringify(args) },
     ),
-  /** Fetch the server-sanitized HTML body for an email message. Returns
-   *  null when the row has no HTML part (text-only mail) — the renderer
-   *  treats that as "nothing to show" rather than an error. */
-  fetchEmailHtml: async (messageId: string): Promise<string | null> => {
-    const headers: Record<string, string> = {}
-    const token = getAuthToken()
-    if (token) headers.authorization = `Bearer ${token}`
-    const company = getActiveCompanyId()
-    if (company) headers['x-company-id'] = company
-    if (getDevModeEnabled()) headers['x-cumora-dev-mode'] = '1'
-    const res = await fetch(`${API}/email/${encodeURIComponent(messageId)}/html`, { headers })
-    if (res.status === 204) return null
-    if (!res.ok) {
-      const text = await res.text().catch(() => '')
-      throw new Error(text || `${res.status} ${res.statusText}`)
-    }
-    return res.text()
-  },
   /** Fetch upload-system capabilities. Cached on the client so repeat
    *  uploads in the same session don't re-probe the server. */
   uploadCapabilities: (() => {

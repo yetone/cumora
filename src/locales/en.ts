@@ -1162,8 +1162,6 @@ export const en = {
   'info.dmOpening': 'Opening…',
   'info.about': 'About {name}',
   // ─── email message rendering (inline in chat bubbles) ─────────────
-  'email.deliveryFailedPrefix': 'delivery failed:',
-  'email.reply': 'Reply',
   // ─── email composer drawer ────────────────────────────────────────
   'email.composerNewEmail': 'New email',
   'email.composerReplyByEmail': 'Reply by email',
@@ -1916,9 +1914,6 @@ export const en = {
   'msgview.cardKanban': 'Kanban',
   'msgview.cardKanbanCard': 'Kanban card',
   'msgview.cardCalendar': 'Calendar',
-  'msgview.emailFrom': 'From',
-  'msgview.loadingHtml': 'loading html…',
-  'msgview.htmlEmailBody': 'HTML email body',
   'msgview.and': ' and ',
   'msgview.whisperingSuffix': ' are whispering —',
   'msgview.peekArrow': 'Peek →',
