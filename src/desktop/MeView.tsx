@@ -10,7 +10,7 @@ import { copyText } from '@/lib/clipboard'
 import { Avatar } from '@/components/Avatar'
 import { Checkbox } from '@/components/Checkbox'
 import { Combobox } from '@/components/Combobox'
-import { AppearancePicker, ChatLayoutPicker } from '@/components/AppearancePicker'
+import { AppearancePicker } from '@/components/AppearancePicker'
 import { LanguagePicker } from '@/components/LanguagePicker'
 import { useT, type MessageKey } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
@@ -734,16 +734,6 @@ function AppearanceSection() {
           </div>
         </div>
         <AppearancePicker className="w-[180px] shrink-0" />
-      </div>
-      <div className="bg-cloud rounded-[14px] p-4 flex items-center gap-4 mt-2"
-        style={{ border: '1px solid var(--ink-100)' }}>
-        <div className="flex-1 min-w-0">
-          <div className="font-semibold text-[13px] text-ink-900">{t('common.chatLayout')}</div>
-          <div className="font-display italic font-normal text-[11.5px] text-ink-500 mt-0.5">
-            {t('common.chatLayoutSub')}
-          </div>
-        </div>
-        <ChatLayoutPicker className="w-[180px] shrink-0" />
       </div>
     </Section>
   )
