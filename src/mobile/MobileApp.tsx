@@ -19,6 +19,7 @@ import { useSwipeBackProps } from './useSwipeBack'
 import { ViewBoundary } from './ViewBoundary'
 import { goBack, href, navigate, useRoute } from '@/next/router'
 import { Sidebar } from '@/next/chat/Sidebar'
+import { RecentRooms } from '@/next/chat/RecentRooms'
 
 const ShippingWorkspace = lazy(() => import('@/components/ShippingWorkspace').then((module) => ({ default: module.ShippingWorkspace })))
 
@@ -205,7 +206,7 @@ export function MobileApp() {
                   willChange: 'transform',
                 }}
               >
-                <Sidebar phone />
+                <RecentRooms activeId={route.id}><Sidebar phone /></RecentRooms>
               </motion.div>
               {/* Chat / Info overlays. Explicit `zIndex: 1` +
                   inline opaque background guarantees they sit

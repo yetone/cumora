@@ -6,6 +6,15 @@ export const HOLD_MS = 420
 /** A finger that travels further than this is scrolling or swiping, not tapping. */
 const SLOP = 10
 
+// The hold the last finger to land started; one finger holds one thing.
+let waitingHold: (() => void) | null = null
+
+/** Stops the hold the finger on screen waits on, for a gesture that takes the
+ *  finger over rows it does not own (the recent rooms swipe, chat/RecentRooms.tsx). */
+export function cancelHold(): void {
+  waitingHold?.()
+}
+
 /**
  * Press-and-hold on touch, right-click with a mouse: both open the same menu.
  * The click that a finger lift produces after a hold, or after a swipe, is
@@ -16,9 +25,11 @@ export function useHold(onHold: (x: number, y: number) => void) {
   const start = useRef({ x: 0, y: 0 })
   const fired = useRef(false)
   const moved = useRef(false)
+  // One function for the life of the row, so `waitingHold` can tell it is this row's.
   const clear = useCallback(() => {
     if (timer.current !== null) window.clearTimeout(timer.current)
     timer.current = null
+    if (waitingHold === clear) waitingHold = null
   }, [])
   return {
     onTouchStart: (e: React.TouchEvent) => {
@@ -28,6 +39,7 @@ export function useHold(onHold: (x: number, y: number) => void) {
       moved.current = false
       start.current = { x: t.clientX, y: t.clientY }
       clear()
+      waitingHold = clear
       timer.current = window.setTimeout(() => {
         clear()
         fired.current = true

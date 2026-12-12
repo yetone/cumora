@@ -38,9 +38,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { animate, useMotionValue, type MotionValue } from 'framer-motion'
 
-const COMMIT_FRACTION = 1 / 3
-const COMMIT_VELOCITY = 500 // px/s
-const DIRECTION_THRESHOLD = 8 // px before direction commits
+export const COMMIT_FRACTION = 1 / 3
+export const COMMIT_VELOCITY = 500 // px/s
+export const DIRECTION_THRESHOLD = 8 // px before direction commits
 
 export interface SwipeBackBundle {
   /** Bind to the SAME motion.div this hook controls. Tracks the

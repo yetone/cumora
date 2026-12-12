@@ -467,6 +467,9 @@ export const ko: Partial<Record<keyof typeof en, string>> = {
   'palette.peoplePlaceholder': '누구에게 메시지를 보낼까요?',
   'palette.hint': '입력하면 바로 검색해요. 어디서든 {mod}K로 열 수 있어요.',
   'palette.none': '‘{q}’에 맞는 결과가 없어요',
+  'chats.recent': '최근',
+  'chats.recentEmpty': '열었던 대화가 여기에 표시돼요.',
+  'palette.recent': '최근',
 
   // ─── invite people modal ─────────────────────────────────────────
   'invite.title': '{name}에 초대하기',

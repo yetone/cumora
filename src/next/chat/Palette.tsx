@@ -1,8 +1,10 @@
 /**
- * ⌘K search, from anywhere in the app. Rooms and people the client already
- * has match on every keystroke, so the list never waits on the network; the
- * server's search (people, rooms, groups and message bodies) fills in once
- * the query has rested for 300ms. The phone opens it from the chat list.
+ * ⌘K search, from anywhere in the app. Empty, it offers the rooms this device
+ * opened last (chat/recentStore.ts), then the rest. Rooms and people the
+ * client already has match on every keystroke, so the list never waits on the
+ * network; the server's search (people, rooms, groups and message bodies)
+ * fills in once the query has rested for 300ms. The phone opens it from the
+ * chat list.
  */
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
@@ -15,15 +17,18 @@ import { useConversations } from '@/stores/conversations'
 import { useParticipants } from '@/stores/participants'
 import type { Conversation, Participant } from '@/types'
 import { dateTime } from '../format'
-import { href, navigate } from '../router'
+import { href, navigate, useRoute } from '../router'
 import { Avatar } from '../ui/Avatar'
 import { ISearch } from '../ui/icons'
 import { Kbd, MOD, Portal, Spinner, T_FAST, useCoarse } from '../ui/primitives'
+import { recentFirst } from './recent'
+import { useRecentRooms } from './recentStore'
 import { RoomGlyph } from './RoomGlyph'
 import { useListedRooms } from './Sidebar'
 
-type Section = 'people' | 'rooms' | 'groups' | 'messages'
+type Section = 'recent' | 'people' | 'rooms' | 'groups' | 'messages'
 const SECTION_LABEL = {
+  recent: 'palette.recent',
   people: 'convo.searchPeople',
   rooms: 'convo.searchRooms',
   groups: 'convo.searchGroups',
@@ -83,6 +88,8 @@ export function Palette() {
   const listRef = useRef<HTMLDivElement>(null)
   // Without 1:1 rooms whose other member has left; a server hit in one is dropped too.
   const rooms = useListedRooms()
+  const recent = useRecentRooms((s) => s.ids)
+  const current = useRoute().id
   const byId = useParticipants((s) => s.byId)
   const query = q.trim()
 
@@ -153,6 +160,18 @@ export function Palette() {
     const out: Item[] = []
     const listed = new Map(rooms.map((c) => [c.id, c]))
     const hidden = new Set(useConversations.getState().list.filter((c) => !listed.has(c.id)).map((c) => c.id))
+    if (mode === 'all' && !query) {
+      for (const c of recentFirst(recent, rooms, current).slice(0, 6)) {
+        out.push({
+          key: `c-${c.id}`,
+          section: 'recent',
+          icon: <RoomGlyph c={c} size={28} />,
+          title: c.title,
+          sub: c.preview || undefined,
+          run: () => navigate(href({ section: 'chats', id: c.id })),
+        })
+      }
+    }
     const person = (p: Participant): Item => ({
       key: `p-${p.id}`,
       section: 'people',
@@ -203,9 +222,9 @@ export function Palette() {
         },
       })
     }
-    const order: Section[] = ['people', 'rooms', 'groups', 'messages']
+    const order: Section[] = ['recent', 'people', 'rooms', 'groups', 'messages']
     return out.sort((a, b) => order.indexOf(a.section) - order.indexOf(b.section))
-  }, [query, mode, rooms, byId, me, remote, locale])
+  }, [query, mode, rooms, recent, current, byId, me, remote, locale])
 
   useEffect(() => { setHi(0) }, [query, mode])
   useEffect(() => {

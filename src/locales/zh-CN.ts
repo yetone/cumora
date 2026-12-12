@@ -1287,6 +1287,9 @@ export const zhCN: Partial<Record<keyof typeof en, string>> = {
   'palette.peoplePlaceholder': '想给谁发消息？',
   'palette.hint': '输入即可搜索。在任何地方按 {mod}K 都能打开。',
   'palette.none': '没有匹配「{q}」的结果',
+  'chats.recent': '最近',
+  'chats.recentEmpty': '打开过的对话会显示在这里。',
+  'palette.recent': '最近',
   // ─── 桌面布局 ─────────────────────────────────────────────────────
   'desktop.openingShip': '正在打开交付…',
   // ─── 「我」视图（资料 / 配额 / 计算机 / 项目 / 信任）─────────────

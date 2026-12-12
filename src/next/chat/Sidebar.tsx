@@ -213,7 +213,7 @@ interface ListMenuState {
   anchor: MenuAnchor | null
   dialog: DialogKind | null
 }
-const useListMenu = create<ListMenuState>(() => ({ target: null, anchor: null, dialog: null }))
+export const useListMenu = create<ListMenuState>(() => ({ target: null, anchor: null, dialog: null }))
 const openListMenu = (target: NonNullable<ListMenuState['target']>, x: number, y: number) => useListMenu.setState({ target, anchor: { x, y } })
 const openDialog = (dialog: DialogKind, target: ListMenuState['target'] = useListMenu.getState().target) => useListMenu.setState({ dialog, target })
 
@@ -741,7 +741,7 @@ function typingLine(t: Translate, names: string[]): string {
   return t('convo.typingMore', { a: names[0], n: names.length - 1 })
 }
 
-const RoomRow = memo(function RoomRow({ c, active, swipes = false }: { c: Conversation; active: boolean; swipes?: boolean }) {
+export const RoomRow = memo(function RoomRow({ c, active, swipes = false }: { c: Conversation; active: boolean; swipes?: boolean }) {
   const t = useT()
   const locale = useLocale()
   const coarse = useCoarse()
@@ -806,10 +806,14 @@ function swipeActions(c: Conversation, t: Translate): SwipeAction[] {
 
 const PhoneRow = memo(function PhoneRow({ c }: { c: Conversation }) {
   const t = useT()
+  // data-swipes: a swipe to the left that starts here shows these actions, not
+  // the recent rooms panel (chat/recent.ts).
   return (
-    <SwipeableRow actions={swipeActions(c, t)}>
-      <RoomRow c={c} active={false} swipes />
-    </SwipeableRow>
+    <div data-swipes>
+      <SwipeableRow actions={swipeActions(c, t)}>
+        <RoomRow c={c} active={false} swipes />
+      </SwipeableRow>
+    </div>
   )
 })
 

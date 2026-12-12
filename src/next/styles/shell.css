@@ -594,3 +594,44 @@ html.nx .nx-palette__field input:focus-visible { outline: none; }
   .nx-palette { max-height: calc(100dvh - 16px - var(--safe-top) - var(--nx-kb)); }
   .nx-palette__field input { font-size: 16px; }
 }
+
+/* ── Recent rooms (chat/RecentRooms.tsx) ───────────────────────────── */
+/* Holds the phone's chat list and, on touch screens, the panel a swipe to the
+   left slides in over its right side. A strip on the left stays for a tap
+   that closes it. */
+.nx-recent-host { position: relative; display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; }
+.nx-recent-host__list { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+.nx-recent-host__list > .nx-sidebar { flex: 1; }
+/* Sideways moves never start a native scroll, so the swipe can still claim
+   the first one that crosses its threshold. */
+@media (pointer: coarse) {
+  .nx-recent-host .nx-sidebar__item,
+  .nx-recent__list { touch-action: pan-y; }
+}
+.nx-recent { position: absolute; inset: 0; z-index: 3; overflow: hidden; }
+/* Closed, the panel rests past the list's right edge, where the clip hides it. */
+.nx-recent[data-phase="closed"] { visibility: hidden; pointer-events: none; }
+.nx-recent[data-phase="closing"] { pointer-events: none; }
+.nx-recent__panel {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  width: min(360px, calc(100% - 48px));
+  padding-top: var(--safe-top);
+  background: var(--sidebar);
+  box-shadow: var(--shadow-float);
+}
+.nx-recent__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 56px;
+  padding: 0 12px 0 16px;
+  flex: none;
+}
+.nx-recent__head h2 { flex: 1; margin: 0; font-size: var(--text-title); font-weight: 600; }
+.nx-recent__list { flex: 1; min-height: 0; padding: 0 8px 12px; }
+.nx-rooms { display: flex; flex-direction: column; }

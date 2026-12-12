@@ -24,6 +24,7 @@ import { href, linkClick, navigate, useRoute, useRouteBridge, type Section } fro
 import { unreadBadge, useDaemonOutdated, useIsOwner, useMeParticipant, useUnreadTotal } from './shellState'
 import { Dialog, Menu, TooltipLayer, useMenu, useTooltip } from './ui/primitives'
 import { Palette } from './chat/Palette'
+import { useRecentRooms, visitRoom } from './chat/recentStore'
 import { bindPressHaptics } from './haptics'
 import {
   IAgents, IBoard, ICalendar, IChat, ICheck, IDoc, IMonitor, IMoon, IObserve, IShip, ISun, IWhisper,
@@ -36,6 +37,7 @@ export function NextApp() {
   const phone = useIsMobile()
   const bound = useRouteBridge(phone)
   useGoneRoomGuard()
+  useRecentVisits()
   useEffect(() => bindPressHaptics(), [])
   if (!bound) return null
   return (
@@ -56,6 +58,24 @@ function useGoneRoomGuard(): void {
     if (route.section !== 'chats' || !loaded || exists) return
     navigate(href({ section: 'chats' }), { replace: true })
   }, [route.section, loaded, exists])
+}
+
+/** Every room opened goes to the front of this device's recent rooms. */
+function useRecentVisits(): void {
+  const route = useRoute()
+  const id = route.section === 'chats' ? route.id : null
+  const known = useConversations((s) => id !== null && s.list.some((c) => c.id === id))
+  // The list belongs to the person and workspace signed in, which can arrive after the room in the URL.
+  const owner = useRecentRooms((s) => s.owner)
+  useEffect(() => {
+    if (!id || !known) return
+    // A workspace switch empties the room list a moment after the URL still
+    // names the old room, so the room is recorded only if it is still listed then.
+    const t = window.setTimeout(() => {
+      if (useConversations.getState().list.some((c) => c.id === id)) visitRoom(id)
+    })
+    return () => window.clearTimeout(t)
+  }, [id, known, owner])
 }
 
 /** The title strip exists where the desktop app draws its own window frame. */

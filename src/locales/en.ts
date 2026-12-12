@@ -1287,6 +1287,9 @@ export const en = {
   'palette.peoplePlaceholder': 'Who do you want to message?',
   'palette.hint': 'Type to search. {mod}K opens this from anywhere.',
   'palette.none': 'No matches for “{q}”',
+  'chats.recent': 'Recent',
+  'chats.recentEmpty': 'Rooms you open show up here.',
+  'palette.recent': 'Recent',
   // ─── desktop layout ──────────────────────────────────────────────
   'desktop.openingShip': 'Opening Ship…',
   // ─── me view (profile / quota / computers / projects / trust) ─────
