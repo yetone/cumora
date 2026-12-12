@@ -50,7 +50,9 @@ function appProtocolFile(reqUrl) {
   const u = new URL(reqUrl)
   const distRoot = path.join(__dirname, '..', 'dist')
   let rel = decodeURIComponent(u.pathname).replace(/^\/+/, '')
-  if (!rel || rel === 'index.html') rel = 'index.html'
+  // Screens are URL paths with no file behind them (app://cumora/c/<id>), so
+  // a reload there serves the app; a missing asset still fails.
+  if (!rel || !path.extname(rel)) rel = 'index.html'
   const resolved = path.normalize(path.join(distRoot, rel))
   if (!resolved.startsWith(distRoot)) return null
   return resolved

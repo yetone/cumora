@@ -152,12 +152,13 @@ export async function bootNative(): Promise<void> {
     console.warn('[native] keyboard listener failed', err)
   }
 
-  // Hardware Android back button — let the renderer intercept first.
+  // Hardware Android back button: the renderer answers it (src/next/router.ts),
+  // and a press it leaves alone on the chat list closes the app.
   try {
-    App.addListener('backButton', ({ canGoBack }) => {
+    App.addListener('backButton', () => {
       const ev = new CustomEvent('cumora:hardware-back', { cancelable: true })
       const handled = !window.dispatchEvent(ev)
-      if (!handled && !canGoBack) void App.exitApp()
+      if (!handled) void App.exitApp()
     })
   } catch (err) {
     console.warn('[native] back-button listener failed', err)

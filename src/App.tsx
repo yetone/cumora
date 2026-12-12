@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import { useIsMobile } from '@/lib/utils'
 import { useApp } from '@/stores/app'
 import { isWindowAttentive, subscribeWindowAttention } from '@/lib/windowAttention'
 import { isWatchingConversation } from '@/lib/watching'
@@ -12,8 +11,7 @@ import { bootComputers, useComputers } from '@/stores/computers'
 import { Onboarding } from '@/desktop/Onboarding'
 import { usePrefs } from '@/stores/preferences'
 import { api } from '@/api/client'
-import { DesktopApp } from '@/desktop/DesktopApp'
-import { MobileApp } from '@/mobile/MobileApp'
+import { NextApp } from '@/next/NextApp'
 import { AuthGate } from '@/components/AuthGate'
 import { NotificationToasts } from '@/components/NotificationToasts'
 import { NotificationWindow } from '@/components/NotificationWindow'
@@ -44,7 +42,6 @@ function isAdminContext(): boolean {
 }
 
 function AuthedApp() {
-  const isMobile = useIsMobile()
   const convoId = useApp((s) => s.selectedConversationId)
   const view = useApp((s) => s.view)
   // Free tier is BYOA-only: gate the app behind pairing a computer until one
@@ -184,7 +181,7 @@ function AuthedApp() {
 
   return (
     <>
-      {(needsOnboarding || forceOnboarding) ? <Onboarding /> : (isMobile ? <MobileApp /> : <DesktopApp />)}
+      {(needsOnboarding || forceOnboarding) ? <Onboarding /> : <NextApp />}
       {/* In-app message toasts (window-blur / different-convo only) —
           rendered at the AuthedApp level so they share auth context and
           unmount cleanly on sign-out. */}

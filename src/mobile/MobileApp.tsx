@@ -18,6 +18,7 @@ import { initPushNotifications } from '@/lib/push'
 import { MobileParticipantInfo } from './MobileParticipantInfo'
 import { useSwipeBackProps } from './useSwipeBack'
 import { ViewBoundary } from './ViewBoundary'
+import { goBack, href, navigate, useRoute } from '@/next/router'
 
 const ShippingWorkspace = lazy(() => import('@/components/ShippingWorkspace').then((module) => ({ default: module.ShippingWorkspace })))
 
@@ -111,7 +112,12 @@ export function MobileApp() {
   // overlay (MobileParticipantInfo) below.
   const infoParticipantId = useApp((s) => s.infoAgentId)
   const closeAgentInfo = useApp((s) => s.closeAgentInfo)
-  const [whisperId, setWhisperId] = useState<string | null>(null)
+  const route = useRoute()
+  const whisperId = route.section === 'whispers' ? route.id : null
+  const setWhisperId = (id: string | null) => {
+    if (id) navigate(href({ section: 'whispers', id }))
+    else goBack(href({ section: 'whispers' }))
+  }
 
   // Edge-swipe-back gestures for deep screens. Hooks are called
   // unconditionally (the per-page motion.div is conditional, but the
