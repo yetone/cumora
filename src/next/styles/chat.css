@@ -579,6 +579,7 @@
   max-width: calc(100% - 32px);
   transition: color var(--duration-quick);
 }
+.nx-line--whisper > svg { width: 14px; height: 14px; flex: none; }
 @media (hover: hover) {
   .nx-line--whisper:hover { color: var(--foreground); }
 }
@@ -864,8 +865,8 @@ html.nx .nx-composer__input:focus-visible { outline: none; }
   flex: none;
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   border: 0;
   border-radius: 999px;
   background: var(--muted);
@@ -1271,9 +1272,9 @@ html.nx .nx-find input:focus-visible { outline: none; }
    where a row of nine 44px targets would not fit. */
 .nx-menu__reacts {
   display: grid;
-  grid-template-columns: repeat(9, 32px);
+  grid-template-columns: repeat(9, 30px);
   justify-content: space-between;
-  gap: 4px;
+  gap: 3px;
   padding: 4px 4px 8px;
   margin-bottom: 4px;
   border-bottom: 1px solid var(--border);
