@@ -1,0 +1,218 @@
+/*
+ * Design tokens and base rules. Every rule is gated on `html.nx`, which the
+ * app shell adds on mount (document.ts), so the sign-in, onboarding and admin
+ * screens that run outside the shell keep their own look. Component classes
+ * use the `nx-` prefix.
+ */
+
+html.nx {
+  color-scheme: light;
+  --background: oklch(0.985 0 0);
+  --sidebar: oklch(0.985 0 0);
+  --card: oklch(1 0 0);
+  --popover: oklch(1 0 0);
+  --foreground: oklch(0.169 0.002 286.177);
+  --muted-foreground: oklch(0.551 0.023 264.364);
+  --primary: oklch(0.567 0.159 275.206);
+  --primary-foreground: oklch(1 0 0);
+  --accent: oklch(0 0 0 / 3.5%);
+  --muted: oklch(0 0 0 / 3.5%);
+  --border: oklch(0 0 0 / 8%);
+  --input: oklch(0 0 0 / 12%);
+  --ring: oklch(0.567 0.159 275.206);
+  --destructive: oklch(0.577 0.245 27.325);
+  /* Status colors: live/streaming = emerald, attention = amber. */
+  --live: oklch(0.696 0.17 162.48);
+  --warn: oklch(0.769 0.188 70.08);
+  --selected: color-mix(in oklch, var(--primary) 10%, transparent);
+  --bubble: oklch(0 0 0 / 5%);
+  --scrim: oklch(0 0 0 / 32%);
+  --glass: color-mix(in oklch, var(--card) 82%, transparent);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.04);
+  /* Floating layers (menus, sheets) sit on the same single elevation plus a
+     hairline; the design system allows no heavier shadow. */
+  --shadow-float: 0 0 0 1px var(--border), var(--shadow-card);
+
+  --font-sans: Inter, "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --text-kpi: 24px;
+  --text-title: 14px;
+  --text-body: 13px;
+  --text-caption: 12px;
+  --text-micro: 11px;
+  --radius: 10px;
+  --radius-sm: 6px;
+  --radius-lg: 14px;
+
+  /* transitions-dev motion tokens */
+  --duration-stagger: 40ms;
+  --duration-quick: 150ms;
+  --duration-fast: 250ms;
+  --duration-medium: 350ms;
+  --duration-slow: 400ms;
+  --duration-very-slow: 500ms;
+  --ease-smooth-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-bounce: cubic-bezier(0.34, 1.36, 0.64, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+
+  /* Safe areas + how far the soft keyboard covers the layout. */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --nx-kb: 0px;
+}
+/* lib/native publishes the keyboard height as --kb-height. Android's WebView
+   already shrinks the layout viewport around the keyboard, so lifting by that
+   height too would push the composer to the top of the screen; only iOS
+   (Capacitor `resize: 'none'`) keeps a full-height page under the keyboard. */
+html.nx body.native-ios.keyboard-open { --nx-kb: var(--kb-height, 0px); }
+
+html.nx.dark {
+  color-scheme: dark;
+  --background: oklch(0.145 0.002 286.131);
+  --sidebar: oklch(0.145 0.002 286.131);
+  --card: oklch(0.192 0.004 286.018);
+  --popover: oklch(0.192 0.004 286.018);
+  --foreground: oklch(0.947 0.003 286.349);
+  --muted-foreground: oklch(0.649 0.015 262.359);
+  --accent: oklch(1 0 0 / 5%);
+  --muted: oklch(1 0 0 / 5%);
+  --border: oklch(1 0 0 / 8%);
+  --input: oklch(1 0 0 / 12%);
+  --selected: color-mix(in oklch, var(--primary) 14%, transparent);
+  --bubble: oklch(1 0 0 / 7%);
+  --scrim: oklch(0 0 0 / 55%);
+  /* `none` would break the comma-joined box-shadow lists below. */
+  --shadow-card: 0 0 #0000;
+}
+
+
+html.nx body {
+  margin: 0;
+  background: var(--background);
+  color: var(--foreground);
+  font-size: var(--text-body);
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  /* The app scrolls inside its regions; the page itself never rubber-bands. */
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+/* Korean breaks lines between any two syllables by default, which splits words
+   ("일 / 은 없어요"). Korean apps break at spaces; overflow-wrap still breaks a
+   word too long for its line. */
+html.nx:lang(ko) body {
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+html.nx,
+html.nx body,
+html.nx #root {
+  height: 100%;
+}
+
+/* The classic body paints decorative glows on ::before/::after. */
+html.nx body::before,
+html.nx body::after {
+  display: none;
+}
+
+html.nx ::selection {
+  background: color-mix(in oklch, var(--primary) 24%, transparent);
+}
+
+html.nx *:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+html.nx button:not(:disabled),
+html.nx [role="button"]:not([aria-disabled="true"]) {
+  cursor: pointer;
+}
+
+html.nx button:disabled {
+  cursor: not-allowed;
+}
+
+/* Touch: no grey tap flash, no double-tap zoom delay. */
+html.nx button,
+html.nx a,
+html.nx [role="button"] {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+/* Thin, quiet scrollbars on fine pointers; touch keeps the native overlay. */
+@media (pointer: fine) {
+  html.nx .nx-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklch, var(--foreground) 18%, transparent) transparent;
+  }
+}
+
+html.nx .nx-scroll {
+  overflow: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+html.nx .nx-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.nx *,
+  html.nx *::before,
+  html.nx *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}
+
+/* Shared keyframes (prefixed so they never collide with classic ones). */
+@keyframes nx-rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes nx-pop {
+  from { opacity: 0; transform: scale(0.96); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes nx-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes nx-breathe {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(1.06); }
+}
+
+@keyframes nx-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes nx-dot {
+  0%, 80%, 100% { opacity: 0.3; transform: none; }
+  40% { opacity: 1; transform: translateY(-2px); }
+}
+
+@keyframes nx-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+
+@keyframes nx-word-in {
+  from { opacity: 0; filter: blur(2px); transform: translateY(2px); }
+  to { opacity: 1; filter: none; transform: none; }
+}
