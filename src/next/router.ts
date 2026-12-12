@@ -341,7 +341,7 @@ export function handleHardwareBack(e: Event, route: Route, stacked: boolean): vo
 /**
  * Ties `useApp` to the URL for the screens under it. Returns false until the
  * classic writes are bound, so a screen that writes `useApp` while it mounts
- * (the desktop chat list picks its first room) is never lost.
+ * is never lost.
  */
 export function useRouteBridge(stacked: boolean): boolean {
   const route = useRoute()

@@ -82,8 +82,6 @@ export function WhispersView() {
                 key={w.id}
                 onClick={() => setSelectedId(w.id)}
                 className={cn(
-                  // Avatar column and gap mirror ConversationsPane so a
-                  // whisper row visually matches a conversation row.
                   'w-full text-left grid grid-cols-[44px_1fr_auto] gap-[11px] py-2.5 px-3 rounded-[12px] items-center transition mb-0.5',
                   !isSelected && 'hover:bg-whisper-50',
                 )}
