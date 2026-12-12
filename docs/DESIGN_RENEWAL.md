@@ -4,15 +4,15 @@ What the `design-renewal` branch still has to replace. [AGENTS.md](../AGENTS.md)
 
 ## Steps
 
-Take the stages below in order, one per PR. The shell in `src/next/NextApp.tsx` hosts every classic screen that is not replaced yet through `src/desktop/DesktopApp.tsx` and `src/mobile/MobileApp.tsx`; each stage takes its screens out of those two. For each stage:
+Take the stages below in order, one at a time. The shell in `src/next/NextApp.tsx` hosts every classic screen that is not replaced yet through `src/desktop/DesktopApp.tsx` and `src/mobile/MobileApp.tsx`; each stage takes its screens out of those two. For each stage:
 
-1. Before you change code, list in the PR description every feature of the stage's classic code: each action, setting, state, gesture and shortcut, on desktop and on a phone, and each string. opgginc/cumora forked from this repo at `ae9e21e`, so its redesign lacks what was added here since. `git log ae9e21e..origin/main -- <classic files>` shows it.
+1. Before you change code, list every feature of the stage's classic code: each action, setting, state, gesture and shortcut, on desktop and on a phone, and each string. Put the list in your report to the maintainer and in the stage's commit message. opgginc/cumora forked from this repo at `ae9e21e`, so its redesign lacks what was added here since. `git log ae9e21e..origin/main -- <classic files>` shows it.
 2. Show the maintainer three designs for the stage, drawn with the tokens in `src/next/styles/tokens.css`, each placing every feature on the list. Wait for their pick.
-3. Build the pick from DESIGN.md. Then compare it part by part with the stage's screens in opgginc/cumora, keep the better code, and say in the PR description which parts came from the fork and why. In an opgginc/cumora checkout, `grep -rlE "/fork/" src/next --include='*.ts' --include='*.tsx'` lists the files that call the fork's own API; leave those calls out.
-4. Check every feature on the list in the new UI, on desktop and in a phone layout, in light and dark mode, in English, Simplified Chinese and Korean.
-5. In the same PR, delete the stage's classic code and the components, styles and strings that nothing else uses. Update any doc that describes the replaced screens, and delete the stage below.
-6. When the PR keeps fork code, end the commit message with the trailer `Ported-from: opgginc/cumora@<sha>`.
-7. Start the next stage only after the maintainer approves this PR.
+3. Build the pick from DESIGN.md. Then compare it part by part with the stage's screens in opgginc/cumora, keep the better code, and say in the commit message which parts came from the fork and why. In an opgginc/cumora checkout, `grep -rlE "/fork/" src/next --include='*.ts' --include='*.tsx'` lists the files that call the fork's own API; leave those calls out.
+4. Run the checks in [CONTRIBUTING.md](../CONTRIBUTING.md#before-you-open-a-pr), and check every feature on the list in the new UI, on desktop and in a phone layout, in light and dark mode, in English, Simplified Chinese and Korean.
+5. In the same stage, delete the stage's classic code and the components, styles and strings that nothing else uses. Update any doc that describes the replaced screens, and delete the stage below.
+6. When a commit keeps fork code, end its message with the trailer `Ported-from: opgginc/cumora@<sha>`.
+7. Report the stage to the maintainer, and start the next one only after they approve it.
 
 ## Stages
 
