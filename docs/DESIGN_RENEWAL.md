@@ -6,11 +6,13 @@ What the `design-renewal` branch still has to replace. [AGENTS.md](../AGENTS.md)
 
 Start with the app shell row: the new shell hosts every classic screen that is not replaced yet, on desktop and on a phone. Then take one row per PR:
 
-1. Before you change code, list in the PR description every feature of the row's classic code: each action, setting, state, gesture and shortcut, on desktop and on a phone, and each string in English and Simplified Chinese. opgginc/cumora forked from this repo at `ae9e21e`, so its redesign lacks what was added here since. `git log ae9e21e..origin/main -- <classic files>` shows it.
-2. Port the row's redesign from opgginc/cumora. In an opgginc/cumora checkout, `grep -rlE "/fork/" src/next --include='*.ts' --include='*.tsx'` lists the files that call the fork's own API; leave those calls out.
-3. Check every feature on the list in the new UI, on desktop and in a phone layout, in light and dark mode, in English and Simplified Chinese.
-4. In the same PR, delete the row's classic code and the components, styles and strings that nothing else uses. Update any doc that describes the replaced screen, and delete the row below.
-5. End the commit message with the trailer `Ported-from: opgginc/cumora@<sha>`.
+1. Before you change code, list in the PR description every feature of the row's classic code: each action, setting, state, gesture and shortcut, on desktop and on a phone, and each string. opgginc/cumora forked from this repo at `ae9e21e`, so its redesign lacks what was added here since. `git log ae9e21e..origin/main -- <classic files>` shows it.
+2. Show the maintainer three designs for the row, drawn with the tokens in `src/next/styles/tokens.css`, each placing every feature on the list. Wait for their pick.
+3. Build the pick from DESIGN.md. Then compare it part by part with the row's screen in opgginc/cumora, keep the better code, and say in the PR description which parts came from the fork and why. In an opgginc/cumora checkout, `grep -rlE "/fork/" src/next --include='*.ts' --include='*.tsx'` lists the files that call the fork's own API; leave those calls out.
+4. Check every feature on the list in the new UI, on desktop and in a phone layout, in light and dark mode, in English, Simplified Chinese and Korean.
+5. In the same PR, delete the row's classic code and the components, styles and strings that nothing else uses. Update any doc that describes the replaced screen, and delete the row below.
+6. When the PR keeps fork code, end the commit message with the trailer `Ported-from: opgginc/cumora@<sha>`.
+7. Start the next row only after the maintainer approves this PR.
 
 ## Rows
 

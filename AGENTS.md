@@ -10,10 +10,11 @@ The `design-renewal` branch replaces the app UI with the redesign from [opgginc/
 - Keep every feature. No commit removes or breaks one, even for a while. A classic screen keeps working, hosted inside the new shell if needed, until its replacement does everything it did on desktop and on a phone.
 - Delete the old design instead of keeping it. The PR that lands a replacement deletes the classic code it replaces. Leave no `legacy/` or `classic/` copy, no commented-out code, and no switch back to the old UI.
 - Fix a classic screen that is not replaced yet in its old style. Restyle it only in the PR that replaces it.
-- Port the design from opgginc/cumora's `src/next/` instead of designing anew. Where it has no redesigned screen, build one from [DESIGN.md](DESIGN.md).
-- Port the design, not the fork's features. Leave out calls to the fork's own API (`/fork/...`, served by `server/src/fork/`), the fork's Modern/Classic choice (`designPref.ts`, `auth/DesignChoice.tsx`) and its Korean locale (`locales/ko.ts`). If a screen needs a server change, ask the maintainer first.
+- Design each screen anew from [DESIGN.md](DESIGN.md). Show the maintainer three designs, build the one they pick, then compare it part by part with the same screen in opgginc/cumora's `src/next/` and keep the better code. Start the next screen only after the maintainer approves the last one.
+- Take no fork-only features. Leave out calls to the fork's own API (`/fork/...`, served by `server/src/fork/`) and the fork's Modern/Classic choice (`designPref.ts`, `auth/DesignChoice.tsx`). If a screen needs a server change, ask the maintainer first.
+- The app gains a Korean locale on this branch. Every string a renewed screen shows has English, Simplified Chinese and Korean text.
 - opgginc's `src/next/AGENTS.md` explains its code. Do not follow its "Isolation" and "Fork-only data" sections: they protect a classic UI and fork data that this repo does not keep.
-- Keep opgginc's paths and names (`src/next/`, `nx-` classes), so later changes there port as file copies.
+- Keep opgginc's paths and names (`src/next/`, `nx-` classes), so fork code drops in wherever it wins the comparison.
 - Take one row of [docs/DESIGN_RENEWAL.md](docs/DESIGN_RENEWAL.md) per PR and follow its steps.
 
 ### Branch and version
