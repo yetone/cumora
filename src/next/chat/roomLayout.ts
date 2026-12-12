@@ -47,10 +47,15 @@ function newId(): string {
 }
 
 /** Rooms that exist, or null while the room list is still loading (a
- *  workspace switch empties it), when nothing may be pruned. */
-function liveRooms(): ReadonlySet<string> | null {
+ *  workspace switch empties it), when nothing may be pruned. `named` counts
+ *  as existing: a group made from a category header is filed before the list
+ *  reloads with it. */
+function liveRooms(named?: string): ReadonlySet<string> | null {
   const s = useConversations.getState()
-  return s.loaded ? new Set(s.list.map((c) => c.id)) : null
+  if (!s.loaded) return null
+  const live = new Set(s.list.map((c) => c.id))
+  if (named) live.add(named)
+  return live
 }
 
 export const useRoomLayout = create<State>((set, get) => {
@@ -58,12 +63,13 @@ export const useRoomLayout = create<State>((set, get) => {
    *  when none is left, so a quick second change never flickers back. */
   let pending = 0
 
-  const change = (op: LayoutChange): boolean => {
+  /** `room`: the room the change files, which pruning must keep. */
+  const change = (op: LayoutChange, room?: string): boolean => {
     const companyId = useAuth.getState().activeCompanyId
     if (get().status !== 'ready' || !companyId) return false
     const at = epoch()
     set(op(layoutOf(get())))
-    const live = liveRooms()
+    const live = liveRooms(room)
     pending++
     saveLayout(companyId, (l) => (live ? pruneRooms(op(l), live) : op(l))).then(
       (stored) => {
@@ -130,7 +136,7 @@ export const useRoomLayout = create<State>((set, get) => {
     setHidden: (id, hidden) => { change(setCategoryHidden(id, hidden)) },
     deleteCategory: (id) => { change(deleteCategory(id)) },
     moveRoom(roomId, categoryId) {
-      if ((get().roomCategory[roomId] ?? null) !== categoryId) change(moveRoom(roomId, categoryId))
+      if ((get().roomCategory[roomId] ?? null) !== categoryId) change(moveRoom(roomId, categoryId), roomId)
     },
     toggleCollapsed: (key) => { change(setCollapsed(key, !get().collapsed.includes(key))) },
     setPinOrder: (ids) => { change(setPinOrder(ids)) },
