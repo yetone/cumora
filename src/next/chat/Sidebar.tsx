@@ -33,7 +33,7 @@ import {
   IFolder, IListFilter, IMail, IPencil, IPin, IPlus, ISearch, ITrash, IUsers, IX,
 } from '../ui/icons'
 import { IconButton, Menu, MOD, Spinner, useCoarse, useMenu, useTooltip, Dialog, type MenuAnchor, type MenuEntry } from '../ui/primitives'
-import { MAX_CATEGORY_NAME, OTHER_GROUP, byTileOrder } from './layoutModel'
+import { MAX_CATEGORY_NAME, OTHER_GROUP, byTileOrder, positionAt } from './layoutModel'
 import { buildSections, matchesFilter, STATIC_FILTERS, unreadOf, type ListFilter, type RoomGroup, type StaticFilter } from './listModel'
 import { AddMembersDialog, AddToGroupDialog, ConfirmDialog } from './RoomDialogs'
 import { RoomGlyph } from './RoomGlyph'
@@ -175,18 +175,10 @@ function fileRoom(id: string, categoryId: string | null): void {
   useRoomLayout.getState().moveRoom(id, categoryId)
 }
 
-/** Move a category to `index` among the visible categories, counted without
- *  it: its position becomes the midpoint of its new neighbours. */
+/** Move a category to `index` among the visible categories, counted without it. */
 function moveCategoryTo(id: string, index: number): void {
-  const rest = useRoomLayout.getState().categories.filter((c) => !c.hidden && c.id !== id)
-  const before = rest[index - 1]?.position
-  const after = rest[index]?.position
-  // ponytail: each midpoint halves a gap, so about 50 moves into the same gap
-  // exhaust a double's precision; renumber every position if anyone gets there.
-  const position = before === undefined
-    ? (after === undefined ? 1 : after - 1)
-    : (after === undefined ? before + 1 : (before + after) / 2)
-  useRoomLayout.getState().moveCategory(id, position)
+  const layout = useRoomLayout.getState()
+  layout.moveCategory(id, positionAt(layout.categories, id, index))
 }
 
 /* ── The list's one menu and the dialogs it opens ───────────────────── */
@@ -298,16 +290,19 @@ function roomEntries(c: Conversation, ctx: {
       })),
     ],
   }
-  const moveTo: MenuEntry[] = !c.pinned && ctx.editable && c.kind !== 'whisper'
+  // A pinned room shows in the tiles, whatever category it was filed under, so
+  // every group is somewhere to move it; moving it unpins it (fileRoom).
+  const shownIn = c.pinned ? undefined : ctx.current
+  const moveTo: MenuEntry[] = ctx.editable && c.kind !== 'whisper'
     ? [{
         key: 'move',
         label: t('chats.moveTo'),
         icon: <IFolder />,
         submenu: [
-          ...ctx.categories.filter((k) => k.id !== ctx.current).map((k) => ({
+          ...ctx.categories.filter((k) => k.id !== shownIn).map((k) => ({
             key: `cat-${k.id}`, label: k.name, icon: k.hidden ? <IEyeOff /> : <IFolder />, onSelect: () => fileRoom(c.id, k.id),
           })),
-          ...(ctx.current ? [{ key: 'cat-other', label: t('chats.other'), icon: <IFolder />, onSelect: () => fileRoom(c.id, null) }] : []),
+          ...(shownIn !== null ? [{ key: 'cat-other', label: t('chats.other'), icon: <IFolder />, onSelect: () => fileRoom(c.id, null) }] : []),
           { key: 'cat-new', label: t('chats.newCategory'), icon: <IPlus />, onSelect: () => openDialog('newCategory') },
         ],
       }]

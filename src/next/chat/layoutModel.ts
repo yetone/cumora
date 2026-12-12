@@ -117,6 +117,19 @@ export const setCollapsed = (key: string, collapsed: boolean): LayoutChange => (
 
 export const setPinOrder = (ids: string[]): LayoutChange => (l) => ({ ...l, pinOrder: ids })
 
+/** The position that puts category `id` at `index` among the visible
+ *  categories, counted without it: the midpoint of its new neighbours, so a
+ *  move rewrites one category. */
+export function positionAt(categories: Category[], id: string, index: number): number {
+  const rest = categories.filter((c) => !c.hidden && c.id !== id)
+  const before = rest[index - 1]?.position
+  const after = rest[index]?.position
+  // ponytail: each midpoint halves a gap, so about 50 moves into the same gap
+  // exhaust a double's precision; renumber every position if anyone gets there.
+  if (before === undefined) return after === undefined ? 1 : after - 1
+  return after === undefined ? before + 1 : (before + after) / 2
+}
+
 /** Where a new category goes: after the last one. */
 export function nextPosition(l: RoomLayout): number {
   return l.categories.reduce((max, c) => Math.max(max, c.position), 0) + 1

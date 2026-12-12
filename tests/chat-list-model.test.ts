@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
-  deleteCategory, moveRoom, normalizeLayout, pruneRooms, setCollapsed, type RoomLayout,
+  deleteCategory, moveCategory, moveRoom, normalizeLayout, positionAt, pruneRooms, setCollapsed, type RoomLayout,
 } from '../src/next/chat/layoutModel'
 import { buildSections, matchesFilter, unreadOf, type ListFilter } from '../src/next/chat/listModel'
 import type { Conversation } from '../src/types'
@@ -104,5 +104,37 @@ describe('view filters', () => {
 
   it('counts unread without muted rooms', () => {
     assert.equal(unreadOf(rooms), 2 + 4 + 1)
+  })
+})
+
+describe('category moves', () => {
+  const layout = normalizeLayout({
+    categories: [
+      { id: 'a', name: 'A', position: 1 },
+      { id: 'h', name: 'Hidden', position: 1.5, hidden: true },
+      { id: 'b', name: 'B', position: 2 },
+      { id: 'c', name: 'C', position: 3 },
+    ],
+  })
+  /** What the header menu's Move up / Move down does: one place among the visible categories. */
+  const step = (l: RoomLayout, id: string, by: -1 | 1) => {
+    const visible = l.categories.filter((k) => !k.hidden)
+    const at = visible.findIndex((k) => k.id === id)
+    return moveCategory(id, positionAt(l.categories, id, at + by))(l)
+  }
+  const order = (l: RoomLayout) => l.categories.filter((k) => !k.hidden).map((k) => k.id)
+
+  it('moves a category up and down past its visible neighbour, skipping hidden ones', () => {
+    assert.deepEqual(order(step(layout, 'c', -1)), ['a', 'c', 'b'])
+    assert.deepEqual(order(step(layout, 'a', 1)), ['b', 'a', 'c'])
+    assert.deepEqual(order(step(step(layout, 'c', -1), 'c', -1)), ['c', 'a', 'b'])
+    assert.deepEqual(order(step(layout, 'b', 1)), ['a', 'c', 'b'])
+  })
+
+  it('rewrites only the moved category, so a move from another device survives', () => {
+    const moved = step(layout, 'c', -1)
+    for (const k of layout.categories.filter((x) => x.id !== 'c')) {
+      assert.equal(moved.categories.find((x) => x.id === k.id)?.position, k.position)
+    }
   })
 })
