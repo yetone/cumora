@@ -2,7 +2,6 @@ import { lazy, Suspense, useEffect } from 'react'
 import { useApp } from '@/stores/app'
 import { useDevtools } from '@/stores/devtools'
 import { useResizableWidth } from '@/lib/useResizableWidth'
-import { ConversationsPane } from './ConversationsPane'
 import { ChatPane } from './ChatPane'
 import { InfoPane } from './InfoPane'
 import { ThreadDrawer } from './ThreadDrawer'
@@ -18,6 +17,7 @@ import { DocumentsView } from './DocumentsView'
 import { ObservabilityView } from './ObservabilityView'
 import { MeView } from './MeView'
 import { EmailComposer } from '@/components/EmailComposer'
+import { Sidebar } from '@/next/chat/Sidebar'
 import { useT } from '@/lib/i18n'
 
 const ShippingView = lazy(() => import('./ShippingView').then((module) => ({ default: module.ShippingView })))
@@ -41,7 +41,7 @@ function ConversationsLayout() {
       className="grid h-full overflow-hidden"
       style={{ gridTemplateColumns: rightOpen ? `${width}px minmax(0, 1fr) ${rightColumn}` : `${width}px minmax(0, 1fr)` }}
     >
-      <ConversationsPane onResizeStart={onResizeStart} />
+      <Sidebar onResizeStart={onResizeStart} />
       <ChatPane />
       {threadOpen
         ? <ThreadDrawer />

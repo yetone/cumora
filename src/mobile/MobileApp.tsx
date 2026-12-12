@@ -2,7 +2,6 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import { AnimatePresence, motion, useTransform, type MotionValue } from 'framer-motion'
 import { useApp } from '@/stores/app'
 import { useT } from '@/lib/i18n'
-import { MobileChatList } from './MobileChatList'
 import { MobileChat, MobileChatInfo } from './MobileChat'
 import { TabBar, libraryTabOf } from '@/next/TabBar'
 import { MobileWhispersList, MobileWhisperRoom } from './MobileWhispers'
@@ -19,6 +18,7 @@ import { MobileParticipantInfo } from './MobileParticipantInfo'
 import { useSwipeBackProps } from './useSwipeBack'
 import { ViewBoundary } from './ViewBoundary'
 import { goBack, href, navigate, useRoute } from '@/next/router'
+import { Sidebar } from '@/next/chat/Sidebar'
 
 const ShippingWorkspace = lazy(() => import('@/components/ShippingWorkspace').then((module) => ({ default: module.ShippingWorkspace })))
 
@@ -205,7 +205,7 @@ export function MobileApp() {
                   willChange: 'transform',
                 }}
               >
-                <MobileChatList />
+                <Sidebar phone />
               </motion.div>
               {/* Chat / Info overlays. Explicit `zIndex: 1` +
                   inline opaque background guarantees they sit

@@ -23,6 +23,7 @@ import { useNativeChrome, useNextDocument } from './document'
 import { href, linkClick, navigate, useRoute, useRouteBridge, type Section } from './router'
 import { unreadBadge, useDaemonOutdated, useIsOwner, useMeParticipant, useUnreadTotal } from './shellState'
 import { Dialog, Menu, TooltipLayer, useMenu, useTooltip } from './ui/primitives'
+import { Palette } from './chat/Palette'
 import {
   IAgents, IBoard, ICalendar, IChat, ICheck, IDoc, IMonitor, IMoon, IObserve, IShip, ISun, IWhisper,
 } from './ui/icons'
@@ -38,6 +39,7 @@ export function NextApp() {
   return (
     <TooltipLayer>
       {phone ? <MobileApp /> : <DesktopShell />}
+      <Palette />
     </TooltipLayer>
   )
 }

@@ -165,3 +165,427 @@
 .nx-form { display: flex; flex-direction: column; gap: 12px; }
 .nx-form__error { margin: 0; font-size: var(--text-caption); color: var(--destructive); overflow-wrap: anywhere; }
 .nx-form__actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* ── Chat list (chat/Sidebar.tsx) ──────────────────────────────────── */
+.nx-sidebar {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  border-right: 1px solid var(--border);
+  background: var(--sidebar);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+}
+.nx-sidebar[data-phone] { border-right: 0; padding-top: var(--safe-top); }
+.nx-sidebar__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 56px;
+  padding: 0 12px 0 16px;
+  flex: none;
+}
+.nx-sidebar__head h1 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--text-title);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The active View filter, removable in one tap. */
+.nx-sidebar__filter { flex: none; display: flex; padding: 0 16px 8px; }
+.nx-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 8px 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--selected);
+  color: var(--primary);
+  font: 500 var(--text-caption) / 1 var(--font-sans);
+}
+.nx-filter-chip svg { width: 14px; height: 14px; }
+.nx-dot { flex: none; width: 8px; height: 8px; margin: 0 4px; border-radius: 999px; }
+.nx-sidebar__body { position: relative; flex: 1; min-height: 0; }
+.nx-sidebar__scroll { height: 100%; }
+.nx-sidebar__item { padding: 0 8px; }
+.nx-sidebar__foot { height: 12px; }
+/* One item of the virtualized list. A room dragged over a group lights every
+   item of that group. */
+.nx-item { border-radius: var(--radius); transition: background-color var(--duration-quick); }
+.nx-item[data-drop] { background: var(--accent); }
+
+.nx-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(60px, 1fr));
+  gap: 4px;
+  padding: 0 0 8px;
+  border-radius: var(--radius);
+  transition: background-color var(--duration-quick);
+}
+.nx-tiles[data-drop] { background: var(--accent); }
+.nx-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 4px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--foreground);
+  text-decoration: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  transition: background-color var(--duration-quick), transform var(--duration-quick) var(--ease-smooth-out);
+}
+@media (hover: hover) {
+  .nx-tile:hover { background: var(--accent); }
+}
+.nx-tile:active { transform: scale(0.95); }
+.nx-tile[aria-current="page"] { background: var(--selected); }
+.nx-tile__face { position: relative; display: grid; place-items: center; }
+.nx-tile__badge { position: absolute; top: -4px; right: -8px; }
+.nx-tile__name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-caption);
+}
+/* The pin target floats over the top of the list while a room is dragged and
+   no tile slot can take it. It overlays the list, so no row moves. */
+.nx-pin-drop { position: absolute; z-index: 2; top: 0; left: 8px; right: 8px; }
+.nx-pin-drop__zone {
+  padding: 12px 8px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  background: var(--popover);
+  box-shadow: var(--shadow-float);
+  text-align: center;
+  font-size: var(--text-caption);
+  color: var(--muted-foreground);
+  animation: nx-fade var(--duration-quick) var(--ease-smooth-out);
+  transition: background-color var(--duration-quick), color var(--duration-quick);
+}
+/* Opaque even when lit: the zone floats over rows that must not show through. */
+.nx-pin-drop__zone[data-drop] { background: color-mix(in oklch, var(--foreground) 4%, var(--popover)); color: var(--foreground); }
+/* The Pin slot a room drag adds to the free space on the tile row's last line.
+   The row underneath takes the drop, so the slot only shows it. */
+.nx-tile--slot { color: var(--muted-foreground); pointer-events: none; animation: nx-fade var(--duration-quick) var(--ease-smooth-out); }
+.nx-tile--slot .nx-tile__face {
+  width: 40px;
+  height: 40px;
+  border: 1px dashed var(--input);
+  border-radius: 999px;
+  transition: border-color var(--duration-quick);
+}
+.nx-tile--slot .nx-tile__face svg { width: 16px; height: 16px; }
+.nx-tiles[data-drop] .nx-tile--slot { color: var(--primary); }
+.nx-tiles[data-drop] .nx-tile--slot .nx-tile__face { border-color: var(--primary); }
+/* Where a dragged tile or category header lands: a line drawn outside the
+   flow, so nothing under the pointer moves while it follows the pointer. */
+.nx-tile[data-drop-side]::after,
+.nx-group__head[data-drop-side]::after {
+  content: '';
+  position: absolute;
+  border-radius: 2px;
+  background: var(--primary);
+  pointer-events: none;
+}
+.nx-tile[data-drop-side]::after { top: 8px; bottom: 8px; width: 2px; }
+.nx-tile[data-drop-side="before"]::after { left: -3px; }
+.nx-tile[data-drop-side="after"]::after { right: -3px; }
+
+/* Room groups: a custom category or Other. */
+.nx-group__head { position: relative; margin: 0; }
+.nx-group__head[data-drop-side]::after { left: 8px; right: 8px; height: 2px; }
+.nx-group__head[data-drop-side="before"]::after { top: 4px; }
+.nx-group__head[data-drop-side="after"]::after { bottom: -2px; }
+.nx-group__toggle[data-dragging] { opacity: 0.4; }
+.nx-group__hidden { flex: none; width: 12px; height: 12px; }
+.nx-group__toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 12px 8px 4px;
+  border: 0;
+  background: none;
+  color: var(--muted-foreground);
+  font: 500 var(--text-caption) / 1.2 var(--font-sans);
+  text-align: left;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.nx-group__label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-group__chev {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  transition: transform var(--duration-fast) var(--ease-smooth-out);
+}
+.nx-group__toggle[data-collapsed] .nx-group__chev { transform: rotate(-90deg); }
+.nx-group__empty {
+  margin: 0 8px 4px;
+  padding: 12px 8px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  text-align: center;
+  font-size: var(--text-caption);
+  color: var(--muted-foreground);
+}
+.nx-room[data-dragging],
+.nx-tile[data-dragging] { opacity: 0.4; }
+.nx-group-new {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 12px 8px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  font-size: var(--text-caption);
+  color: var(--muted-foreground);
+  transition: background-color var(--duration-quick), color var(--duration-quick);
+}
+.nx-group-new svg { width: 14px; height: 14px; }
+.nx-group-new[data-drop] { background: var(--accent); color: var(--foreground); }
+.nx-group-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin: 0 0 4px;
+  padding: 8px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font: 500 var(--text-caption) / 1.4 var(--font-sans);
+  text-align: left;
+}
+/* The foot row that counts hidden categories and opens them below itself. */
+.nx-hidden-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin: 8px 0 0;
+  padding: 8px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--muted-foreground);
+  font: 500 var(--text-caption) / 1.2 var(--font-sans);
+  text-align: left;
+  transition: background-color var(--duration-quick), color var(--duration-quick);
+}
+.nx-hidden-row svg { flex: none; width: 14px; height: 14px; }
+.nx-hidden-row__label { flex: 1; min-width: 0; }
+.nx-hidden-row__chev { transition: transform var(--duration-fast) var(--ease-smooth-out); }
+.nx-hidden-row[aria-expanded="true"] .nx-hidden-row__chev { transform: rotate(180deg); }
+.nx-category-form { display: flex; flex-direction: column; gap: 12px; }
+.nx-category-form__actions { display: flex; justify-content: flex-end; gap: 8px; }
+.nx-category-form__error { margin: 0; font-size: var(--text-caption); color: var(--destructive); }
+@media (hover: hover) {
+  .nx-hidden-row:hover { background: var(--accent); color: var(--foreground); }
+  .nx-group__toggle:hover { color: var(--foreground); }
+  .nx-group-error:hover { color: var(--foreground); }
+}
+@media (pointer: coarse) {
+  .nx-hidden-row, .nx-group-error { min-height: 44px; }
+  .nx-group__toggle { min-height: 44px; padding-top: 16px; }
+}
+
+.nx-group-label {
+  margin: 0;
+  padding: 12px 8px 4px;
+  font-size: var(--text-caption);
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+
+.nx-room {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 8px;
+  border-radius: var(--radius);
+  color: var(--foreground);
+  text-decoration: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  transition: background-color var(--duration-quick);
+}
+@media (hover: hover) {
+  .nx-room:hover { background: var(--accent); }
+}
+.nx-room:active { background: var(--muted); }
+.nx-room[aria-current="page"] { background: var(--selected); }
+html.nx .nx-room:focus-visible { outline-offset: -2px; }
+.nx-room__main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.nx-room__top,
+.nx-room__bottom { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.nx-room__title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.nx-room[data-unread] .nx-room__title { font-weight: 600; }
+.nx-room__time { flex: none; font-size: var(--text-micro); color: var(--muted-foreground); }
+.nx-room__muted { flex: none; display: inline-grid; color: var(--muted-foreground); }
+.nx-room__muted svg { width: 12px; height: 12px; }
+/* Teammate and freshly-pulled tags: a long agent name gives way to the title. */
+.nx-room__tag { flex: 0 1 auto; min-width: 0; max-width: 50%; overflow: hidden; text-overflow: ellipsis; }
+.nx-room__tag[data-fresh] { background: var(--selected); color: var(--primary); }
+.nx-room__preview {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-caption);
+  color: var(--muted-foreground);
+}
+.nx-room[data-unread] .nx-room__preview { color: var(--foreground); }
+.nx-room--skel { pointer-events: none; }
+.nx-room--skel .nx-room__main { gap: 6px; }
+.nx-badge--fresh { background: var(--unread-fresh); color: var(--unread-fresh-fg); }
+
+.nx-room-glyph {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  background: var(--muted);
+  color: var(--muted-foreground);
+}
+.nx-room-glyph svg { width: 16px; height: 16px; }
+.nx-room-glyph--faces { background: transparent; }
+
+@media (pointer: coarse) {
+  .nx-room { padding: 10px 8px; }
+  .nx-room__title { font-size: var(--text-title); }
+  .nx-room__preview { font-size: var(--text-body); }
+}
+
+/* ── People and confirmations in the list's dialogs ────────────────── */
+.nx-people { display: flex; flex-direction: column; gap: 2px; }
+.nx-person {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 4px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--foreground);
+  text-align: left;
+}
+@media (hover: hover) {
+  button.nx-person:hover:not(:disabled) { background: var(--accent); }
+}
+.nx-person[data-done] { opacity: 0.6; }
+.nx-person__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.nx-person__text b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-person__text span { font-size: var(--text-caption); color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-person__act { flex: none; width: 16px; height: 16px; color: var(--muted-foreground); }
+@media (pointer: coarse) {
+  .nx-person { min-height: 44px; }
+}
+/* Room titles can be one 80-character word, so the text breaks anywhere. */
+.nx-confirm__text { min-width: 0; margin: 0; line-height: 1.6; overflow-wrap: anywhere; }
+.nx-btn.nx-confirm__go { background: var(--destructive); color: var(--primary-foreground); }
+@media (hover: hover) {
+  .nx-btn.nx-confirm__go:hover:not(:disabled) { background: color-mix(in oklch, var(--destructive) 88%, black); }
+}
+.nx-confirm__actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* ── Palette (chat/Palette.tsx) ────────────────────────────────────── */
+.nx-palette-layer { display: flex; justify-content: center; align-items: flex-start; padding: 12vh 16px 16px; }
+.nx-palette {
+  position: relative;
+  z-index: 1;
+  width: min(560px, 100%);
+  max-height: min(560px, 76dvh);
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-lg);
+  background: var(--popover);
+  box-shadow: var(--shadow-float);
+  overflow: hidden;
+  color: var(--foreground);
+  font-family: var(--font-sans);
+}
+.nx-palette__field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted-foreground);
+}
+.nx-palette__field > svg { width: 16px; height: 16px; flex: none; }
+.nx-palette__field input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font: 400 var(--text-title) / 1 var(--font-sans);
+  color: var(--foreground);
+}
+/* The whole palette is the focus context; a ring on the input would box it in. */
+html.nx .nx-palette__field input:focus-visible { outline: none; }
+.nx-palette__list { padding: 4px 8px 8px; }
+.nx-palette__error { padding: 8px 8px 0; }
+.nx-palette__item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--foreground);
+  text-align: left;
+}
+.nx-palette__item[aria-selected="true"] { background: var(--accent); }
+.nx-palette__item .nx-room-glyph { width: 28px; height: 28px; }
+.nx-palette__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.nx-palette__title, .nx-palette__sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-palette__title { font-weight: 500; }
+.nx-palette__sub { font-size: var(--text-caption); color: var(--muted-foreground); }
+.nx-mark { border-radius: 2px; background: color-mix(in oklch, var(--warn) 32%, transparent); color: inherit; }
+@media (pointer: coarse) {
+  .nx-palette-layer { padding: calc(8px + var(--safe-top)) 8px 8px; }
+  .nx-palette { max-height: calc(100dvh - 16px - var(--safe-top) - var(--nx-kb)); }
+  .nx-palette__field input { font-size: 16px; }
+}

@@ -17,9 +17,11 @@ interface Props {
   onClose: () => void
   /** participant ids to pre-select (e.g. when entering from a direct-chat right-click) */
   initialPicked?: string[]
+  /** Called with the new group's id before the list reloads (the chat list files it under a category). */
+  onCreated?: (id: string) => void
 }
 
-export function GroupCreator({ onClose, initialPicked }: Props) {
+export function GroupCreator({ onClose, initialPicked, onCreated }: Props) {
   const t = useT()
   const byId = useParticipants((s) => s.byId)
   const select = useApp((s) => s.selectConversation)
@@ -84,6 +86,7 @@ export function GroupCreator({ onClose, initialPicked }: Props) {
     setBusy(true)
     try {
       const r = await api.createGroup({ title: finalTitle, members: [...picked], projectId })
+      onCreated?.(r.id)
       await useConversations.getState().reload()
       setView('conversations')
       select(r.id)
