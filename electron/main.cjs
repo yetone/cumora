@@ -622,43 +622,73 @@ function syncMainWindowTheme() {
   if (process.platform === 'win32') mainWindow.setTitleBarOverlay(windowsTitleBarOverlay())
 }
 
+const WINDOWS_MENU_LABELS = {
+  en: {
+    app: 'App', about: 'About Cumora', reload: 'Reload', forceReload: 'Force Reload', devTools: 'Developer Tools',
+    actualSize: 'Actual Size', zoomIn: 'Zoom In', zoomOut: 'Zoom Out', fullScreen: 'Toggle Full Screen',
+    minimize: 'Minimize', close: 'Close Window', quit: 'Quit Cumora',
+    edit: 'Edit', undo: 'Undo', redo: 'Redo', cut: 'Cut', copy: 'Copy', paste: 'Paste',
+    pastePlain: 'Paste as Plain Text', delete: 'Delete', selectAll: 'Select All',
+  },
+  'zh-CN': {
+    app: '应用', about: '关于 Cumora', reload: '重新加载', forceReload: '强制重新加载', devTools: '开发者工具',
+    actualSize: '实际大小', zoomIn: '放大', zoomOut: '缩小', fullScreen: '切换全屏',
+    minimize: '最小化', close: '关闭窗口', quit: '退出 Cumora',
+    edit: '编辑', undo: '撤销', redo: '重做', cut: '剪切', copy: '复制', paste: '粘贴',
+    pastePlain: '粘贴为纯文本', delete: '删除', selectAll: '全选',
+  },
+  ko: {
+    app: '앱', about: 'Cumora 정보', reload: '새로 고침', forceReload: '강력 새로 고침', devTools: '개발자 도구',
+    actualSize: '실제 크기', zoomIn: '확대', zoomOut: '축소', fullScreen: '전체 화면 전환',
+    minimize: '최소화', close: '창 닫기', quit: 'Cumora 종료',
+    edit: '편집', undo: '실행 취소', redo: '다시 실행', cut: '잘라내기', copy: '복사', paste: '붙여넣기',
+    pastePlain: '서식 없이 붙여넣기', delete: '삭제', selectAll: '모두 선택',
+  },
+}
+
+/** The menu locale for an OS locale tag such as `ko-KR` or `zh-TW`. */
+function windowsMenuLocale(tag) {
+  const lang = String(tag).toLowerCase().split('-')[0]
+  return lang === 'zh' ? 'zh-CN' : lang === 'ko' ? 'ko' : 'en'
+}
+
 function buildWindowsMenu(locale) {
-  const zh = locale === 'zh-CN'
+  const l = WINDOWS_MENU_LABELS[locale] ?? WINDOWS_MENU_LABELS.en
   return Menu.buildFromTemplate([
     {
       id: 'app',
-      label: zh ? '应用' : 'App',
+      label: l.app,
       submenu: [
-        { label: zh ? '关于 Cumora' : 'About Cumora', click: () => app.showAboutPanel() },
+        { label: l.about, click: () => app.showAboutPanel() },
         { type: 'separator' },
-        { role: 'reload', label: zh ? '重新加载' : 'Reload' },
-        { role: 'forceReload', label: zh ? '强制重新加载' : 'Force Reload' },
-        { role: 'toggleDevTools', label: zh ? '开发者工具' : 'Developer Tools' },
+        { role: 'reload', label: l.reload },
+        { role: 'forceReload', label: l.forceReload },
+        { role: 'toggleDevTools', label: l.devTools },
         { type: 'separator' },
-        { role: 'resetZoom', label: zh ? '实际大小' : 'Actual Size' },
-        { role: 'zoomIn', label: zh ? '放大' : 'Zoom In' },
-        { role: 'zoomOut', label: zh ? '缩小' : 'Zoom Out' },
-        { role: 'togglefullscreen', label: zh ? '切换全屏' : 'Toggle Full Screen' },
+        { role: 'resetZoom', label: l.actualSize },
+        { role: 'zoomIn', label: l.zoomIn },
+        { role: 'zoomOut', label: l.zoomOut },
+        { role: 'togglefullscreen', label: l.fullScreen },
         { type: 'separator' },
-        { role: 'minimize', label: zh ? '最小化' : 'Minimize' },
-        { role: 'close', label: zh ? '关闭窗口' : 'Close Window' },
-        { role: 'quit', label: zh ? '退出 Cumora' : 'Quit Cumora' },
+        { role: 'minimize', label: l.minimize },
+        { role: 'close', label: l.close },
+        { role: 'quit', label: l.quit },
       ],
     },
     {
       id: 'edit',
-      label: zh ? '编辑' : 'Edit',
+      label: l.edit,
       submenu: [
-        { role: 'undo', label: zh ? '撤销' : 'Undo' },
-        { role: 'redo', label: zh ? '重做' : 'Redo' },
+        { role: 'undo', label: l.undo },
+        { role: 'redo', label: l.redo },
         { type: 'separator' },
-        { role: 'cut', label: zh ? '剪切' : 'Cut' },
-        { role: 'copy', label: zh ? '复制' : 'Copy' },
-        { role: 'paste', label: zh ? '粘贴' : 'Paste' },
-        { role: 'pasteAndMatchStyle', label: zh ? '粘贴为纯文本' : 'Paste as Plain Text' },
-        { role: 'delete', label: zh ? '删除' : 'Delete' },
+        { role: 'cut', label: l.cut },
+        { role: 'copy', label: l.copy },
+        { role: 'paste', label: l.paste },
+        { role: 'pasteAndMatchStyle', label: l.pastePlain },
+        { role: 'delete', label: l.delete },
         { type: 'separator' },
-        { role: 'selectAll', label: zh ? '全选' : 'Select All' },
+        { role: 'selectAll', label: l.selectAll },
       ],
     },
   ])
@@ -1217,7 +1247,7 @@ function createWindow() {
 
   if (process.platform === 'win32') {
     // Keep native menu accelerators registered without reserving a menu-bar row.
-    Menu.setApplicationMenu(buildWindowsMenu(app.getLocale().startsWith('zh') ? 'zh-CN' : 'en'))
+    Menu.setApplicationMenu(buildWindowsMenu(windowsMenuLocale(app.getLocale())))
     mainWindow.setMenuBarVisibility(false)
   }
 
