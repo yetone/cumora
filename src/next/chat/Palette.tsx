@@ -20,6 +20,7 @@ import { Avatar } from '../ui/Avatar'
 import { ISearch } from '../ui/icons'
 import { Kbd, MOD, Portal, Spinner, T_FAST, useCoarse } from '../ui/primitives'
 import { RoomGlyph } from './RoomGlyph'
+import { useListedRooms } from './Sidebar'
 
 type Section = 'people' | 'rooms' | 'groups' | 'messages'
 const SECTION_LABEL = {
@@ -80,7 +81,8 @@ export function Palette() {
   const [failed, setFailed] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
-  const rooms = useConversations((s) => s.list)
+  // Without 1:1 rooms whose other member has left; a server hit in one is dropped too.
+  const rooms = useListedRooms()
   const byId = useParticipants((s) => s.byId)
   const query = q.trim()
 
@@ -149,6 +151,8 @@ export function Palette() {
     const needle = query.toLowerCase()
     const server = remote && remote.q === query ? remote.r : null
     const out: Item[] = []
+    const listed = new Map(rooms.map((c) => [c.id, c]))
+    const hidden = new Set(useConversations.getState().list.filter((c) => !listed.has(c.id)).map((c) => c.id))
     const person = (p: Participant): Item => ({
       key: `p-${p.id}`,
       section: 'people',
@@ -163,24 +167,29 @@ export function Palette() {
         .sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'agent' ? -1 : 1))
         .slice(0, mode === 'people' ? 50 : 6)
       for (const p of people) out.push(person(p))
-      for (const p of server?.participants ?? []) if (p.id !== me && !people.some((x) => x.id === p.id)) out.push(person(byId[p.id] ?? asParticipant(p)))
+      for (const p of server?.participants ?? []) {
+        if (p.id !== me && !byId[p.id]?.departedAt && !people.some((x) => x.id === p.id)) out.push(person(byId[p.id] ?? asParticipant(p)))
+      }
     }
     if (mode === 'all' && query) {
-      const room = (c: Pick<Conversation, 'id' | 'kind' | 'title' | 'members'>, local?: Conversation): Item => ({
+      const room = (c: Conversation): Item => ({
         key: `c-${c.id}`,
         section: c.kind === 'group' ? 'groups' : 'rooms',
-        icon: local ? <RoomGlyph c={local} size={28} /> : <span className="nx-room-glyph"><ISearch /></span>,
+        icon: <RoomGlyph c={c} size={28} />,
         title: highlight(c.title, query),
         sub: t(c.members.length === 1 ? 'convo.member' : 'convo.members', { n: c.members.length }),
         run: () => navigate(href({ section: 'chats', id: c.id })),
       })
       const matched = rooms.filter((c) => c.title.toLowerCase().includes(needle)).slice(0, 8)
-      for (const c of matched) out.push(room(c, c))
-      for (const c of [...(server?.rooms ?? []), ...(server?.groups ?? [])]) {
-        if (!matched.some((x) => x.id === c.id)) out.push(room(c, rooms.find((x) => x.id === c.id)))
+      for (const c of matched) out.push(room(c))
+      // A server hit the list does not hold (a room left meanwhile) would open nothing.
+      for (const hit of [...(server?.rooms ?? []), ...(server?.groups ?? [])]) {
+        const c = listed.get(hit.id)
+        if (c && !matched.includes(c)) out.push(room(c))
       }
     }
     for (const m of server?.messages ?? []) {
+      if (hidden.has(m.conversationId)) continue
       out.push({
         key: `m-${m.id}`,
         section: 'messages',

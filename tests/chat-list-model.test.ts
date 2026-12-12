@@ -8,7 +8,7 @@ import { describe, it } from 'node:test'
 import {
   deleteCategory, moveCategory, moveRoom, normalizeLayout, positionAt, pruneRooms, setCollapsed, type RoomLayout,
 } from '../src/next/chat/layoutModel'
-import { buildSections, matchesFilter, unreadOf, type ListFilter } from '../src/next/chat/listModel'
+import { buildSections, matchesFilter, peerLeft, unreadOf, type ListFilter } from '../src/next/chat/listModel'
 import type { Conversation } from '../src/types'
 
 const room = (id: string, patch: Partial<Conversation> = {}): Conversation => ({
@@ -136,5 +136,16 @@ describe('category moves', () => {
     for (const k of layout.categories.filter((x) => x.id !== 'c')) {
       assert.equal(moved.categories.find((x) => x.id === k.id)?.position, k.position)
     }
+  })
+})
+
+describe('rooms whose other member left', () => {
+  const gone = new Set(['bot-off'])
+  it('hides a 1:1 with a member who left, and nothing else', () => {
+    assert.equal(peerLeft(room('dm', { kind: 'direct', members: ['me', 'bot-off'] }), gone), true)
+    assert.equal(peerLeft(room('dm2', { kind: 'direct', members: ['me', 'bot'] }), gone), false)
+    // A group keeps its history and its other members when one leaves.
+    assert.equal(peerLeft(room('g', { kind: 'group', members: ['me', 'bot-off', 'bot'] }), gone), false)
+    assert.equal(peerLeft(room('w', { kind: 'whisper', members: ['bot-off', 'bot'] }), gone), false)
   })
 })

@@ -34,7 +34,7 @@ import {
 } from '../ui/icons'
 import { IconButton, Menu, MOD, Spinner, useCoarse, useMenu, useTooltip, Dialog, type MenuAnchor, type MenuEntry } from '../ui/primitives'
 import { MAX_CATEGORY_NAME, OTHER_GROUP, byTileOrder, positionAt } from './layoutModel'
-import { buildSections, matchesFilter, STATIC_FILTERS, unreadOf, type ListFilter, type RoomGroup, type StaticFilter } from './listModel'
+import { buildSections, matchesFilter, peerLeft, STATIC_FILTERS, unreadOf, type ListFilter, type RoomGroup, type StaticFilter } from './listModel'
 import { AddMembersDialog, AddToGroupDialog, ConfirmDialog } from './RoomDialogs'
 import { RoomGlyph } from './RoomGlyph'
 import { useRoomLayout } from './roomLayout'
@@ -137,9 +137,26 @@ function prefetch(id: string): void {
   if (!s.loaded.has(id) && !s.loading.has(id)) void s.loadConversation(id)
 }
 
+/** Members who have left the workspace: off-boarded agents, removed people. */
+function useDepartedIds(): ReadonlySet<string> {
+  const ids = useParticipants(useShallow((s) => Object.values(s.byId).filter((p) => p.departedAt).map((p) => p.id)))
+  return useMemo(() => new Set(ids), [ids])
+}
+
+/** The rooms the client holds, without 1:1 rooms whose other member has left
+ *  (listModel `peerLeft`). The list, the tiles, the palette and the recent
+ *  rooms all read rooms through it. */
+export function useListedRooms(): Conversation[] {
+  const list = useConversations((s) => s.list)
+  const gone = useDepartedIds()
+  return useMemo(() => list.filter((c) => !peerLeft(c, gone)), [list, gone])
+}
+
 /** The tiles' ids as they are on screen right now. */
 function tileIds(): string[] {
-  const pinned = useConversations.getState().list.filter((c) => c.pinned && c.kind !== 'whisper')
+  const byId = useParticipants.getState().byId
+  const gone = new Set(Object.values(byId).filter((p) => p.departedAt).map((p) => p.id))
+  const pinned = useConversations.getState().list.filter((c) => c.pinned && c.kind !== 'whisper' && !peerLeft(c, gone))
   return byTileOrder(pinned, useRoomLayout.getState().pinOrder).map((c) => c.id)
 }
 
@@ -925,7 +942,7 @@ const KIND = { agent: { kind: 'agent' }, human: { kind: 'human' } } as const
 const kindOf = (k: 'agent' | 'human') => KIND[k]
 
 function useItems(filter: ListFilter, hiddenOpen: boolean): Item[] {
-  const list = useConversations((s) => s.list)
+  const list = useListedRooms()
   const loaded = useConversations((s) => s.loaded)
   // Kinds only: presence changes many times a minute and must not rebuild the list.
   const byId = useParticipants(useShallow((s) => Object.fromEntries(Object.values(s.byId).map((p) => [p.id, kindOf(p.kind)]))))
@@ -1076,7 +1093,8 @@ function Header({ phone, filter, setFilter, projects, add }: {
   const t = useT()
   const view = useMenu()
   const [creating, setCreating] = useState(false)
-  const unread = useConversations((s) => unreadOf(s.list))
+  const rooms = useListedRooms()
+  const unread = useMemo(() => unreadOf(rooms), [rooms])
   const admin = useAuth((s) => {
     const role = s.companies.find((c) => c.id === s.activeCompanyId)?.role
     return role === 'owner' || role === 'admin'

@@ -28,6 +28,13 @@ export function matchesFilter(c: Conversation, f: ListFilter, byId: Record<strin
   return f === 'humans' ? human : c.kind === 'direct' && !human
 }
 
+/** A 1:1 room whose other member has left: an off-boarded agent or a removed
+ *  member. Its history stays on the server, and re-hiring the agent brings it
+ *  back, but no list, tile, palette or recent room shows it meanwhile. */
+export function peerLeft(c: Conversation, gone: ReadonlySet<string>): boolean {
+  return c.kind === 'direct' && c.members.some((m) => gone.has(m))
+}
+
 /** Unread rooms the user hears about: muted ones stay out of every total. */
 export function unreadOf(rooms: Conversation[]): number {
   return rooms.reduce((n, c) => n + (isMuted(c) ? 0 : (c.unread ?? 0)), 0)
