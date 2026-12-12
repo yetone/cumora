@@ -1426,8 +1426,8 @@ function EmptyConversationState() {
   // isMuted, not the raw flag: a "muted for 15 min" row keeps `muted: true`
   // locally until something reloads the list, so the raw read keeps silencing
   // the count after the mute has lapsed. Every other unread total already goes
-  // through the helper — Rail, MobileTabBar, ConversationsPane, App — and this
-  // one sits on the same screen as the Rail badge, disagreeing with it.
+  // through the helper — the shell's rail and tab bar, ConversationsPane, App —
+  // and this one sits on the same screen as the rail badge, disagreeing with it.
   const unread = useMemo(
     () => list.reduce((n, c) => n + (isMuted(c) ? 0 : (c.unread ?? 0)), 0),
     [list],

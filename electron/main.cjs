@@ -613,14 +613,14 @@ function windowsTitleBarOverlay() {
   const dark = nativeTheme.shouldUseDarkColors
   return {
     height: 44,
-    color: dark ? '#21252b' : '#FAFCFE',
-    symbolColor: dark ? '#abb2bf' : '#233A53',
+    color: dark ? '#0a0a0b' : '#fafafa',
+    symbolColor: dark ? '#ededef' : '#18181b',
   }
 }
 
 function syncMainWindowTheme() {
   if (!mainWindow || mainWindow.isDestroyed()) return
-  mainWindow.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#21252b' : '#E6F3FB')
+  mainWindow.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#0a0a0b' : '#fafafa')
   if (process.platform === 'win32') mainWindow.setTitleBarOverlay(windowsTitleBarOverlay())
 }
 
@@ -1230,7 +1230,7 @@ function createWindow() {
     minWidth: isDev ? 320 : 900,
     minHeight: isDev ? 480 : 600,
     show: false,
-    backgroundColor: '#E6F3FB',
+    backgroundColor: '#fafafa',
     icon: ICON_PATH,
     titleBarStyle: process.platform === 'darwin' || process.platform === 'win32' ? 'hidden' : 'default',
     ...(process.platform === 'win32' ? { titleBarOverlay: windowsTitleBarOverlay() } : {}),

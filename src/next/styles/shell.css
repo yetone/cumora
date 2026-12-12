@@ -1,0 +1,163 @@
+/* The app shell: desktop title strip and section rail, phone tab bar. */
+
+.nx-app {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  width: 100%;
+  /* A hidden box still scrolls when focus reveals something past its edge;
+     a clipped one never does. iOS 15 has no `clip` and keeps `hidden`. */
+  overflow: hidden;
+  overflow: clip;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+}
+.nx-app__body { flex: 1; min-height: 0; display: flex; }
+.nx-main { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
+
+/* ── Desktop title strip ───────────────────────────────────────────── */
+/* 44px matches the traffic-light position and the Windows overlay height
+   that electron/main.cjs sets. */
+.nx-titlestrip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 44px;
+  padding-right: 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--sidebar);
+  -webkit-app-region: drag;
+  user-select: none;
+}
+.nx-titlestrip__menu {
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--muted-foreground);
+  font: 500 var(--text-caption) / 1 var(--font-sans);
+  -webkit-app-region: no-drag;
+}
+@media (hover: hover) {
+  .nx-titlestrip__menu:hover { background: var(--accent); color: var(--foreground); }
+}
+
+/* ── Desktop section rail ──────────────────────────────────────────── */
+.nx-rail {
+  flex: none;
+  width: 56px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 0;
+  border-right: 1px solid var(--border);
+  background: var(--sidebar);
+}
+.nx-rail__items {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.nx-rail__ws {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font: 600 var(--text-title) / 1 var(--font-sans);
+}
+.nx-rail__item {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--muted-foreground);
+  transition: background-color var(--duration-quick), color var(--duration-quick);
+}
+.nx-rail__item svg { width: 20px; height: 20px; }
+@media (hover: hover) {
+  .nx-rail__item:hover { background: var(--accent); color: var(--foreground); }
+}
+.nx-rail__item[aria-current="page"] { background: var(--selected); color: var(--primary); }
+.nx-rail__badge {
+  position: absolute;
+  top: 2px;
+  right: -2px;
+  box-shadow: 0 0 0 2px var(--sidebar);
+}
+.nx-rail__me {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+}
+.nx-rail__me[aria-current="page"] { box-shadow: 0 0 0 2px var(--primary); }
+.nx-rail__alert,
+.nx-tabbar__alert {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--warn);
+  box-shadow: 0 0 0 2px var(--sidebar);
+}
+
+/* ── Phone tab bar ─────────────────────────────────────────────────── */
+.nx-tabbar {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  padding: 4px 8px calc(4px + var(--safe-bottom));
+  background: var(--glass);
+  -webkit-backdrop-filter: saturate(180%) blur(16px);
+  backdrop-filter: saturate(180%) blur(16px);
+  box-shadow: 0 -1px 0 var(--border);
+}
+.nx-tabbar__item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 48px;
+  border: 0;
+  background: none;
+  color: var(--muted-foreground);
+  font: 500 var(--text-micro) / 1 var(--font-sans);
+  text-decoration: none;
+  transition: color var(--duration-quick);
+}
+.nx-tabbar__item[aria-current="page"] { color: var(--primary); }
+.nx-tabbar__icon { position: relative; display: grid; place-items: center; height: 24px; }
+.nx-tabbar__icon svg { width: 22px; height: 22px; }
+.nx-tabbar__badge { position: absolute; top: -4px; left: 14px; }
+.nx-tabbar__me { position: relative; display: grid; place-items: center; }
+.nx-tabbar__item[aria-current="page"] .nx-tabbar__me { border-radius: 999px; box-shadow: 0 0 0 2px var(--primary); }
+.nx-tabbar__alert { top: -2px; right: -2px; box-shadow: 0 0 0 2px var(--background); }
+
+/* ── Short forms in dialogs ────────────────────────────────────────── */
+.nx-form { display: flex; flex-direction: column; gap: 12px; }
+.nx-form__error { margin: 0; font-size: var(--text-caption); color: var(--destructive); overflow-wrap: anywhere; }
+.nx-form__actions { display: flex; justify-content: flex-end; gap: 8px; }

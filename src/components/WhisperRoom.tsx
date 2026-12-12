@@ -185,7 +185,7 @@ export function WhisperRoom({ pairId }: { pairId: string }) {
   if (ms.length < 2) return null
   const isGroup = whisper.kind === 'group' || ms.length > 2
 
-  // Real user avatar for the composer — same resolution pattern as Rail.tsx.
+  // Real user avatar for the composer — same resolution pattern as useMeParticipant in src/next/shellState.ts.
   // Prefer the canonical participant row (carries Gravatar / status); fall
   // back to a synthesized record from the auth user so we never render
   // before the participants store has loaded.

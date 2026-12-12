@@ -32,10 +32,9 @@ const TAB_LABEL_KEY: Record<LibTab, MessageKey> = {
   calendar: 'moblib.tabCalendar',
 }
 
-export function MobileLibrary() {
+export function MobileLibrary({ tab, onTab: setTab }: { tab: LibTab; onTab: (tab: LibTab) => void }) {
   // i18n: prefer the translated key, fall back to the inline English.
   const tLabel = useTLabel()
-  const [tab, setTab] = useState<LibTab>('documents')
   const create = useDocuments((s) => s.create)
   const createBoard = useBoards((s) => s.createBoard)
   const openDocumentPeek = useApp((s) => s.openDocumentPeek)

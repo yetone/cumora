@@ -4,7 +4,7 @@ import { useApp } from '@/stores/app'
 import { useT } from '@/lib/i18n'
 import { MobileChatList } from './MobileChatList'
 import { MobileChat, MobileChatInfo } from './MobileChat'
-import { MobileTabBar } from './MobileTabBar'
+import { TabBar, libraryTabOf } from '@/next/TabBar'
 import { MobileWhispersList, MobileWhisperRoom } from './MobileWhispers'
 import { MobileConvene } from './MobileConvene'
 import { MobileLibrary } from './MobileLibrary'
@@ -290,7 +290,7 @@ export function MobileApp() {
             <motion.div key="library" className="absolute inset-0"
               initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
               transition={fadeTransition}>
-              <ViewBoundary name="Library"><MobileLibrary /></ViewBoundary>
+              <ViewBoundary name="Library"><MobileLibrary tab={libraryTabOf(route)} onTab={(tab) => navigate(href({ section: 'library', params: { tab } }), { replace: true })} /></ViewBoundary>
             </motion.div>
           )}
 
@@ -323,7 +323,7 @@ export function MobileApp() {
         </AnimatePresence>
       </main>
 
-      {showTabBar && <MobileTabBar />}
+      {showTabBar && <TabBar />}
       <AnimatePresence>
         {artifactKey && (
           <motion.div

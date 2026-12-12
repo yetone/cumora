@@ -1,7 +1,7 @@
 /**
  * CompanySwitcher — small dropdown in the title bar that shows the active
  * tenant and lets the user hop between companies they're a member of, plus
- * spin up a new one. Lives in TitleBar.tsx.
+ * spin up a new one. Lives in the onboarding TitleBar.tsx and the phone's Me screen.
  *
  * The active company id is stored in the auth store and read by the API
  * client into the `x-company-id` header on every request, so switching here
