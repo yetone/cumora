@@ -20,7 +20,6 @@ Paths in the right column are under opgginc/cumora's `src/next/`.
 
 | Stage | Classic code | Fork code to compare |
 | --- | --- | --- |
-| 2. Chat list | `src/desktop/ConversationsPane.tsx`, `src/mobile/MobileChatList.tsx` | `chat/Sidebar.tsx`, `chat/RecentRooms.tsx` |
 | 3. Conversation | `src/desktop/ChatPane.tsx`, `src/mobile/MobileChat.tsx`, `src/components/Message.tsx` | `chat/ChatView.tsx`, `chat/MessageList.tsx`, `chat/Composer.tsx` |
 | 4. Settings | `src/desktop/MeView.tsx`, `src/mobile/MobileMe.tsx`, `src/components/CompanySwitcher.tsx` | `sections/me/` |
 | 5. Agents | `src/desktop/AgentsView.tsx`, `src/mobile/MobileAgents.tsx`, `src/components/AgentEditor.tsx` | `sections/agents/` |
