@@ -78,7 +78,8 @@ export function TooltipLayer({ children }: { children: ReactNode }) {
           <div
             className="nx-tooltip"
             role="tooltip"
-            style={{ left: tip.x, top: tip.y, transform: `translate(-50%, ${tip.below ? '6px' : 'calc(-100% - 6px)'})` }}
+            // translate, not transform: nx-pop animates transform and its last frame would replace the offset.
+            style={{ left: tip.x, top: tip.y, translate: `-50% ${tip.below ? '6px' : 'calc(-100% - 6px)'}` }}
           >{tip.text}</div>
         </Portal>
       )}
