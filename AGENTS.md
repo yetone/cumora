@@ -9,7 +9,8 @@ The `design-renewal` branch replaces the app UI with the redesign from [opgginc/
 
 - Keep every feature. No commit removes or breaks one, even for a while. A classic screen keeps working, hosted inside the new shell if needed, until its replacement does everything it did on desktop and on a phone.
 - Delete the old design instead of keeping it. The PR that lands a replacement deletes the classic code it replaces. Leave no `legacy/` or `classic/` copy, no commented-out code, and no switch back to the old UI.
-- Fix a classic screen that is not replaced yet in its old style. Restyle it only in the PR that replaces it.
+- Fix a classic screen that is not replaced yet in its classic markup and classic CSS variables. Move it to `nx-` classes only in the PR that replaces it. Its colors and font come from the legacy remap in `src/next/styles/tokens.css`, so fix a wrong color there, not in the screen.
+- New screens navigate through `src/next/router.ts`; only classic screens write the navigation state in `useApp`. The PR that replaces the last classic writer of a `useApp` navigation field deletes that field.
 - Design each screen anew from [DESIGN.md](DESIGN.md). Show the maintainer three designs, build the one they pick, then compare it part by part with the same screen in opgginc/cumora's `src/next/` and keep the better code. Start the next screen only after the maintainer approves the last one.
 - Take no fork-only features. Leave out calls to the fork's own API (`/fork/...`, served by `server/src/fork/`) and the fork's Modern/Classic choice (`designPref.ts`, `auth/DesignChoice.tsx`). If a screen needs a server change, ask the maintainer first.
 - The app gains a Korean locale on this branch. Every string a renewed screen shows has English, Simplified Chinese and Korean text.
