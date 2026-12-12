@@ -461,11 +461,12 @@ function ListMenu({ phone }: { phone: boolean }) {
 /** The frame that marks a drag as started; dragend cancels it if it comes first. */
 let dragFrame = 0
 
-function useDragSource(id: string) {
+/** `swipes`: the row sits in a SwipeableRow, whose horizontal drag a mouse drag would fight. */
+function useDragSource(id: string, swipes = false) {
   const coarse = useCoarse()
   const editable = useRoomLayout((s) => s.status === 'ready')
   const dragging = useRoomLayout((s) => s.dragging === id)
-  if (coarse || !editable) return {}
+  if (coarse || swipes || !editable) return {}
   return {
     draggable: true,
     'data-dragging': dragging || undefined,
@@ -720,14 +721,14 @@ function typingLine(t: Translate, names: string[]): string {
   return t('convo.typingMore', { a: names[0], n: names.length - 1 })
 }
 
-const RoomRow = memo(function RoomRow({ c, active }: { c: Conversation; active: boolean }) {
+const RoomRow = memo(function RoomRow({ c, active, swipes = false }: { c: Conversation; active: boolean; swipes?: boolean }) {
   const t = useT()
   const locale = useLocale()
   const coarse = useCoarse()
   const typing = useTypingNames(c.id)
   const pulledBy = useParticipants((s) => (c.pulledBy?.agentId ? s.byId[c.pulledBy.agentId]?.name ?? c.pulledBy.agentId : null))
   const hold = useHold((x, y) => openListMenu({ room: c.id }, x, y))
-  const drag = useDragSource(c.id)
+  const drag = useDragSource(c.id, swipes)
   const muted = isMuted(c)
   const unread = c.unread ?? 0
   const fresh = c.tag === 'fresh-pulled'
@@ -786,7 +787,7 @@ const PhoneRow = memo(function PhoneRow({ c }: { c: Conversation }) {
   const t = useT()
   return (
     <SwipeableRow actions={swipeActions(c, t)}>
-      <RoomRow c={c} active={false} />
+      <RoomRow c={c} active={false} swipes />
     </SwipeableRow>
   )
 })

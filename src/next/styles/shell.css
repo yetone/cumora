@@ -213,6 +213,11 @@
   font: 500 var(--text-caption) / 1 var(--font-sans);
 }
 .nx-filter-chip svg { width: 14px; height: 14px; }
+/* A 44px touch target around the small chip, without growing the header. */
+@media (pointer: coarse) {
+  .nx-filter-chip { position: relative; }
+  .nx-filter-chip::before { content: ''; position: absolute; inset: -8px -4px; }
+}
 .nx-dot { flex: none; width: 8px; height: 8px; margin: 0 4px; border-radius: 999px; }
 .nx-sidebar__body { position: relative; flex: 1; min-height: 0; }
 .nx-sidebar__scroll { height: 100%; }
