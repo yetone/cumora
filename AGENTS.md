@@ -15,7 +15,7 @@ The `design-renewal` branch replaces the app UI with the redesign from [opgginc/
 - The app gains a Korean locale on this branch. Every string a renewed screen shows has English, Simplified Chinese and Korean text.
 - opgginc's `src/next/AGENTS.md` explains its code. Do not follow its "Isolation" and "Fork-only data" sections: they protect a classic UI and fork data that this repo does not keep.
 - Keep opgginc's paths and names (`src/next/`, `nx-` classes), so fork code drops in wherever it wins the comparison.
-- Take one row of [docs/DESIGN_RENEWAL.md](docs/DESIGN_RENEWAL.md) per PR and follow its steps.
+- Take one stage of [docs/DESIGN_RENEWAL.md](docs/DESIGN_RENEWAL.md) per PR and follow its steps.
 
 ### Branch and version
 
