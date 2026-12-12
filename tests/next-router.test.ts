@@ -90,10 +90,11 @@ describe('phone projection', () => {
     off()
   })
 
-  it('leaves the desktop stack alone, so a room the list picked by itself is not marked read', () => {
+  it('keeps the desktop chat on top, so a room opened by its URL is marked read', () => {
     useApp.setState({ mobileStack: 'list' })
     projectRoute(parseRoute('/c/r1', ''), false)
-    assert.equal(useApp.getState().mobileStack, 'list')
+    assert.equal(useApp.getState().mobileStack, 'chat')
+    assert.equal(useApp.getState().selectedConversationId, 'r1')
   })
 
   it('replaces the empty chat list when a room gets picked for it', () => {

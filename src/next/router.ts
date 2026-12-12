@@ -215,10 +215,11 @@ export function linkClick(e: MouseEvent<HTMLAnchorElement>, opts: { replace?: bo
 let projecting = false
 
 /**
- * Write the route into `useApp`. `stacked` = the phone layout, where the chat
- * is its own screen: `mobileStack` must say whether it is on top, because
- * App.tsx only marks a conversation read while it is being watched. On a
- * desktop only the classic chat list moves `mobileStack`, by picking a room.
+ * Write the route into `useApp`. App.tsx marks a conversation read only while
+ * it is watched, which `mobileStack` says (lib/watching.ts). `stacked` = the
+ * phone layout, where the chat is its own screen and is on top only while the
+ * URL names a room. On a desktop the chat sits beside the list, so it is
+ * always on top.
  */
 export function projectRoute(route: Route, stacked: boolean): void {
   const s = useApp.getState()
@@ -226,7 +227,7 @@ export function projectRoute(route: Route, stacked: boolean): void {
   const next: Partial<ReturnType<typeof useApp.getState>> = {
     view: SECTION_VIEW[route.section],
     // Back to the phone's list keeps the room selected, so the chat sliding out
-    // still shows its messages. The desktop list picks its first room on null.
+    // still shows its messages.
     selectedConversationId: route.section === 'chats' && (route.id !== null || !stacked) ? route.id : s.selectedConversationId,
     openThread: isChat && route.threadId ? { convoId: route.id!, rootId: route.threadId } : null,
     infoAgentId: route.peek?.kind === 'agent' ? route.peek.id : null,
@@ -235,7 +236,7 @@ export function projectRoute(route: Route, stacked: boolean): void {
     openBoardCardId: route.peek?.kind === 'board' ? route.peek.cardId : null,
     openCalendarEventId: route.peek?.kind === 'event' ? route.peek.id : null,
   }
-  if (stacked) next.mobileStack = isChat ? (route.panel ? 'info' : 'chat') : 'list'
+  next.mobileStack = !stacked ? 'chat' : isChat ? (route.panel ? 'info' : 'chat') : 'list'
   const changed = (Object.keys(next) as Array<keyof typeof next>).some((k) => {
     const a = s[k]
     const b = next[k]
