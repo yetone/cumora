@@ -87,12 +87,17 @@ export const SCHEMA_MIGRATIONS = [
     name: '0014_computer_unsandboxed_mode',
     checksum: 'de9853e347a1ce38025be10d8045be34f2f1ee9570183553c371a49331aee705',
   },
+  {
+    version: 15,
+    name: '0015_merge_phone_preference_keys',
+    checksum: '0efab8de97de2c0cc2866c756c5e85ced6eefaf0a121bc9a45cb89e2cee1db21',
+  },
 ] as const satisfies readonly MigrationMetadata[]
 
 /** This build intentionally supports one exact schema range. Expand/contract
  * releases may widen the range, but both bounds must remain explicit. */
-export const MIN_SUPPORTED_SCHEMA_VERSION = 14
-export const MAX_SUPPORTED_SCHEMA_VERSION = 14
+export const MIN_SUPPORTED_SCHEMA_VERSION = 15
+export const MAX_SUPPORTED_SCHEMA_VERSION = 15
 
 function assertManifestShape(): void {
   for (let i = 0; i < SCHEMA_MIGRATIONS.length; i++) {
