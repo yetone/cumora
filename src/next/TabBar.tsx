@@ -1,8 +1,7 @@
-/** The phone tab bar: four destinations, a sheet with the rest, and you. */
-import { Avatar } from '@/components/Avatar'
+/** The phone tab bar: three destinations and a sheet with the rest. */
 import { useT, type MessageKey } from '@/lib/i18n'
 import { href, linkClick, navigate, useRoute, type Route } from './router'
-import { unreadBadge, useDaemonOutdated, useIsOwner, useMeParticipant, useUnreadTotal } from './shellState'
+import { unreadBadge, useIsOwner, useUnreadTotal } from './shellState'
 import { Menu, useMenu } from './ui/primitives'
 import { IAgents, IBoard, ICalendar, IChat, IDoc, IGrid, IShip, IWhisper } from './ui/icons'
 
@@ -23,8 +22,6 @@ export function TabBar() {
   const route = useRoute()
   const unread = useUnreadTotal()
   const owner = useIsOwner()
-  const outdated = useDaemonOutdated()
-  const me = useMeParticipant()
   const menu = useMenu()
   const onBoards = route.section === 'library' && libraryTabOf(route) === 'boards'
   const more: MoreItem[] = [
@@ -53,7 +50,8 @@ export function TabBar() {
   )
   return (
     <nav className="nx-tabbar" aria-label={t('nav.sections')}>
-      {tab(href({ section: 'chats' }), route.section === 'chats', t('nav.chats'), <IChat />, unread > 0 ? unreadBadge(unread) : undefined)}
+      {/* The person's own screen opens from the chat list's avatar (chat/Sidebar.tsx). */}
+      {tab(href({ section: 'chats' }), route.section === 'chats' || route.section === 'me', t('nav.chats'), <IChat />, unread > 0 ? unreadBadge(unread) : undefined)}
       {tab(href({ section: 'agents' }), route.section === 'agents', t('nav.agents'), <IAgents />)}
       {tab(libraryHref('boards'), onBoards, t('nav.boards'), <IBoard />)}
       <button
@@ -67,15 +65,6 @@ export function TabBar() {
         <span className="nx-tabbar__icon"><IGrid /></span>
         <span>{t('nav.more')}</span>
       </button>
-      {tab(
-        href({ section: 'me' }),
-        route.section === 'me',
-        t('nav.me'),
-        <span className="nx-tabbar__me">
-          <Avatar p={me} size={22} showStatus={false} ringColor="transparent" />
-          {outdated && <span className="nx-tabbar__alert" aria-hidden />}
-        </span>,
-      )}
       <Menu
         open={menu.open}
         anchor={menu.anchor}
