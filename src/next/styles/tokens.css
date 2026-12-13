@@ -5,6 +5,35 @@
  * use the `nx-` prefix.
  */
 
+/* Hangul in the system's Korean face: Apple SD Gothic Neo, Malgun Gothic or
+   Noto Sans CJK KR. These faces also carry Han ideographs, so this family
+   covers only the Hangul ranges, and Chinese text falls through to the
+   Chinese faces after it in --font-sans, whatever the interface language. */
+@font-face {
+  font-family: "Cumora Hangul";
+  font-weight: 400;
+  src: local("AppleSDGothicNeo-Regular"), local("Apple SD Gothic Neo Regular"), local("Malgun Gothic"), local("MalgunGothic"), local("NotoSansCJKkr-Regular"), local("Noto Sans CJK KR Regular"), local("NotoSansKR-Regular");
+  unicode-range: U+1100-11FF, U+3130-318F, U+A960-A97F, U+AC00-D7AF, U+D7B0-D7FF;
+}
+@font-face {
+  font-family: "Cumora Hangul";
+  font-weight: 500;
+  src: local("AppleSDGothicNeo-Medium"), local("Apple SD Gothic Neo Medium"), local("Malgun Gothic"), local("MalgunGothic"), local("NotoSansCJKkr-Medium"), local("Noto Sans CJK KR Medium"), local("NotoSansKR-Medium");
+  unicode-range: U+1100-11FF, U+3130-318F, U+A960-A97F, U+AC00-D7AF, U+D7B0-D7FF;
+}
+@font-face {
+  font-family: "Cumora Hangul";
+  font-weight: 600;
+  src: local("AppleSDGothicNeo-SemiBold"), local("Apple SD Gothic Neo SemiBold"), local("Malgun Gothic Bold"), local("MalgunGothicBold"), local("NotoSansCJKkr-Bold"), local("Noto Sans CJK KR Bold"), local("NotoSansKR-SemiBold");
+  unicode-range: U+1100-11FF, U+3130-318F, U+A960-A97F, U+AC00-D7AF, U+D7B0-D7FF;
+}
+@font-face {
+  font-family: "Cumora Hangul";
+  font-weight: 700;
+  src: local("AppleSDGothicNeo-Bold"), local("Apple SD Gothic Neo Bold"), local("Malgun Gothic Bold"), local("MalgunGothicBold"), local("NotoSansCJKkr-Bold"), local("Noto Sans CJK KR Bold"), local("NotoSansKR-Bold");
+  unicode-range: U+1100-11FF, U+3130-318F, U+A960-A97F, U+AC00-D7AF, U+D7B0-D7FF;
+}
+
 html.nx {
   color-scheme: light;
   --background: oklch(0.985 0 0);
@@ -33,7 +62,9 @@ html.nx {
      hairline; the design system allows no heavier shadow. */
   --shadow-float: 0 0 0 1px var(--border), var(--shadow-card);
 
-  --font-sans: Inter, "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  /* Latin, then Hangul, then Han, each in its standard face. The Korean names
+     after the Chinese ones catch Hangul where "Cumora Hangul" finds no face. */
+  --font-sans: Inter, "Cumora Hangul", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
   /* Letters a mono face lacks (Hangul, Han) take the sans stack, so a time
      like "오후 12:31" matches the text beside it. */
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, var(--font-sans);
@@ -214,13 +245,6 @@ html.nx:lang(ko) body {
   word-break: keep-all;
   overflow-wrap: break-word;
 }
-
-/* Noto Sans KR would draw the ideographs Chinese shares with Korean in their
-   Korean forms, so a Chinese interface puts a Chinese font first. */
-html.nx:lang(zh-CN) {
-  --font-sans: Inter, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
-}
-
 html.nx,
 html.nx body,
 html.nx #root {
