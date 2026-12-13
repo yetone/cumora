@@ -18,7 +18,7 @@ import { useMessages } from '@/stores/messages'
 import { useParticipants } from '@/stores/participants'
 import type { Conversation, Participant } from '@/types'
 import { haptic } from '../haptics'
-import { getRoute, goBack, href, navigate, withRoute } from '../router'
+import { goBack, href } from '../router'
 import { Avatar, AvatarStack } from '../ui/Avatar'
 import { IconButton, T_QUICK, dialogOpen } from '../ui/primitives'
 import { IChevronDown, IChevronLeft, IHash, IMail, IPanelRight, ISearch, IX } from '../ui/icons'
@@ -99,14 +99,11 @@ function ChatHeader({ c, phone, onSearch, searching }: {
         </span>
       </button>
       <div className="nx-chat__side nx-chat__side--end">
-        {/* A desktop finds in the room with ⌘F (ChatView). The phone's
-            details button opens its room details screen. */}
+        {/* A desktop finds in the room with ⌘F (ChatView). */}
         {phone ? (
           <>
             <IconButton label={t('chat.search')} active={searching} onClick={onSearch}><ISearch /></IconButton>
-            <IconButton label={t('chat.details')} onClick={() => navigate(withRoute(getRoute(), { panel: 'info' }))}>
-              <IPanelRight />
-            </IconButton>
+            <IconButton label={t('chat.details')} aria-haspopup="dialog" onClick={openRoomSheet}><IPanelRight /></IconButton>
           </>
         ) : (
           <IconButton label={t('chat.details')} active={panelShown} aria-expanded={panelShown} tipPlace="below" onClick={toggleRoomPanel}>

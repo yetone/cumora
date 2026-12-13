@@ -1,10 +1,11 @@
 /**
  * A room's panel, opened from the header pill and button: the room's glyph,
- * name and member count, a gear for its settings (EditDialog.tsx), and two
+ * name, members and topic, a gear for its settings (EditDialog.tsx), and two
  * tabs, Routines and Members. A desktop shows it in the right column beside
- * the chat and keeps it open across rooms (layout.ts); a thread or peek takes
- * the column while it is open. A phone shows it as a full-height sheet over
- * one room (`?room`), which Back closes.
+ * the chat, or floating over the chat below 1280px, and keeps it open across
+ * rooms (layout.ts); a thread or peek takes its place while it is open. A
+ * phone shows it as a full-height sheet over one room (`?room`), which Back
+ * closes.
  */
 import { useCallback, useEffect, useRef } from 'react'
 import { useT } from '@/lib/i18n'
@@ -12,16 +13,14 @@ import { useMe } from '@/stores/auth'
 import { useConversations } from '@/stores/conversations'
 import { useParticipants } from '@/stores/participants'
 import type { Conversation } from '@/types'
-import { getRoute, goBack, navigate, useRoute, withRoute, type Peek, type Route } from '../router'
+import { ROOM_SHEET, getRoute, goBack, navigate, useRoute, withRoute, type Peek, type Route } from '../router'
 import { Avatar } from '../ui/Avatar'
-import { Dialog, IconButton, Segmented } from '../ui/primitives'
+import { Dialog, IconButton, Segmented, dialogOpen } from '../ui/primitives'
 import { IHash, IMail, ISettings, IX } from '../ui/icons'
 import { openEdit } from './EditDialog'
 import { TABS, setRoomPanel, useRoomPanel } from './layout'
 import { MembersTab } from './MembersTab'
 import { RoutinesTab } from './RoutinesTab'
-
-const SHEET_PARAM = 'room'
 
 function panelShown(r: Route, open: boolean): boolean {
   return open && r.section === 'chats' && r.id !== null && !r.threadId && !r.peek
@@ -45,12 +44,12 @@ export function toggleRoomPanel(): void {
 }
 
 function sheetShown(r: Route): boolean {
-  return r.search.has(SHEET_PARAM) && !r.threadId && !r.peek
+  return r.search.has(ROOM_SHEET) && !r.threadId && !r.peek
 }
 
 /** The phone's pill. A push, so Back closes the sheet. */
 export function openRoomSheet(): void {
-  navigate(withRoute(getRoute(), { params: { [SHEET_PARAM]: '1' }, threadId: null, peek: null }))
+  navigate(withRoute(getRoute(), { params: { [ROOM_SHEET]: '1' }, threadId: null, peek: null }))
 }
 
 /** What a row opens. On a desktop it covers the panel, which comes back when
@@ -58,7 +57,7 @@ export function openRoomSheet(): void {
  *  the sheet's place. */
 export function openFromPanel(peek: Peek, phone: boolean): void {
   const r = getRoute()
-  if (phone) navigate(withRoute(r, { peek, threadId: null, params: { [SHEET_PARAM]: null } }), { replace: true })
+  if (phone) navigate(withRoute(r, { peek, threadId: null, params: { [ROOM_SHEET]: null } }), { replace: true })
   else navigate(withRoute(r, { peek, threadId: null }))
 }
 
@@ -66,6 +65,8 @@ function Identity({ c }: { c: Conversation }) {
   const t = useT()
   const me = useMe()
   const peer = useParticipants((s) => (c.kind === 'direct' ? s.byId[c.members.find((m) => m !== me) ?? ''] : undefined))
+  const agents = useParticipants((s) => c.members.filter((m) => s.byId[m]?.kind === 'agent').length)
+  const people = useParticipants((s) => c.members.filter((m) => s.byId[m]?.kind === 'human').length)
   return (
     <div className="nx-panel__who">
       {peer
@@ -75,7 +76,16 @@ function Identity({ c }: { c: Conversation }) {
         <b>{c.title}</b>
         <IconButton small label={t('room.title', { room: c.title })} onClick={openEdit}><ISettings /></IconButton>
       </div>
-      <span className="nx-panel__count">{t('panel.memberCount', { n: c.members.length })}</span>
+      <span className="nx-panel__count">
+        {c.kind === 'direct'
+          ? t('panel.memberCount', { n: c.members.length })
+          : t('panel.memberKinds', { n: c.members.length, agents, people })}
+      </span>
+      {c.kind === 'group' && (
+        <button type="button" className="nx-panel__topic" data-empty={c.topic ? undefined : ''} onClick={openEdit}>
+          {c.topic || t('panel.addTopic')}
+        </button>
+      )}
     </div>
   )
 }
@@ -115,6 +125,31 @@ export function RightPanel({ convoId, onResizeStart }: { convoId: string; onResi
   )
 }
 
+/** Below 1280px a desktop's panel floats over the chat instead of taking a
+ *  column (desktop/DesktopApp.tsx); a click beside it or Esc closes it. */
+export function RoomPopup({ convoId, left, width, onResizeStart }: {
+  convoId: string
+  left: number
+  width: string
+  onResizeStart: (e: React.MouseEvent) => void
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented && !dialogOpen()) setRoomPanel({ open: false })
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+  return (
+    <>
+      <div className="nx-panel-scrim" style={{ left }} onPointerDown={() => setRoomPanel({ open: false })} aria-hidden />
+      <div className="nx-panel-pop" style={{ width }}>
+        <RightPanel convoId={convoId} onResizeStart={onResizeStart} />
+      </div>
+    </>
+  )
+}
+
 /** The phone's sheet. */
 export function RoomSheet({ c }: { c: Conversation }) {
   const t = useT()
@@ -124,9 +159,9 @@ export function RoomSheet({ c }: { c: Conversation }) {
   useEffect(() => { closing.current = false }, [open])
   const close = useCallback(() => {
     const r = getRoute()
-    if (closing.current || !r.search.has(SHEET_PARAM)) return
+    if (closing.current || !r.search.has(ROOM_SHEET)) return
     closing.current = true
-    goBack(withRoute(r, { params: { [SHEET_PARAM]: null } }))
+    goBack(withRoute(r, { params: { [ROOM_SHEET]: null } }))
   }, [])
   return (
     <Dialog open={open} onClose={close} title={t('chat.details')} full>

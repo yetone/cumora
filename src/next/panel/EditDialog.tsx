@@ -11,18 +11,17 @@ import { useConversations } from '@/stores/conversations'
 import type { Conversation } from '@/types'
 import { dateTime } from '../format'
 import { haptic } from '../haptics'
-import { getRoute, goBack, href, navigate, useRoute, withRoute } from '../router'
+import { SETTINGS_SHEET, getRoute, goBack, href, navigate, useRoute, withRoute } from '../router'
 import { Dialog, Spinner, Switch } from '../ui/primitives'
 import { ICheck, IConvene, IExit, IHash } from '../ui/icons'
 import { ConfirmDialog } from '../chat/RoomDialogs'
 import { MAX_GROUP_TITLE } from '../chat/Sidebar'
 
-const SETTINGS_PARAM = 'settings'
 const MAX_TOPIC = 200
 
 /** A push, so Back closes it. */
 export function openEdit(): void {
-  navigate(withRoute(getRoute(), { params: { [SETTINGS_PARAM]: '1' } }))
+  navigate(withRoute(getRoute(), { params: { [SETTINGS_SHEET]: '1' } }))
 }
 
 /** Writes `patch` into the room at once and puts it back if the server says no. */
@@ -244,16 +243,16 @@ function RoomSettings({ c }: { c: Conversation }) {
 
 export function EditDialog({ c }: { c: Conversation }) {
   const t = useT()
-  const open = useRoute().search.has(SETTINGS_PARAM)
+  const open = useRoute().search.has(SETTINGS_SHEET)
   // A second goBack before the first lands (a double click on the scrim)
   // would also leave the room.
   const closing = useRef(false)
   useEffect(() => { closing.current = false }, [open])
   const close = useCallback(() => {
     const r = getRoute()
-    if (closing.current || !r.search.has(SETTINGS_PARAM)) return
+    if (closing.current || !r.search.has(SETTINGS_SHEET)) return
     closing.current = true
-    goBack(withRoute(r, { params: { [SETTINGS_PARAM]: null } }))
+    goBack(withRoute(r, { params: { [SETTINGS_SHEET]: null } }))
   }, [])
   return (
     <Dialog open={open} onClose={close} title={t('room.title', { room: c.title })} full>

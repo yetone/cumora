@@ -2,7 +2,6 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import { AnimatePresence, motion, useTransform, type MotionValue } from 'framer-motion'
 import { useApp } from '@/stores/app'
 import { useT } from '@/lib/i18n'
-import { MobileChatInfo } from './MobileChatInfo'
 import { TabBar, libraryTabOf } from '@/next/TabBar'
 import { MobileWhispersList, MobileWhisperRoom } from './MobileWhispers'
 import { MobileConvene } from './MobileConvene'
@@ -125,7 +124,6 @@ export function MobileApp() {
   // unconditionally (the per-page motion.div is conditional, but the
   // hooks need to be stable across renders).
   const chatSwipe = useSwipeBackProps(() => pushStack('list'))
-  const infoSwipe = useSwipeBackProps(() => pushStack('chat'))
   const whisperSwipe = useSwipeBackProps(() => setWhisperId(null))
   const participantSwipe = useSwipeBackProps(() => closeAgentInfo())
 
@@ -161,7 +159,7 @@ export function MobileApp() {
 
   // hide tab bar in deep flows
   const showTabBar =
-    !(view === 'conversations' && (stack === 'chat' || stack === 'info')) &&
+    !(view === 'conversations' && (stack === 'chat' || stack === 'sheet')) &&
     !(view === 'whispers' && whisperId !== null) &&
     !infoParticipantId
 
@@ -219,30 +217,15 @@ export function MobileApp() {
                   above the parallax list AND fully occlude it
                   regardless of Tailwind's purge / class order. */}
               <AnimatePresence>
-                {/* Chat stays MOUNTED while Info is open (note the `|| info`)
-                    so it sits directly beneath the info card. Swiping the
-                    info card away then reveals the chat that's already
-                    there — instead of the old bug where chat unmounted at
-                    stack 'info', the swipe uncovered the LIST, and chat then
-                    replayed its slide-in entrance on the way back. Keeping
-                    it mounted also preserves the chat's scroll position. */}
-                {(stack === 'chat' || stack === 'info') && (
+                {/* A room's sheets (`sheet`) open over the chat, which stays
+                    mounted under them with its scroll position. */}
+                {(stack === 'chat' || stack === 'sheet') && (
                   <motion.div key="conv-chat" className="absolute inset-0"
                     initial={{ x: '100%' }} animate={{ x: 0 }} exit={{ x: '100%' }}
                     transition={slideTransition}
                     {...chatSwipe.props}
                     style={{ ...chatSwipe.props.style, background: 'var(--paper)', zIndex: 1 }}>
                     {convoId && <ChatView convoId={convoId} phone />}
-                  </motion.div>
-                )}
-                {/* Info card sits ABOVE the chat (zIndex 2). */}
-                {stack === 'info' && (
-                  <motion.div key="conv-info" className="absolute inset-0"
-                    initial={{ x: '100%' }} animate={{ x: 0 }} exit={{ x: '100%' }}
-                    transition={slideTransition}
-                    {...infoSwipe.props}
-                    style={{ ...infoSwipe.props.style, background: 'var(--paper)', zIndex: 2 }}>
-                    <MobileChatInfo />
                   </motion.div>
                 )}
               </AnimatePresence>

@@ -19,7 +19,8 @@ import { EmailComposer } from '@/components/EmailComposer'
 import { Sidebar } from '@/next/chat/Sidebar'
 import { ChatEmpty, ChatView } from '@/next/chat/ChatView'
 import { panelWidthKey } from '@/next/panel/layout'
-import { RightPanel, useRoomPanelShown } from '@/next/panel/RightPanel'
+import { RightPanel, RoomPopup, useRoomPanelShown } from '@/next/panel/RightPanel'
+import { useMedia } from '@/next/ui/primitives'
 import { useRoute } from '@/next/router'
 import { useConversations } from '@/stores/conversations'
 import { useT } from '@/lib/i18n'
@@ -49,13 +50,16 @@ function ConversationsLayout() {
   // openAgentInfo / artifact peek actions). Render thread if both somehow
   // ended up set, since the thread is the more action-oriented pane.
   const artifactOpen = documentOpen || boardOpen || calendarOpen
-  const rightOpen = threadOpen || infoOpen || artifactOpen || roomOpen
-  const panel = useResizableWidth(panelWidthKey(), 360, { min: 320, max: 560, dir: -1 })
-  const rightColumn = roomOpen ? `${panel.width}px` : documentOpen || boardOpen ? 'clamp(420px, 42vw, 640px)' : '420px'
+  // The room panel takes a column from 1280px; below that it floats over the chat.
+  const docked = useMedia('(min-width: 1280px)')
+  const rightOpen = threadOpen || infoOpen || artifactOpen || (roomOpen && docked)
+  const panel = useResizableWidth(panelWidthKey(), 360, { min: 320, max: Math.max(320, Math.round(window.innerWidth * 0.35)), dir: -1 })
+  const panelWidth = `max(320px, min(${panel.width}px, 35vw))`
+  const rightColumn = roomOpen ? panelWidth : documentOpen || boardOpen ? 'clamp(420px, 42vw, 640px)' : '420px'
   const { width, onResizeStart } = useResizableWidth('sidebar:conversations', 320, { min: 240, max: 520 })
   return (
     <div
-      className="grid h-full overflow-hidden"
+      className="relative grid h-full overflow-hidden"
       style={{ gridTemplateColumns: rightOpen ? `${width}px minmax(0, 1fr) ${rightColumn}` : `${width}px minmax(0, 1fr)` }}
     >
       <Sidebar onResizeStart={onResizeStart} />
@@ -70,9 +74,10 @@ function ConversationsLayout() {
               ? <CalendarPeekPane />
               : infoOpen
                 ? <InfoPane />
-                : roomOpen
+                : roomOpen && docked
                   ? <RightPanel convoId={route.id!} onResizeStart={panel.onResizeStart} />
                   : null}
+      {roomOpen && !docked && <RoomPopup convoId={route.id!} left={width} width={panelWidth} onResizeStart={panel.onResizeStart} />}
     </div>
   )
 }

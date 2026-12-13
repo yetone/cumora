@@ -9,8 +9,8 @@
  *   - desktop leaves `view === 'conversations'` — DesktopApp mounts views
  *     conditionally, so the whole conversation is unmounted (see the note in
  *     stores/app.ts about composer drafts, which exists for the same reason)
- *   - mobile swipes back to the list or opens the info overlay, which only
- *     moves `mobileStack`
+ *   - mobile swipes back to the list or opens a sheet over the chat, which
+ *     only moves `mobileStack`
  *
  * In all three the arriving message was marked read on the spot: the sidebar
  * badge never appeared, and `POST /conversations/:id/read` advanced the

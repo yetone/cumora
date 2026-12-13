@@ -29,6 +29,21 @@
 .nx-panel__grip:hover::after,
 .nx-panel__grip:active::after { background: var(--ring); }
 .nx-panel__bar { display: flex; justify-content: flex-end; min-height: 32px; }
+/* Below 1280px the panel floats over the chat (desktop/DesktopApp.tsx). */
+.nx-panel-scrim { position: absolute; inset: 0; z-index: 29; }
+.nx-panel-pop {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  bottom: 8px;
+  z-index: 30;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-float);
+  animation: nx-pop-in var(--duration-fast) var(--ease-smooth-out);
+}
+.nx-panel-pop .nx-panel { border-left: 0; }
+@keyframes nx-pop-in { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: none; } }
 
 .nx-room-panel { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .nx-panel__who { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
@@ -47,6 +62,11 @@
 .nx-panel__name b { grid-column: 2; min-width: 0; overflow: hidden; font-size: var(--text-title); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .nx-panel__name .nx-icon-btn { justify-self: start; color: var(--muted-foreground); }
 .nx-panel__count { font-size: var(--text-caption); color: var(--muted-foreground); }
+.nx-panel__topic { max-width: 100%; margin-top: 4px; padding: 0; overflow: hidden; border: 0; background: none; color: var(--foreground); font: inherit; font-size: var(--text-caption); text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.nx-panel__topic[data-empty] { color: var(--muted-foreground); }
+@media (hover: hover) {
+  .nx-panel__topic:hover { text-decoration: underline; text-underline-offset: 2px; }
+}
 /* The tabs share the panel's width evenly. */
 .nx-room-panel > .nx-seg { display: flex; width: 100%; }
 .nx-room-panel > .nx-seg .nx-seg__tab { flex: 1; justify-content: center; padding: 0 4px; }
@@ -57,6 +77,8 @@
 
 /* ── Members ───────────────────────────────────────────────────────── */
 .nx-person--add .nx-room-glyph { width: 32px; height: 32px; }
+.nx-people__search { margin-bottom: 6px; }
+.nx-people__none { margin: 0; padding: 16px 8px; color: var(--muted-foreground); font-size: var(--text-caption); text-align: center; }
 
 /* ── Routines ──────────────────────────────────────────────────────── */
 .nx-routines { display: flex; flex-direction: column; gap: 8px; }

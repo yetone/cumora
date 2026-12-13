@@ -27,15 +27,29 @@ export function MembersTab({ c, phone }: { c: Conversation; phone: boolean }) {
   const [adding, setAdding] = useState(false)
   const people = useParticipants(useShallow((s) => c.members.map((id) => s.byId[id]).filter((p): p is Participant => !!p)))
   const sorted = useMemo(() => [...people].sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'agent' ? -1 : 1)), [people])
+  const [query, setQuery] = useState('')
+  const q = query.trim().toLowerCase()
+  const shown = q ? sorted.filter((p) => p.name.toLowerCase().includes(q) || p.id.toLowerCase().includes(q)) : sorted
   return (
     <div className="nx-people">
+      {people.length > 5 && (
+        <input
+          type="search"
+          className="nx-input nx-people__search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={t('panel.searchMembers')}
+          aria-label={t('panel.searchMembers')}
+        />
+      )}
       {c.kind === 'group' && (
         <button type="button" className="nx-person nx-person--add" onClick={() => setAdding(true)}>
           <span className="nx-room-glyph"><IPlus /></span>
           <span className="nx-person__text"><b>{t('convo.addMembers')}</b></span>
         </button>
       )}
-      {sorted.map((p) => {
+      {q && shown.length === 0 && <p className="nx-people__none">{t('panel.noMembersMatch', { query: query.trim() })}</p>}
+      {shown.map((p) => {
         const you = p.id === me
         const working = p.status === 'working' || p.status === 'thinking'
         const who = p.role ?? (p.kind === 'human' && !you ? t('convo.roleHuman') : null)

@@ -37,7 +37,7 @@ export function Spinner({ large = false, label }: { large?: boolean; label?: str
 }
 
 /* ── Pointer kind ───────────────────────────────────────────────────── */
-function useMedia(query: string): boolean {
+export function useMedia(query: string): boolean {
   const [match, setMatch] = useState(() => window.matchMedia(query).matches)
   useEffect(() => {
     const mq = window.matchMedia(query)

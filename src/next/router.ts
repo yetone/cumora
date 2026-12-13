@@ -16,8 +16,10 @@ export type Section =
   | 'chats' | 'whispers' | 'agents' | 'boards' | 'calendar' | 'docs'
   | 'shipping' | 'library' | 'observability' | 'convene' | 'me'
 
-/** The phone's room info screen, which sits on top of the chat. */
-export type PanelTab = 'info'
+/** Query params of the sheets a room opens over its chat: the phone's room
+ *  panel (panel/RightPanel.tsx) and the room's settings (panel/EditDialog.tsx). */
+export const ROOM_SHEET = 'room'
+export const SETTINGS_SHEET = 'settings'
 
 /** Right-panel peeks opened from inside a conversation. */
 export type Peek =
@@ -32,7 +34,6 @@ export interface Route {
   id: string | null
   /** Thread root message id (chats only). */
   threadId: string | null
-  panel: PanelTab | null
   peek: Peek | null
   search: URLSearchParams
 }
@@ -50,8 +51,6 @@ const SECTION_SEGMENTS: Record<string, Section> = {
   convene: 'convene',
   me: 'me',
 }
-
-const PANEL_TABS = new Set<PanelTab>(['info'])
 
 export const SECTION_VIEW: Record<Section, ViewKey['view']> = {
   chats: 'conversations',
@@ -97,16 +96,13 @@ export function parseRoute(pathname: string, searchString: string): Route {
   const section = SECTION_SEGMENTS[parts[0] ?? ''] ?? 'chats'
   const id = parts[1] ?? null
   const threadId = section === 'chats' && parts[2] === 't' ? parts[3] ?? null : null
-  const rawPanel = search.get('panel')
-  const panel = PANEL_TABS.has(rawPanel as PanelTab) ? rawPanel as PanelTab : null
-  return { section, id, threadId, panel, peek: parsePeek(search.get('peek')), search }
+  return { section, id, threadId, peek: parsePeek(search.get('peek')), search }
 }
 
 export interface RouteInput {
   section: Section
   id?: string | null
   threadId?: string | null
-  panel?: PanelTab | null
   peek?: Peek | null
   /** Extra query params (tab, card, event, ...). */
   params?: Record<string, string | null | undefined>
@@ -119,22 +115,20 @@ export function href(r: RouteInput): string {
   if (r.id) path += `/${encodeURIComponent(r.id)}`
   if (r.section === 'chats' && r.id && r.threadId) path += `/t/${encodeURIComponent(r.threadId)}`
   const q = new URLSearchParams()
-  if (r.panel) q.set('panel', r.panel)
   if (r.peek) q.set('peek', encodePeek(r.peek))
   for (const [k, v] of Object.entries(r.params ?? {})) if (v) q.set(k, v)
   const qs = q.toString()
   return `${path || '/'}${qs ? `?${qs}` : ''}`
 }
 
-/** The same route with some fields changed (keeps panel, peek and params unless told). */
+/** The same route with some fields changed (keeps peek and params unless told). */
 export function withRoute(cur: Route, patch: Partial<RouteInput>): string {
   const params: Record<string, string> = {}
-  cur.search.forEach((v, k) => { if (k !== 'panel' && k !== 'peek') params[k] = v })
+  cur.search.forEach((v, k) => { if (k !== 'peek') params[k] = v })
   return href({
     section: patch.section ?? cur.section,
     id: patch.id !== undefined ? patch.id : cur.id,
     threadId: patch.threadId !== undefined ? patch.threadId : cur.threadId,
-    panel: patch.panel !== undefined ? patch.panel : cur.panel,
     peek: patch.peek !== undefined ? patch.peek : cur.peek,
     params: { ...params, ...patch.params },
   })
@@ -236,7 +230,9 @@ export function projectRoute(route: Route, stacked: boolean): void {
     openBoardCardId: route.peek?.kind === 'board' ? route.peek.cardId : null,
     openCalendarEventId: route.peek?.kind === 'event' ? route.peek.id : null,
   }
-  next.mobileStack = !stacked ? 'chat' : isChat ? (route.panel ? 'info' : 'chat') : 'list'
+  next.mobileStack = !stacked ? 'chat'
+    : !isChat ? 'list'
+      : route.search.has(ROOM_SHEET) || route.search.has(SETTINGS_SHEET) ? 'sheet' : 'chat'
   const changed = (Object.keys(next) as Array<keyof typeof next>).some((k) => {
     const a = s[k]
     const b = next[k]
@@ -286,15 +282,13 @@ export function bindLegacyWrites(): () => void {
       }
       return
     }
-    // The classic phone shell moves between the chat list, the chat and the
-    // room info by writing `mobileStack`, and its swipe-back gestures land here.
+    // The classic phone shell moves between the chat list and the chat by
+    // writing `mobileStack`, and its swipe-back gestures land here.
     if (s.mobileStack !== prev.mobileStack && cur.section === 'chats') {
       // Tapping the room that stayed selected after Back changes only the stack.
       if (!cur.id) {
         if (s.mobileStack === 'chat' && s.selectedConversationId) navigate(href({ section: 'chats', id: s.selectedConversationId }))
-      } else if (s.mobileStack === 'info' && !cur.panel) navigate(withRoute(cur, { panel: 'info' }))
-      else if (s.mobileStack === 'chat' && cur.panel) goBack(withRoute(cur, { panel: null }))
-      else if (s.mobileStack === 'list') goBack(href({ section: 'chats' }))
+      } else if (s.mobileStack === 'list') goBack(href({ section: 'chats' }))
       return
     }
     const peek = peekOf(s)
@@ -320,11 +314,6 @@ export function handleHardwareBack(e: Event, route: Route, stacked: boolean): vo
   if (route.threadId || route.peek) {
     e.preventDefault()
     goBack(withRoute(route, { threadId: null, peek: null }))
-    return
-  }
-  if (stacked && route.panel) {
-    e.preventDefault()
-    goBack(withRoute(route, { panel: null }))
     return
   }
   if (stacked && route.id) {

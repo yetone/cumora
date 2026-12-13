@@ -36,8 +36,8 @@ describe('routes', () => {
     assert.equal(href({ section: 'chats' }), '/')
     assert.equal(href({ section: 'chats', id: 'a b', threadId: 'm1' }), '/c/a%20b/t/m1')
     assert.equal(href({ section: 'library', params: { tab: 'boards' } }), '/library?tab=boards')
-    const r = parseRoute('/c/a%20b/t/m1', '?panel=info')
-    assert.deepEqual([r.section, r.id, r.threadId, r.panel], ['chats', 'a b', 'm1', 'info'])
+    const r = parseRoute('/c/a%20b/t/m1', '')
+    assert.deepEqual([r.section, r.id, r.threadId], ['chats', 'a b', 'm1'])
   })
 })
 
@@ -50,19 +50,16 @@ describe('phone projection', () => {
     projectRoute(parseRoute('/c/r1', ''), true)
     assert.equal(useApp.getState().mobileStack, 'chat')
     assert.equal(useApp.getState().selectedConversationId, 'r1')
-    projectRoute(parseRoute('/c/r1', '?panel=info'), true)
-    assert.equal(useApp.getState().mobileStack, 'info')
+    projectRoute(parseRoute('/c/r1', '?room=1'), true)
+    assert.equal(useApp.getState().mobileStack, 'sheet')
+    projectRoute(parseRoute('/c/r1', '?settings=1'), true)
+    assert.equal(useApp.getState().mobileStack, 'sheet')
   })
 
   it('turns the classic stack moves into navigations', () => {
     setUrl('/c/r1')
     projectRoute(getRoute(), true)
     const off = bindLegacyWrites()
-    useApp.getState().pushMobileStack('info')
-    assert.deepEqual(calls, ['push /c/r1?panel=info'])
-    calls.length = 0
-    state = null
-    setUrl('/c/r1')
     useApp.getState().pushMobileStack('list')
     assert.deepEqual(calls, ['replace /'])
     off()

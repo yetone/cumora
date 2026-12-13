@@ -280,8 +280,7 @@ export function MobileParticipantInfo() {
   )
 }
 
-/** Sticky deep-page header — back arrow + screen title. Matches the
- *  pattern used by MobileChatInfo so deep navigation feels uniform. */
+/** Sticky deep-page header — back arrow + screen title. */
 function DeepHeader({ title, onBack }: { title: string; onBack: () => void }) {
   // tLabel: same shape as the main component's helper — see above.
   const tLabel = useTLabel()
@@ -308,7 +307,7 @@ function DeepHeader({ title, onBack }: { title: string; onBack: () => void }) {
 }
 
 /** Section header — `↳ TITLE` in skype-blue extrabold caps, matching
- *  MobileMe / MobileChatInfo. Kept local rather than imported so this
+ *  MobileMe. Kept local rather than imported so this
  *  file stays a self-contained mobile screen. */
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (

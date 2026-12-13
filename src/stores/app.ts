@@ -13,9 +13,10 @@ interface AppState {
   selectConversation: (id: string | null) => void
   setSelectedIfNone: (id: string) => void
 
-  /** mobile-only: which level of the navigation stack we're on */
-  mobileStack: 'list' | 'chat' | 'info'
-  pushMobileStack: (s: 'list' | 'chat' | 'info') => void
+  /** mobile-only: which level of the navigation stack we're on; `sheet` is a
+   *  room's panel or settings over its chat (next/router.ts projects it). */
+  mobileStack: 'list' | 'chat' | 'sheet'
+  pushMobileStack: (s: 'list' | 'chat' | 'sheet') => void
 
   /**
    * Right info pane on desktop. null = pane is closed. Set to an agent id to
