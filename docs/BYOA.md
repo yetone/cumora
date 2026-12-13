@@ -432,7 +432,7 @@ final `step_finish` against the terminal idle event, so a clean process exit is
 the completion signal and accounting is best-effort when that event is absent.
 Model selection resolves per agent as: an explicit `participants.model` /
 `fast_model` pin wins; otherwise the computer's per-engine defaults
-(`computers.engine_defaults`, configured on the Computer card in the Me page)
+(`computers.engine_defaults`, configured per engine in Settings → Computers)
 fill unpinned fields; then a reported custom-Claude provider default; then the
 matching deploy-level `CUMORA_DEFAULT_*_MODEL` pin. When a custom endpoint
 owns an unnamed local default, the daemon passes no model flag rather than

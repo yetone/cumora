@@ -245,6 +245,46 @@ textarea.nx-input { height: auto; min-height: 72px; padding: 8px 12px; line-heig
 .nx-field { display: flex; flex-direction: column; gap: 4px; }
 .nx-field__label { font-size: var(--text-caption); color: var(--muted-foreground); }
 
+/* ── Combobox: a field that filters a list opening below it ───────── */
+.nx-combo { display: flex; flex-direction: column; gap: 4px; }
+.nx-combo__field { position: relative; display: flex; align-items: center; }
+.nx-combo__input { padding-right: 36px; }
+.nx-combo__field > .nx-combo__hint { position: absolute; right: 36px; max-width: 40%; pointer-events: none; }
+.nx-combo__toggle {
+  position: absolute;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--muted-foreground);
+}
+.nx-combo__toggle svg { width: 14px; height: 14px; transition: transform var(--duration-quick) var(--ease-smooth-out); }
+.nx-combo[data-open] .nx-combo__toggle svg { transform: rotate(180deg); }
+.nx-combo__list { max-height: 240px; padding: 4px; border-radius: var(--radius); background: var(--popover); box-shadow: var(--shadow-float); }
+.nx-combo__option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  font: 400 var(--text-body) / 1.2 var(--font-sans);
+  color: var(--foreground);
+  text-align: left;
+}
+.nx-combo__option[data-active="true"] { background: var(--accent); }
+.nx-combo__option[aria-selected="true"] { color: var(--primary); font-weight: 500; }
+.nx-combo__label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-combo__hint { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-caption); color: var(--muted-foreground); }
+.nx-combo__empty { margin: 0; padding: 8px; font-size: var(--text-caption); color: var(--muted-foreground); }
+
 /* ── Switch (transitions-dev 27) ───────────────────────────────────── */
 .nx-switch {
   position: relative;
@@ -436,6 +476,8 @@ html.nx .nx-dialog:focus-visible { outline: none; }
   .nx-icon-btn--sm { width: 40px; height: 40px; }
   /* 16px, not the scale: iOS zooms into inputs below 16px on focus. */
   .nx-input { height: 44px; font-size: 16px; }
+  .nx-combo__option { min-height: 44px; }
+  .nx-combo__toggle { width: 36px; height: 36px; }
   .nx-seg__tab { height: 36px; padding: 0 12px; font-size: var(--text-body); }
   .nx-menu__item { min-height: 44px; }
   .nx-switch { width: 44px; height: 26px; }

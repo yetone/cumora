@@ -7,8 +7,6 @@
 import { useEffect, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { DesktopApp } from '@/desktop/DesktopApp'
 import { MobileApp } from '@/mobile/MobileApp'
-import { InvitePeopleModal } from '@/components/InvitePeopleModal'
-import { WorkspaceSettingsModal } from '@/components/WorkspaceSettingsModal'
 import { Avatar } from '@/components/Avatar'
 import { api } from '@/api/client'
 import { useIsMobile } from '@/lib/utils'
@@ -22,8 +20,9 @@ import { useDevtools } from '@/stores/devtools'
 import { useNativeChrome, useNextDocument } from './document'
 import { href, linkClick, navigate, useRoute, useRouteBridge, type Section } from './router'
 import { unreadBadge, useDaemonOutdated, useIsOwner, useMeParticipant, useUnreadTotal } from './shellState'
-import { Dialog, Menu, TooltipLayer, useMenu, useTooltip } from './ui/primitives'
+import { Menu, TooltipLayer, useMenu, useTooltip } from './ui/primitives'
 import { Palette } from './chat/Palette'
+import { CreateWorkspaceDialog, InviteDialog } from './sections/me/workspace'
 import { useRecentRooms, visitRoom } from './chat/recentStore'
 import { bindPressHaptics } from './haptics'
 import {
@@ -184,7 +183,7 @@ function WorkspaceButton() {
   const active = companies.find((c) => c.id === activeId) ?? companies[0] ?? null
   const menu = useMenu()
   const tip = useTooltip(active?.name ?? t('nav.workspace'), 'below')
-  const [dialog, setDialog] = useState<'invite' | 'settings' | 'create' | null>(null)
+  const [dialog, setDialog] = useState<'invite' | 'create' | null>(null)
   const admin = active !== null && (active.role === 'owner' || active.role === 'admin')
   return (
     <>
@@ -217,71 +216,19 @@ function WorkspaceButton() {
           })),
           'sep',
           ...(admin && active ? [
-            { key: 'settings', label: t('company.workspaceSettings'), onSelect: () => setDialog('settings') },
+            { key: 'settings', label: t('company.workspaceSettings'), onSelect: () => navigate(href({ section: 'me', id: 'workspace' })) },
             { key: 'invite', label: t('company.invitePeople', { name: active.name }), onSelect: () => setDialog('invite') },
           ] : []),
           { key: 'create', label: t('company.createNew'), onSelect: () => setDialog('create') },
         ]}
       />
-      {dialog === 'invite' && active && (
-        <InvitePeopleModal companyId={active.id} companyName={active.name} actorRole={active.role} onClose={() => setDialog(null)} />
-      )}
-      {dialog === 'settings' && active && (
-        <WorkspaceSettingsModal
-          company={active}
-          companyCount={companies.length}
-          onInvite={() => setDialog('invite')}
-          onClose={() => setDialog(null)}
-        />
-      )}
-      <CreateWorkspaceDialog open={dialog === 'create'} onClose={() => setDialog(null)} />
+      {active && <InviteDialog company={active} open={dialog === 'invite'} onClose={() => setDialog(null)} />}
+      <CreateWorkspaceDialog
+        open={dialog === 'create'}
+        onClose={() => setDialog(null)}
+        onCreated={() => navigate(href({ section: 'chats' }), { replace: true })}
+      />
     </>
-  )
-}
-
-function CreateWorkspaceDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const t = useT()
-  const addCompany = useAuth((s) => s.addCompany)
-  const [name, setName] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState<string | null>(null)
-  const close = () => { setName(''); setErr(null); onClose() }
-  const submit = async () => {
-    const trimmed = name.trim()
-    if (!trimmed || busy) return
-    setBusy(true)
-    setErr(null)
-    try {
-      const created = await api.createCompany(trimmed)
-      navigate(href({ section: 'chats' }), { replace: true })
-      addCompany({ id: created.id, name: created.name, slug: created.slug, role: created.role })
-      close()
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e))
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <Dialog open={open} onClose={close} title={t('company.createNew')}>
-      <form className="nx-form" onSubmit={(e) => { e.preventDefault(); void submit() }}>
-        <input
-          className="nx-input"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder={t('company.workspaceNamePh')}
-          aria-label={t('company.workspaceNamePh')}
-          autoFocus
-        />
-        {err && <p className="nx-form__error" role="alert">{err}</p>}
-        <div className="nx-form__actions">
-          <button type="button" className="nx-btn nx-btn--outline" onClick={close}>{t('common.cancel')}</button>
-          <button type="submit" className="nx-btn nx-btn--primary" disabled={!name.trim() || busy} aria-busy={busy || undefined}>
-            {t('company.createBtn')}
-          </button>
-        </div>
-      </form>
-    </Dialog>
   )
 }
 

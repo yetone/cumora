@@ -35,3 +35,15 @@ The rules below are the fork's own design rules, from its `src/next/AGENTS.md`. 
 - On touch (`@media (pointer: coarse)`), make targets 44px and open menus as bottom sheets.
 - Give every hover or drag action a tap or long-press path.
 - Put hover styles inside `@media (hover: hover)`, or they stick after a tap.
+
+## Settings
+
+The maintainer chose a different look for Settings (`src/next/sections/me/`): the settings rules of [magpie](https://github.com/yetone/magpie), which follow macOS System Settings, in place of the fork's screen. Colors and fonts still come from `tokens.css`; `me.css` sets the rest.
+
+- Settings are grouped rows in lists. A row gets a line under its name only when the name does not say enough. Changes apply at once, with no Save button.
+- A setting with an off state is an Off | On segmented control, Off first. Two to four options are a segmented control; one value out of more is a pop-up button that opens a menu. Never use `<select>`.
+- Rarely used options go in an Advanced fold, which opens by itself while a value inside is not the default.
+- Text sizes are 17 and 15 for titles, 13 body, 12 control values, 11 sub-lines and 10 badges.
+- Status is a dot beside its word; a failure is an ✕ in the same place.
+- ⌘F goes to the settings search field. On a phone, Escape and ⌘[ run the screen's back button.
+- Buttons keep the app's pointer cursor and the app's font.

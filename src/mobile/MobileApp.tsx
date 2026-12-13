@@ -7,7 +7,6 @@ import { MobileWhispersList, MobileWhisperRoom } from './MobileWhispers'
 import { MobileConvene } from './MobileConvene'
 import { MobileLibrary } from './MobileLibrary'
 import { MobileAgents } from './MobileAgents'
-import { MobileMe } from './MobileMe'
 import { DocumentEditor } from '@/components/DocumentEditor'
 import { BoardPeekContent, CalendarEventPeekContent } from '@/components/ArtifactPeekContent'
 import { useDocuments } from '@/stores/documents'
@@ -20,6 +19,7 @@ import { goBack, href, navigate, useRoute } from '@/next/router'
 import { Sidebar } from '@/next/chat/Sidebar'
 import { RecentRooms } from '@/next/chat/RecentRooms'
 import { ChatView } from '@/next/chat/ChatView'
+import { MeSection } from '@/next/sections/me'
 
 const ShippingWorkspace = lazy(() => import('@/components/ShippingWorkspace').then((module) => ({ default: module.ShippingWorkspace })))
 
@@ -157,10 +157,11 @@ export function MobileApp() {
     void initPushNotifications()
   }, [])
 
-  // hide tab bar in deep flows
+  // Deep flows and settings, which has its own back button, hide the tab bar.
   const showTabBar =
     !(view === 'conversations' && (stack === 'chat' || stack === 'sheet')) &&
     !(view === 'whispers' && whisperId !== null) &&
+    view !== 'me' &&
     !infoParticipantId
 
   return (
@@ -302,12 +303,11 @@ export function MobileApp() {
             </motion.div>
           )}
 
-          {/* ME view */}
           {view === 'me' && (
             <motion.div key="me" className="absolute inset-0"
               initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
               transition={fadeTransition}>
-              <ViewBoundary name="Me"><MobileMe /></ViewBoundary>
+              <ViewBoundary name="Settings"><MeSection stack /></ViewBoundary>
             </motion.div>
           )}
         </AnimatePresence>

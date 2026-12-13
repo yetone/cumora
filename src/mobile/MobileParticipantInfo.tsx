@@ -155,8 +155,7 @@ export function MobileParticipantInfo() {
       <DeepHeader title={p.name} onBack={close} />
 
       <div className="flex-1 overflow-y-auto pb-10">
-        {/* Hero — large avatar + name + role + status pill, matching
-            the MobileMe header silhouette so the user feels at home. */}
+        {/* Hero — large avatar + name + role + status pill. */}
         <div
           className="text-center pt-5 pb-5 px-5 border-b border-ink-100"
           style={{ background: heroBg }}
@@ -306,9 +305,8 @@ function DeepHeader({ title, onBack }: { title: string; onBack: () => void }) {
   )
 }
 
-/** Section header — `↳ TITLE` in skype-blue extrabold caps, matching
- *  MobileMe. Kept local rather than imported so this
- *  file stays a self-contained mobile screen. */
+/** Section header — `↳ TITLE` in skype-blue extrabold caps. Kept local
+ *  rather than imported so this file stays a self-contained mobile screen. */
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="px-4 pt-5">

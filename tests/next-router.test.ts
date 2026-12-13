@@ -87,6 +87,16 @@ describe('phone projection', () => {
     off()
   })
 
+  it('steps back when a phone peek closes, so the next Back does not reopen it', () => {
+    setUrl('/me/trust?peek=agent:a1')
+    state = { nxDepth: 2 }
+    projectRoute(getRoute(), true)
+    const off = bindLegacyWrites()
+    useApp.getState().closeAgentInfo()
+    assert.deepEqual(calls, ['back'])
+    off()
+  })
+
   it('keeps the desktop chat on top, so a room opened by its URL is marked read', () => {
     useApp.setState({ mobileStack: 'list' })
     projectRoute(parseRoute('/c/r1', ''), false)

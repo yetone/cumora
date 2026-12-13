@@ -11,7 +11,6 @@ import { create } from 'zustand'
 import { useShallow } from 'zustand/react/shallow'
 import { api, type ApiProject } from '@/api/client'
 import { GroupCreator } from '@/components/GroupCreator'
-import { InvitePeopleModal } from '@/components/InvitePeopleModal'
 import { PreviewText } from '@/components/PreviewText'
 import { ResizeHandle } from '@/components/ResizeHandle'
 import { isMuted } from '@/lib/conversationRow'
@@ -37,6 +36,7 @@ import {
 import { IconButton, Menu, MOD, Spinner, useCoarse, useMenu, useTooltip, Dialog, type MenuAnchor, type MenuEntry } from '../ui/primitives'
 import { MAX_CATEGORY_NAME, OTHER_GROUP, byTileOrder, positionAt } from './layoutModel'
 import { buildSections, matchesFilter, mentionsOf, peerLeft, STATIC_FILTERS, unreadOf, type ListFilter, type RoomGroup, type StaticFilter } from './listModel'
+import { InviteDialog } from '../sections/me/workspace'
 import { AddMembersDialog, AddToGroupDialog, ConfirmDialog } from './RoomDialogs'
 import { RoomGlyph } from './RoomGlyph'
 import { useRoomLayout } from './roomLayout'
@@ -507,9 +507,7 @@ function ListMenu({ phone }: { phone: boolean }) {
       />
       <AddMembersDialog group={dialog === 'addMembers' && room?.kind === 'group' ? room : null} onClose={closeDialog} />
       <AddToGroupDialog person={dialog === 'addToGroup' && peer ? { id: peer.id, name: peer.name } : null} onClose={closeDialog} />
-      {dialog === 'invite' && company && (
-        <InvitePeopleModal companyId={company.id} companyName={company.name} actorRole={company.role} onClose={closeDialog} />
-      )}
+      {company && <InviteDialog company={company} open={dialog === 'invite'} onClose={closeDialog} />}
     </>
   )
 }

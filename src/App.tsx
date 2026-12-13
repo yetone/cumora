@@ -171,7 +171,7 @@ function AuthedApp() {
     if (view === 'whispers') useWhispers.getState().loadList()
   }, [view])
 
-  // Cross-component "open updater" channel — MeView's "Check for
+  // Cross-component "open updater" channel — Settings' "Check for
   // updates" button posts this event to ask AuthedApp to open the
   // dialog without prop-drilling.
   useEffect(() => {

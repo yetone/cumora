@@ -30,8 +30,7 @@ const TabLink = forwardRef<HTMLAnchorElement, AnchorHTMLAttributes<HTMLAnchorEle
 })
 
 function selectedTab(route: Route): 'chats' | 'agents' | 'boards' | null {
-  // The person's own screen opens from the chat list's avatar (chat/Sidebar.tsx).
-  if (route.section === 'chats' || route.section === 'me') return 'chats'
+  if (route.section === 'chats') return 'chats'
   if (route.section === 'agents') return 'agents'
   if (route.section === 'library' && libraryTabOf(route) === 'boards') return 'boards'
   return null

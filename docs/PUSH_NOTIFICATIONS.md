@@ -25,8 +25,8 @@ recipient calculation) is already in the repo.
 | FCM sender (HTTP v1, service-account JWT) | `server/src/fcm.ts` |
 | Recipient filter (skips author, currently-online users, muted convos) | `computeMessageRecipients` in `server/src/push.ts` |
 | Outbound dispatch on new message | `dispatchMessagePush` in `server/src/push.ts`, called from **both** POST `/conversations/:id/messages` (`server/src/api/router.ts`) and `cmdReply` (`server/src/agents/cli.ts`) — an agent's reply travels the second path only |
-| Client lifecycle (request perms, register, deep-link, sign-out) | `src/lib/push.ts` + `src/mobile/MobileApp.tsx` + `src/mobile/MobileMe.tsx` |
-| User preference `notify.push` (in-app kill switch) | `TOGGLE_PREFS` in `src/mobile/MobileMe.tsx` |
+| Client lifecycle (request perms, register, deep-link, sign-out) | `src/lib/push.ts` + `src/mobile/MobileApp.tsx` + `src/next/sections/me/you.tsx` (sign-out, delete account) |
+| User preference `notify.push` (in-app kill switch) and push diagnostics | `NotificationsPage` in `src/next/sections/me/notifications.tsx` |
 
 The server soft-disables push when APNs / FCM credentials are absent:
 `/push/register` still accepts tokens (so the device side keeps working
@@ -155,7 +155,7 @@ like APNs.
 | 410 / device disabled | Expected; `push_devices.disabled_at` is set. Re-install or sign back in to re-register |
 | Foreground app shows OS banner instead of in-app toast | Expected only when the app is backgrounded. Foreground deliveries fall through to `NotificationToasts`. |
 | Push fires for a user looking at the chat | Their `participants.status` is not `'avail'` — check WS connectivity. The server suppresses pushes only for users marked `'avail'` |
-| Flipped `notify.push` on but nothing arrives | The toggle only writes the preference. Unregistration/registration happens on the next `initPushNotifications` call — tap **Re-register** in You → Push status, or background and re-foreground the app (`installVisibilityHook` in `src/lib/push.ts` retries when there's no token). No relaunch needed |
+| Flipped `notify.push` on but nothing arrives | The toggle only writes the preference. Unregistration/registration happens on the next `initPushNotifications` call — tap **Register again** in Settings → Notifications and sounds → Push diagnostics, or background and re-foreground the app (`installVisibilityHook` in `src/lib/push.ts` retries when there's no token). No relaunch needed |
 
 ## Open items (deliberate)
 

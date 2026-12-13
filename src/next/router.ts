@@ -207,6 +207,8 @@ export function linkClick(e: MouseEvent<HTMLAnchorElement>, opts: { replace?: bo
 /* ── Classic projection ─────────────────────────────────────────────── */
 
 let projecting = false
+/** The layout the route was last projected for. */
+let stackedLayout = false
 
 /**
  * Write the route into `useApp`. App.tsx marks a conversation read only while
@@ -216,6 +218,7 @@ let projecting = false
  * always on top.
  */
 export function projectRoute(route: Route, stacked: boolean): void {
+  stackedLayout = stacked
   const s = useApp.getState()
   const isChat = route.section === 'chats' && route.id !== null
   const next: Partial<ReturnType<typeof useApp.getState>> = {
@@ -300,7 +303,11 @@ export function bindLegacyWrites(): () => void {
     const prevPeek = cur.peek
     const same = (peek === null && prevPeek === null)
       || (peek !== null && prevPeek !== null && encodePeek(peek) === encodePeek(prevPeek))
-    if (!same) navigate(withRoute(cur, { peek, threadId: peek ? null : cur.threadId }))
+    if (same) return
+    // On a phone the peek is a screen over the page, so closing it steps back,
+    // as the Back key does; a pushed entry would bring it back on the next Back.
+    if (peek === null && stackedLayout) goBack(withRoute(cur, { peek: null }))
+    else navigate(withRoute(cur, { peek, threadId: peek ? null : cur.threadId }))
   })
 }
 

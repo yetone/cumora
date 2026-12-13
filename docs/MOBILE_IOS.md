@@ -161,7 +161,7 @@ listing.
 - **Convene tab**: shows an intentional empty state until the
   workspace-wide active-sessions endpoint lands. Triggering a Convene
   from a conversation header still works.
-- **MobileMe → Status**: removed pending a backend presence API.
+- **Settings → Status**: removed pending a backend presence API.
   Resurface as a Status row once `setSelfStatus` exists server-side.
 - **Voice / camera capture**: composer attachment picker uses the
   generic file input. To get a native sheet, add

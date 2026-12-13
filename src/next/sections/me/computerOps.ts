@@ -1,0 +1,95 @@
+/**
+ * The slow operations on a paired computer. Each asks the computer's daemon
+ * to act and waits for the daemon's own report of that act: the request lands
+ * on the daemon's next heartbeat, so a cached read or an unrelated engine scan
+ * must never pass for the result.
+ */
+import { api } from '@/api/client'
+import type { MessageKey } from '@/lib/i18n'
+import { useComputers } from '@/stores/computers'
+import type { Computer } from '@/types'
+import { ENGINE_UPDATE_TTL_SECONDS } from '../../../../shared/engine-update'
+
+type Translate = (key: MessageKey, vars?: Record<string, string | number>) => string
+
+export const DAEMON_COMMAND = 'npx cumora@latest agent computer'
+
+const sleep = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms) })
+
+/** A computer's compatibility mode as Settings shows it. It comes from the
+ *  computer record alone, so a reload or a remount shows the same state. */
+export function compatState(c: Computer): { on: boolean; active: boolean; applying: boolean } {
+  const on = Boolean(c.unsandboxedEnabled)
+  const active = Boolean(c.unsandboxedActive)
+  return { on, active, applying: on !== active }
+}
+
+/** Ask for a fresh engine scan and wait until the daemon reports one. */
+export async function rescanEngines(id: string, timeoutMessage: string): Promise<void> {
+  const before = useComputers.getState().byId[id]?.enginesDetectedAt ?? null
+  await api.requestComputerEngineDetect(id)
+  const deadline = Date.now() + 50_000
+  while (Date.now() < deadline) {
+    await sleep(750)
+    await useComputers.getState().refresh()
+    const after = useComputers.getState().byId[id]?.enginesDetectedAt ?? null
+    if (after && after !== before) return
+  }
+  throw new Error(timeoutMessage)
+}
+
+/** Run an engine update on a computer. Resolves 'done' once this update
+ *  succeeded, or 'waiting' when the daemon said nothing within the update's
+ *  lifetime; rejects with the daemon's error when it failed. */
+export async function runEngineUpdate(computerId: string, engine: string, failedMessage: string): Promise<'done' | 'waiting'> {
+  const { updateId } = await api.updateComputerEngine(computerId, engine)
+  const deadline = Date.now() + ENGINE_UPDATE_TTL_SECONDS * 1000
+  while (Date.now() < deadline) {
+    const result = await api.getComputerEngineUpdate(computerId, updateId)
+    if (result.status === 'failed') throw new Error(result.error || failedMessage)
+    if (result.status === 'succeeded') {
+      await useComputers.getState().refresh()
+      return 'done'
+    }
+    await sleep(2000)
+    await useComputers.getState().refresh()
+  }
+  return 'waiting'
+}
+
+/** A compatibility mode saved before a reload is still waiting on its
+ *  daemon: read the computers every second, for 45 s at most. Returns the stop. */
+export function pollPendingMode(): () => void {
+  const interval = setInterval(() => { void useComputers.getState().refresh() }, 1000)
+  const timeout = setTimeout(() => clearInterval(interval), 45_000)
+  return () => {
+    clearInterval(interval)
+    clearTimeout(timeout)
+  }
+}
+
+/** Save a computer's compatibility mode, then follow it until its daemon
+ *  applies it. `onWait` hears that a supervised daemon is restarting; the
+ *  result is what to tell the person in the end. */
+export async function applyCompatibility(c: Computer, enabled: boolean, t: Translate, onWait: (message: string) => void): Promise<string> {
+  const applied = async () => {
+    // The daemon reports the mode before its post-restart engine scan; wait
+    // for that scan so the engine list cannot claim success with stale rows.
+    await rescanEngines(c.id, t('me.computers.refreshTimedOut'))
+    return t(enabled ? 'me.compat.active' : 'me.compat.off')
+  }
+  const result = await api.setComputerUnsandboxedMode(c.id, enabled)
+  await useComputers.getState().refresh()
+  if (result.active === enabled) return applied()
+  if (!result.online) return t('me.compat.offline')
+  if (result.supervised === false) return t('me.compat.manual', { command: DAEMON_COMMAND })
+  if (result.supervised !== true) return t('me.compat.unconfirmed')
+  onWait(t('me.compat.restarting'))
+  const deadline = Date.now() + 45_000
+  while (Date.now() < deadline) {
+    await sleep(1000)
+    await useComputers.getState().refresh()
+    if (useComputers.getState().byId[c.id]?.unsandboxedActive === enabled) return applied()
+  }
+  return t('me.compat.unconfirmed')
+}
