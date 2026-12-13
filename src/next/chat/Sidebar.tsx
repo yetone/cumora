@@ -1054,9 +1054,11 @@ function useItems(filter: ListFilter, hiddenOpen: boolean): Item[] {
   }, [list, loaded, byId, layout, dragging, draggingCategory, filter, hiddenOpen])
 }
 
-function RoomList({ filter, phone, activeId, onBackgroundMenu }: {
+function RoomList({ filter, phone, top, activeId, onBackgroundMenu }: {
   filter: ListFilter
   phone: boolean
+  /** The phone's title, which scrolls away under the floating header. */
+  top?: ReactNode
   activeId: string | null
   onBackgroundMenu?: (x: number, y: number) => void
 }) {
@@ -1120,7 +1122,8 @@ function RoomList({ filter, phone, activeId, onBackgroundMenu }: {
     >
       {phone ? (
         <PullToRefresh onRefresh={reload} onScrollerReady={setScroller}>
-          {scroller && <Virtuoso {...common} customScrollParent={scroller} components={{ Footer: DockSpace }} />}
+          {top}
+          {scroller &&<Virtuoso {...common} customScrollParent={scroller} components={{ Footer: DockSpace }} />}
         </PullToRefresh>
       ) : (
         <Virtuoso {...common} className="nx-sidebar__scroll nx-scroll" components={{ Footer: ListFoot }} />
@@ -1159,7 +1162,6 @@ function useProjects(): ApiProject[] {
  *  the chat list. A desktop reaches it from the rail's avatar. */
 function PhoneMe() {
   const t = useT()
-  const coarse = useCoarse()
   const me = useMeParticipant()
   const outdated = useDaemonOutdated()
   return (
@@ -1170,9 +1172,24 @@ function PhoneMe() {
       aria-label={outdated ? `${t('nav.me')} · ${t('common.daemonOutdatedTip')}` : t('nav.me')}
       data-haptic
     >
-      <Avatar p={me} size={coarse ? 44 : 32} />
+      <Avatar p={me} size={32} />
       {outdated && <span className="nx-rail__alert" aria-hidden />}
     </a>
+  )
+}
+
+/** The active View filter, removable in one tap. */
+function FilterChip({ filter, setFilter, projects }: { filter: ListFilter; setFilter: (f: ListFilter) => void; projects: ApiProject[] }) {
+  const t = useT()
+  if (filter === 'all') return null
+  const name = filterLabel(filter, t, projects)
+  return (
+    <div className="nx-sidebar__filter">
+      <button type="button" className="nx-filter-chip" aria-label={t('chats.clearFilter', { name })} onClick={() => setFilter('all')}>
+        {name}
+        <IX />
+      </button>
+    </div>
   )
 }
 
@@ -1204,8 +1221,7 @@ function Header({ phone, filter, setFilter, projects, add }: {
   return (
     <>
       <header className="nx-sidebar__head">
-        {phone && <PhoneMe />}
-        <h1>{t('nav.chats')}</h1>
+        {phone ? <PhoneMe /> : <h1>{t('nav.chats')}</h1>}
         <IconButton label={t('chats.view')} tipPlace="below" ring active={filter !== 'all'} aria-haspopup="menu" onClick={(e) => view.toggleFrom(e.currentTarget, 'end')}>
           <IListFilter />
         </IconButton>
@@ -1216,14 +1232,7 @@ function Header({ phone, filter, setFilter, projects, add }: {
           <IPlus />
         </IconButton>
       </header>
-      {filter !== 'all' && (
-        <div className="nx-sidebar__filter">
-          <button type="button" className="nx-filter-chip" aria-label={t('chats.clearFilter', { name: filterLabel(filter, t, projects) })} onClick={() => setFilter('all')}>
-            {filterLabel(filter, t, projects)}
-            <IX />
-          </button>
-        </div>
-      )}
+      {!phone && <FilterChip filter={filter} setFilter={setFilter} projects={projects} />}
       <Menu
         open={view.open}
         anchor={view.anchor}
@@ -1316,6 +1325,12 @@ export function Sidebar({ phone = false, onResizeStart }: { phone?: boolean; onR
       <RoomList
         filter={filter}
         phone={phone}
+        top={phone && (
+          <>
+            <h1 className="nx-sidebar__title">{t('nav.chats')}</h1>
+            <FilterChip filter={filter} setFilter={setFilter} projects={projects} />
+          </>
+        )}
         activeId={activeId}
         // Rows, tiles and headers open their own menus and mark the event handled.
         onBackgroundMenu={coarse ? undefined : (x, y) => add.openAt({ x, y })}

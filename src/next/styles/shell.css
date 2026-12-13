@@ -189,17 +189,39 @@ html.nx {
   padding: 0 12px 0 16px;
   flex: none;
 }
-.nx-sidebar[data-phone] .nx-sidebar__head { padding-left: 12px; }
-/* Floats like the header's ring buttons beside it. */
+/* The phone's header is no bar: its avatar and ring buttons float over the
+   list, and the title scrolls away under them. */
+.nx-sidebar[data-phone] .nx-sidebar__head {
+  position: absolute;
+  top: var(--safe-top);
+  right: 0;
+  left: 0;
+  z-index: 20;
+  padding-left: 12px;
+  pointer-events: none;
+}
+.nx-sidebar[data-phone] .nx-sidebar__head > * { pointer-events: auto; }
 .nx-sidebar__me {
   position: relative;
   display: grid;
   flex: none;
+  margin-right: auto;
   border-radius: 999px;
   box-shadow: 0 0 0 1px var(--border), var(--shadow-card);
   transition: transform var(--duration-quick) var(--ease-smooth-out);
 }
+/* A 44px touch target around the 32px avatar. */
+.nx-sidebar__me::before { content: ''; position: absolute; inset: -6px; }
 .nx-sidebar__me:active { transform: scale(0.92); }
+.nx-sidebar__title {
+  display: flex;
+  align-items: center;
+  height: 56px;
+  margin: 0;
+  padding-left: 52px;
+  font-size: var(--text-title);
+  font-weight: 600;
+}
 .nx-sidebar__head h1 {
   flex: 1;
   min-width: 0;
