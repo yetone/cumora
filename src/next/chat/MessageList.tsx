@@ -373,9 +373,7 @@ const Bubble = memo(function Bubble({ msg, author, mine, pos, stamp, fresh, at, 
         {!mine && turn && (
           <div className="nx-msg__name">
             <button type="button" className="nx-msg__who" onClick={() => openInfo(author.id)}>{name}</button>
-            {author.kind === 'agent'
-              ? author.role && <span className="nx-msg__role">{author.role}</span>
-              : <span className="nx-msg__human">{t('msg.human')}</span>}
+            {author.kind !== 'agent' && <span className="nx-msg__human">{t('msg.human')}</span>}
             {time}
           </div>
         )}

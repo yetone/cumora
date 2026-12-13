@@ -174,8 +174,7 @@
 @media (hover: hover) {
   .nx-msg__who:hover { color: var(--foreground); text-decoration: underline; text-underline-offset: 2px; }
 }
-/* What the sender is: an agent's role, or a mark for another person. */
-.nx-msg__role { font-size: var(--text-micro); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+/* Marks a sender who is a person, not an agent. */
 .nx-msg__human { padding: 0 6px; border-radius: 999px; background: var(--muted); font-size: var(--text-micro); }
 .nx-msg[data-mine] .nx-msg__gutter { display: none; }
 /* A 1:1 room has a single other speaker, already shown in the header, so its
@@ -311,8 +310,10 @@
 .nx-msg[data-mine][data-pos="first"] .nx-bubble { border-bottom-right-radius: 6px; }
 .nx-msg[data-mine][data-pos="middle"] .nx-bubble { border-top-right-radius: 6px; border-bottom-right-radius: 6px; }
 .nx-msg[data-mine][data-pos="last"] .nx-bubble { border-top-right-radius: 6px; }
-.nx-bubble[data-kind="poll"] { padding: 4px; background: var(--card); box-shadow: 0 0 0 1px var(--border); color: var(--foreground); }
-.nx-msg[data-mine] .nx-bubble[data-kind="poll"] { background: var(--card); color: var(--foreground); }
+/* The poll card (components/PollBubble.tsx) brings its own frame and top margin. */
+.nx-bubble[data-kind="poll"],
+.nx-msg[data-mine] .nx-bubble[data-kind="poll"] { padding: 0; background: none; color: var(--foreground); }
+.nx-bubble[data-kind="poll"] > :first-child { margin-top: 0; }
 .nx-msg[data-pending] .nx-bubble { opacity: 0.6; }
 
 .nx-bubble__subject { font-weight: 600; margin-bottom: 4px; }
