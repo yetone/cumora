@@ -40,6 +40,11 @@ export function unreadOf(rooms: Conversation[]): number {
   return rooms.reduce((n, c) => n + (isMuted(c) ? 0 : (c.unread ?? 0)), 0)
 }
 
+/** Mentions count in muted rooms too: a mute quiets the room, not the person's name. */
+export function mentionsOf(rooms: Conversation[]): number {
+  return rooms.reduce((n, c) => n + (c.unreadMentions ?? 0), 0)
+}
+
 export interface RoomGroup {
   key: string
   /** Null for Other when no category exists: the list then needs no header. */

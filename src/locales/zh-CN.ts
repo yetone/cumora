@@ -1330,6 +1330,7 @@ export const zhCN: Partial<Record<keyof typeof en, string>> = {
   'chats.moveRight': '右移',
   'chats.moveTo': '移到',
   'chats.markRead': '标为已读',
+  'chats.mentionCount': '提及你的消息：{n} 条',
   'chats.markAllRead': '全部标为已读',
   'chats.leave': '退出对话',
   'chats.leaveWarning': '你将不再收到这里的新消息。',

@@ -1330,6 +1330,7 @@ export const en = {
   'chats.moveRight': 'Move right',
   'chats.moveTo': 'Move to',
   'chats.markRead': 'Mark as read',
+  'chats.mentionCount': 'Mentions of you: {n}',
   'chats.markAllRead': 'Mark all as read',
   'chats.leave': 'Leave conversation',
   'chats.leaveWarning': 'You\'ll stop seeing new messages here.',

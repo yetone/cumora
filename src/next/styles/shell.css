@@ -264,7 +264,8 @@
 .nx-tile:active { transform: scale(0.95); }
 .nx-tile[aria-current="page"] { background: var(--selected); }
 .nx-tile__face { position: relative; display: grid; place-items: center; }
-.nx-tile__badge { position: absolute; top: 0; right: 0; width: 10px; height: 10px; box-shadow: 0 0 0 2px var(--sidebar); }
+.nx-tile__badge { position: absolute; top: -4px; right: -8px; box-shadow: 0 0 0 2px var(--sidebar); }
+.nx-tile__badge.nx-badge--dot { top: 0; right: 0; width: 10px; height: 10px; }
 .nx-tile__name {
   max-width: 100%;
   overflow: hidden;

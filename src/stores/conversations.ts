@@ -256,6 +256,7 @@ export const useConversations = create<ConversationsState>((set, get) => ({
       lastAtIso: last.createdAt,
       preview: previewOf(last),
       unread,
+      unreadMentions: opts.read ? undefined : existing.unreadMentions,
     }
     const list = get().list.map((c) => (c.id === conversationId ? next : c)).sort(bySidebarOrder)
     set({ list })
@@ -264,7 +265,7 @@ export const useConversations = create<ConversationsState>((set, get) => ({
   },
   markLocallyRead(conversationId) {
     set((s) => ({
-      list: s.list.map((c) => (c.id === conversationId ? { ...c, unread: undefined } : c)),
+      list: s.list.map((c) => (c.id === conversationId ? { ...c, unread: undefined, unreadMentions: undefined } : c)),
     }))
   },
 }))
