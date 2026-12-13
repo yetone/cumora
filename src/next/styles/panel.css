@@ -1,19 +1,33 @@
 /* Next redesign: a room's panel (panel/RightPanel.tsx), the desktop's right
    column and the phone's sheet. */
 
-/* The desktop's column scrolls as one, the tabs with it. */
 .nx-panel {
-  display: flex;
-  flex-direction: column;
+  position: relative;
   min-width: 0;
   min-height: 0;
   height: 100%;
-  padding: 8px 12px 16px;
   border-left: 1px solid var(--border);
   background: var(--sidebar);
+}
+/* The column scrolls as one, the tabs with it. */
+.nx-panel__scroll {
+  height: 100%;
+  padding: 8px 12px 16px;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+/* The grip straddles the left border; it lights up the border while it is
+   hovered or dragged. */
+.nx-panel__grip {
+  position: absolute;
+  inset: 0 auto 0 -4px;
+  z-index: 2;
+  width: 8px;
+  cursor: col-resize;
+}
+.nx-panel__grip::after { content: ""; position: absolute; inset: 0 auto 0 3px; width: 2px; transition: background-color var(--duration-quick); }
+.nx-panel__grip:hover::after,
+.nx-panel__grip:active::after { background: var(--ring); }
 .nx-panel__bar { display: flex; justify-content: flex-end; min-height: 32px; }
 
 .nx-room-panel { display: flex; flex-direction: column; gap: 12px; min-width: 0; }

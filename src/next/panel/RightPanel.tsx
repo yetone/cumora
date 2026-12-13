@@ -89,17 +89,20 @@ function PanelContent({ c, phone }: { c: Conversation; phone: boolean }) {
   )
 }
 
-/** The desktop's right column. */
-export function RightPanel({ convoId }: { convoId: string }) {
+/** The desktop's right column; its left edge is a grip that resizes it. */
+export function RightPanel({ convoId, onResizeStart }: { convoId: string; onResizeStart: (e: React.MouseEvent) => void }) {
   const t = useT()
   const c = useConversations((s) => s.list.find((x) => x.id === convoId))
   if (!c) return null
   return (
-    <aside className="nx-panel nx-scroll" aria-label={t('chat.details')}>
-      <div className="nx-panel__bar">
-        <IconButton small label={t('common.close')} onClick={toggleRoomPanel}><IX /></IconButton>
+    <aside className="nx-panel" aria-label={t('chat.details')}>
+      <div className="nx-panel__grip" onMouseDown={onResizeStart} aria-hidden />
+      <div className="nx-panel__scroll nx-scroll">
+        <div className="nx-panel__bar">
+          <IconButton small label={t('common.close')} onClick={toggleRoomPanel}><IX /></IconButton>
+        </div>
+        <PanelContent c={c} phone={false} />
       </div>
-      <PanelContent c={c} phone={false} />
     </aside>
   )
 }

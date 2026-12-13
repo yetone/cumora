@@ -48,7 +48,8 @@ function ConversationsLayout() {
   // ended up set, since the thread is the more action-oriented pane.
   const artifactOpen = documentOpen || boardOpen || calendarOpen
   const rightOpen = threadOpen || infoOpen || artifactOpen || roomOpen
-  const rightColumn = documentOpen || boardOpen ? 'clamp(420px, 42vw, 640px)' : '420px'
+  const panel = useResizableWidth('panel:room', 360, { min: 320, max: 560, dir: -1 })
+  const rightColumn = roomOpen ? `${panel.width}px` : documentOpen || boardOpen ? 'clamp(420px, 42vw, 640px)' : '420px'
   const { width, onResizeStart } = useResizableWidth('sidebar:conversations', 320, { min: 240, max: 520 })
   return (
     <div
@@ -68,7 +69,7 @@ function ConversationsLayout() {
               : infoOpen
                 ? <InfoPane />
                 : roomOpen
-                  ? <RightPanel convoId={route.id!} />
+                  ? <RightPanel convoId={route.id!} onResizeStart={panel.onResizeStart} />
                   : null}
     </div>
   )
