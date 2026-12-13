@@ -1,9 +1,10 @@
 /**
- * A room's panel (`?room=<tab>`), opened from the header pill: the room's
- * glyph, name and member count, a gear for its settings (EditDialog.tsx), and
- * two tabs, Routines and Members. A desktop shows it in the right column
- * beside the chat, a phone as a full-height sheet. A thread or peek opened
- * later takes the desktop's column, and the panel comes back when it closes.
+ * A room's panel, opened from the header pill and button: the room's glyph,
+ * name and member count, a gear for its settings (EditDialog.tsx), and two
+ * tabs, Routines and Members. A desktop shows it in the right column beside
+ * the chat and keeps it open across rooms (layout.ts); a thread or peek takes
+ * the column while it is open. A phone shows it as a full-height sheet over
+ * one room (`?room`), which Back closes.
  */
 import { useCallback, useEffect, useRef } from 'react'
 import { useT } from '@/lib/i18n'
@@ -16,33 +17,40 @@ import { Avatar } from '../ui/Avatar'
 import { Dialog, IconButton, Segmented } from '../ui/primitives'
 import { IHash, IMail, ISettings, IX } from '../ui/icons'
 import { openEdit } from './EditDialog'
+import { TABS, setRoomPanel, useRoomPanel } from './layout'
 import { MembersTab } from './MembersTab'
 import { RoutinesTab } from './RoutinesTab'
 
-const ROOM_PARAM = 'room'
-const TABS = ['routines', 'members'] as const
-type Tab = (typeof TABS)[number]
+const SHEET_PARAM = 'room'
 
-function tabOf(r: Route): Tab {
-  return TABS.find((x) => x === r.search.get(ROOM_PARAM)) ?? TABS[0]
+function panelShown(r: Route, open: boolean): boolean {
+  return open && r.section === 'chats' && r.id !== null && !r.threadId && !r.peek
 }
 
-export function roomPanelShown(r: Route): boolean {
-  return r.search.has(ROOM_PARAM) && !r.threadId && !r.peek
+/** Whether a desktop shows the panel in its right column now. */
+export function useRoomPanelShown(): boolean {
+  return panelShown(useRoute(), useRoomPanel((s) => s.open))
 }
 
-/** Opens the panel, in place of a thread or peek on a desktop. A push, so Back closes it. */
-export function openRoomPanel(): void {
-  const r = getRoute()
-  navigate(withRoute(r, { params: { [ROOM_PARAM]: tabOf(r) }, threadId: null, peek: null }))
-}
-
-/** The desktop's pill and close button. Closing replaces the entry: Back could
- *  land on a thread or peek that was opened over the panel. */
+/** The desktop's pill, header button and close button. Opening takes the
+ *  column from a thread or peek, which Back brings back. */
 export function toggleRoomPanel(): void {
   const r = getRoute()
-  if (roomPanelShown(r)) navigate(withRoute(r, { params: { [ROOM_PARAM]: null } }), { replace: true })
-  else openRoomPanel()
+  if (panelShown(r, useRoomPanel.getState().open)) {
+    setRoomPanel({ open: false })
+    return
+  }
+  setRoomPanel({ open: true })
+  if (r.threadId || r.peek) navigate(withRoute(r, { threadId: null, peek: null }))
+}
+
+function sheetShown(r: Route): boolean {
+  return r.search.has(SHEET_PARAM) && !r.threadId && !r.peek
+}
+
+/** The phone's pill. A push, so Back closes the sheet. */
+export function openRoomSheet(): void {
+  navigate(withRoute(getRoute(), { params: { [SHEET_PARAM]: '1' }, threadId: null, peek: null }))
 }
 
 /** What a row opens. On a desktop it covers the panel, which comes back when
@@ -50,7 +58,7 @@ export function toggleRoomPanel(): void {
  *  the sheet's place. */
 export function openFromPanel(peek: Peek, phone: boolean): void {
   const r = getRoute()
-  if (phone) navigate(withRoute(r, { peek, threadId: null, params: { [ROOM_PARAM]: null } }), { replace: true })
+  if (phone) navigate(withRoute(r, { peek, threadId: null, params: { [SHEET_PARAM]: null } }), { replace: true })
   else navigate(withRoute(r, { peek, threadId: null }))
 }
 
@@ -74,14 +82,14 @@ function Identity({ c }: { c: Conversation }) {
 
 function PanelContent({ c, phone }: { c: Conversation; phone: boolean }) {
   const t = useT()
-  const tab = tabOf(useRoute())
+  const tab = useRoomPanel((s) => s.tab)
   return (
     <div className="nx-room-panel">
       <Identity c={c} />
       <Segmented
         label={t('chat.details')}
         value={tab}
-        onChange={(k) => navigate(withRoute(getRoute(), { params: { [ROOM_PARAM]: k } }), { replace: true })}
+        onChange={(k) => setRoomPanel({ tab: k })}
         items={TABS.map((k) => ({ key: k, label: t(`panel.${k}`) }))}
       />
       {tab === 'routines' ? <RoutinesTab c={c} phone={phone} /> : <MembersTab c={c} phone={phone} />}
@@ -110,15 +118,15 @@ export function RightPanel({ convoId, onResizeStart }: { convoId: string; onResi
 /** The phone's sheet. */
 export function RoomSheet({ c }: { c: Conversation }) {
   const t = useT()
-  const open = roomPanelShown(useRoute())
+  const open = sheetShown(useRoute())
   // A second goBack before the first lands (a double tap) would also leave the room.
   const closing = useRef(false)
   useEffect(() => { closing.current = false }, [open])
   const close = useCallback(() => {
     const r = getRoute()
-    if (closing.current || !r.search.has(ROOM_PARAM)) return
+    if (closing.current || !r.search.has(SHEET_PARAM)) return
     closing.current = true
-    goBack(withRoute(r, { params: { [ROOM_PARAM]: null } }))
+    goBack(withRoute(r, { params: { [SHEET_PARAM]: null } }))
   }, [])
   return (
     <Dialog open={open} onClose={close} title={t('chat.details')} full>

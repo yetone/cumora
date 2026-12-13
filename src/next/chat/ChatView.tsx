@@ -18,7 +18,7 @@ import { useMessages } from '@/stores/messages'
 import { useParticipants } from '@/stores/participants'
 import type { Conversation, Participant } from '@/types'
 import { haptic } from '../haptics'
-import { getRoute, goBack, href, navigate, useRoute, withRoute } from '../router'
+import { getRoute, goBack, href, navigate, withRoute } from '../router'
 import { Avatar, AvatarStack } from '../ui/Avatar'
 import { IconButton, T_QUICK, dialogOpen } from '../ui/primitives'
 import { IChevronDown, IChevronLeft, IHash, IMail, IPanelRight, ISearch, IX } from '../ui/icons'
@@ -26,7 +26,7 @@ import { Composer } from './Composer'
 import { MessageList, type Find } from './MessageList'
 import { TALK_KINDS } from './model'
 import { EditDialog } from '../panel/EditDialog'
-import { RoomSheet, openRoomPanel, roomPanelShown, toggleRoomPanel } from '../panel/RightPanel'
+import { RoomSheet, openRoomSheet, toggleRoomPanel, useRoomPanelShown } from '../panel/RightPanel'
 
 /** Agents of a room, live ones first. "Live" = typing in this room, or the
  *  server says working/thinking (status is global, typing is per room). */
@@ -69,7 +69,7 @@ function ChatHeader({ c, phone, onSearch, searching }: {
   const { agents, live } = useRoomAgents(c)
   const peer = useParticipants((s) => (c.kind === 'direct' ? s.byId[c.members.find((m) => m !== me) ?? ''] : undefined))
   const sub = useSubtitle(c, agents, live, peer)
-  const panelShown = roomPanelShown(useRoute())
+  const panelShown = useRoomPanelShown()
 
   const glyph = c.kind === 'direct' && peer
     ? <Avatar p={peer} size={24} presence />
@@ -87,7 +87,7 @@ function ChatHeader({ c, phone, onSearch, searching }: {
       <button
         type="button"
         className="nx-pill"
-        onClick={phone ? openRoomPanel : toggleRoomPanel}
+        onClick={phone ? openRoomSheet : toggleRoomPanel}
         aria-haspopup={phone ? 'dialog' : undefined}
         aria-expanded={phone ? undefined : panelShown}
         aria-label={t('room.title', { room: c.title })}

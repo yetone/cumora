@@ -12,7 +12,7 @@ const KEY = 'nx.recentRooms'
 /** Whose list it is: one person in one workspace. A sign-in carried in the
  *  URL holds a user without an id until /auth/me answers (AuthGate), and
  *  that user owns no list. */
-function ownerOf(s: { user: { id: string } | null; activeCompanyId: string | null }): string | null {
+export function ownerOf(s: { user: { id: string } | null; activeCompanyId: string | null }): string | null {
   return s.user?.id && s.activeCompanyId ? `${s.user.id}:${s.activeCompanyId}` : null
 }
 
