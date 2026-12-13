@@ -415,6 +415,15 @@ html.nx .nx-dialog:focus-visible { outline: none; }
   .nx-dialog-layer { place-items: end stretch; padding: 0; }
   .nx-dialog { width: 100%; border-radius: var(--radius-lg) var(--radius-lg) 0 0; max-height: 90dvh; padding-bottom: var(--safe-bottom); }
 }
+/* A full-height sheet (Dialog `full`) stops under the 44px title strip, where
+   the window controls are, and under the status bar on a phone. Its content
+   keeps a readable width on a wide screen. */
+.nx-dialog-layer.nx-dialog-layer--full { place-items: end stretch; padding: 44px 0 0; }
+.nx-dialog.nx-dialog--full { width: 100%; height: 100%; max-height: none; border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+.nx-dialog--full .nx-dialog__body { flex: 1; min-height: 0; padding-inline: max(16px, calc((100% - 560px) / 2)); }
+@media (pointer: coarse) {
+  .nx-dialog-layer.nx-dialog-layer--full { padding-top: calc(var(--safe-top) + 12px); }
+}
 
 /* ── Touch sizing: every target reaches 44px under a coarse pointer ── */
 @media (pointer: coarse) {

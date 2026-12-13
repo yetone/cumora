@@ -400,14 +400,16 @@ export function useMenu() {
 // screen) closes alone, and one that refuses to close keeps the one under it.
 const openDialogs: object[] = []
 
-export function Dialog({ open, onClose, title, children, wide = false }: {
+export function Dialog({ open, onClose, title, children, wide = false, full = false }: {
   open: boolean
   onClose: () => void
   title: string
   children: ReactNode
   wide?: boolean
+  /** A sheet that rises from the bottom and fills the screen, on every device. */
+  full?: boolean
 }) {
-  const coarse = useCoarse()
+  const sheet = useCoarse() || full
   const t = useT()
   const box = useRef<HTMLElement>(null)
   // What had focus when the dialog opened, read while rendering: by the time
@@ -464,7 +466,7 @@ export function Dialog({ open, onClose, title, children, wide = false }: {
     <Portal>
       <AnimatePresence>
         {open && (
-          <div className="nx-layer nx-dialog-layer">
+          <div className={full ? 'nx-layer nx-dialog-layer nx-dialog-layer--full' : 'nx-layer nx-dialog-layer'}>
             <motion.div className="nx-scrim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={T_FAST} onClick={onClose} />
             <motion.section
               ref={box}
@@ -472,11 +474,11 @@ export function Dialog({ open, onClose, title, children, wide = false }: {
               role="dialog"
               aria-modal="true"
               aria-label={title}
-              className={wide ? 'nx-dialog nx-dialog--wide' : 'nx-dialog'}
-              initial={coarse ? { y: '100%' } : { opacity: 0, scale: 0.97, y: 8 }}
-              animate={coarse ? { y: 0 } : { opacity: 1, scale: 1, y: 0 }}
-              exit={coarse ? { y: '100%' } : { opacity: 0, scale: 0.97, y: 8 }}
-              transition={coarse ? SPRING_SHEET : T_FAST}
+              className={['nx-dialog', wide && 'nx-dialog--wide', full && 'nx-dialog--full'].filter(Boolean).join(' ')}
+              initial={sheet ? { y: '100%' } : { opacity: 0, scale: 0.97, y: 8 }}
+              animate={sheet ? { y: 0 } : { opacity: 1, scale: 1, y: 0 }}
+              exit={sheet ? { y: '100%' } : { opacity: 0, scale: 0.97, y: 8 }}
+              transition={sheet ? SPRING_SHEET : T_FAST}
             >
               <header className="nx-dialog__head">
                 <h2>{title}</h2>

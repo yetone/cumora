@@ -18,7 +18,7 @@ import { MeView } from './MeView'
 import { EmailComposer } from '@/components/EmailComposer'
 import { Sidebar } from '@/next/chat/Sidebar'
 import { ChatEmpty, ChatView } from '@/next/chat/ChatView'
-import { RoomPanel, roomPanelShown } from '@/next/chat/RoomDialog'
+import { RightPanel, roomPanelShown } from '@/next/panel/RightPanel'
 import { useRoute } from '@/next/router'
 import { useConversations } from '@/stores/conversations'
 import { useT } from '@/lib/i18n'
@@ -68,7 +68,7 @@ function ConversationsLayout() {
               : infoOpen
                 ? <InfoPane />
                 : roomOpen
-                  ? <RoomPanel convoId={route.id!} />
+                  ? <RightPanel convoId={route.id!} />
                   : null}
     </div>
   )

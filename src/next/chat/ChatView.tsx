@@ -1,6 +1,6 @@
 /**
  * The conversation: a floating header pill over the transcript (which opens
- * the room's settings), a find bar under it, and the composer floating at the
+ * the room's panel), a find bar under it, and the composer floating at the
  * bottom. Desktop hosts it beside the chat list (desktop/DesktopApp.tsx), the
  * phone as a pushed screen (mobile/MobileApp.tsx).
  */
@@ -24,7 +24,8 @@ import { IChevronDown, IChevronLeft, IHash, IMail, IPanelRight, ISearch, IX } fr
 import { Composer } from './Composer'
 import { MessageList, type Find } from './MessageList'
 import { TALK_KINDS } from './model'
-import { RoomDialog, openRoomSettings, roomPanelShown, toggleRoomPanel } from './RoomDialog'
+import { EditDialog } from '../panel/EditDialog'
+import { RoomSheet, openRoomPanel, roomPanelShown, toggleRoomPanel } from '../panel/RightPanel'
 
 /** Agents of a room, live ones first. "Live" = typing in this room, or the
  *  server says working/thinking (status is global, typing is per room). */
@@ -85,7 +86,7 @@ function ChatHeader({ c, phone, onSearch, searching }: {
       <button
         type="button"
         className="nx-pill"
-        onClick={phone ? openRoomSettings : toggleRoomPanel}
+        onClick={phone ? openRoomPanel : toggleRoomPanel}
         aria-haspopup={phone ? 'dialog' : undefined}
         aria-expanded={phone ? undefined : panelShown}
         aria-label={t('room.title', { room: c.title })}
@@ -101,16 +102,18 @@ function ChatHeader({ c, phone, onSearch, searching }: {
           <ISearch />
         </IconButton>
         {/* The phone's room details screen; a desktop shows people's info
-            beside the chat from the room panel's member list. */}
+            beside the chat from the room panel's Members tab. */}
         {phone && (
           <IconButton label={t('chat.details')} onClick={() => navigate(withRoute(getRoute(), { panel: 'info' }))}>
             <IPanelRight />
           </IconButton>
         )}
       </div>
-      {/* The phone's sheet is a portal, so it opens over everything. A
-          desktop's panel is a column of the layout (desktop/DesktopApp.tsx). */}
-      {phone && <RoomDialog c={c} />}
+      {/* Sheets are portals, so they open over everything; the settings come
+          after the phone's panel so they open on top of it. A desktop's panel
+          is a column of the layout (desktop/DesktopApp.tsx). */}
+      {phone && <RoomSheet c={c} />}
+      <EditDialog c={c} />
     </header>
   )
 }

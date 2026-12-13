@@ -31,6 +31,7 @@ import {
 } from './ui/icons'
 import './styles/shell.css'
 import './styles/chat.css'
+import './styles/panel.css'
 
 export function NextApp() {
   useNextDocument()

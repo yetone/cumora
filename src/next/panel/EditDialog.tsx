@@ -1,49 +1,28 @@
 /**
- * The room's own settings (`?room=1`), opened from the header pill: name
- * (groups) and topic, pinned and muted, its project, who is in it (a click
- * opens their info), a live session and leaving. A desktop shows them in the
- * right column beside the chat (RoomPanel), a phone as a bottom sheet
- * (RoomDialog).
+ * The room's settings (`?settings=1`), opened from the gear on the room's
+ * panel (RightPanel.tsx): name (groups) and topic, pinned and muted, its
+ * project, a live session and leaving. A full-height sheet on every screen.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useShallow } from 'zustand/react/shallow'
 import { api } from '@/api/client'
 import { isMuted } from '@/lib/conversationRow'
 import { useLocale, useT } from '@/lib/i18n'
-import { useMe } from '@/stores/auth'
 import { useConversations } from '@/stores/conversations'
-import { useParticipants } from '@/stores/participants'
-import type { Conversation, Participant } from '@/types'
+import type { Conversation } from '@/types'
 import { dateTime } from '../format'
 import { haptic } from '../haptics'
-import { getRoute, goBack, href, navigate, useRoute, withRoute, type Route } from '../router'
-import { Avatar } from '../ui/Avatar'
-import { Dialog, IconButton, Spinner, Switch } from '../ui/primitives'
-import { ICheck, IConvene, IExit, IHash, IUsers, IX } from '../ui/icons'
-import { ConfirmDialog } from './RoomDialogs'
-import { MAX_GROUP_TITLE } from './Sidebar'
+import { getRoute, goBack, href, navigate, useRoute, withRoute } from '../router'
+import { Dialog, Spinner, Switch } from '../ui/primitives'
+import { ICheck, IConvene, IExit, IHash } from '../ui/icons'
+import { ConfirmDialog } from '../chat/RoomDialogs'
+import { MAX_GROUP_TITLE } from '../chat/Sidebar'
 
-const ROOM_PARAM = 'room'
+const SETTINGS_PARAM = 'settings'
 const MAX_TOPIC = 200
 
-/** Opens the settings of the room on screen, in place of a thread or peek on
- *  a desktop. A push, so Back closes them. */
-export function openRoomSettings(): void {
-  navigate(withRoute(getRoute(), { params: { [ROOM_PARAM]: '1' }, threadId: null, peek: null }))
-}
-
-/** A thread or peek opened later takes the desktop's right column; the panel
- *  comes back when it closes. */
-export function roomPanelShown(r: Route): boolean {
-  return r.search.has(ROOM_PARAM) && !r.threadId && !r.peek
-}
-
-/** The pill and the panel's close button on a desktop. Closing replaces the
- *  entry: Back could land on a thread or peek that was opened over the panel. */
-export function toggleRoomPanel(): void {
-  const r = getRoute()
-  if (roomPanelShown(r)) navigate(withRoute(r, { params: { [ROOM_PARAM]: null } }), { replace: true })
-  else openRoomSettings()
+/** A push, so Back closes it. */
+export function openEdit(): void {
+  navigate(withRoute(getRoute(), { params: { [SETTINGS_PARAM]: '1' } }))
 }
 
 /** Writes `patch` into the room at once and puts it back if the server says no. */
@@ -159,49 +138,6 @@ function ToggleRow({ label, hint, checked, onChange }: { label: string; hint?: s
   )
 }
 
-const STATUS_KEY = {
-  avail: 'info.statusAvail',
-  working: 'info.statusWorking',
-  thinking: 'info.statusThinking',
-  waiting: 'info.statusWaiting',
-  resting: 'info.statusResting',
-} as const
-
-/** The room's members, people first, each with what they are doing and who
- *  they are; a click opens their info, in place of these settings. */
-function Members({ c }: { c: Conversation }) {
-  const t = useT()
-  const me = useMe()
-  const members = useParticipants(useShallow((s) => c.members.map((id) => s.byId[id]).filter((p): p is Participant => !!p)))
-  const sorted = [...members].sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'human' ? -1 : 1))
-  const open = (id: string) => navigate(withRoute(getRoute(), { params: { [ROOM_PARAM]: null }, peek: { kind: 'agent', id }, threadId: null }), { replace: true })
-  return (
-    <section className="nx-edit__group" aria-label={t('room.members', { n: members.length })}>
-      <h3 className="nx-edit__head"><IUsers aria-hidden />{t('room.members', { n: members.length })}</h3>
-      <div className="nx-people">
-        {sorted.map((p) => {
-          const you = p.id === me
-          const working = p.status === 'working' || p.status === 'thinking'
-          const who = p.role ?? (p.kind === 'human' && !you ? t('convo.roleHuman') : null)
-          const status = STATUS_KEY[p.status as keyof typeof STATUS_KEY]
-          return (
-            <button key={p.id} type="button" className="nx-person" disabled={you} onClick={() => open(p.id)}>
-              <Avatar p={p} size={32} presence />
-              <span className="nx-person__text">
-                <b>{p.name}</b>
-                <span>{[status ? t(status) : null, who].filter(Boolean).join(' · ')}</span>
-              </span>
-              {you
-                ? <span className="nx-person__tag">{t('msg.you')}</span>
-                : working && <span className="nx-person__tag" data-tone="live">{t('info.statusWorking')}</span>}
-            </button>
-          )
-        })}
-      </div>
-    </section>
-  )
-}
-
 function RoomSettings({ c }: { c: Conversation }) {
   const t = useT()
   const locale = useLocale()
@@ -255,7 +191,6 @@ function RoomSettings({ c }: { c: Conversation }) {
           )}
         </div>
       </section>
-      <Members c={c} />
       <div className="nx-edit__actions">
         {c.kind !== 'email' && (
           <button
@@ -268,7 +203,7 @@ function RoomSettings({ c }: { c: Conversation }) {
               try {
                 await api.startConvene(c.id, c.title || t('convene.sessionTitleFallback'))
                 haptic('success')
-                // In place of these settings, so Back returns to the room.
+                // In place of the settings, so Back returns to the room.
                 navigate(href({ section: 'convene' }), { replace: true })
               } catch (e) {
                 haptic('error')
@@ -306,40 +241,23 @@ function RoomSettings({ c }: { c: Conversation }) {
   )
 }
 
-export function RoomDialog({ c }: { c: Conversation }) {
+
+export function EditDialog({ c }: { c: Conversation }) {
   const t = useT()
-  const open = useRoute().search.has(ROOM_PARAM)
+  const open = useRoute().search.has(SETTINGS_PARAM)
   // A second goBack before the first lands (a double click on the scrim)
   // would also leave the room.
   const closing = useRef(false)
   useEffect(() => { closing.current = false }, [open])
   const close = useCallback(() => {
     const r = getRoute()
-    if (closing.current || !r.search.has(ROOM_PARAM)) return
+    if (closing.current || !r.search.has(SETTINGS_PARAM)) return
     closing.current = true
-    goBack(withRoute(r, { params: { [ROOM_PARAM]: null } }))
+    goBack(withRoute(r, { params: { [SETTINGS_PARAM]: null } }))
   }, [])
   return (
-    <Dialog open={open} onClose={close} title={t('room.title', { room: c.title })}>
+    <Dialog open={open} onClose={close} title={t('room.title', { room: c.title })} full>
       <RoomSettings c={c} />
     </Dialog>
-  )
-}
-
-export function RoomPanel({ convoId }: { convoId: string }) {
-  const t = useT()
-  const c = useConversations((s) => s.list.find((x) => x.id === convoId))
-  if (!c) return null
-  const title = t('room.title', { room: c.title })
-  return (
-    <aside className="nx-panel" aria-label={title}>
-      <div className="nx-panel__bar">
-        <h2>{title}</h2>
-        <IconButton small label={t('common.close')} onClick={toggleRoomPanel}><IX /></IconButton>
-      </div>
-      <div className="nx-panel__body">
-        <RoomSettings c={c} />
-      </div>
-    </aside>
   )
 }
