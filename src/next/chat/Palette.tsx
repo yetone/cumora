@@ -20,7 +20,7 @@ import { dateTime } from '../format'
 import { href, navigate, useRoute } from '../router'
 import { Avatar } from '../ui/Avatar'
 import { ISearch } from '../ui/icons'
-import { Kbd, MOD, Portal, Spinner, T_FAST, useCoarse } from '../ui/primitives'
+import { Kbd, MOD, Portal, Spinner, T_FAST, dialogOpen, useCoarse } from '../ui/primitives'
 import { recentFirst } from './recent'
 import { useRecentRooms } from './recentStore'
 import { RoomGlyph } from './RoomGlyph'
@@ -35,10 +35,6 @@ const SECTION_LABEL = {
   messages: 'convo.searchMessages',
 } as const
 interface Item { key: string; section: Section; icon: ReactNode; title: ReactNode; sub?: ReactNode; run: () => void | Promise<void> }
-
-/** A dialog on screen keeps the keyboard: the palette would take its focus
- *  and could navigate away while the dialog waits on a request. */
-const dialogOpen = () => document.querySelector('.nx-dialog-layer') !== null
 
 /** Mentions and markdown sigils read as noise in a one-line snippet. */
 function plainSnippet(s: string): string {

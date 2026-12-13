@@ -4,12 +4,13 @@
  * bottom. Desktop hosts it beside the chat list (desktop/DesktopApp.tsx), the
  * phone as a pushed screen (mobile/MobileApp.tsx).
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useShallow } from 'zustand/react/shallow'
 import { ws } from '@/api/client'
 import { isMuted } from '@/lib/conversationRow'
 import { isImeComposing } from '@/lib/keyboard'
+import { isMac } from '@/lib/runtime'
 import { useT } from '@/lib/i18n'
 import { getMeId, useMe } from '@/stores/auth'
 import { useConversations } from '@/stores/conversations'
@@ -19,7 +20,7 @@ import type { Conversation, Participant } from '@/types'
 import { haptic } from '../haptics'
 import { getRoute, goBack, href, navigate, useRoute, withRoute } from '../router'
 import { Avatar, AvatarStack } from '../ui/Avatar'
-import { IconButton, T_QUICK } from '../ui/primitives'
+import { IconButton, T_QUICK, dialogOpen } from '../ui/primitives'
 import { IChevronDown, IChevronLeft, IHash, IMail, IPanelRight, ISearch, IX } from '../ui/icons'
 import { Composer } from './Composer'
 import { MessageList, type Find } from './MessageList'
@@ -98,13 +99,17 @@ function ChatHeader({ c, phone, onSearch, searching }: {
         </span>
       </button>
       <div className="nx-chat__side nx-chat__side--end">
-        <IconButton label={t('chat.search')} active={searching} tipPlace="below" onClick={onSearch}>
-          <ISearch />
-        </IconButton>
-        {/* The phone's room details screen; a desktop shows people's info
-            beside the chat from the room panel's Members tab. */}
-        {phone && (
-          <IconButton label={t('chat.details')} onClick={() => navigate(withRoute(getRoute(), { panel: 'info' }))}>
+        {/* A desktop finds in the room with ⌘F (ChatView). The phone's
+            details button opens its room details screen. */}
+        {phone ? (
+          <>
+            <IconButton label={t('chat.search')} active={searching} onClick={onSearch}><ISearch /></IconButton>
+            <IconButton label={t('chat.details')} onClick={() => navigate(withRoute(getRoute(), { panel: 'info' }))}>
+              <IPanelRight />
+            </IconButton>
+          </>
+        ) : (
+          <IconButton label={t('chat.details')} active={panelShown} aria-expanded={panelShown} tipPlace="below" onClick={toggleRoomPanel}>
             <IPanelRight />
           </IconButton>
         )}
@@ -121,7 +126,8 @@ function ChatHeader({ c, phone, onSearch, searching }: {
 /** Find-in-room bar under the header, like a browser's find bar. The newest
  *  hit comes first; Enter and ↑ go to an older one, Shift+Enter and ↓ to a
  *  newer one, Esc closes. */
-function SearchBar({ q, setQ, index, setIndex, count, onClose }: {
+function SearchBar({ input, q, setQ, index, setIndex, count, onClose }: {
+  input: RefObject<HTMLInputElement>
   q: string
   setQ: (v: string) => void
   index: number
@@ -130,7 +136,6 @@ function SearchBar({ q, setQ, index, setIndex, count, onClose }: {
   onClose: () => void
 }) {
   const t = useT()
-  const input = useRef<HTMLInputElement>(null)
   useEffect(() => { requestAnimationFrame(() => input.current?.focus()) }, [])
   const older = () => setIndex((i) => (count ? (i + 1) % count : 0))
   const newer = () => setIndex((i) => (count ? (i - 1 + count) % count : 0))
@@ -205,7 +210,23 @@ export function ChatView({ convoId, phone = false }: { convoId: string; phone?: 
   const [index, setIndex] = useState(0)
   const [count, setCount] = useState(0)
   useEffect(() => { setSearching(false); setQ(''); setIndex(0) }, [convoId])
-  const find = useMemo<Find | undefined>(() => (searching ? { q, index, onCount: setCount } : undefined), [searching, q, index])
+  const findInput = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      // A Mac's Ctrl+F moves the caret forward in a text field.
+      if (!(isMac ? e.metaKey : e.ctrlKey) || e.shiftKey || e.altKey) return
+      // KeyF as well, for input sources whose F key types another letter (ㄹ).
+      if (e.key.toLowerCase() !== 'f' && e.code !== 'KeyF') return
+      if (dialogOpen()) return
+      e.preventDefault()
+      setSearching(true)
+      findInput.current?.focus()
+      findInput.current?.select()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+  const find =useMemo<Find | undefined>(() => (searching ? { q, index, onCount: setCount } : undefined), [searching, q, index])
   const latest = useRef<(() => void) | null>(null)
   if (!c) return <section className="nx-chat" data-phone={phone || undefined} />
   return (
@@ -213,7 +234,7 @@ export function ChatView({ convoId, phone = false }: { convoId: string; phone?: 
       <ChatHeader c={c} phone={phone} searching={searching} onSearch={() => setSearching((v) => !v)} />
       <AnimatePresence>
         {searching && (
-          <SearchBar q={q} setQ={setQ} index={index} setIndex={setIndex} count={count} onClose={() => { setSearching(false); setQ('') }} />
+          <SearchBar input={findInput} q={q} setQ={setQ} index={index} setIndex={setIndex} count={count} onClose={() => { setSearching(false); setQ('') }} />
         )}
       </AnimatePresence>
       <MessageList key={convoId} convoId={convoId} bottomInset={composerH + 8} find={find} phone={phone} latest={latest} />

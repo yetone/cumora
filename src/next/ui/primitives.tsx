@@ -18,6 +18,9 @@ export const T_FAST = { duration: 0.25, ease: EASE_OUT }
 export const SPRING_SHEET = { type: 'spring', stiffness: 420, damping: 40, mass: 0.9 } as const
 
 export const MOD = isMac ? '⌘' : 'Ctrl'
+/** A dialog on screen keeps the keyboard: a global shortcut would take its
+ *  focus, or act behind it, while the dialog waits on a request. */
+export const dialogOpen = () => document.querySelector('.nx-dialog-layer') !== null
 /** Spread onto an element to make it inert: React 18 drops an unknown boolean
  *  prop, while an empty string reaches the DOM. Inert keeps focus, clicks and
  *  screen readers out of something that is in the DOM but not shown, such as
