@@ -124,6 +124,7 @@
   background: var(--primary);
 }
 .nx-badge--muted { color: var(--muted-foreground); background: var(--muted); }
+.nx-badge--dot { min-width: 0; width: 8px; height: 8px; padding: 0; }
 
 .nx-chip {
   display: inline-flex;

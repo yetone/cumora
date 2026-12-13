@@ -661,6 +661,13 @@ function useTileTarget(id: string) {
   }
 }
 
+/** The list marks unread rooms with a dot; the count is for screen readers. */
+function UnreadDot({ n, tone, className }: { n: number; tone?: 'muted' | 'fresh'; className?: string }) {
+  const t = useT()
+  const cls = ['nx-badge', 'nx-badge--dot', tone && `nx-badge--${tone}`, className].filter(Boolean).join(' ')
+  return <span role="img" aria-label={t('chat.unreadCount', { n })} className={cls} />
+}
+
 const RoomTile = memo(function RoomTile({ c, active }: { c: Conversation; active: boolean }) {
   const coarse = useCoarse()
   const hold = useHold((x, y) => openListMenu({ room: c.id }, x, y))
@@ -685,7 +692,7 @@ const RoomTile = memo(function RoomTile({ c, active }: { c: Conversation; active
     >
       <span className="nx-tile__face">
         <RoomGlyph c={c} size={coarse ? 44 : 40} />
-        {unread > 0 && <span className={muted ? 'nx-badge nx-badge--muted nx-tile__badge' : 'nx-badge nx-tile__badge'}>{unreadBadge(unread)}</span>}
+        {unread > 0 && <UnreadDot n={unread} tone={muted ? 'muted' : undefined} className="nx-tile__badge" />}
       </span>
       <span className="nx-tile__name">{c.title}</span>
     </a>
@@ -820,9 +827,7 @@ export const RoomRow = memo(function RoomRow({ c, active, swipes = false }: { c:
           {typing.length > 0
             ? <span className="nx-room__preview nx-shimmer">{typingLine(t, typing)}</span>
             : <span className="nx-room__preview">{c.preview ? <PreviewText body={c.preview} emojiSize={13} /> : t('chats.noMessages')}</span>}
-          {unread > 0 && (
-            <span className={muted ? 'nx-badge nx-badge--muted' : fresh ? 'nx-badge nx-badge--fresh' : 'nx-badge'}>{unreadBadge(unread)}</span>
-          )}
+          {unread > 0 && <UnreadDot n={unread} tone={muted ? 'muted' : fresh ? 'fresh' : undefined} />}
         </span>
       </span>
     </a>
@@ -917,7 +922,7 @@ function GroupHead({ g, collapsed, unread }: { g: RoomGroup; collapsed: boolean;
         <IChevronDown className="nx-group__chev" />
         <span className="nx-group__label">{g.category?.name ?? t('chats.other')}</span>
         {g.category?.hidden && <IEyeOff className="nx-group__hidden" />}
-        {collapsed && unread > 0 && <span className="nx-badge">{unreadBadge(unread)}</span>}
+        {collapsed && unread > 0 && <UnreadDot n={unread} />}
       </button>
     </h2>
   )
@@ -987,7 +992,7 @@ function HiddenRow({ count, unread, open, onToggle }: { count: number; unread: n
     <button type="button" className="nx-hidden-row" aria-expanded={open} onClick={onToggle}>
       <IEyeOff />
       <span className="nx-hidden-row__label">{t('chats.hiddenCount', { n: count })}</span>
-      {unread > 0 && <span className="nx-badge nx-badge--muted">{unreadBadge(unread)}</span>}
+      {unread > 0 && <UnreadDot n={unread} tone="muted" />}
       <IChevronDown className="nx-hidden-row__chev" />
     </button>
   )
