@@ -1161,7 +1161,7 @@ export const zhCN: Partial<Record<keyof typeof en, string>> = {
   'chat.emojiSkype': 'Skype',
   'chat.searchNoMatch': '无匹配',
   'chat.loadingEarlier': '加载更早消息…',
-  // ─── conversation (src/next/chat: ChatView, MessageList, Composer, RoomDialog) ───
+  // ─── conversation (src/next/chat: ChatView, MessageList, Composer; src/next/panel) ───
   'chat.oneWorking': '{name} 正在工作…',
   'chat.manyWorking': '{n} 个智能体正在工作…',
   'chat.plusYou': '+ 你',

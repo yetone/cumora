@@ -195,7 +195,7 @@ export const en = {
   'chat.failedToSend': 'Failed to send',
   'chat.dismiss': 'Dismiss',
   'chat.loadingEarlier': 'Loading earlier…',
-  // ─── conversation (src/next/chat: ChatView, MessageList, Composer, RoomDialog) ───
+  // ─── conversation (src/next/chat: ChatView, MessageList, Composer; src/next/panel) ───
   'chat.oneWorking': '{name} is working…',
   'chat.manyWorking': '{n} agents are working…',
   'chat.plusYou': '+ you',

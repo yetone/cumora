@@ -630,7 +630,7 @@ export const ko: Partial<Record<keyof typeof en, string>> = {
   'email.closeComposerAria': '작성 창 닫기',
   'auth.presetProduction': '프로덕션',
   'auth.presetLocalDev': '로컬 개발',
-  // ─── conversation (src/next/chat: ChatView, MessageList, Composer, RoomDialog) ───
+  // ─── conversation (src/next/chat: ChatView, MessageList, Composer; src/next/panel) ───
   'chat.oneWorking': '{name} 작업 중…',
   'chat.manyWorking': '에이전트 {n}명 작업 중…',
   'chat.plusYou': '+ 나',
