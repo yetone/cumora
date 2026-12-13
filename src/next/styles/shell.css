@@ -127,39 +127,40 @@
 }
 
 /* ── Phone tab bar ─────────────────────────────────────────────────── */
+/* Glass from glisse (TabBar.tsx), floating over the screen: its bar is 60px,
+   52px tabs inside a 4px inset, and the round More button matches it. */
+html.nx {
+  --nx-dock-gap: max(12px, calc(var(--safe-bottom) - 8px));
+  /* What a screen under the bar leaves free below its last row. */
+  --nx-dock: calc(60px + var(--nx-dock-gap) + 8px);
+}
 .nx-tabbar {
-  flex: none;
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  padding: 4px 8px calc(4px + var(--safe-bottom));
-  background: var(--glass);
-  -webkit-backdrop-filter: saturate(180%) blur(16px);
-  backdrop-filter: saturate(180%) blur(16px);
-  box-shadow: 0 -1px 0 var(--border);
+  position: absolute;
+  right: 0;
+  bottom: var(--nx-dock-gap);
+  left: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 0 16px;
+  pointer-events: none;
+  --lg-fill: var(--primary);
+  --lg-foreground: var(--foreground);
   /* No iOS magnifier or Copy callout on a long press over the bar. */
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
 }
-.nx-tabbar__item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  min-height: 48px;
-  border: 0;
-  background: none;
-  color: var(--muted-foreground);
-  font: 500 var(--text-micro) / 1 var(--font-sans);
-  text-decoration: none;
-  transition: color var(--duration-quick);
-}
-.nx-tabbar__item[aria-current="page"] { color: var(--primary); }
-.nx-tabbar__icon { position: relative; display: grid; place-items: center; height: 24px; }
-.nx-tabbar__icon svg { width: 22px; height: 22px; }
+.nx-tabbar > * { pointer-events: auto; }
+.nx-tabbar .lg-tab-bar[data-icons] { --lg-tab-width: min(96px, calc((100vw - 32px - 60px - 12px - 8px) / 3)); }
+.nx-tabbar .lg-tab-icon svg,
+.nx-tabbar__more svg { width: 22px; height: 22px; }
+.nx-tabbar__more { --lg-control-size: 60px; }
+.nx-tabbar__icon { position: relative; display: grid; place-items: center; }
 .nx-tabbar__badge { position: absolute; top: -4px; left: 14px; }
+.nx-sidebar__dock { height: var(--nx-dock); }
 
 /* ── Short forms in dialogs ────────────────────────────────────────── */
 .nx-form { display: flex; flex-direction: column; gap: 12px; }

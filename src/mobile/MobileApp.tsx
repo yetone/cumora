@@ -167,7 +167,12 @@ export function MobileApp() {
 
   return (
     <div className="relative z-10 h-[100dvh] w-screen flex flex-col bg-paper">
-      <main className="flex-1 relative overflow-hidden">
+      {/* The tab bar floats over the renewed chat list, which leaves room
+          under its last row; the classic screens end above it. */}
+      <main
+        className="flex-1 relative overflow-hidden"
+        style={showTabBar && view !== 'conversations' ? { marginBottom: 'var(--nx-dock)' } : undefined}
+      >
         {/* Top-level view switcher — was previously
             `<AnimatePresence mode="wait">`, which serializes exits
             before the next enter. Problem: if ANY nested exit got

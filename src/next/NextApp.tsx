@@ -29,6 +29,7 @@ import { bindPressHaptics } from './haptics'
 import {
   IAgents, IBoard, ICalendar, IChat, ICheck, IDoc, IMonitor, IMoon, IObserve, IShip, ISun, IWhisper,
 } from './ui/icons'
+import 'glisse/styles.css'
 import './styles/shell.css'
 import './styles/chat.css'
 import './styles/panel.css'

@@ -90,6 +90,7 @@
     "express": "^5.2.1",
     "framer-motion": "^11.11.17",
     "fzstd": "0.1.1",
+    "glisse": "1.0.2",
     "highlight.js": "^11.11.1",
     "ioredis": "^5.10.1",
     "lib0": "^0.2.117",

@@ -1120,7 +1120,7 @@ function RoomList({ filter, phone, activeId, onBackgroundMenu }: {
     >
       {phone ? (
         <PullToRefresh onRefresh={reload} onScrollerReady={setScroller}>
-          {scroller && <Virtuoso {...common} customScrollParent={scroller} />}
+          {scroller && <Virtuoso {...common} customScrollParent={scroller} components={{ Footer: DockSpace }} />}
         </PullToRefresh>
       ) : (
         <Virtuoso {...common} className="nx-sidebar__scroll nx-scroll" components={{ Footer: ListFoot }} />
@@ -1131,6 +1131,8 @@ function RoomList({ filter, phone, activeId, onBackgroundMenu }: {
 }
 
 const ListFoot = () => <div className="nx-sidebar__foot" />
+/** The phone's last rows scroll clear of the floating tab bar (TabBar.tsx). */
+const DockSpace = () => <div className="nx-sidebar__dock" />
 
 /* ── Header ─────────────────────────────────────────────────────────── */
 

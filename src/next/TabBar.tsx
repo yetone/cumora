@@ -1,4 +1,10 @@
-/** The phone tab bar: three destinations and a sheet with the rest. */
+/**
+ * The phone tab bar: three destinations on a bar of liquid glass (glisse's
+ * TabBar), and a round glass button beside it with a sheet of the rest, as
+ * iOS 26 sets a tab bar's search apart. It floats over the screen it switches.
+ */
+import { forwardRef, type AnchorHTMLAttributes } from 'react'
+import { Button, TabBar as GlassTabBar } from 'glisse'
 import { useT, type MessageKey } from '@/lib/i18n'
 import { href, linkClick, navigate, useRoute, type Route } from './router'
 import { unreadBadge, useIsOwner, useUnreadTotal } from './shellState'
@@ -17,54 +23,67 @@ const libraryHref = (tab: LibraryTab) => href({ section: 'library', params: { ta
 
 interface MoreItem { key: string; label: MessageKey; icon: JSX.Element; to: string }
 
+/** Tabs replace the history entry, so Back leaves the section instead of
+ *  walking through every tab the user touched. */
+const TabLink = forwardRef<HTMLAnchorElement, AnchorHTMLAttributes<HTMLAnchorElement>>(function TabLink({ href, ...props }, ref) {
+  return <a ref={ref} href={href} {...props} data-haptic onClick={(e) => linkClick(e, { replace: true })} />
+})
+
+function selectedTab(route: Route): 'chats' | 'agents' | 'boards' | null {
+  // The person's own screen opens from the chat list's avatar (chat/Sidebar.tsx).
+  if (route.section === 'chats' || route.section === 'me') return 'chats'
+  if (route.section === 'agents') return 'agents'
+  if (route.section === 'library' && libraryTabOf(route) === 'boards') return 'boards'
+  return null
+}
+
 export function TabBar() {
   const t = useT()
   const route = useRoute()
   const unread = useUnreadTotal()
   const owner = useIsOwner()
   const menu = useMenu()
-  const onBoards = route.section === 'library' && libraryTabOf(route) === 'boards'
+  const selected = selectedTab(route)
   const more: MoreItem[] = [
     ...(owner ? [{ key: 'whispers', label: 'nav.whispers' as const, icon: <IWhisper />, to: href({ section: 'whispers' }) }] : []),
     { key: 'shipping', label: 'nav.ship', icon: <IShip />, to: href({ section: 'shipping' }) },
     { key: 'calendar', label: 'nav.calendar', icon: <ICalendar />, to: libraryHref('calendar') },
     { key: 'docs', label: 'nav.docs', icon: <IDoc />, to: libraryHref('documents') },
   ]
-  const moreActive = route.section === 'whispers' || route.section === 'shipping' || (route.section === 'library' && !onBoards)
-  // Tabs replace the history entry, so Back leaves the section instead of
-  // walking through every tab the user touched.
-  const tab = (to: string, active: boolean, label: string, icon: JSX.Element, badge?: string) => (
-    <a
-      href={to}
-      onClick={(e) => linkClick(e, { replace: true })}
-      className="nx-tabbar__item"
-      aria-current={active ? 'page' : undefined}
-      data-haptic
-    >
-      <span className="nx-tabbar__icon">
-        {icon}
-        {badge && <span className="nx-badge nx-tabbar__badge">{badge}</span>}
-      </span>
-      <span>{label}</span>
-    </a>
-  )
+  const moreActive = selected === null
   return (
-    <nav className="nx-tabbar" aria-label={t('nav.sections')}>
-      {/* The person's own screen opens from the chat list's avatar (chat/Sidebar.tsx). */}
-      {tab(href({ section: 'chats' }), route.section === 'chats' || route.section === 'me', t('nav.chats'), <IChat />, unread > 0 ? unreadBadge(unread) : undefined)}
-      {tab(href({ section: 'agents' }), route.section === 'agents', t('nav.agents'), <IAgents />)}
-      {tab(libraryHref('boards'), onBoards, t('nav.boards'), <IBoard />)}
-      <button
-        type="button"
-        className="nx-tabbar__item"
-        aria-current={moreActive ? 'page' : undefined}
+    <div className="nx-tabbar">
+      <GlassTabBar
+        className="nx-tabbar__tabs"
+        aria-label={t('nav.sections')}
+        link={TabLink}
+        value={selected}
+        items={[
+          {
+            value: 'chats',
+            label: t('nav.chats'),
+            href: href({ section: 'chats' }),
+            icon: (
+              <span className="nx-tabbar__icon">
+                <IChat />
+                {unread > 0 && <span className="nx-badge nx-tabbar__badge">{unreadBadge(unread)}</span>}
+              </span>
+            ),
+          },
+          { value: 'agents', label: t('nav.agents'), href: href({ section: 'agents' }), icon: <IAgents /> },
+          { value: 'boards', label: t('nav.boards'), href: libraryHref('boards'), icon: <IBoard /> },
+        ]}
+      />
+      <Button
+        className="nx-tabbar__more"
+        icon={<IGrid />}
+        aria-label={t('nav.more')}
         aria-haspopup="menu"
+        aria-current={moreActive ? 'page' : undefined}
+        tint={moreActive ? 'var(--primary)' : undefined}
         data-haptic
         onClick={(e) => menu.toggleFrom(e.currentTarget)}
-      >
-        <span className="nx-tabbar__icon"><IGrid /></span>
-        <span>{t('nav.more')}</span>
-      </button>
+      />
       <Menu
         open={menu.open}
         anchor={menu.anchor}
@@ -76,6 +95,6 @@ export function TabBar() {
           onSelect: () => navigate(m.to, { replace: true }),
         }))}
       />
-    </nav>
+    </div>
   )
 }

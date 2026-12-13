@@ -55,6 +55,8 @@ function readInitialAppearance(): Appearance {
 function syncDocumentAppearance(pref: Appearance, resolved: ResolvedAppearance): void {
   if (typeof document === 'undefined') return
   document.documentElement.classList.toggle('dark', resolved === 'dark')
+  // glisse's glass (next/TabBar.tsx) takes its light or dark look from data-theme.
+  document.documentElement.dataset.theme = resolved
   const meta = document.querySelector('meta[name="theme-color"]')
   if (meta) meta.setAttribute('content', resolved === 'dark' ? '#21252b' : '#00A8F0')
   window.dispatchEvent(new CustomEvent('cumora:appearance', { detail: resolved }))
