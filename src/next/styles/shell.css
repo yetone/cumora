@@ -57,8 +57,11 @@
   border-right: 1px solid var(--border);
   background: var(--sidebar);
 }
+/* The full rail width, not the 40px of its items: a scroller clips both
+   axes, and the badges stand out past the right edge of their item. */
 .nx-rail__items {
   flex: 1;
+  align-self: stretch;
   min-height: 0;
   display: flex;
   flex-direction: column;
