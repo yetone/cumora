@@ -18,6 +18,7 @@ import { MeView } from './MeView'
 import { EmailComposer } from '@/components/EmailComposer'
 import { Sidebar } from '@/next/chat/Sidebar'
 import { ChatEmpty, ChatView } from '@/next/chat/ChatView'
+import { RoomPanel, roomPanelShown } from '@/next/chat/RoomDialog'
 import { useRoute } from '@/next/router'
 import { useConversations } from '@/stores/conversations'
 import { useT } from '@/lib/i18n'
@@ -38,12 +39,15 @@ function ConversationsLayout() {
   const documentOpen = useApp((s) => s.openDocumentId !== null)
   const boardOpen = useApp((s) => s.openBoardId !== null)
   const calendarOpen = useApp((s) => s.openCalendarEventId !== null)
+  const route = useRoute()
+  // Not for a room the list does not hold, or the column would open beside the cloud.
+  const roomOpen = useConversations((s) => roomPanelShown(route) && s.list.some((c) => c.id === route.id))
   // Thread + info + artifact peeks compete for the same right slot. Opening one closes the
   // other implicitly via the store action (see openThreadView /
   // openAgentInfo / artifact peek actions). Render thread if both somehow
   // ended up set, since the thread is the more action-oriented pane.
   const artifactOpen = documentOpen || boardOpen || calendarOpen
-  const rightOpen = threadOpen || infoOpen || artifactOpen
+  const rightOpen = threadOpen || infoOpen || artifactOpen || roomOpen
   const rightColumn = documentOpen || boardOpen ? 'clamp(420px, 42vw, 640px)' : '420px'
   const { width, onResizeStart } = useResizableWidth('sidebar:conversations', 320, { min: 240, max: 520 })
   return (
@@ -63,7 +67,9 @@ function ConversationsLayout() {
               ? <CalendarPeekPane />
               : infoOpen
                 ? <InfoPane />
-                : null}
+                : roomOpen
+                  ? <RoomPanel convoId={route.id!} />
+                  : null}
     </div>
   )
 }

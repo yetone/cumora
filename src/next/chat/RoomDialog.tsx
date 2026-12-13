@@ -1,8 +1,9 @@
 /**
- * The room's own settings, over the chat (`?room=1`), opened from the header
- * pill: name (groups) and topic, pinned and muted, its project, who is in it
- * (a click opens their info), a live session and leaving. A bottom sheet on
- * touch, like every Dialog.
+ * The room's own settings (`?room=1`), opened from the header pill: name
+ * (groups) and topic, pinned and muted, its project, who is in it (a click
+ * opens their info), a live session and leaving. A desktop shows them in the
+ * right column beside the chat (RoomPanel), a phone as a bottom sheet
+ * (RoomDialog).
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
@@ -15,19 +16,34 @@ import { useParticipants } from '@/stores/participants'
 import type { Conversation, Participant } from '@/types'
 import { dateTime } from '../format'
 import { haptic } from '../haptics'
-import { getRoute, goBack, href, navigate, useRoute, withRoute } from '../router'
+import { getRoute, goBack, href, navigate, useRoute, withRoute, type Route } from '../router'
 import { Avatar } from '../ui/Avatar'
-import { Dialog, Spinner, Switch } from '../ui/primitives'
-import { ICheck, IConvene, IExit, IHash, IUsers } from '../ui/icons'
+import { Dialog, IconButton, Spinner, Switch } from '../ui/primitives'
+import { ICheck, IConvene, IExit, IHash, IUsers, IX } from '../ui/icons'
 import { ConfirmDialog } from './RoomDialogs'
 import { MAX_GROUP_TITLE } from './Sidebar'
 
 const ROOM_PARAM = 'room'
 const MAX_TOPIC = 200
 
-/** Opens the dialog over the room on screen. A push, so Back closes it. */
-export function openRoomDialog(): void {
-  navigate(withRoute(getRoute(), { params: { [ROOM_PARAM]: '1' } }))
+/** Opens the settings of the room on screen, in place of a thread or peek on
+ *  a desktop. A push, so Back closes them. */
+export function openRoomSettings(): void {
+  navigate(withRoute(getRoute(), { params: { [ROOM_PARAM]: '1' }, threadId: null, peek: null }))
+}
+
+/** A thread or peek opened later takes the desktop's right column; the panel
+ *  comes back when it closes. */
+export function roomPanelShown(r: Route): boolean {
+  return r.search.has(ROOM_PARAM) && !r.threadId && !r.peek
+}
+
+/** The pill and the panel's close button on a desktop. Closing replaces the
+ *  entry: Back could land on a thread or peek that was opened over the panel. */
+export function toggleRoomPanel(): void {
+  const r = getRoute()
+  if (roomPanelShown(r)) navigate(withRoute(r, { params: { [ROOM_PARAM]: null } }), { replace: true })
+  else openRoomSettings()
 }
 
 /** Writes `patch` into the room at once and puts it back if the server says no. */
@@ -152,7 +168,7 @@ const STATUS_KEY = {
 } as const
 
 /** The room's members, people first, each with what they are doing and who
- *  they are; a click opens their info, in place of this dialog. */
+ *  they are; a click opens their info, in place of these settings. */
 function Members({ c }: { c: Conversation }) {
   const t = useT()
   const me = useMe()
@@ -252,7 +268,7 @@ function RoomSettings({ c }: { c: Conversation }) {
               try {
                 await api.startConvene(c.id, c.title || t('convene.sessionTitleFallback'))
                 haptic('success')
-                // In place of this dialog, so Back returns to the room.
+                // In place of these settings, so Back returns to the room.
                 navigate(href({ section: 'convene' }), { replace: true })
               } catch (e) {
                 haptic('error')
@@ -307,5 +323,23 @@ export function RoomDialog({ c }: { c: Conversation }) {
     <Dialog open={open} onClose={close} title={t('room.title', { room: c.title })}>
       <RoomSettings c={c} />
     </Dialog>
+  )
+}
+
+export function RoomPanel({ convoId }: { convoId: string }) {
+  const t = useT()
+  const c = useConversations((s) => s.list.find((x) => x.id === convoId))
+  if (!c) return null
+  const title = t('room.title', { room: c.title })
+  return (
+    <aside className="nx-panel" aria-label={title}>
+      <div className="nx-panel__bar">
+        <h2>{title}</h2>
+        <IconButton small label={t('common.close')} onClick={toggleRoomPanel}><IX /></IconButton>
+      </div>
+      <div className="nx-panel__body">
+        <RoomSettings c={c} />
+      </div>
+    </aside>
   )
 }

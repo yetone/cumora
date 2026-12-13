@@ -1,6 +1,6 @@
 /**
  * The conversation: a floating header pill over the transcript (which opens
- * the room dialog), a find bar under it, and the composer floating at the
+ * the room's settings), a find bar under it, and the composer floating at the
  * bottom. Desktop hosts it beside the chat list (desktop/DesktopApp.tsx), the
  * phone as a pushed screen (mobile/MobileApp.tsx).
  */
@@ -17,14 +17,14 @@ import { useMessages } from '@/stores/messages'
 import { useParticipants } from '@/stores/participants'
 import type { Conversation, Participant } from '@/types'
 import { haptic } from '../haptics'
-import { getRoute, goBack, href, navigate, withRoute } from '../router'
+import { getRoute, goBack, href, navigate, useRoute, withRoute } from '../router'
 import { Avatar, AvatarStack } from '../ui/Avatar'
 import { IconButton, T_QUICK } from '../ui/primitives'
 import { IChevronDown, IChevronLeft, IHash, IMail, IPanelRight, ISearch, IX } from '../ui/icons'
 import { Composer } from './Composer'
 import { MessageList, type Find } from './MessageList'
 import { TALK_KINDS } from './model'
-import { RoomDialog, openRoomDialog } from './RoomDialog'
+import { RoomDialog, openRoomSettings, roomPanelShown, toggleRoomPanel } from './RoomDialog'
 
 /** Agents of a room, live ones first. "Live" = typing in this room, or the
  *  server says working/thinking (status is global, typing is per room). */
@@ -67,6 +67,7 @@ function ChatHeader({ c, phone, onSearch, searching }: {
   const { agents, live } = useRoomAgents(c)
   const peer = useParticipants((s) => (c.kind === 'direct' ? s.byId[c.members.find((m) => m !== me) ?? ''] : undefined))
   const sub = useSubtitle(c, agents, live, peer)
+  const panelShown = roomPanelShown(useRoute())
 
   const glyph = c.kind === 'direct' && peer
     ? <Avatar p={peer} size={24} presence />
@@ -81,7 +82,14 @@ function ChatHeader({ c, phone, onSearch, searching }: {
       <div className="nx-chat__side">
         {phone && <IconButton label={t('mpinfo.back')} onClick={() => goBack(href({ section: 'chats' }))}><IChevronLeft /></IconButton>}
       </div>
-      <button type="button" className="nx-pill" onClick={openRoomDialog} aria-haspopup="dialog" aria-label={t('room.title', { room: c.title })}>
+      <button
+        type="button"
+        className="nx-pill"
+        onClick={phone ? openRoomSettings : toggleRoomPanel}
+        aria-haspopup={phone ? 'dialog' : undefined}
+        aria-expanded={phone ? undefined : panelShown}
+        aria-label={t('room.title', { room: c.title })}
+      >
         {glyph}
         <span className="nx-pill__text">
           <span className="nx-pill__title">{c.title}</span>
@@ -93,15 +101,16 @@ function ChatHeader({ c, phone, onSearch, searching }: {
           <ISearch />
         </IconButton>
         {/* The phone's room details screen; a desktop shows people's info
-            beside the chat from the dialog's member list. */}
+            beside the chat from the room panel's member list. */}
         {phone && (
           <IconButton label={t('chat.details')} onClick={() => navigate(withRoute(getRoute(), { panel: 'info' }))}>
             <IPanelRight />
           </IconButton>
         )}
       </div>
-      {/* The dialog is a portal, so it opens over everything. */}
-      <RoomDialog c={c} />
+      {/* The phone's sheet is a portal, so it opens over everything. A
+          desktop's panel is a column of the layout (desktop/DesktopApp.tsx). */}
+      {phone && <RoomDialog c={c} />}
     </header>
   )
 }
