@@ -5,9 +5,12 @@
  * 15:00" is two weekly ones. A family is such a set (same agent and prompt,
  * titles that share a stem), shown as one job whatever times and days its
  * members run on. `scheduleOf` reads the set back as days and times in the
- * viewer's time zone.
+ * viewer's time zone; `timesFor` + `planFor` turn a preset ("weekdays, every 3
+ * hours") into the events to add, move and delete, and `applyPlan` books
+ * them, so the schedule changes without sub-daily support on the server.
  */
-import type { CalendarEvent, Conversation } from '@/types'
+import type { CalendarEventInput } from '@/api/client'
+import type { CalendarEvent, CalendarEventStatus, Conversation, RecurrenceRule } from '@/types'
 
 /** Whether the event posts into `c`. One booked without a room posts into a
  *  1:1 room holding its creator and its assignee (`resolveTargetConversation`
@@ -18,10 +21,40 @@ export function postsInto(e: CalendarEvent, c: Pick<Conversation, 'id' | 'kind' 
     && c.members.includes(e.createdBy) && c.members.includes(e.assigneeId)
 }
 
+/** A routine that ran and is finished: a one-off after its run, or a series past its end. */
+export type Ran = CalendarEvent & { lastFiredAt: string }
+/** How long a finished routine stays in the tab, so its owner still sees what ran. */
+export const RECENT_MS = 24 * 60 * 60_000
+
+/** The routines that finished within `RECENT_MS` before `now`, newest first.
+ *  A routine finished when the server last changed it (`updatedAt`): the
+ *  scheduler marks it done in the same write as its last run. */
+export function recentOf(events: CalendarEvent[], now: number): Ran[] {
+  return events
+    .filter((e): e is Ran => e.status === 'done' && e.lastFiredAt !== null && Date.parse(e.updatedAt) > now - RECENT_MS)
+    .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+}
+
+/** When the next of `recent` (from `recentOf`) leaves the list, or null when it is empty. */
+export function nextExpiry(recent: Ran[]): number | null {
+  const oldest = recent.at(-1)
+  return oldest ? Date.parse(oldest.updatedAt) + RECENT_MS : null
+}
+
 export const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6]
-/** Day sets with a name of their own (0 = Sunday). */
+/** The day sets the tab books by itself (0 = Sunday). Any other set comes from
+ *  an agent, and the tab shows it as it is. */
 export const DAY_PRESETS = { daily: ALL_DAYS, weekdays: [1, 2, 3, 4, 5], weekends: [0, 6] }
 export type DayPreset = keyof typeof DAY_PRESETS
+
+/** Steps that split a day evenly, so every day runs the same times. */
+const HOUR_STEPS = [1, 2, 3, 4, 6, 8, 12, 24] as const
+/** Hours between runs, or every hour through the working day. */
+export type TimePreset = (typeof HOUR_STEPS)[number] | 'business'
+export const TIME_PRESETS: TimePreset[] = [...HOUR_STEPS, 'business']
+/** The first and the last hour of the working day `business` runs through,
+ *  on the viewer's clock. */
+const BUSINESS = [9, 18]
 
 export interface Family {
   /** The earliest member's id. */
@@ -53,7 +86,8 @@ function utcDaysOf(e: CalendarEvent): number[] | null {
 /** The member's next run, or its start when it follows no weekly pattern.
  *  The server repeats a routine at the UTC time of day it started at
  *  (`server/src/recurrence.ts`), so where the clocks change with the season
- *  its local time moves an hour. Days and times are therefore read off the
+ *  its local time moves an hour, and a run just after midnight moves to the
+ *  evening before. Days and times are therefore read off, and booked for, the
  *  viewer's clock at the next run, not at the start.
  *  ponytail: one clock per member. In the week before the clocks change, the
  *  runs after the change still read by the clock before it. */
@@ -71,6 +105,10 @@ function runOf(e: CalendarEvent): Date {
 export function minuteOf(e: CalendarEvent): number {
   const d = runOf(e)
   return d.getHours() * 60 + d.getMinutes()
+}
+
+export function hhmm(minute: number): string {
+  return `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`
 }
 
 /** The days of the week a member runs on, in the viewer's time zone
@@ -114,8 +152,8 @@ export function familiesOf(events: CalendarEvent[]): Family[] {
 }
 
 export interface Schedule {
-  /** The days every time runs on (0 = Sunday, viewer's zone), or null when the
-   *  times do not share their days. */
+  /** The days every time runs on (0 = Sunday, viewer's zone), or null when no one set of days says how often the
+   *  job runs: its times do not share their days, or two members run at the same time on the same day. */
   days: number[] | null
   /** Minutes after local midnight, ascending, each once. */
   times: number[]
@@ -146,6 +184,12 @@ export function scheduleOf(f: Family): Schedule | null {
   }
 }
 
+/** Every day of the week the job runs on at all (0 = Sunday, viewer's zone):
+ *  the days a new time takes when the job's times do not share theirs. */
+export function runDays(f: Family): number[] {
+  return [...new Set(f.events.flatMap((e) => daysOf(e) ?? []))].sort(ascending)
+}
+
 /** How a day's times are spread: evenly round the clock, evenly inside a
  *  part of the day, a few times worth naming, or just a number of runs. */
 export type Rhythm =
@@ -169,6 +213,116 @@ export function dayPresetOf(days: number[] | null): DayPreset | null {
   return (Object.keys(DAY_PRESETS) as DayPreset[]).find((p) => DAY_PRESETS[p].join() === key) ?? null
 }
 
+/** The times of day a preset makes. Both keep the anchor's minute of the
+ *  hour, which agents stagger so their jobs do not all fire on the hour. */
+export function timesFor(anchor: number, preset: TimePreset): number[] {
+  if (preset === 'business') return Array.from({ length: BUSINESS[1] - BUSINESS[0] + 1 }, (_, k) => (BUSINESS[0] + k) * 60 + (anchor % 60))
+  return Array.from({ length: 24 / preset }, (_, k) => (anchor + k * preset * 60) % 1440).sort(ascending)
+}
+
+/** The preset that makes exactly these times, or null. */
+export function timePresetOf(times: number[]): TimePreset | null {
+  return TIME_PRESETS.find((p) => timesFor(times[0], p).join() === times.join()) ?? null
+}
+
+export interface Plan {
+  /** Times nobody covers yet. */
+  add: number[]
+  /** Members at a time that is no longer wanted, or a second member at one that is. */
+  drop: CalendarEvent[]
+  /** Members that stay at their time and take the new days. */
+  retime: CalendarEvent[]
+}
+
+/** One member per wanted time. The first member already at a time stays, with
+ *  its run history, and the rest go; the wanted times nobody covers are added. */
+export function planFor(f: Family, times: number[], days: number[]): Plan {
+  const want = new Set(times)
+  const wanted = [...days].sort(ascending).join()
+  const plan: Plan = { add: [], drop: [], retime: [] }
+  for (const e of f.events) {
+    // delete() is true once per wanted time, so a second member at that time is dropped.
+    if (!want.delete(minuteOf(e))) plan.drop.push(e)
+    else if (daysOf(e)?.join() !== wanted) plan.retime.push(e)
+  }
+  plan.add = [...want]
+  return plan
+}
+
+/** The repeat rule that runs on `days` (viewer's zone) at `at`'s time of day,
+ *  keeping the date `base` ends on. */
+export function ruleFor(days: number[], at: Date, base: RecurrenceRule | null): RecurrenceRule {
+  const end = base?.until != null ? { until: base.until } : {}
+  if (days.length === 7) return { freq: 'daily', interval: 1, ...end }
+  return { freq: 'weekly', interval: 1, byweekday: days.map((d) => mod7(d - dayShift(at))).sort(ascending), ...end }
+}
+
+/** The time `e` ends at when it starts at `start`: as long after it as now. */
+function endFor(e: CalendarEvent, start: Date): string | null {
+  return e.endAt ? new Date(start.getTime() + Date.parse(e.endAt) - Date.parse(e.startAt)).toISOString() : null
+}
+
+/** What a member that takes new days changes to. */
+export interface Retime {
+  recurrence: RecurrenceRule
+  startAt: string
+  endAt: string | null
+}
+
+/** `e` moved to `days` (viewer's zone): its rule on those days, at its time of
+ *  day and with the date it ends on, starting at its first run on them. With
+ *  its old start the scheduler would run it at once for a day it gained whose
+ *  time passed within the last hour (`MAX_CATCHUP_MS` in
+ *  server/src/calendar.ts), a run another member of the job may just have
+ *  made: the server keeps what ran per event. */
+export function retimed(e: CalendarEvent, days: number[]): Retime {
+  const recurrence = ruleFor(days, runOf(e), e.recurrence)
+  const start = runOf({ ...e, recurrence })
+  return { recurrence, startAt: start.toISOString(), endAt: endFor(e, start) }
+}
+
+/** Titles for new times. When every member names its own time the same way
+ *  ("PR digest check 18:07 KST"), a new one follows suit; otherwise it gets
+ *  the family title. */
+export function titleFor(f: Family): (minute: number) => string {
+  const frames = new Set(f.events.map((e) => e.title.replace(hhmm(minuteOf(e)), '\0')))
+  const [frame] = frames
+  return (m) => (frames.size === 1 && frame.includes('\0') ? frame.replace('\0', hhmm(m)) : f.title)
+}
+
+/** A copy of `t` at another time of day on `days`. It starts at the next such
+ *  time after `now` that falls on one of those days: the scheduler fires a
+ *  start that is already past. */
+export function memberAt(t: CalendarEvent, minute: number, days: number[], title: string, status: CalendarEventStatus, now: Date): CalendarEventInput {
+  const start = new Date(now)
+  start.setHours(0, minute, 0, 0)
+  // A week ahead at most: the same weekday, when today's time has passed.
+  for (let i = 0; i < 7 && (start.getTime() <= now.getTime() || !days.includes(start.getDay())); i++) start.setDate(start.getDate() + 1)
+  return {
+    title,
+    kind: t.kind,
+    description: t.description,
+    assigneeId: t.assigneeId,
+    targetConversationId: t.targetConversationId,
+    agentPrompt: t.agentPrompt,
+    startAt: start.toISOString(),
+    endAt: endFor(t, start),
+    allDay: t.allDay,
+    recurrence: ruleFor(days, start, t.recurrence),
+    status,
+    reminderMinutesBefore: t.reminderMinutesBefore,
+    reminderChannel: t.reminderChannel,
+    isPrivate: t.isPrivate,
+  }
+}
+
+/** The calendar writes a schedule change makes: the calendar store's actions. */
+export interface PlanWrites {
+  create: (input: CalendarEventInput) => Promise<CalendarEvent>
+  update: (id: string, patch: Retime) => Promise<unknown>
+  remove: (id: string) => Promise<unknown>
+}
+
 /** The answers to every request sent together. A failure is thrown only once
  *  none of them is still on its way, so the late answer to an old request
  *  never lands on top of the change the user makes next. */
@@ -178,4 +332,16 @@ export async function answered<T>(requests: Promise<T>[]): Promise<T[]> {
     if (r.status === 'rejected') throw r.reason
     return r.value
   })
+}
+
+/** Books `plan` for the job on `days`. New times come first and deletes last:
+ *  a failure part-way never leaves the job with fewer runs than before.
+ *  `keeping` hears, before the deletes, which member stays. */
+export async function applyPlan(f: Family, plan: Plan, days: number[], cal: PlanWrites, now: Date, keeping: (stays: CalendarEvent | undefined) => void): Promise<void> {
+  const title = titleFor(f)
+  const status = f.events.some((e) => e.status === 'active') ? 'active' : 'paused'
+  const made = await answered(plan.add.map((m) => cal.create(memberAt(f.events[0], m, days, title(m), status, now))))
+  await answered(plan.retime.map((e) => cal.update(e.id, retimed(e, days))))
+  keeping(f.events.find((e) => !plan.drop.includes(e)) ?? made[0])
+  await answered(plan.drop.map((e) => cal.remove(e.id)))
 }
