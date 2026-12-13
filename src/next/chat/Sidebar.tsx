@@ -1057,7 +1057,7 @@ function useItems(filter: ListFilter, hiddenOpen: boolean): Item[] {
 function RoomList({ filter, phone, top, activeId, onBackgroundMenu }: {
   filter: ListFilter
   phone: boolean
-  /** The phone's title, which scrolls away under the floating header. */
+  /** What the phone shows above the rows, scrolling away under the floating header. */
   top?: ReactNode
   activeId: string | null
   onBackgroundMenu?: (x: number, y: number) => void
@@ -1327,7 +1327,7 @@ export function Sidebar({ phone = false, onResizeStart }: { phone?: boolean; onR
         phone={phone}
         top={phone && (
           <>
-            <h1 className="nx-sidebar__title">{t('nav.chats')}</h1>
+            <div className="nx-sidebar__clear" />
             <FilterChip filter={filter} setFilter={setFilter} projects={projects} />
           </>
         )}
