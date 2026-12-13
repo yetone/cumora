@@ -82,10 +82,13 @@
 
 /* ── Routines ──────────────────────────────────────────────────────── */
 .nx-routines { display: flex; flex-direction: column; gap: 8px; }
+/* Every list in the tab and in what it opens is one card. */
+.nx-routines .nx-rows,
+.nx-job .nx-rows { border-radius: var(--radius); background: var(--card); box-shadow: 0 0 0 1px var(--border); }
 /* Rows get a hover wash, so the list clips it to its corners. */
-.nx-routine-list { overflow: hidden; border-radius: var(--radius); }
-/* One row per job. Its link stretches over the whole row and the switch sits
-   above that, so a tap anywhere but the switch opens the row. */
+.nx-routine-list { overflow: hidden; }
+/* One row per job or time. Its link stretches over the whole row and the
+   switch sits above that, so a tap anywhere but the switch opens the row. */
 .nx-routine { position: relative; flex-wrap: wrap; padding: 6px 12px; }
 .nx-routine__open { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; color: inherit; text-decoration: none; }
 .nx-routine__open::after { content: ""; position: absolute; inset: 0; }
@@ -97,7 +100,79 @@
 .nx-routine .nx-spinner { position: relative; z-index: 1; }
 .nx-routine[data-paused] .nx-routine__open { opacity: 0.6; }
 .nx-routine__title { overflow-wrap: anywhere; }
+.nx-routine__state { flex: 1; min-width: 0; font-size: var(--text-caption); color: var(--primary); }
 .nx-routine__error { flex-basis: 100%; margin: 0 0 4px; }
 @media (hover: hover) {
   .nx-routine:hover { background: var(--accent); }
 }
+
+/* A job or an event opened in place of the list. */
+.nx-job { display: flex; flex-direction: column; gap: 8px; animation: nx-rise var(--duration-fast) var(--ease-smooth-out) both; }
+.nx-job__bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 32px; }
+/* A failed Run now wraps its error under the bar. */
+.nx-job__bar .nx-field__error { flex-basis: 100%; margin: 0; }
+.nx-job__bar h3 { flex: 1; min-width: 0; margin: 0; font-size: var(--text-title); font-weight: 600; overflow-wrap: anywhere; }
+.nx-job__who { display: flex; align-items: center; gap: 8px; margin: 0; padding: 0 4px; font-size: var(--text-caption); color: var(--muted-foreground); }
+/* A row that holds a select. On touch the select is as tall as the row, so the row pads it off its neighbour. */
+.nx-job__pick { padding: 6px 12px; }
+/* The two selects share one width, whatever their longest option is. */
+.nx-job__select { flex: none; width: 66%; }
+.nx-job__plan { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-top: 1px solid var(--border); animation: nx-rise var(--duration-fast) var(--ease-smooth-out) both; }
+.nx-job__plan p { margin: 0; }
+.nx-job__plan .nx-mono { font-size: var(--text-caption); line-height: 1.6; word-spacing: 4px; }
+.nx-job__actions { display: flex; justify-content: flex-end; gap: 8px; }
+.nx-job__prompt { margin: 0; padding: 12px; border-radius: var(--radius); background: var(--card); box-shadow: 0 0 0 1px var(--border); font-size: var(--text-caption); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* An event: its switch, its facts as label and value, its actions and runs. */
+/* The paused hint wraps to two lines, so the row needs its own padding. */
+.nx-routine-status { padding: 8px 12px; }
+.nx-routine-status__error { margin: 0; padding: 0 12px 12px; }
+.nx-routine-kv { align-items: flex-start; gap: 12px; padding: 12px; }
+.nx-routine-kv__label { flex: none; width: 80px; font-size: var(--text-caption); line-height: 1.6; color: var(--muted-foreground); }
+.nx-routine-kv__value { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.nx-routine-kv__zone { font-size: var(--text-micro); color: var(--muted-foreground); }
+.nx-routine-kv__link { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; color: var(--foreground); text-decoration: none; transition: color var(--duration-quick); }
+.nx-routine-kv__link svg { flex: none; width: 16px; height: 16px; color: var(--muted-foreground); }
+@media (hover: hover) {
+  .nx-routine-kv__link:hover { color: var(--primary); }
+}
+.nx-routine-event__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.nx-routine-event__actions .nx-field__error { flex-basis: 100%; margin: 0; }
+.nx-routine-event__meta { margin: 0; padding: 0 4px; font-size: var(--text-micro); color: var(--muted-foreground); }
+.nx-routine-runs { display: flex; flex-direction: column; gap: 4px; }
+.nx-routine-runs__head { display: flex; align-items: center; gap: 8px; }
+.nx-routine-runs__wait { display: grid; place-items: center; min-height: 64px; color: var(--muted-foreground); }
+.nx-routine-runs__none { margin: 0; padding: 0 4px; font-size: var(--text-caption); color: var(--muted-foreground); }
+.nx-routine-runs__error { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 4px; font-size: var(--text-caption); color: var(--destructive); }
+.nx-routine-runs__list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; border-radius: var(--radius); background: var(--card); box-shadow: 0 0 0 1px var(--border); }
+.nx-routine-run { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 12px; }
+.nx-routine-run + .nx-routine-run { border-top: 1px solid var(--border); }
+.nx-routine-run__icon { display: grid; flex: none; place-items: center; width: 16px; height: 16px; color: var(--muted-foreground); }
+.nx-routine-run__icon svg { width: 14px; height: 14px; }
+.nx-routine-run[data-status="dispatched"] .nx-routine-run__icon { color: var(--live); }
+.nx-routine-run[data-status="failed"] .nx-routine-run__icon { color: var(--destructive); }
+.nx-routine-run__dot { width: 6px; height: 6px; border-radius: 999px; background: currentColor; }
+.nx-routine-run__text { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; font-size: var(--text-caption); }
+.nx-routine-run__time { font-size: var(--text-micro); color: var(--muted-foreground); }
+.nx-routine-run__err { font-size: var(--text-micro); color: var(--destructive); overflow-wrap: anywhere; }
+
+/* EventEditor (components/EventEditor.tsx) draws its own modal: a fixed scrim
+   and a card with a title, styled inline. Inside the Dialog only its form and
+   footer stay: the outer layers go flat and fill the dialog, so the form
+   scrolls and the footer stays in view. */
+.nx-dialog__body:has(> .nx-routine-editor) { flex: 1; min-height: 0; padding: 0; overflow: hidden; }
+.nx-routine-editor,
+.nx-routine-editor > div,
+.nx-routine-editor > div > div { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
+.nx-routine-editor > div {
+  position: static;
+  padding: 0;
+  background: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+.nx-routine-editor > div > div { max-width: none; max-height: none; border: 0 !important; border-radius: 0; box-shadow: none; background: none; }
+.nx-routine-editor > div > div > div:first-child { display: none; }
+/* DateTimePicker portals its popover into <body> at z-index 70, under the
+   Dialog's layer (80), so the editor's date fields would open behind it. */
+body:has(.nx-routine-editor) > .z-\[70\] { z-index: 85; }
