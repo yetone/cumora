@@ -1,10 +1,13 @@
 /**
- * Settings. `/me/<group>` opens one group of settings.
+ * Settings, one group of settings at a time.
  *
- * A wide window shows the groups in a sidebar beside the open group, as macOS
- * System Settings does; a group click replaces the history entry, so groups
- * act like tabs. A phone shows the group list as its own screen and pushes a
- * group over it, with a back button, an edge swipe and Android's Back.
+ * On a desktop Settings is a dialog over the screen it opened from:
+ * `?me=<group>` on that screen's URL names the open group, so Back and Escape
+ * close it. The dialog shows the groups in a sidebar beside the open group, as
+ * macOS System Settings does; a group click replaces the history entry, so
+ * groups act like tabs. A phone has `/me/<group>`: the group list is its own
+ * screen and a group is pushed over it, with a back button, an edge swipe and
+ * Android's Back.
  *
  * The search field (⌘F) shows every group at once and keeps only the rows
  * that match, under their group names. Dialogs live in query params
@@ -17,11 +20,11 @@ import { isMac } from '@/lib/runtime'
 import { useT } from '@/lib/i18n'
 import { useAuth } from '@/stores/auth'
 import { useComputers } from '@/stores/computers'
-import { goBack, href, linkClick, navigate, useRoute, type Route } from '../../router'
+import { getRoute, goBack, href, linkClick, ME_SHEET, navigate, useRoute, withRoute, type Route } from '../../router'
 import { useMeParticipant } from '../../shellState'
 import { Avatar } from '../../ui/Avatar'
-import { dialogOpen, SPRING_SHEET } from '../../ui/primitives'
-import { IChevronLeft, IChevronRight } from '../../ui/icons'
+import { Dialog, dialogOpen, IconButton, menuOpen, SPRING_SHEET } from '../../ui/primitives'
+import { IChevronLeft, IChevronRight, IX } from '../../ui/icons'
 import { CLUSTERS, Finding, GROUP_ICON, GROUP_TITLE, GROUPS, isGroup, roleKey, ScrollParentProvider, type GroupKey } from './parts'
 import { AboutPage, AccountPage, Identity, ProfilePage, useAppVersion } from './you'
 import { GeneralPage, useGeneralValue } from './general'
@@ -143,14 +146,15 @@ function FindField({ value, onChange, inputRef }: { value: string; onChange: (q:
   )
 }
 
-/** ⌘F (Ctrl+F elsewhere) goes to the settings search field. */
+/** ⌘F (Ctrl+F elsewhere) goes to the settings search field, unless a dialog
+ *  or a pushed group covers it (they make it inert). */
 function useFindKey(input: RefObject<HTMLInputElement>): void {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(isMac ? e.metaKey : e.ctrlKey) || e.shiftKey || e.altKey) return
       // KeyF too, for input sources whose F key types another letter (ㄹ).
       if (e.key.toLowerCase() !== 'f' && e.code !== 'KeyF') return
-      if (dialogOpen() || !input.current) return
+      if (!input.current || input.current.closest('[inert]')) return
       e.preventDefault()
       input.current.focus({ preventScroll: true })
       input.current.select()
@@ -167,7 +171,7 @@ function useBackKeys(onBack: () => void): void {
   back.current = onBack
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || dialogOpen() || document.querySelector('.nx-menu, .nx-sheet')) return
+      if (e.defaultPrevented || dialogOpen() || menuOpen()) return
       const field = e.target instanceof HTMLElement && e.target.closest('input, textarea, select, [contenteditable="true"]')
       const combo = isMac ? e.metaKey && e.key === '[' : e.altKey && e.key === 'ArrowLeft'
       if (!combo && !(e.key === 'Escape' && !field)) return
@@ -220,7 +224,7 @@ function Me() {
   )
 }
 
-function Sidebar({ active, onPick }: { active: GroupKey | null; onPick: () => void }) {
+function Sidebar({ route, active, onPick }: { route: Route; active: GroupKey | null; onPick: () => void }) {
   const t = useT()
   const facts = useGroupFacts(false)
   return (
@@ -234,7 +238,7 @@ function Sidebar({ active, onPick }: { active: GroupKey | null; onPick: () => vo
             {c.keys.map((k) => (
               <a
                 key={k}
-                href={href({ section: 'me', id: k })}
+                href={withRoute(route, { params: { [ME_SHEET]: k } })}
                 className="nx-me-item"
                 aria-current={active === k ? 'page' : undefined}
                 onClick={(e) => { onPick(); linkClick(e, { replace: true }) }}
@@ -274,35 +278,57 @@ function GroupNav() {
   )
 }
 
-/* ── Wide window ────────────────────────────────────────────────────── */
-function Split({ route, group }: { route: Route; group: GroupKey | null }) {
+/* ── Desktop dialog ─────────────────────────────────────────────────── */
+function Split({ route, group, onClose }: { route: Route; group: GroupKey; onClose: () => void }) {
   const t = useT()
   const [q, setQ] = useState('')
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null)
   const find = useRef<HTMLInputElement>(null)
   useFindKey(find)
-  const Page = group ? PAGES[group] : null
+  const Page = PAGES[group]
   const query = q.trim().toLowerCase()
   const searching = query !== ''
   // Another group, or the search results, is another page: it starts at its top.
   useLayoutEffect(() => { if (scroller) scroller.scrollTop = 0 }, [scroller, group, searching])
   return (
     <div className="nx-me" data-layout="split">
-      <Sidebar active={searching ? null : group} onPick={() => setQ('')} />
-      <section className="nx-me-page" aria-label={searching ? t('me.find') : group ? t(GROUP_TITLE[group]) : undefined}>
+      <Sidebar route={route} active={searching ? null : group} onPick={() => setQ('')} />
+      <section className="nx-me-page" aria-label={searching ? t('me.find') : t(GROUP_TITLE[group])}>
         <header className="nx-me-page__head">
-          <h2 className="nx-me-page__title">{searching ? t('me.find.results') : group && t(GROUP_TITLE[group])}</h2>
+          <h2 className="nx-me-page__title">{searching ? t('me.find.results') : t(GROUP_TITLE[group])}</h2>
           <FindField value={q} onChange={setQ} inputRef={find} />
+          <IconButton label={t('common.close')} small onClick={onClose}><IX /></IconButton>
         </header>
         <div ref={setScroller} className="nx-me-page__scroll nx-scroll">
-          <div key={searching ? 'find' : group ?? ''} className="nx-me-col">
+          <div key={searching ? 'find' : group} className="nx-me-col">
             <ScrollParentProvider value={scroller}>
-              {searching ? <Results q={query} route={route} stack={false} /> : Page && <Page route={route} stack={false} />}
+              {searching ? <Results q={query} route={route} stack={false} /> : <Page route={route} stack={false} />}
             </ScrollParentProvider>
           </div>
         </div>
       </section>
     </div>
+  )
+}
+
+/** The desktop's Settings, open while the URL names a group in `?me=`. */
+export function SettingsDialog() {
+  const t = useT()
+  const route = useRoute()
+  const param = route.search.get(ME_SHEET)
+  const group = param !== null && isGroup(param) ? param : null
+  useEffect(() => {
+    // An unknown group opens the first one.
+    if (param !== null && !group) navigate(withRoute(getRoute(), { params: { [ME_SHEET]: 'profile' } }), { replace: true })
+  }, [param, group])
+  const open = group !== null
+  // The Computers row's dot reads the store; statuses change while nobody looks.
+  useEffect(() => { if (open) void useComputers.getState().refresh() }, [open])
+  const close = () => goBack(withRoute(getRoute(), { params: { [ME_SHEET]: null } }))
+  return (
+    <Dialog open={open} onClose={close} title={t('me.title')} bare className="nx-me-dialog">
+      {group && <Split route={route} group={group} onClose={close} />}
+    </Dialog>
   )
 }
 
@@ -384,7 +410,8 @@ function Stack({ route, group }: { route: Route; group: GroupKey | null }) {
   )
 }
 
-export function MeSection({ stack }: { stack: boolean }) {
+/** The phone's Settings: `/me` is the group list, `/me/<group>` a pushed group. */
+export function MeSection() {
   const route = useRoute()
   const id = route.id
   const group = id !== null && isGroup(id) ? id : null
@@ -392,13 +419,13 @@ export function MeSection({ stack }: { stack: boolean }) {
   const here = route.section === 'me'
   useEffect(() => {
     // A link out of Settings renders this section once more with the new route.
-    if (!here || group || (id === null && stack)) return
-    // Unknown groups fall back to the list; a wide window always shows a group.
-    navigate(href({ section: 'me', id: stack ? null : 'profile' }), { replace: true })
-  }, [here, group, id, stack])
+    if (!here || group || id === null) return
+    // Unknown groups fall back to the list.
+    navigate(href({ section: 'me' }), { replace: true })
+  }, [here, group, id])
 
   // The Computers row's dot and value read the store; statuses change while nobody looks.
   useEffect(() => { void useComputers.getState().refresh() }, [])
 
-  return stack ? <Stack route={route} group={group} /> : <Split route={route} group={group} />
+  return <Stack route={route} group={group} />
 }

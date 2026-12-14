@@ -4,7 +4,7 @@
  * strip and the section rail around the screens; on a phone the classic phone
  * host draws the tab bar (TabBar.tsx).
  */
-import { useEffect, useState, type MouseEvent as ReactMouseEvent } from 'react'
+import { useEffect, useLayoutEffect, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { DesktopApp } from '@/desktop/DesktopApp'
 import { MobileApp } from '@/mobile/MobileApp'
 import { Avatar } from '@/components/Avatar'
@@ -18,7 +18,7 @@ import { useAuth } from '@/stores/auth'
 import { useConversations } from '@/stores/conversations'
 import { useDevtools } from '@/stores/devtools'
 import { useNativeChrome, useNextDocument } from './document'
-import { href, linkClick, navigate, useRoute, useRouteBridge, type Section } from './router'
+import { getRoute, href, linkClick, ME_SHEET, navigate, useRoute, useRouteBridge, withRoute, type Section } from './router'
 import { unreadBadge, useDaemonOutdated, useIsOwner, useMeParticipant, useUnreadTotal } from './shellState'
 import { Menu, TooltipLayer, useMenu, useTooltip } from './ui/primitives'
 import { Palette } from './chat/Palette'
@@ -38,6 +38,7 @@ export function NextApp() {
   useNativeChrome()
   const phone = useIsMobile()
   const bound = useRouteBridge(phone)
+  useSettingsUrl(phone)
   useGoneRoomGuard()
   useRecentVisits()
   useEffect(() => bindPressHaptics(), [])
@@ -50,6 +51,21 @@ export function NextApp() {
     </TooltipLayer>
   )
 }
+
+/** Settings is a dialog on a desktop (`?me=<group>`) and a section on a phone
+ *  (`/me/<group>`). A URL of the other kind, from a link or from a window
+ *  resized across the phone width, becomes this layout's. */
+function useSettingsUrl(phone: boolean): void {
+  const route = useRoute()
+  const group = route.search.get(ME_SHEET)
+  useLayoutEffect(() => {
+    if (phone && group !== null) navigate(href({ section: 'me', id: group }), { replace: true })
+    if (!phone && route.section === 'me') navigate(href({ section: 'chats', params: { [ME_SHEET]: route.id ?? 'profile' } }), { replace: true })
+  }, [phone, group, route.section, route.id])
+}
+
+/** Opens Settings on group `group` over the screen in the URL. */
+const openSettings = (group: string) => navigate(withRoute(getRoute(), { params: { [ME_SHEET]: group } }))
 
 /** Marks the page `data-input="pointer"` after a click or a tap, until Tab or
  *  an arrow key moves focus: focus rings show only then (tokens.css). */
@@ -164,7 +180,7 @@ function Rail() {
         {nav.map((item) => <RailLink key={item.section} item={item} active={route.section === item.section} />)}
       </div>
       <AppearanceButton />
-      <MeButton active={route.section === 'me'} />
+      <MeButton active={route.search.has(ME_SHEET)} />
     </nav>
   )
 }
@@ -232,7 +248,7 @@ function WorkspaceButton() {
           })),
           'sep',
           ...(admin && active ? [
-            { key: 'settings', label: t('company.workspaceSettings'), onSelect: () => navigate(href({ section: 'me', id: 'workspace' })) },
+            { key: 'settings', label: t('company.workspaceSettings'), onSelect: () => openSettings('workspace') },
             { key: 'invite', label: t('company.invitePeople', { name: active.name }), onSelect: () => setDialog('invite') },
           ] : []),
           { key: 'create', label: t('company.createNew'), onSelect: () => setDialog('create') },
@@ -324,7 +340,7 @@ function MeButton({ active }: { active: boolean }) {
         onClose={menu.close}
         entries={[
           ...(outdated ? [{ label: t('common.daemonOutdatedTip') }] : []),
-          { key: 'me', label: t('nav.me'), onSelect: () => navigate(href({ section: 'me' })) },
+          { key: 'me', label: t('nav.me'), onSelect: () => openSettings('profile') },
           'sep',
           { key: 'signout', label: t('common.signOut'), danger: true, onSelect: () => void signOut() },
         ]}

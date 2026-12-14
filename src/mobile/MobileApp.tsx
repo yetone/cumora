@@ -308,7 +308,7 @@ export function MobileApp() {
             <motion.div key="me" className="absolute inset-0"
               initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
               transition={fadeTransition}>
-              <ViewBoundary name="Settings"><MeSection stack /></ViewBoundary>
+              <ViewBoundary name="Settings"><MeSection /></ViewBoundary>
             </motion.div>
           )}
         </AnimatePresence>

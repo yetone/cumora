@@ -20,6 +20,9 @@ export type Section =
  *  panel (panel/RightPanel.tsx) and the room's settings (panel/EditDialog.tsx). */
 export const ROOM_SHEET = 'room'
 export const SETTINGS_SHEET = 'settings'
+/** Query param of the desktop's Settings, a dialog over the screen it opened
+ *  from (sections/me); it names the open group. A phone keeps `/me/<group>`. */
+export const ME_SHEET = 'me'
 
 /** Right-panel peeks opened from inside a conversation. */
 export type Peek =

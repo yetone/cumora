@@ -18,8 +18,6 @@ import { AgentProfile } from './Profile'
 import { agentHref, dialogHref, listHref, refreshRoster, useAgentActions, useCloseDialog, useRoster } from './shared'
 import './agents.css'
 
-const menuOpen = () => document.querySelector('.nx-menu, .nx-sheet') !== null
-
 function EditorDialog({ route, onRefresh }: { route: Route; onRefresh: () => Promise<void> }) {
   const t = useT()
   const close = useCloseDialog(route)
@@ -29,7 +27,6 @@ function EditorDialog({ route, onRefresh }: { route: Route; onRefresh: () => Pro
   const editing = agent?.kind === 'agent' && !agent.departedAt ? agent : null
   const guard = useRef<(() => boolean) | null>(null)
   const tryClose = useCallback(() => {
-    if (menuOpen()) return
     if (guard.current?.() === false) return
     close()
   }, [close])

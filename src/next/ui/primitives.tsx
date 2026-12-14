@@ -21,6 +21,8 @@ export const MOD = isMac ? '⌘' : 'Ctrl'
 /** A dialog on screen keeps the keyboard: a global shortcut would take its
  *  focus, or act behind it, while the dialog waits on a request. */
 export const dialogOpen = () => document.querySelector('.nx-dialog-layer') !== null
+/** A menu or its phone sheet is on screen. Escape closes it alone. */
+export const menuOpen = () => document.querySelector('.nx-menu, .nx-sheet') !== null
 /** Spread onto an element to make it inert: React 18 drops an unknown boolean
  *  prop, while an empty string reaches the DOM. Inert keeps focus, clicks and
  *  screen readers out of something that is in the DOM but not shown, such as
@@ -403,7 +405,7 @@ export function useMenu() {
 // screen) closes alone, and one that refuses to close keeps the one under it.
 const openDialogs: object[] = []
 
-export function Dialog({ open, onClose, title, children, wide = false, full = false }: {
+export function Dialog({ open, onClose, title, children, wide = false, full = false, bare = false, className }: {
   open: boolean
   onClose: () => void
   title: string
@@ -411,6 +413,9 @@ export function Dialog({ open, onClose, title, children, wide = false, full = fa
   wide?: boolean
   /** A sheet that rises from the bottom and fills the screen, on every device. */
   full?: boolean
+  /** The content draws its own title bar, close button and scrolling. */
+  bare?: boolean
+  className?: string
 }) {
   const sheet = useCoarse() || full
   const t = useT()
@@ -429,7 +434,7 @@ export function Dialog({ open, onClose, title, children, wide = false, full = fa
     if (!open) return
     const me = {}
     openDialogs.push(me)
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && openDialogs[openDialogs.length - 1] === me) close.current() }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && openDialogs[openDialogs.length - 1] === me && !menuOpen()) close.current() }
     window.addEventListener('keydown', onKey)
     // Android's Back closes it too, before the screen under it answers: the
     // newest claim answers first (hardwareBack.ts). A dialog that refuses to
@@ -477,17 +482,21 @@ export function Dialog({ open, onClose, title, children, wide = false, full = fa
               role="dialog"
               aria-modal="true"
               aria-label={title}
-              className={['nx-dialog', wide && 'nx-dialog--wide', full && 'nx-dialog--full'].filter(Boolean).join(' ')}
+              className={['nx-dialog', wide && 'nx-dialog--wide', full && 'nx-dialog--full', className].filter(Boolean).join(' ')}
               initial={sheet ? { y: '100%' } : { opacity: 0, scale: 0.97, y: 8 }}
               animate={sheet ? { y: 0 } : { opacity: 1, scale: 1, y: 0 }}
               exit={sheet ? { y: '100%' } : { opacity: 0, scale: 0.97, y: 8 }}
               transition={sheet ? SPRING_SHEET : T_FAST}
             >
-              <header className="nx-dialog__head">
-                <h2>{title}</h2>
-                <IconButton label={t('common.close')} small onClick={onClose}><IX /></IconButton>
-              </header>
-              <div className="nx-dialog__body nx-scroll">{children}</div>
+              {bare ? children : (
+                <>
+                  <header className="nx-dialog__head">
+                    <h2>{title}</h2>
+                    <IconButton label={t('common.close')} small onClick={onClose}><IX /></IconButton>
+                  </header>
+                  <div className="nx-dialog__body nx-scroll">{children}</div>
+                </>
+              )}
             </motion.section>
           </div>
         )}

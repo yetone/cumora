@@ -19,7 +19,7 @@ import { ChatEmpty, ChatView } from '@/next/chat/ChatView'
 import { panelWidthKey } from '@/next/panel/layout'
 import { RightPanel, RoomPopup, useRoomPanelShown } from '@/next/panel/RightPanel'
 import { AgentsSection } from '@/next/sections/agents'
-import { MeSection } from '@/next/sections/me'
+import { SettingsDialog } from '@/next/sections/me'
 import { useMedia } from '@/next/ui/primitives'
 import { useRoute } from '@/next/router'
 import { useConversations } from '@/stores/conversations'
@@ -110,11 +110,11 @@ export function DesktopApp() {
         {view === 'documents' && <DocumentsView />}
         {view === 'shipping' && <Suspense fallback={<div className="h-full grid place-items-center text-sm text-ink-400">{t('desktop.openingShip')}</div>}><ShippingView /></Suspense>}
         {view === 'observability' && devtoolsEnabled && <ObservabilityView />}
-        {view === 'me' && <MeSection stack={false} />}
       </div>
       {/* Email composer drawer — globally rendered so opening it works
           from any view (sidebar Compose CTA, EmailCard reply button). */}
       <EmailComposer />
+      <SettingsDialog />
     </>
   )
 }

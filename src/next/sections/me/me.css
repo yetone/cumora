@@ -51,6 +51,11 @@ html.nx.dark {
   -webkit-user-select: text;
 }
 .nx-me[data-layout="split"] { display: flex; }
+/* A desktop shows Settings as a dialog over the screen it opened from. */
+.nx-dialog.nx-me-dialog { width: min(1040px, 100% - 48px); height: min(760px, 100% - 48px); max-height: none; }
+@media (pointer: coarse) {
+  .nx-dialog.nx-me-dialog { width: 100%; height: 90dvh; }
+}
 .nx-me [data-unfound] { display: none !important; }
 
 /* Sidebar */
