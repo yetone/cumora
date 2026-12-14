@@ -267,6 +267,12 @@ html.nx *:focus-visible:not(input, textarea, [contenteditable="true"]) {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
+/* Browsers ring the focused control on any key press, Shift and ⌘ included,
+   so a row clicked before ⌘⇧4 got a ring. After a click or a tap, rings wait
+   for Tab or an arrow key (`data-input`, NextApp.tsx). */
+html.nx[data-input="pointer"] *:focus-visible:not(input, textarea, [contenteditable="true"]) {
+  outline: none;
+}
 
 html.nx button:not(:disabled),
 html.nx [role="button"]:not([aria-disabled="true"]) {

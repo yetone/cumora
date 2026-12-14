@@ -41,6 +41,7 @@ export function NextApp() {
   useGoneRoomGuard()
   useRecentVisits()
   useEffect(() => bindPressHaptics(), [])
+  useEffect(() => bindInputKind(), [])
   if (!bound) return null
   return (
     <TooltipLayer>
@@ -48,6 +49,21 @@ export function NextApp() {
       <Palette />
     </TooltipLayer>
   )
+}
+
+/** Marks the page `data-input="pointer"` after a click or a tap, until Tab or
+ *  an arrow key moves focus: focus rings show only then (tokens.css). */
+function bindInputKind(): () => void {
+  const root = document.documentElement
+  const onPointer = () => { root.dataset.input = 'pointer' }
+  const onKey = (e: KeyboardEvent) => { if (e.key === 'Tab' || e.key.startsWith('Arrow')) delete root.dataset.input }
+  window.addEventListener('pointerdown', onPointer, true)
+  window.addEventListener('keydown', onKey, true)
+  return () => {
+    window.removeEventListener('pointerdown', onPointer, true)
+    window.removeEventListener('keydown', onKey, true)
+    delete root.dataset.input
+  }
 }
 
 /** A room URL whose room is gone (deleted, left, another workspace) falls back

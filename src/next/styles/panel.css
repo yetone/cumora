@@ -93,7 +93,7 @@
 .nx-routine__open { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; color: inherit; text-decoration: none; }
 .nx-routine__open::after { content: ""; position: absolute; inset: 0; }
 .nx-routine__open:focus-visible { outline: none; }
-.nx-routine:has(.nx-routine__open:focus-visible) { outline: 2px solid var(--ring); outline-offset: -2px; }
+html.nx:not([data-input="pointer"]) .nx-routine:has(.nx-routine__open:focus-visible) { outline: 2px solid var(--ring); outline-offset: -2px; }
 .nx-routine__open > svg,
 .nx-routine > svg { flex: none; width: 16px; height: 16px; color: var(--muted-foreground); }
 .nx-routine .nx-switch,
