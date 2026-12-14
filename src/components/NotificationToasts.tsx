@@ -19,6 +19,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useT } from '@/lib/i18n'
 import { ws } from '@/api/client'
 import { useApp } from '@/stores/app'
+import { href, navigate } from '@/next/router'
 import { useMe } from '@/stores/auth'
 import { useConversations } from '@/stores/conversations'
 import { isMuted } from '@/lib/conversationRow'
@@ -307,9 +308,7 @@ export function NotificationToasts() {
         useDocuments.getState().select(t.documentId!)
       })
     } else if (t.kind === 'calendar.reminder') {
-      // Jump to Calendar. Deep-linking to the specific event is a
-      // follow-up — Calendar will scroll to the day on load anyway.
-      setView('calendar')
+      navigate(href({ section: 'calendar', params: { event: t.eventId } }))
     } else if (t.conversationId) {
       setView('conversations')
       select(t.conversationId)

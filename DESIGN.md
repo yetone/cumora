@@ -36,6 +36,13 @@ The rules below are the fork's own design rules, from its `src/next/AGENTS.md`. 
 - Give every hover or drag action a tap or long-press path.
 - Put hover styles inside `@media (hover: hover)`, or they stick after a tap.
 
+## Schedule
+
+The Schedule screen (`src/next/sections/calendar/`) departs from the fork's calendar section, which draws every event in one calendar. Agents book a job several times a day as one event per time, so a busy workspace fires about 1,000 agent runs a day, and drawn as calendar blocks they bury the people's events. The screen has two tabs: Agent jobs and People.
+
+- Draw agent work per job or per time bucket, never one block per run.
+- The calendar grid holds people's events. Each day shows its agent runs as one count, which opens that day's jobs.
+
 ## Settings
 
 The maintainer chose a different look for Settings (`src/next/sections/me/`): the settings rules of [magpie](https://github.com/yetone/magpie), which follow macOS System Settings, in place of the fork's screen. Colors and fonts still come from `tokens.css`; `me.css` sets the rest.

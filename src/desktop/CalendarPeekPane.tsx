@@ -1,17 +1,14 @@
 import { useApp } from '@/stores/app'
 import { CalendarEventPeekContent } from '@/components/ArtifactPeekContent'
+import { href, navigate } from '@/next/router'
 
 export function CalendarPeekPane() {
   const eventId = useApp((s) => s.openCalendarEventId)
   const closeCalendarEventPeek = useApp((s) => s.closeCalendarEventPeek)
-  const setView = useApp((s) => s.setView)
 
   if (!eventId) return null
 
-  const openFullWorkspace = () => {
-    closeCalendarEventPeek()
-    setView('calendar')
-  }
+  const openFullWorkspace = () => navigate(href({ section: 'calendar', params: { event: eventId } }))
 
   return (
     <aside className="min-w-0 h-full border-l border-ink-100 bg-cloud overflow-hidden">

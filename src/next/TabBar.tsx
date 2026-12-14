@@ -11,12 +11,11 @@ import { unreadBadge, useIsOwner, useUnreadTotal } from './shellState'
 import { Menu, useMenu } from './ui/primitives'
 import { IAgents, IBoard, ICalendar, IChat, IDoc, IGrid, IShip, IWhisper } from './ui/icons'
 
-/** The phone's library holds documents, boards and the calendar, one at a time. */
-export type LibraryTab = 'documents' | 'boards' | 'calendar'
+/** The phone's library holds documents and boards, one at a time. */
+export type LibraryTab = 'documents' | 'boards'
 
 export function libraryTabOf(route: Route): LibraryTab {
-  const tab = route.search.get('tab')
-  return tab === 'boards' || tab === 'calendar' ? tab : 'documents'
+  return route.search.get('tab') === 'boards' ? 'boards' : 'documents'
 }
 
 const libraryHref = (tab: LibraryTab) => href({ section: 'library', params: { tab } })
@@ -46,7 +45,7 @@ export function TabBar() {
   const more: MoreItem[] = [
     ...(owner ? [{ key: 'whispers', label: 'nav.whispers' as const, icon: <IWhisper />, to: href({ section: 'whispers' }) }] : []),
     { key: 'shipping', label: 'nav.ship', icon: <IShip />, to: href({ section: 'shipping' }) },
-    { key: 'calendar', label: 'nav.calendar', icon: <ICalendar />, to: libraryHref('calendar') },
+    { key: 'calendar', label: 'nav.calendar', icon: <ICalendar />, to: href({ section: 'calendar' }) },
     { key: 'docs', label: 'nav.docs', icon: <IDoc />, to: libraryHref('documents') },
   ]
   const moreActive = selected === null

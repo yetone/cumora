@@ -20,9 +20,8 @@ Paths in the right column are under opgginc/cumora's `src/next/`.
 
 | Stage | Classic code | Fork code to compare |
 | --- | --- | --- |
-| 6. Schedule | `src/desktop/CalendarView.tsx`, `src/mobile/MobileCalendar.tsx` | `sections/calendar/` |
 | 7. Room panel, threads and peeks | `src/desktop/InfoPane.tsx`, `ThreadDrawer.tsx`, `*PeekPane.tsx`; `src/mobile/MobileParticipantInfo.tsx`; `MessageRow` in `src/components/Message.tsx` | `panel/` |
-| 8. Boards, docs and library | `src/desktop/BoardsView.tsx`, `DocumentsView.tsx`; `src/mobile/MobileLibrary.tsx`; `src/components/DocumentEditor.tsx` | `sections/boards/`, `sections/docs/`, `sections/library/`, which still renders the classic `MobileCalendar`; use stage 6's screen there |
+| 8. Boards, docs and library | `src/desktop/BoardsView.tsx`, `DocumentsView.tsx`; `src/mobile/MobileLibrary.tsx`; `src/components/DocumentEditor.tsx` | `sections/boards/`, `sections/docs/`, `sections/library/`; leave out its Calendar tab, since a phone reaches Schedule from More |
 | 9. Whispers, convene, shipping and observability | `src/desktop/WhispersView.tsx`, `ConveneView.tsx`, `ShippingView.tsx`, `ObservabilityView.tsx`; `src/mobile/MobileWhispers.tsx`, `MobileConvene.tsx`; `src/components/WhisperRoom.tsx` and the `CodeBlock` and `SystemRow` it and `ObservabilityView.tsx` take from `Message.tsx`; the hosts `src/desktop/DesktopApp.tsx` and `src/mobile/MobileApp.tsx`. This stage also wires the disabled Whisper item in the agent menu of `src/next/sections/agents/List.tsx`. | `sections/whispers/`, `sections/convene/`, `sections/shipping/`, `sections/observability/` |
 | 10. Sign-in, onboarding, admin console, public web shell and classic styles | `src/components/AuthScreen.tsx`, `src/desktop/Onboarding.tsx` and its `TitleBar.tsx` with the `CompanySwitcher`, `WorkspaceSettingsModal` and `InvitePeopleModal` it shows, `src/admin/`, `src/web/WebShell.tsx`; `src/styles/globals.css` (imported by `src/main.tsx`), the fonts and boot colors in `index.html`, `tailwind.config.ts`, `postcss.config.js` and their packages | `auth/SignIn.tsx`; nothing for the rest |
 

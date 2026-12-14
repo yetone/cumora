@@ -43,8 +43,8 @@ export function errText(e: unknown): string {
 }
 
 /** Weekday names through Intl; 2026-01-04 is a Sunday, so index = getDay(). */
-export function weekdayName(index: number, locale: Locale): string {
-  return dateFormatter(locale, { weekday: 'short' }).format(new Date(2026, 0, 4 + index))
+export function weekdayName(index: number, locale: Locale, width: 'short' | 'narrow' = 'short'): string {
+  return dateFormatter(locale, { weekday: width }).format(new Date(2026, 0, 4 + index))
 }
 
 export function describeRepeat(r: RecurrenceRule | null, t: T, locale: Locale): string {
@@ -65,7 +65,7 @@ export function describeRepeat(r: RecurrenceRule | null, t: T, locale: Locale): 
 const sameDay = (a: Date, b: Date): boolean => a.toDateString() === b.toDateString()
 
 /** "Sat, Oct 17, 2026, 9:00 – 10:30 AM" for the series' own start and end. */
-function whenLabel(ev: CalendarEvent, locale: Locale): string {
+export function whenLabel(ev: CalendarEvent, locale: Locale): string {
   const start = new Date(ev.startAt)
   const end = ev.endAt ? new Date(ev.endAt) : null
   if (ev.allDay) {
@@ -83,7 +83,7 @@ export function zoneName(d: Date, locale: Locale): string {
 }
 
 /** "10 minutes before · in the app", with the largest whole unit Intl can name. */
-function describeReminder(ev: CalendarEvent, t: T, locale: Locale): string {
+export function describeReminder(ev: CalendarEvent, t: T, locale: Locale): string {
   const m = ev.reminderMinutesBefore
   if (m == null || !ev.reminderChannel) return t('routines.reminder.none')
   const [n, unit] = m % 1440 === 0 ? [m / 1440, 'day'] as const : m % 60 === 0 ? [m / 60, 'hour'] as const : [m, 'minute'] as const
@@ -143,7 +143,7 @@ export function RunNow({ ev, onRan }: { ev: CalendarEvent; onRan?: () => void })
   )
 }
 
-function Kv({ label, children }: { label: string; children: ReactNode }) {
+export function Kv({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="nx-row nx-routine-kv">
       <span className="nx-routine-kv__label">{label}</span>
@@ -155,7 +155,7 @@ function Kv({ label, children }: { label: string; children: ReactNode }) {
 /** Pause/resume. Optimistic: flips at once and rolls back if the server
  *  refuses. Only active and paused events get it: a finished or cancelled
  *  one has nothing left to resume. */
-function StatusRow({ ev }: { ev: CalendarEvent }) {
+export function StatusRow({ ev }: { ev: CalendarEvent }) {
   const t = useT()
   const [on, setOn] = useState(ev.status === 'active')
   const [busy, setBusy] = useState(false)
@@ -193,7 +193,7 @@ function StatusRow({ ev }: { ev: CalendarEvent }) {
   )
 }
 
-function DeleteButton({ ev, onDeleted }: { ev: CalendarEvent; onDeleted: () => void }) {
+export function DeleteButton({ ev, onDeleted }: { ev: CalendarEvent; onDeleted: () => void }) {
   const t = useT()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -258,7 +258,7 @@ function RunRow({ d }: { d: CalendarDispatch }) {
 /** Dispatch history. Refetches when the scheduler fires (`lastFiredAt`
  *  moves) or after Run now, which leaves `lastFiredAt` alone. A refresh
  *  keeps the rows and spins next to the heading. */
-function Runs({ ev, nonce }: { ev: CalendarEvent; nonce: number }) {
+export function Runs({ ev, nonce }: { ev: CalendarEvent; nonce: number }) {
   const t = useT()
   const [list, setList] = useState<CalendarDispatch[] | null>(null)
   const [error, setError] = useState<string | null>(null)

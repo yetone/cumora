@@ -19,6 +19,7 @@ import { Sidebar } from '@/next/chat/Sidebar'
 import { RecentRooms } from '@/next/chat/RecentRooms'
 import { ChatView } from '@/next/chat/ChatView'
 import { AgentsSection } from '@/next/sections/agents'
+import { CalendarSection } from '@/next/sections/calendar'
 import { MeSection } from '@/next/sections/me'
 
 const ShippingWorkspace = lazy(() => import('@/components/ShippingWorkspace').then((module) => ({ default: module.ShippingWorkspace })))
@@ -162,6 +163,7 @@ export function MobileApp() {
     !(view === 'conversations' && (stack === 'chat' || stack === 'sheet')) &&
     !(view === 'whispers' && whisperId !== null) &&
     !(view === 'agents' && route.id !== null) &&
+    !(view === 'calendar' && route.search.has('event')) &&
     view !== 'me' &&
     !infoParticipantId
 
@@ -277,7 +279,15 @@ export function MobileApp() {
             </motion.div>
           )}
 
-          {/* LIBRARY view — documents, boards, calendar */}
+          {view === 'calendar' && (
+            <motion.div key="calendar" className="absolute inset-0"
+              initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+              transition={fadeTransition}>
+              <ViewBoundary name="Schedule"><CalendarSection stack /></ViewBoundary>
+            </motion.div>
+          )}
+
+          {/* LIBRARY view — documents and boards */}
           {view === 'library' && (
             <motion.div key="library" className="absolute inset-0"
               initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}

@@ -10,7 +10,6 @@ import { CalendarPeekPane } from './CalendarPeekPane'
 import { WhispersView } from './WhispersView'
 import { ConveneView } from './ConveneView'
 import { BoardsView } from './BoardsView'
-import { CalendarView } from './CalendarView'
 import { DocumentsView } from './DocumentsView'
 import { ObservabilityView } from './ObservabilityView'
 import { EmailComposer } from '@/components/EmailComposer'
@@ -19,6 +18,7 @@ import { ChatEmpty, ChatView } from '@/next/chat/ChatView'
 import { panelWidthKey } from '@/next/panel/layout'
 import { RightPanel, RoomPopup, useRoomPanelShown } from '@/next/panel/RightPanel'
 import { AgentsSection } from '@/next/sections/agents'
+import { CalendarSection } from '@/next/sections/calendar'
 import { SettingsDialog } from '@/next/sections/me'
 import { useMedia } from '@/next/ui/primitives'
 import { useRoute } from '@/next/router'
@@ -106,7 +106,7 @@ export function DesktopApp() {
         {view === 'convene' && <ConveneView />}
         {view === 'agents' && <AgentsSection stack={false} />}
         {view === 'boards' && <BoardsView />}
-        {view === 'calendar' && <CalendarView />}
+        {view === 'calendar' && <CalendarSection stack={false} />}
         {view === 'documents' && <DocumentsView />}
         {view === 'shipping' && <Suspense fallback={<div className="h-full grid place-items-center text-sm text-ink-400">{t('desktop.openingShip')}</div>}><ShippingView /></Suspense>}
         {view === 'observability' && devtoolsEnabled && <ObservabilityView />}

@@ -1,10 +1,10 @@
 /**
- * Mobile Library — Documents, Boards, Calendar in one tab.
+ * Mobile Library — Documents and Boards in one tab.
  *
  * Each subview reads the same store the desktop view uses (no mock data)
  * and opens artifacts through the existing artifact-peek channel
- * (openDocumentPeek / openBoardPeek / openCalendarEventPeek). The peek
- * pane in MobileApp slides up the shared editor / kanban / event UI.
+ * (openDocumentPeek / openBoardPeek). The peek pane in MobileApp slides up
+ * the shared editor / kanban UI.
  */
 import { useEffect, useState } from 'react'
 import { useApp } from '@/stores/app'
@@ -12,24 +12,20 @@ import { useAuth } from '@/stores/auth'
 import { useDocuments } from '@/stores/documents'
 import { useBoards } from '@/stores/boards'
 import { useParticipants } from '@/stores/participants'
-import { IDoc, IBoard, ICalendar, IPlus } from '@/components/icons'
-import { MobileCalendar } from './MobileCalendar'
-import { EventDialog } from '@/next/sections/calendar/EventDialog'
+import { IDoc, IBoard, IPlus } from '@/components/icons'
 import { cn } from '@/lib/utils'
 import { useT, type MessageKey, useTLabel } from '@/lib/i18n'
 
-type LibTab = 'documents' | 'boards' | 'calendar'
+type LibTab = 'documents' | 'boards'
 
 const TABS: Array<{ key: LibTab; label: string; Icon: typeof IDoc }> = [
   { key: 'documents', label: 'Documents', Icon: IDoc },
   { key: 'boards', label: 'Boards', Icon: IBoard },
-  { key: 'calendar', label: 'Calendar', Icon: ICalendar },
 ]
 // i18n: parallel lookup so the TABS shape above stays upstream-mergeable.
 const TAB_LABEL_KEY: Record<LibTab, MessageKey> = {
   documents: 'moblib.tabDocuments',
   boards: 'moblib.tabBoards',
-  calendar: 'moblib.tabCalendar',
 }
 
 export function MobileLibrary({ tab, onTab: setTab }: { tab: LibTab; onTab: (tab: LibTab) => void }) {
@@ -40,20 +36,15 @@ export function MobileLibrary({ tab, onTab: setTab }: { tab: LibTab; onTab: (tab
   const openDocumentPeek = useApp((s) => s.openDocumentPeek)
   const openBoardPeek = useApp((s) => s.openBoardPeek)
   const [creating, setCreating] = useState(false)
-  const [eventEditorOpen, setEventEditorOpen] = useState(false)
 
   const onPlus = async () => {
     if (creating) return
-    if (tab === 'calendar') {
-      setEventEditorOpen(true)
-      return
-    }
     setCreating(true)
     try {
       if (tab === 'documents') {
         const d = await create({ title: tLabel('docs.untitled', 'Untitled') })
         openDocumentPeek(d.id)
-      } else if (tab === 'boards') {
+      } else {
         const id = await createBoard(tLabel('moblib.untitledBoard', 'Untitled board'))
         openBoardPeek(id, null)
       }
@@ -73,7 +64,7 @@ export function MobileLibrary({ tab, onTab: setTab }: { tab: LibTab; onTab: (tab
             Library
           </h1>
           <div className="text-[12.5px] text-ink-500 mt-0.5 font-display italic">
-            documents, boards & schedule
+            documents & boards
           </div>
         </div>
         <div className="px-3 pb-3 flex gap-1.5">
@@ -102,36 +93,29 @@ export function MobileLibrary({ tab, onTab: setTab }: { tab: LibTab; onTab: (tab
       <div className="flex-1 overflow-y-auto">
         {tab === 'documents' && <DocumentsList />}
         {tab === 'boards' && <BoardsList />}
-        {tab === 'calendar' && <MobileCalendar />}
       </div>
 
       {/* Universal FAB anchored to the section, not the scroller — so
-          it stays in viewport while the user scrolls a long month grid
+          it stays in viewport while the user scrolls a long document
           or board list. Color/label switch per-tab to keep the affordance
           honest about what + means. */}
       <button
         type="button"
         onClick={onPlus}
         disabled={creating}
-        aria-label={tab === 'documents' ? 'New document' : tab === 'boards' ? 'New board' : 'New event'}
+        aria-label={tab === 'documents' ? 'New document' : 'New board'}
         className="absolute right-4 bottom-4 z-20 w-14 h-14 rounded-full grid place-items-center text-white active:scale-95 transition disabled:opacity-50"
         style={{
           background: tab === 'documents'
             ? 'linear-gradient(135deg, var(--skype), var(--skype-deep))'
-            : tab === 'boards'
-              ? 'linear-gradient(135deg, #7C5CFF, #5340CC)'
-              : 'linear-gradient(135deg, var(--coral), var(--coral-deep))',
+            : 'linear-gradient(135deg, #7C5CFF, #5340CC)',
           boxShadow: tab === 'documents'
             ? '0 12px 28px -8px rgba(0, 168, 240, 0.5), 0 0 0 1px rgba(0, 80, 140, 0.06)'
-            : tab === 'boards'
-              ? '0 12px 28px -8px rgba(124, 92, 255, 0.55), 0 0 0 1px rgba(60, 30, 140, 0.06)'
-              : '0 12px 28px -8px rgba(255, 122, 107, 0.5), 0 0 0 1px rgba(180, 60, 50, 0.06)',
+            : '0 12px 28px -8px rgba(124, 92, 255, 0.55), 0 0 0 1px rgba(60, 30, 140, 0.06)',
         }}
       >
         <IPlus className="w-6 h-6" strokeWidth={2} />
       </button>
-
-      <EventDialog open={eventEditorOpen} event={null} onClose={() => setEventEditorOpen(false)} />
     </section>
   )
 }

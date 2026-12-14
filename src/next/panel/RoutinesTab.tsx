@@ -32,7 +32,7 @@ type T = ReturnType<typeof useT>
 const DAY_KEYS = Object.keys(DAY_PRESETS) as DayPreset[]
 
 /** The active member that fires next, or null when every member is paused. */
-function nextRun(events: CalendarEvent[]): { id: string; at: Date } | null {
+export function nextRun(events: CalendarEvent[]): { id: string; at: Date } | null {
   const now = new Date()
   let best: { id: string; at: Date } | null = null
   for (const e of events) {
@@ -70,7 +70,7 @@ function daysLabel(days: number[], t: T, locale: Locale): string {
   return t('routines.repeat.on', { base: t('routines.repeat.each.weekly'), days: days.map((d) => weekdayName(d, locale)).join(t('routines.repeat.daySep')) })
 }
 
-function caption(f: Family, next: Date | null, t: T, locale: Locale): string {
+export function caption(f: Family, next: Date | null, t: T, locale: Locale): string {
   const first = f.events[0]
   if (!first.recurrence) return dateTime(first.startAt, locale)
   const week = scheduleOf(f)
@@ -110,7 +110,7 @@ function RowLink({ to, e, face, title, hint, phone }: { to: string; e: CalendarE
 
 /** A row's switch (pausing or resuming every event it stands for) and
  *  chevron; a failed toggle wraps its error under the row. */
-function RowEnd({ events, label }: { events: CalendarEvent[]; label: string }) {
+export function RowEnd({ events, label }: { events: CalendarEvent[]; label: string }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   return (
@@ -380,7 +380,7 @@ export function RoutinesTab({ c, phone }: { c: Conversation; phone: boolean }) {
           </div>
         </>
       )}
-      <a className="nx-btn nx-btn--outline nx-btn--block" href={href({ section: 'calendar' })} onClick={linkClick}>{t('routines.openCalendar')}</a>
+      <a className="nx-btn nx-btn--outline nx-btn--block" href={href({ section: 'calendar', params: { tab: 'jobs' } })} onClick={linkClick}>{t('routines.openCalendar')}</a>
     </div>
   )
 }

@@ -281,9 +281,7 @@ export function bindLegacyWrites(): () => void {
       } else if (section !== cur.section) {
         // Classic "open in full" buttons set the artifact, then the view.
         const id = section === 'docs' ? s.openDocumentId : section === 'boards' ? s.openBoardId : null
-        const params = section === 'calendar' && s.openCalendarEventId ? { event: s.openCalendarEventId }
-          : section === 'boards' && s.openBoardCardId ? { card: s.openBoardCardId }
-            : undefined
+        const params = section === 'boards' && s.openBoardCardId ? { card: s.openBoardCardId } : undefined
         navigate(href({ section, id, params }))
       }
       return

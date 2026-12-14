@@ -107,3 +107,29 @@ export function nextOccurrenceOnOrAfter(
   }
   return null
 }
+
+/**
+ * Every firing time in [from, to), oldest first, at most `max`: the times
+ * nextOccurrenceOnOrAfter would return one by one, found in a single walk
+ * from the seed instead of a new walk for each.
+ */
+export function occurrencesBetween(
+  startAt: Date,
+  recurrence: RecurrenceRule | null,
+  from: Date,
+  to: Date,
+  max: number,
+): Date[] {
+  if (!recurrence) {
+    return startAt.getTime() >= from.getTime() && startAt.getTime() < to.getTime() ? [startAt] : []
+  }
+  const untilTs = recurrence.until ? new Date(recurrence.until).getTime() : Infinity
+  const maxCount = recurrence.count ?? Infinity
+  const out: Date[] = []
+  for (let index = 0; index < 5000 && index < maxCount && out.length < max; index++) {
+    const current = occurrenceAt(startAt, recurrence, index)
+    if (current.getTime() > untilTs || current.getTime() >= to.getTime()) break
+    if (current.getTime() >= from.getTime()) out.push(current)
+  }
+  return out
+}
