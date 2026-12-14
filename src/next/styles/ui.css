@@ -346,9 +346,10 @@ textarea.nx-input { height: auto; min-height: 72px; padding: 8px 12px; line-heig
   text-align: left;
 }
 @media (hover: hover) {
-  .nx-menu__item:hover,
+  .nx-menu__item:hover:not(:disabled),
   .nx-menu__item[data-highlighted="true"] { background: var(--accent); }
 }
+.nx-menu__item:disabled { opacity: 0.5; }
 .nx-menu__item svg { width: 16px; height: 16px; color: var(--muted-foreground); flex: none; }
 .nx-menu__item--danger { color: var(--destructive); }
 .nx-menu__item--danger svg { color: currentColor; }

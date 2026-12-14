@@ -4,15 +4,14 @@ import { cn } from '@/lib/utils'
 export interface InputProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'size'> {
   /** Show coral border/ring instead of the default sky focus ring. */
   invalid?: boolean
-  /** Visual density. `md` (default) matches AgentEditor / EventEditor forms. */
+  /** Visual density. `md` (default) matches EventEditor forms. */
   inputSize?: 'sm' | 'md'
 }
 
 /**
  * Canonical Cumora text field. Paper-toned background, 1.5px ink-100 border,
  * 10px radius, sky focus ring — the same look the in-app form modals
- * (AgentEditor, EventEditor, GroupCreator) used to hand-roll under three
- * different class names.
+ * (EventEditor, GroupCreator) used to hand-roll under different class names.
  */
 export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
   { className, invalid, inputSize = 'md', ...rest },

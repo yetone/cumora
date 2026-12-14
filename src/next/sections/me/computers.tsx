@@ -6,7 +6,7 @@
  */
 import { memo, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { api, getPairingServerOrigin } from '@/api/client'
+import { api } from '@/api/client'
 import { catalogTrust, engineModelChoices } from '@/lib/engine-model-choices'
 import { ENGINE_BIN, RUNNABLE_ENGINES, RUNNABLE_ENGINE_IDS, engineLabel, type RunnableEngineId } from '@/lib/engines'
 import { useT, type MessageKey } from '@/lib/i18n'
@@ -24,7 +24,7 @@ import {
   Advanced, Badge, Block, closeSheet, CopyCode, count, DisclosureRow, ErrorLine, errorText, Finding, ICloud, IServer, List,
   OffOnRow, openSheet, Pending, PopUp, Row, SkeletonRows, Status, type Tone,
 } from './parts'
-import { applyCompatibility, compatState, DAEMON_COMMAND, pollPendingMode, rescanEngines, runEngineUpdate } from './computerOps'
+import { applyCompatibility, compatState, DAEMON_COMMAND, pairCommand, pollPendingMode, rescanEngines, runEngineUpdate } from './computerOps'
 
 /** The order people look for engines in; anything unknown goes last. */
 const CLI_ORDER = ['claude', 'cursor', 'codex', 'grok', 'opencode', 'pi', 'gemini', 'qwen', 'zcode', 'maka', 'omp', 'hermes']
@@ -51,11 +51,6 @@ function engineRows(c: Computer): DetectedEngine[] {
 /** Engines Cumora can drive; the rest are detected but cannot run agents. */
 function runnable(id: string): EngineId | null {
   return RUNNABLE_ENGINE_IDS.has(id) && id !== 'managed' ? (id as EngineId) : null
-}
-
-function pairCommand(code: string, flags = ''): string {
-  const origin = getPairingServerOrigin()
-  return `${DAEMON_COMMAND} --pair ${code}${origin ? ` --server ${origin}` : ''}${flags}`
 }
 
 /** Agents per computer id; '' collects agents with no computer (cloud). */

@@ -1,5 +1,5 @@
 /** Agent trust: how freely each agent may act, and what agents may do at all. */
-import { memo, useState } from 'react'
+import { memo, useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useT } from '@/lib/i18n'
 import { useApp } from '@/stores/app'
@@ -25,29 +25,63 @@ function useAgentHref(stack: boolean): (id: string) => string {
     : href({ section: 'chats', id: room, peek: { kind: 'agent', id } }))
 }
 
-const AutonomyRow = memo(function AutonomyRow({ agent, disabled, to }: { agent: Participant; disabled: boolean; to: string }) {
+/** One agent's autonomy threshold as a range input, here and on the agent's
+ *  profile. The slider moves freely and saves once when it is let go. */
+export function useAutonomy(agentId: string) {
   const t = useT()
-  const record = usePrefs((s) => s.autonomy[agent.id])
+  const loaded = usePrefs((s) => s.loaded)
+  const record = usePrefs((s) => s.autonomy[agentId])
   const saved = record?.threshold ?? DEFAULT_THRESHOLD
-  // The slider moves freely; the value is saved once, when it is let go.
   const [draft, setDraft] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const value = draft ?? saved
-  const commit = async () => {
-    if (draft === null) return
-    setDraft(null)
-    if (draft === saved) return
-    setBusy(true)
-    setError(null)
-    try {
-      await saveAutonomy(agent.id, draft)
-    } catch (e) {
-      setError(t('me.saveFailed', { error: errorText(e) }))
-    } finally {
-      setBusy(false)
+  const input = useRef<HTMLInputElement>(null)
+  const current = useRef(saved)
+  current.current = saved
+  // React's onChange fires on every step of a drag; the native `change`
+  // event fires once, when the thumb is let go or an arrow key moves it.
+  useEffect(() => {
+    const el = input.current
+    if (!el) return
+    const commit = async () => {
+      const next = Number(el.value)
+      setDraft(null)
+      if (next === current.current) return
+      setBusy(true)
+      setError(null)
+      try {
+        await saveAutonomy(agentId, next)
+      } catch (e) {
+        setError(errorText(e))
+      } finally {
+        setBusy(false)
+      }
     }
+    el.addEventListener('change', commit)
+    return () => el.removeEventListener('change', commit)
+  }, [agentId])
+  const value = draft ?? saved
+  return {
+    record,
+    value,
+    busy,
+    error: error === null ? null : t('me.saveFailed', { error }),
+    input: {
+      ref: input,
+      type: 'range' as const,
+      min: 0,
+      max: 1,
+      step: 0.01,
+      value,
+      disabled: !loaded,
+      onChange: (e: ChangeEvent<HTMLInputElement>) => setDraft(Number(e.target.value)),
+    },
   }
+}
+
+const AutonomyRow = memo(function AutonomyRow({ agent, to }: { agent: Participant; to: string }) {
+  const t = useT()
+  const { record, value, busy, error, input } = useAutonomy(agent.id)
   const facts = [
     agent.role,
     record ? t('me.trust.record', { pulled: record.pulled, led: record.led, noise: record.dissolved }) : null,
@@ -65,20 +99,7 @@ const AutonomyRow = memo(function AutonomyRow({ agent, disabled, to }: { agent: 
         {busy && <Spinner />}
         <output className="nx-me-value nx-mono">{value.toFixed(2)}</output>
       </div>
-      <input
-        type="range"
-        className="nx-me-range"
-        min={0}
-        max={1}
-        step={0.01}
-        value={value}
-        disabled={disabled}
-        aria-label={t('me.trust.threshold', { name: agent.name })}
-        onChange={(e) => setDraft(Number(e.target.value))}
-        onPointerUp={() => void commit()}
-        onKeyUp={() => void commit()}
-        onBlur={() => void commit()}
-      />
+      <input {...input} className="nx-me-range" aria-label={t('me.trust.threshold', { name: agent.name })} />
       {error && <p className="nx-me-error" role="alert">{error}</p>}
     </div>
   )
@@ -90,7 +111,6 @@ export function useAgentCount(): number {
 
 export function TrustPage({ stack }: { stack: boolean }) {
   const t = useT()
-  const loaded = usePrefs((s) => s.loaded)
   const agentHref = useAgentHref(stack)
   const agents = useParticipants(useShallow((s) =>
     Object.values(s.byId)
@@ -104,7 +124,7 @@ export function TrustPage({ stack }: { stack: boolean }) {
         <List>
           {agents.length === 0
             ? <p className="nx-me-empty">{t('me.trust.none')}</p>
-            : <LongList items={agents} itemKey={(a) => a.id}>{(a) => <AutonomyRow agent={a} disabled={!loaded} to={agentHref(a.id)} />}</LongList>}
+            : <LongList items={agents} itemKey={(a) => a.id}>{(a) => <AutonomyRow agent={a} to={agentHref(a.id)} />}</LongList>}
         </List>
       </Block>
       <Block title={t('me.trust.permissions')}>

@@ -4,7 +4,7 @@
  * on the daemon's next heartbeat, so a cached read or an unrelated engine scan
  * must never pass for the result.
  */
-import { api } from '@/api/client'
+import { api, getPairingServerOrigin } from '@/api/client'
 import type { MessageKey } from '@/lib/i18n'
 import { useComputers } from '@/stores/computers'
 import type { Computer } from '@/types'
@@ -13,6 +13,12 @@ import { ENGINE_UPDATE_TTL_SECONDS } from '../../../../shared/engine-update'
 type Translate = (key: MessageKey, vars?: Record<string, string | number>) => string
 
 export const DAEMON_COMMAND = 'npx cumora@latest agent computer'
+
+/** The command that pairs a computer, or pairs it again, with `code`. */
+export function pairCommand(code: string, flags = ''): string {
+  const origin = getPairingServerOrigin()
+  return `${DAEMON_COMMAND} --pair ${code}${origin ? ` --server ${origin}` : ''}${flags}`
+}
 
 const sleep = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms) })
 

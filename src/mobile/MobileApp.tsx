@@ -6,7 +6,6 @@ import { TabBar, libraryTabOf } from '@/next/TabBar'
 import { MobileWhispersList, MobileWhisperRoom } from './MobileWhispers'
 import { MobileConvene } from './MobileConvene'
 import { MobileLibrary } from './MobileLibrary'
-import { MobileAgents } from './MobileAgents'
 import { DocumentEditor } from '@/components/DocumentEditor'
 import { BoardPeekContent, CalendarEventPeekContent } from '@/components/ArtifactPeekContent'
 import { useDocuments } from '@/stores/documents'
@@ -19,6 +18,7 @@ import { goBack, href, navigate, useRoute } from '@/next/router'
 import { Sidebar } from '@/next/chat/Sidebar'
 import { RecentRooms } from '@/next/chat/RecentRooms'
 import { ChatView } from '@/next/chat/ChatView'
+import { AgentsSection } from '@/next/sections/agents'
 import { MeSection } from '@/next/sections/me'
 
 const ShippingWorkspace = lazy(() => import('@/components/ShippingWorkspace').then((module) => ({ default: module.ShippingWorkspace })))
@@ -161,16 +161,17 @@ export function MobileApp() {
   const showTabBar =
     !(view === 'conversations' && (stack === 'chat' || stack === 'sheet')) &&
     !(view === 'whispers' && whisperId !== null) &&
+    !(view === 'agents' && route.id !== null) &&
     view !== 'me' &&
     !infoParticipantId
 
   return (
     <div className="relative z-10 h-[100dvh] w-screen flex flex-col bg-paper">
-      {/* The tab bar floats over the renewed chat list, which leaves room
-          under its last row; the classic screens end above it. */}
+      {/* The tab bar floats over the renewed chat list and agents roster,
+          which leave room under their last rows; the classic screens end above it. */}
       <main
         className="flex-1 relative overflow-hidden"
-        style={showTabBar && view !== 'conversations' ? { marginBottom: 'var(--nx-dock)' } : undefined}
+        style={showTabBar && view !== 'conversations' && view !== 'agents' ? { marginBottom: 'var(--nx-dock)' } : undefined}
       >
         {/* Top-level view switcher — was previously
             `<AnimatePresence mode="wait">`, which serializes exits
@@ -299,7 +300,7 @@ export function MobileApp() {
             <motion.div key="agents" className="absolute inset-0"
               initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
               transition={fadeTransition}>
-              <ViewBoundary name="Agents"><MobileAgents /></ViewBoundary>
+              <ViewBoundary name="Agents"><AgentsSection stack /></ViewBoundary>
             </motion.div>
           )}
 

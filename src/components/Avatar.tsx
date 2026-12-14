@@ -27,7 +27,7 @@ export function Avatar({ p, size = 44, showStatus = true, statusOverride, ringCo
   const selfId = useAuth((s) => s.user?.id)
   // A BYOA agent is only as "online" as the computer it runs on. If its paired
   // (non-cloud) computer is offline, show the agent offline EVERYWHERE it renders
-  // (conversation list, chat header, group members, …) — not just in AgentsView.
+  // (conversation list, chat header, group members, …) — not just in the Agents section.
   // Cloud/managed agents and humans have no paired computer, so they're
   // unaffected. Subscribing to the specific computer re-renders the dot the
   // moment its status flips via the computers.status WS event.

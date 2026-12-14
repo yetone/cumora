@@ -9,7 +9,6 @@ import { BoardPeekPane } from './BoardPeekPane'
 import { CalendarPeekPane } from './CalendarPeekPane'
 import { WhispersView } from './WhispersView'
 import { ConveneView } from './ConveneView'
-import { AgentsView } from './AgentsView'
 import { BoardsView } from './BoardsView'
 import { CalendarView } from './CalendarView'
 import { DocumentsView } from './DocumentsView'
@@ -19,6 +18,7 @@ import { Sidebar } from '@/next/chat/Sidebar'
 import { ChatEmpty, ChatView } from '@/next/chat/ChatView'
 import { panelWidthKey } from '@/next/panel/layout'
 import { RightPanel, RoomPopup, useRoomPanelShown } from '@/next/panel/RightPanel'
+import { AgentsSection } from '@/next/sections/agents'
 import { MeSection } from '@/next/sections/me'
 import { useMedia } from '@/next/ui/primitives'
 import { useRoute } from '@/next/router'
@@ -104,7 +104,7 @@ export function DesktopApp() {
         {view === 'conversations' && <ConversationsLayout />}
         {view === 'whispers' && <WhispersView />}
         {view === 'convene' && <ConveneView />}
-        {view === 'agents' && <AgentsView />}
+        {view === 'agents' && <AgentsSection stack={false} />}
         {view === 'boards' && <BoardsView />}
         {view === 'calendar' && <CalendarView />}
         {view === 'documents' && <DocumentsView />}

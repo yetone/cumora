@@ -1251,7 +1251,7 @@ function Header({ phone, filter, setFilter, projects, add }: {
           { key: 'group', label: t('chats.newGroup'), icon: <IUsers />, onSelect: () => setCreating(true) },
           // The email composer is a desktop drawer (desktop/DesktopApp.tsx).
           ...(phone ? [] : [{ key: 'mail', label: t('chats.newEmail'), icon: <IMail />, onSelect: () => useApp.getState().openComposeNew() }]),
-          // The agents screen opens its own hire flow for ?new=1 (AgentsView, MobileAgents).
+          // The Agents section opens its hire dialog for ?new=1 (sections/agents).
           { key: 'agent', label: t('chats.hireAgent'), icon: <IAgents />, onSelect: () => navigate(href({ section: 'agents', params: { new: '1' } })) },
           ...(admin ? [{ key: 'invite', label: t('chats.invite'), icon: <IPlus />, onSelect: () => openDialog('invite', null) }] : []),
           ...(editable ? ['sep' as const, { key: 'category', label: t('chats.newCategory'), icon: <IFolder />, onSelect: () => openDialog('newCategory', null) }] : []),
