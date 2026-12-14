@@ -28,6 +28,17 @@ import { nextOccurrenceOnOrAfter, type RecurrenceRule } from './recurrence.js'
 
 const TICK_INTERVAL_MS = 60_000
 const CALENDAR_SYSTEM_AUTHOR_ID = 'calendar'
+
+/** The rows a capped calendar list keeps (`ORDER BY ... LIMIT`), in the app's
+ *  list and in `cumora calendar list`: what can still run first, by start,
+ *  then the rows that finished last. Cut by start alone, finished one-off
+ *  tasks filled the cap and dropped the routines booked last. By start, a
+ *  routine that already runs stays ahead of a task booked for later.
+ *  `updated_at` is when a row finished, or was changed since, so a routine
+ *  booked long ago and cancelled today outranks a task that ran last week. */
+export const CAPPED_LIST_ORDER = `(status IN ('active', 'paused')) DESC,
+          CASE WHEN status IN ('active', 'paused') THEN start_at END,
+          updated_at DESC`
 /** A dispatch is "due" any time `scheduled_for <= now`. We cap how far in
  *  the past we'll still fire so a long server outage doesn't unleash a
  *  pile-up of catch-up dispatches the moment we come back. Events whose

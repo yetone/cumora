@@ -13,6 +13,7 @@ import { pool } from '../db/pool.js'
 import type { PoolClient } from 'pg'
 import { storage, freshenMessageAttachments, type StoredAttachment } from '../storage.js'
 import { normalizeAttachments } from '../../../shared/attachments.js'
+import { CAPPED_LIST_ORDER } from '../calendar.js'
 import { env } from '../env.js'
 import type { CliAttachmentRead, CliResult, CliSideEffect } from './cli-result.js'
 import { fetchImageBytes } from './image-fetcher.js'
@@ -4695,10 +4696,12 @@ async function cmdCalendar(parsed: ParsedArgs): Promise<CliResult> {
       assignee_id: string | null; start_at: Date; recurrence: { freq: string; interval: number } | null;
       target_conversation_id: string | null; is_private: boolean
     }>(
-      `SELECT id, title, kind, status, assignee_id, start_at, recurrence,
-              target_conversation_id, is_private
-         FROM calendar_events WHERE ${where}
-         ORDER BY start_at ASC LIMIT 200`,
+      `SELECT * FROM (
+         SELECT id, title, kind, status, assignee_id, start_at, recurrence,
+                target_conversation_id, is_private
+           FROM calendar_events WHERE ${where}
+          ORDER BY ${CAPPED_LIST_ORDER} LIMIT 200
+       ) AS listed ORDER BY start_at ASC`,
       params,
     )
     if (parsed.flags.json) return ok(JSON.stringify(rows, null, 2))

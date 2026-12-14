@@ -24,6 +24,7 @@ import { enqueueBroadcast, nudgeRealtimeOutbox, withOutboxTransaction } from '..
 import { enqueueWorkspaceCleanup, nudgeWorkspaceCleanupWorker } from '../workspace-cleanup.js'
 import { collectDocumentStorageKeys, evictDocumentRoom } from '../documents/rooms.js'
 import { createPoll, castVote, closePoll, PollError } from '../polls.js'
+import { CAPPED_LIST_ORDER } from '../calendar.js'
 import { env } from '../env.js'
 import { publicBodyParserError } from '../body-parser-errors.js'
 import { startConvene } from '../agents/convene.js'
@@ -6858,7 +6859,8 @@ api.get('/calendar/events', async (req, res) => {
     params.push(to)
     sql += ` AND start_at <= $${params.length}`
   }
-  sql += ` ORDER BY start_at ASC LIMIT 1000`
+  sql = `SELECT * FROM (${sql} ORDER BY ${CAPPED_LIST_ORDER} LIMIT 1000) AS listed
+          ORDER BY start_at ASC`
   const { rows } = await pool.query(sql, params)
   res.json({ events: rows.map(rowToCalendarEvent) })
 })
