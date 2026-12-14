@@ -1,0 +1,112 @@
+/* ── Event form (EventForm.tsx): a scrolling form above a pinned footer, in the Dialog ── */
+html.nx .nx-dialog__body:has(> .nx-evform) { padding: 0; overflow: hidden; }
+@media not (pointer: coarse) {
+  .nx-dialog:has(> .nx-dialog__body > .nx-evform) { width: min(560px, 100%); }
+}
+.nx-evform { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.nx-evform__body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 16px; padding: 16px; }
+/* A row's min-height replaces the content minimum, so the scrolling body would squeeze a row with a long hint. */
+.nx-evform__body > * { flex-shrink: 0; }
+.nx-evform .nx-seg { align-self: flex-start; }
+
+.nx-evform__label { display: flex; align-items: baseline; gap: 8px; }
+.nx-evform__aside { font-size: var(--text-micro); }
+.nx-evform__hint { font-size: var(--text-caption); line-height: 1.5; color: var(--muted-foreground); }
+
+.nx-evform__group { display: flex; flex-direction: column; gap: 8px; }
+.nx-evform__head { display: flex; align-items: baseline; gap: 8px; margin: 0; font-size: var(--text-caption); font-weight: 400; color: var(--muted-foreground); }
+.nx-evform__zone { font-size: var(--text-micro); }
+.nx-evform__more { display: flex; flex-direction: column; gap: 12px; padding: 12px; border-radius: var(--radius); background: var(--muted); }
+
+.nx-evform__line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.nx-evform__line--wrap { flex-wrap: wrap; }
+.nx-evform__line > .nx-input { flex: 1; min-width: 0; }
+.nx-evform__line > .nx-evform__time { flex: none; width: 136px; }
+.nx-evform__line > .nx-evform__num,
+.nx-evform__line .nx-evform__num { flex: none; width: 72px; }
+.nx-evform__line > .nx-evform__until { flex: none; width: auto; }
+.nx-evform__unit { font-size: var(--text-caption); color: var(--muted-foreground); white-space: nowrap; }
+.nx-evform__line .nx-seg { flex: 0 1 auto; min-width: 0; }
+
+.nx-evform__chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.nx-evform__chip {
+  display: inline-grid;
+  place-items: center;
+  min-width: 40px;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--input);
+  font: 500 var(--text-caption) / 1 var(--font-sans);
+  color: var(--foreground);
+  white-space: nowrap;
+  transition: background-color var(--duration-quick), color var(--duration-quick), transform var(--duration-quick) var(--ease-smooth-out);
+}
+@media (hover: hover) {
+  .nx-evform__chip:hover:not([aria-pressed="true"]) { background: color-mix(in oklch, var(--card) 92%, var(--foreground)); }
+}
+.nx-evform__chip:active { transform: scale(0.96); }
+.nx-evform__chip[aria-pressed="true"] { background: var(--primary); color: var(--primary-foreground); box-shadow: none; }
+
+.nx-evform__preview { display: flex; flex-direction: column; gap: 4px; font-size: var(--text-caption); }
+.nx-evform__preview > .nx-field__label { padding-top: 8px; }
+.nx-evform__runs { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+
+.nx-evform__people {
+  display: flex;
+  flex-direction: column;
+  max-height: 200px;
+  padding: 4px;
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--input);
+}
+.nx-evform__person {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--foreground);
+  text-align: left;
+}
+@media (hover: hover) {
+  .nx-evform__person:hover { background: var(--accent); }
+}
+.nx-evform__person[aria-pressed="true"] { background: var(--selected); }
+.nx-evform__who { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
+.nx-evform__name { overflow: hidden; font-size: var(--text-body); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.nx-evform__role { overflow: hidden; font-size: var(--text-caption); color: var(--muted-foreground); text-overflow: ellipsis; white-space: nowrap; }
+.nx-evform__check { flex: none; width: 16px; height: 16px; color: var(--primary); }
+.nx-evform__none { margin: 0; padding: 8px; font-size: var(--text-caption); color: var(--muted-foreground); }
+
+.nx-evform__foot {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+}
+.nx-evform__error { flex-basis: 100%; margin: 0; overflow-wrap: anywhere; }
+.nx-evform__side,
+.nx-evform__main { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.nx-evform__side .nx-field__error { flex-basis: 100%; margin: 0; }
+.nx-evform__main { margin-left: auto; }
+
+@media (pointer: coarse) {
+  .nx-evform__chip { height: 44px; min-width: 44px; font-size: var(--text-body); }
+  .nx-evform__days .nx-evform__chip { flex: 1; min-width: 0; }
+  .nx-evform__person { min-height: 44px; }
+  .nx-evform__side,
+  .nx-evform__main { flex-basis: 100%; margin-left: 0; }
+  .nx-evform__side .nx-btn,
+  .nx-evform__main .nx-btn { flex: 1 1 0; }
+}

@@ -7,7 +7,6 @@
  */
 import { useEffect, useState, type ReactNode, type SVGProps } from 'react'
 import { api } from '@/api/client'
-import { EventEditor } from '@/components/EventEditor'
 import { useApp } from '@/stores/app'
 import { useCalendar } from '@/stores/calendar'
 import { useConversations } from '@/stores/conversations'
@@ -18,8 +17,9 @@ import type { CalendarDispatch, CalendarEvent, RecurrenceRule } from '@/types'
 import { dateFormatter } from '../format'
 import { haptic } from '../haptics'
 import { href, linkClick } from '../router'
+import { EventDialog } from '../sections/calendar/EventDialog'
 import { Avatar } from '../ui/Avatar'
-import { Dialog, Spinner, Switch } from '../ui/primitives'
+import { Spinner, Switch } from '../ui/primitives'
 import { IChat, ICheck, IHash, IMail, IPencil, IX } from '../ui/icons'
 import { closeJob, JobBar } from './JobBar'
 
@@ -78,7 +78,7 @@ function whenLabel(ev: CalendarEvent, locale: Locale): string {
 }
 
 /** Short zone name ("GMT+9", "PDT") so travellers know which clock they see. */
-function zoneName(d: Date, locale: Locale): string {
+export function zoneName(d: Date, locale: Locale): string {
   return dateFormatter(locale, { timeZoneName: 'short' }).formatToParts(d).find((p) => p.type === 'timeZoneName')?.value ?? ''
 }
 
@@ -310,11 +310,6 @@ export function EventView({ ev, phone, back }: { ev: CalendarEvent; phone: boole
   // A one-shot's next time is its own start, already under "When".
   const next = ev.recurrence && ev.status === 'active' ? nextOccurrenceOnOrAfter(start, ev.recurrence, new Date()) : null
   const title = ev.title || t('routines.untitled')
-  const closeEditor = () => {
-    setEditing(false)
-    // Deleted from inside the editor: nothing is left to show here.
-    if (!useCalendar.getState().events.some((e) => e.id === ev.id)) closeJob('event', phone)
-  }
   return (
     <div className="nx-job">
       <JobBar param="event" phone={phone} label={back} title={title}>
@@ -363,11 +358,7 @@ export function EventView({ ev, phone, back }: { ev: CalendarEvent; phone: boole
       <p className="nx-routine-event__meta">
         {t('routines.stamps', { created: dateFormatter(locale, DATE).format(new Date(ev.createdAt)), updated: dateFormatter(locale, DATE).format(new Date(ev.updatedAt)) })}
       </p>
-      <Dialog open={editing} onClose={closeEditor} title={t('routines.editTitle')} wide>
-        <div className="nx-routine-editor">
-          <EventEditor event={ev} onClose={closeEditor} />
-        </div>
-      </Dialog>
+      <EventDialog open={editing} event={ev} onClose={() => setEditing(false)} onDeleted={() => closeJob('event', phone)} />
     </div>
   )
 }

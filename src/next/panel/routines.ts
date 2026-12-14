@@ -71,6 +71,11 @@ const ascending = (a: number, b: number): number => a - b
  *  server counts `byweekday` on the UTC date of a run, and 08:00 in Seoul is
  *  still the day before in UTC. */
 const dayShift = (at: Date): number => at.getDay() - at.getUTCDay()
+/** Weekdays on the viewer's clock (0 = Sunday) as the UTC weekdays the server
+ *  counts, for runs at `at`'s time of day. */
+export const utcWeekdays = (days: number[], at: Date): number[] => [...new Set(days.map((d) => mod7(d - dayShift(at))))].sort(ascending)
+/** The inverse of `utcWeekdays`. */
+export const localWeekdays = (days: number[], at: Date): number[] => [...new Set(days.map((d) => mod7(d + dayShift(at))))].sort(ascending)
 
 /** The UTC days of the week a member's rule runs on (0 = Sunday), or null when
  *  it has no week to read: a one-off, every N days or weeks, monthly, yearly,
@@ -116,8 +121,7 @@ export function hhmm(minute: number): string {
 export function daysOf(e: CalendarEvent): number[] | null {
   const utc = utcDaysOf(e)
   if (!utc || utc === ALL_DAYS) return utc
-  const shift = dayShift(runOf(e))
-  return [...new Set(utc.map((d) => mod7(d + shift)))].sort(ascending)
+  return localWeekdays(utc, runOf(e))
 }
 
 /** "PR digest check 18:07 KST" and "PR digest check 21:07 KST" → "PR digest check". */
@@ -254,7 +258,7 @@ export function planFor(f: Family, times: number[], days: number[]): Plan {
 export function ruleFor(days: number[], at: Date, base: RecurrenceRule | null): RecurrenceRule {
   const end = base?.until != null ? { until: base.until } : {}
   if (days.length === 7) return { freq: 'daily', interval: 1, ...end }
-  return { freq: 'weekly', interval: 1, byweekday: days.map((d) => mod7(d - dayShift(at))).sort(ascending), ...end }
+  return { freq: 'weekly', interval: 1, byweekday: utcWeekdays(days, at), ...end }
 }
 
 /** The time `e` ends at when it starts at `start`: as long after it as now. */

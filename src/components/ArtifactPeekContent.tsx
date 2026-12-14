@@ -8,7 +8,7 @@ import { useParticipants } from '@/stores/participants'
 import { IBoard, ICalendar, IClock, IRepeat } from '@/components/icons'
 import { cn } from '@/lib/utils'
 import { useT, type MessageKey } from '@/lib/i18n'
-import { EventEditor } from '@/components/EventEditor'
+import { EventDialog } from '@/next/sections/calendar/EventDialog'
 import { DateTimePicker } from '@/components/DateTimePicker'
 import { boardDueStatus, localCalendarDay } from '@/lib/board-due-date'
 import type { BoardCard, BoardColumn, CalendarEvent, RecurrenceRule } from '@/types'
@@ -542,9 +542,7 @@ export function CalendarEventPeekContent({
           className="py-1.5 px-3 text-[12px] font-semibold rounded-full text-coral-deep border border-coral-soft active:bg-coral-soft/40 transition disabled:opacity-60"
         >{t('peek.delete')}</button>
       </div>
-      {editing && (
-        <EventEditor event={event} onClose={() => setEditing(false)} />
-      )}
+      <EventDialog open={editing} event={event} onClose={() => setEditing(false)} onDeleted={onClose} />
     </div>
   )
 }

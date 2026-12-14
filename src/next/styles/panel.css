@@ -155,24 +155,3 @@ html.nx:not([data-input="pointer"]) .nx-routine:has(.nx-routine__open:focus-visi
 .nx-routine-run__text { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; font-size: var(--text-caption); }
 .nx-routine-run__time { font-size: var(--text-micro); color: var(--muted-foreground); }
 .nx-routine-run__err { font-size: var(--text-micro); color: var(--destructive); overflow-wrap: anywhere; }
-
-/* EventEditor (components/EventEditor.tsx) draws its own modal: a fixed scrim
-   and a card with a title, styled inline. Inside the Dialog only its form and
-   footer stay: the outer layers go flat and fill the dialog, so the form
-   scrolls and the footer stays in view. */
-.nx-dialog__body:has(> .nx-routine-editor) { flex: 1; min-height: 0; padding: 0; overflow: hidden; }
-.nx-routine-editor,
-.nx-routine-editor > div,
-.nx-routine-editor > div > div { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
-.nx-routine-editor > div {
-  position: static;
-  padding: 0;
-  background: none !important;
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
-}
-.nx-routine-editor > div > div { max-width: none; max-height: none; border: 0 !important; border-radius: 0; box-shadow: none; background: none; }
-.nx-routine-editor > div > div > div:first-child { display: none; }
-/* DateTimePicker portals its popover into <body> at z-index 70, under the
-   Dialog's layer (80), so the editor's date fields would open behind it. */
-body:has(.nx-routine-editor) > .z-\[70\] { z-index: 85; }

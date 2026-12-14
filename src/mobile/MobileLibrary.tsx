@@ -14,7 +14,7 @@ import { useBoards } from '@/stores/boards'
 import { useParticipants } from '@/stores/participants'
 import { IDoc, IBoard, ICalendar, IPlus } from '@/components/icons'
 import { MobileCalendar } from './MobileCalendar'
-import { EventEditor } from '@/components/EventEditor'
+import { EventDialog } from '@/next/sections/calendar/EventDialog'
 import { cn } from '@/lib/utils'
 import { useT, type MessageKey, useTLabel } from '@/lib/i18n'
 
@@ -131,9 +131,7 @@ export function MobileLibrary({ tab, onTab: setTab }: { tab: LibTab; onTab: (tab
         <IPlus className="w-6 h-6" strokeWidth={2} />
       </button>
 
-      {eventEditorOpen && (
-        <EventEditor event={null} onClose={() => setEventEditorOpen(false)} />
-      )}
+      <EventDialog open={eventEditorOpen} event={null} onClose={() => setEventEditorOpen(false)} />
     </section>
   )
 }

@@ -4,14 +4,15 @@
  * Designed to feel native (iOS Calendar / Feishu mobile): the month
  * grid spans 6 weeks, each day shows up to 3 event chips with a "+N"
  * overflow, taps drill into a day sheet, and a single FAB on the
- * Library tab opens the shared `EventEditor` modal. Recurrence
+ * Library tab opens the shared event form. Recurrence
  * expansion + status filtering mirror the desktop CalendarView, so a
  * weekly agent task created on PC shows up in the right cells here.
  */
 import { useEffect, useMemo, useState } from 'react'
 import { useCalendar } from '@/stores/calendar'
 import { useParticipants } from '@/stores/participants'
-import { EventEditor, type EventEditorPrefill } from '@/components/EventEditor'
+import { EventDialog } from '@/next/sections/calendar/EventDialog'
+import type { Prefill } from '@/next/sections/calendar/draft'
 import { Avatar } from '@/components/Avatar'
 import { ICalendar, IClock, IRepeat } from '@/components/icons'
 import { tapHaptic } from '@/lib/native'
@@ -99,7 +100,7 @@ export function MobileCalendar() {
   const [selectedDay, setSelectedDay] = useState<Date | null>(() => startOfDay(new Date()))
   const [editing, setEditing] = useState<
     | { mode: 'edit'; event: CalendarEvent }
-    | { mode: 'new'; prefill?: EventEditorPrefill }
+    | { mode: 'new'; prefill?: Prefill }
     | null
   >(null)
 
@@ -284,13 +285,12 @@ export function MobileCalendar() {
         )}
       </div>
 
-      {editing && (
-        <EventEditor
-          event={editing.mode === 'edit' ? editing.event : null}
-          prefill={editing.mode === 'new' ? editing.prefill : undefined}
-          onClose={() => setEditing(null)}
-        />
-      )}
+      <EventDialog
+        open={editing !== null}
+        event={editing?.mode === 'edit' ? editing.event : null}
+        prefill={editing?.mode === 'new' ? editing.prefill : undefined}
+        onClose={() => setEditing(null)}
+      />
     </div>
   )
 }

@@ -2,7 +2,7 @@
  * Calendar — macOS-Calendar-style scheduling surface. Three view modes
  * (Day / Week / Month) share one toolbar; each one supports:
  *
- *   - LEFT-CLICK on empty space → opens EventEditor with that slot pre-
+ *   - LEFT-CLICK on empty space → opens the event form with that slot pre-
  *     filled (1h default in time-grid views, 9-10am in month view).
  *   - LEFT-DRAG on empty space → drags out a range; on mouseup the editor
  *     opens with startAt + endAt filled in. Week/Day drag along the time
@@ -23,7 +23,8 @@ import { useConversations } from '@/stores/conversations'
 import { useMe } from '@/stores/auth'
 import { Avatar } from '@/components/Avatar'
 import { IPlus, ICalendar, IClock, IRepeat, ITrash } from '@/components/icons'
-import { EventEditor, type EventEditorPrefill } from '@/components/EventEditor'
+import { EventDialog } from '@/next/sections/calendar/EventDialog'
+import type { Prefill } from '@/next/sections/calendar/draft'
 import { useT } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { nextOccurrenceOnOrAfter } from '@/lib/recurrence'
@@ -38,7 +39,7 @@ interface AgendaItem {
 type ViewMode = 'day' | 'week' | 'month'
 type EditingState =
   | { mode: 'edit'; event: CalendarEvent }
-  | { mode: 'new'; prefill?: EventEditorPrefill }
+  | { mode: 'new'; prefill?: Prefill }
   | null
 
 const DAY_MS = 86_400_000
@@ -126,7 +127,7 @@ interface GridProps {
   cursor: Date
   events: CalendarEvent[]
   onEdit: (e: CalendarEvent) => void
-  onNew: (prefill: EventEditorPrefill) => void
+  onNew: (prefill: Prefill) => void
 }
 
 /* ─────────────────────────── ContextMenu ─────────────────────────── */
@@ -657,7 +658,7 @@ export function CalendarView() {
   )
 
   const openEdit = (e: CalendarEvent) => setEditing({ mode: 'edit', event: e })
-  const openNew = (prefill?: EventEditorPrefill) => setEditing({ mode: 'new', prefill })
+  const openNew = (prefill?: Prefill) => setEditing({ mode: 'new', prefill })
 
   return (
     <div className="h-full min-h-0 grid" style={{ gridTemplateColumns: '1fr 340px' }}>
@@ -819,13 +820,12 @@ export function CalendarView() {
         </div>
       </aside>
 
-      {editing && (
-        <EventEditor
-          event={editing.mode === 'edit' ? editing.event : null}
-          prefill={editing.mode === 'new' ? editing.prefill ?? null : null}
-          onClose={() => setEditing(null)}
-        />
-      )}
+      <EventDialog
+        open={editing !== null}
+        event={editing?.mode === 'edit' ? editing.event : null}
+        prefill={editing?.mode === 'new' ? editing.prefill : undefined}
+        onClose={() => setEditing(null)}
+      />
     </div>
   )
 }
