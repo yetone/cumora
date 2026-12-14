@@ -11,7 +11,7 @@ import assert from 'node:assert/strict'
 import { after, before, describe, it, mock } from 'node:test'
 import { translate } from '../src/lib/i18n'
 import { describeRepeat, familiesOf, minuteOf, minutesOn, shiftPlan } from '../src/next/panel/routines'
-import { byAgent, dayRuns, inHour, liveRows, shiftedHours } from '../src/next/sections/calendar/jobRows'
+import { byAgent, byDay, dayRuns, doneRows, inHour, liveRows, shiftedHours } from '../src/next/sections/calendar/jobRows'
 import type { CalendarEvent } from '../src/types'
 
 const NOW = '2026-12-15T02:20:00.000Z' // Tue 11:20 in Seoul
@@ -108,5 +108,19 @@ describe('agent jobs', () => {
     assert.deepEqual(rows.filter((r) => r.kind === 'series').map((r) => r.f.title).sort(), ['Monthly', 'Ten times'])
     const groups = byAgent(rows, (id) => ({ ann: 'Ann', bot: 'Bot' })[id] ?? id)
     assert.deepEqual(groups.map((g) => g.agent), ['ann', 'bot', 'departed', null])
+  })
+
+  it('lists every finished task, the latest to run first, under the local day it ran', () => {
+    const events = [
+      ev({ title: 'Three days ago', status: 'done', lastFiredAt: '2026-12-12T01:00:00.000Z' }),
+      ev({ title: 'Today early', status: 'done', lastFiredAt: '2026-12-14T15:30:00.000Z' }), // Tue 00:30 in Seoul
+      ev({ title: 'Monday late', status: 'done', lastFiredAt: '2026-12-14T14:30:00.000Z' }), // Mon 23:30 in Seoul
+      ev({ title: 'Never ran', status: 'done', updatedAt: '2026-12-13T03:00:00.000Z' }),
+      ev({ title: 'Still active', lastFiredAt: '2026-12-15T00:00:00.000Z' }),
+      ev({ title: 'Personal', kind: 'personal', status: 'done', lastFiredAt: '2026-12-15T00:00:00.000Z' }),
+    ]
+    const rows = doneRows(events)
+    assert.deepEqual(rows.map((r) => r.f.title), ['Today early', 'Monday late', 'Never ran', 'Three days ago'])
+    assert.deepEqual(byDay(rows).map((g) => [g.day.getDate(), g.rows.length]), [[15, 1], [14, 1], [13, 1], [12, 1]])
   })
 })

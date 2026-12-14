@@ -7,9 +7,10 @@
  * so the bar over an hour always adds up to the rows that hour lists.
  */
 import type { CalendarEvent } from '@/types'
-import { familiesOf, minutesOn, recentOf, scheduleOf, type Family } from '../../panel/routines'
+import { familiesOf, minutesOn, scheduleOf, type Family } from '../../panel/routines'
+import { startOfDay } from './model'
 
-/** A weekly job, another series, a one-time task, or a task that finished lately. */
+/** A weekly job, another series, a one-time task, or a finished task. */
 export type RowKind = 'job' | 'series' | 'once' | 'done'
 
 export interface JobRow {
@@ -53,9 +54,33 @@ export function liveRows(events: CalendarEvent[]): JobRow[] {
   return rows
 }
 
-/** Agent tasks that finished in the last day, newest first. */
-export function doneRows(events: CalendarEvent[], now: number): JobRow[] {
-  return recentOf(events.filter((e) => e.kind === 'agent_task'), now).map((e) => single(e, 'done'))
+/** When a finished task ran: its last run, else when it was last changed. */
+const ranAt = (e: CalendarEvent): string => e.lastFiredAt ?? e.updatedAt
+
+/** Every finished agent task the store holds, the latest to run first. */
+export function doneRows(events: CalendarEvent[]): JobRow[] {
+  return events
+    .filter((e) => e.kind === 'agent_task' && e.status === 'done')
+    .sort((a, b) => Date.parse(ranAt(b)) - Date.parse(ranAt(a)))
+    .map((e) => single(e, 'done'))
+}
+
+export interface DayGroup {
+  /** Local midnight of the day the rows ran on. */
+  day: Date
+  rows: JobRow[]
+}
+
+/** Finished rows (from `doneRows`) under the local day each ran on, in their order. */
+export function byDay(rows: JobRow[]): DayGroup[] {
+  const groups: DayGroup[] = []
+  for (const r of rows) {
+    const day = startOfDay(new Date(ranAt(r.f.events[0])))
+    const last = groups.at(-1)
+    if (last?.day.getTime() === day.getTime()) last.rows.push(r)
+    else groups.push({ day, rows: [r] })
+  }
+  return groups
 }
 
 const dayCache = new WeakMap<JobRow[], { day: number; runs: DayRuns }>()

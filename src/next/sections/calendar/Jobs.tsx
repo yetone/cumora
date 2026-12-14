@@ -25,8 +25,11 @@ import { answered } from '../../panel/routines'
 import { getRoute, navigate, useRoute, withRoute, type Route } from '../../router'
 import { Avatar } from '../../ui/Avatar'
 import { IAgents, IChevronLeft, IChevronRight, ISearch, IX } from '../../ui/icons'
-import { IconButton, Spinner } from '../../ui/primitives'
-import { byAgent, dayRuns, doneRows, inHour, isPaused, jobOf, liveRows, repeats, shiftedHours, type AgentGroup, type DayRuns, type JobRow } from './jobRows'
+import { IconButton, Spinner, useCoarse } from '../../ui/primitives'
+import {
+  byAgent, byDay, dayRuns, doneRows, inHour, isPaused, jobOf, liveRows, repeats, shiftedHours,
+  type AgentGroup, type DayGroup, type DayRuns, type JobRow,
+} from './jobRows'
 import { dtf, parseLocal, sameDay, startOfDay, ymd } from './model'
 import { CalLink, EDITOR_PARAMS } from './parts'
 
@@ -84,10 +87,21 @@ export function LoadBar({ hours, after, hour, nowHour, onPick }: {
 }) {
   const t = useT()
   const locale = useLocale()
+  const coarse = useCoarse()
   const max = Math.max(1, ...hours, ...(after ?? []))
+  // A phone's bar is a 24th of the screen wide, so a tap anywhere on the track,
+  // gaps included, picks the hour under the finger. A key press on a bar
+  // (detail 0) still picks that bar.
   return (
     <div className="nx-jobs-load" role="group" aria-label={t('calendar.jobs.load')}>
-      <div className="nx-jobs-load__bars">
+      <div
+        className="nx-jobs-load__bars"
+        onClick={onPick && coarse ? (e) => {
+          if (e.detail === 0) return
+          const box = e.currentTarget.getBoundingClientRect()
+          onPick(Math.min(23, Math.max(0, Math.floor(((e.clientX - box.left) / box.width) * 24))))
+        } : undefined}
+      >
         {hours.map((n, h) => (
           <button
             key={h}
@@ -97,7 +111,7 @@ export function LoadBar({ hours, after, hour, nowHour, onPick }: {
             aria-pressed={onPick ? hour === h : undefined}
             aria-current={nowHour === h ? 'time' : undefined}
             disabled={!onPick}
-            onClick={() => onPick?.(h)}
+            onClick={(e) => { if (!coarse || e.detail === 0) onPick?.(h) }}
           >
             <i style={{ transform: `scaleY(${n / max})` }} />
             {after && after[h] !== n && <s style={{ height: `${(after[h] / max) * 100}%` }} />}
@@ -245,6 +259,19 @@ function GroupHead({ g, runs }: { g: AgentGroup; runs: DayRuns }) {
   )
 }
 
+const RAN_ON: Intl.DateTimeFormatOptions = { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' }
+
+function DayHead({ g }: { g: DayGroup }) {
+  const t = useT()
+  const locale = useLocale()
+  return (
+    <h2 className="nx-jobs-group">
+      <b>{dtf(locale, RAN_ON).format(g.day)}</b>
+      <span><Mono text={runsText(g.rows.length, t)} /></span>
+    </h2>
+  )
+}
+
 /* ── Top: day, summary, load, filters ──────────────────────────────── */
 function DayStep({ day, today }: { day: Date; today: boolean }) {
   const t = useT()
@@ -353,7 +380,7 @@ export function Jobs({ route, stack, loaded, coarse }: { route: Route; stack: bo
   const byId = useParticipants((s) => s.byId)
   const conversations = useConversations((s) => s.list)
   const rows = useMemo(() => liveRows(events), [events])
-  const done = useMemo(() => doneRows(events, now), [events, now])
+  const done = useMemo(() => doneRows(events), [events])
   const runs = useMemo(() => dayRuns(rows, day), [rows, day])
   const move = useMove((s) => s.move)
   const moving = move ? jobOf(rows, move.id) : undefined
@@ -387,10 +414,17 @@ export function Jobs({ route, stack, loaded, coarse }: { route: Route; stack: bo
   }), [found])
   const shown = useMemo(() => (hour !== null ? inHour(found.live, runs, hour) : sets[view]), [hour, found, runs, sets, view])
   const nameOf = useCallback((id: string) => byId[id]?.name ?? id, [byId])
-  const groups = useMemo(() => (hour !== null ? null : byAgent(shown, nameOf)), [hour, shown, nameOf])
+  // Finished tasks go under the day they ran, and their rows name who ran them.
+  const byDays = hour === null && view === 'done'
+  const groups = useMemo((): Array<AgentGroup | DayGroup> | null => (
+    hour !== null ? null : byDays ? byDay(shown) : byAgent(shown, nameOf)
+  ), [hour, byDays, shown, nameOf])
   const flat = useMemo(() => groups?.flatMap((g) => g.rows) ?? shown, [groups, shown])
   // A grouped list counts its headings and rows in one run of indexes.
-  const keys = useMemo(() => groups?.flatMap((g) => [`agent:${g.agent}`, ...g.rows.map((r) => r.key)]) ?? [], [groups])
+  const keys = useMemo(() => groups?.flatMap((g) => [
+    'day' in g ? `day:${g.day.getTime()}` : `agent:${g.agent}`,
+    ...g.rows.map((r) => r.key),
+  ]) ?? [], [groups])
   const chosen = useMemo(() => flat.filter((r) => picked.has(r.key)), [flat, picked])
 
   if (!loaded) return <Skeleton />
@@ -452,7 +486,7 @@ export function Jobs({ route, stack, loaded, coarse }: { route: Route; stack: bo
       on={runs.on.get(r.key) ?? []}
       off={runs.off.get(r.key) ?? []}
       nowMin={nowMin}
-      flat={groups === null}
+      flat={groups === null || byDays}
       picked={picked.has(r.key)}
       picking={chosen.length > 0}
       coarse={coarse}
@@ -479,7 +513,10 @@ export function Jobs({ route, stack, loaded, coarse }: { route: Route; stack: bo
           groupCounts={groups.map((g) => g.rows.length)}
           // react-virtuoso takes new counts after the render that brings them, so a list that just
           // shrank asks once for indexes it no longer has.
-          groupContent={(i) => groups[i] && <GroupHead g={groups[i]} runs={runs} />}
+          groupContent={(i) => {
+            const g = groups[i]
+            return g && ('day' in g ? <DayHead g={g} /> : <GroupHead g={g} runs={runs} />)
+          }}
           itemContent={(i) => flat[i] && row(flat[i])}
           computeItemKey={(i) => keys[i] ?? i}
         />

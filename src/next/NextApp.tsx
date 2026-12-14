@@ -39,6 +39,7 @@ export function NextApp() {
   const phone = useIsMobile()
   const bound = useRouteBridge(phone)
   useSettingsUrl(phone)
+  useLibraryCalendarUrl()
   useGoneRoomGuard()
   useRecentVisits()
   useEffect(() => bindPressHaptics(), [])
@@ -62,6 +63,16 @@ function useSettingsUrl(phone: boolean): void {
     if (phone && group !== null) navigate(href({ section: 'me', id: group }), { replace: true })
     if (!phone && route.section === 'me') navigate(href({ section: 'chats', params: { [ME_SHEET]: route.id ?? 'profile' } }), { replace: true })
   }, [phone, group, route.section, route.id])
+}
+
+/** Schedule is its own section; links and bookmarks to the Library's old
+ *  calendar tab still reach it. */
+function useLibraryCalendarUrl(): void {
+  const route = useRoute()
+  const old = route.section === 'library' && route.search.get('tab') === 'calendar'
+  useLayoutEffect(() => {
+    if (old) navigate(href({ section: 'calendar' }), { replace: true })
+  }, [old])
 }
 
 /** Opens Settings on group `group` over the screen in the URL. */

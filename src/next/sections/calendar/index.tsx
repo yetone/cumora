@@ -1,7 +1,7 @@
 /**
  * Schedule: the workspace's agent jobs and the people's calendar, as two
  * tabs. Agents book a job several times a day as one event per time, so a
- * busy workspace fires about a thousand runs a day; drawn as calendar blocks
+ * busy workspace can fire hundreds of runs a day; drawn as calendar blocks
  * they would bury the people's events. Agent work therefore lives in the
  * jobs tab, and the calendar holds personal events with one count of agent
  * runs per day. An event's detail is docked beside the tab on a desktop and
@@ -243,11 +243,27 @@ export function CalendarSection({ stack }: { stack: boolean }) {
   const loaded = useCalendar((s) => s.loaded)
   const failed = useCalendar((s) => (!s.loaded && !s.loading ? s.error : null))
   const hasJobs = useCalendar((s) => s.events.some((e) => e.kind === 'agent_task' && (e.status === 'active' || e.status === 'paused')))
-  // Without `?tab=`, a workspace with agent work opens on its jobs. That needs
-  // the list, so the tab waits for it instead of showing one and switching.
-  const tab = parseTab(q.get('tab')) ?? (loaded ? (hasJobs ? 'jobs' : 'people') : null)
   const eventId = q.get('event')
   const jobId = q.get('job')
+  // The tab that holds `?event=`: undefined while it is not known, null while
+  // it loads on its own. A failed load leaves `error` set, and the default tab.
+  const eventTab = useCalendar((s): Tab | null | undefined => {
+    if (!eventId || !s.loaded) return undefined
+    const e = findEvent(s.events, eventId)
+    if (e) return e.kind === 'personal' ? 'people' : 'jobs'
+    return s.error ? undefined : null
+  })
+  // Without `?tab=`, an event opens on the tab of its kind (reminder toasts and
+  // links land here) and a workspace with agent work opens on its jobs. Both
+  // need the list, so the tab waits for it instead of showing one and switching.
+  const tab = parseTab(q.get('tab')) ?? (!loaded || eventTab === null ? null : eventTab ?? (hasJobs ? 'jobs' : 'people'))
+  // Closing the event must not switch tabs under the viewer.
+  useEffect(() => {
+    const r = getRoute()
+    if (eventTab && r.section === 'calendar' && !r.search.has('tab') && r.search.get('event') === eventId) {
+      navigate(withRoute(r, { params: { tab: eventTab } }), { replace: true })
+    }
+  }, [eventTab, eventId])
   const open = eventId !== null || jobId !== null
   const coarse = useCoarse()
 
