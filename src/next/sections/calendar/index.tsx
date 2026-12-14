@@ -14,7 +14,7 @@
  * `calendar.changed` WebSocket events keep the store (stores/calendar.ts)
  * current, so every view updates in place.
  */
-import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion, useTransform } from 'framer-motion'
 import { useLocale, useT } from '@/lib/i18n'
 import { resolveIdPrefix } from '@/lib/useArtifactId'
@@ -245,18 +245,20 @@ export function CalendarSection({ stack }: { stack: boolean }) {
   const hasJobs = useCalendar((s) => s.events.some((e) => e.kind === 'agent_task' && (e.status === 'active' || e.status === 'paused')))
   const eventId = q.get('event')
   const jobId = q.get('job')
-  // The tab that holds `?event=`: undefined while it is not known, null while
-  // it loads on its own. A failed load leaves `error` set, and the default tab.
+  // The `?event=` the detail could not load, which opens on the default tab.
+  const [missing, setMissing] = useState<string | null>(null)
+  // The tab that holds `?event=`: undefined without one, null while the list
+  // lacks it and the detail loads it on its own.
   const eventTab = useCalendar((s): Tab | null | undefined => {
     if (!eventId || !s.loaded) return undefined
     const e = findEvent(s.events, eventId)
-    if (e) return e.kind === 'personal' ? 'people' : 'jobs'
-    return s.error ? undefined : null
+    return e ? (e.kind === 'personal' ? 'people' : 'jobs') : null
   })
+  const waiting = eventTab === null && missing !== eventId
   // Without `?tab=`, an event opens on the tab of its kind (reminder toasts and
   // links land here) and a workspace with agent work opens on its jobs. Both
   // need the list, so the tab waits for it instead of showing one and switching.
-  const tab = parseTab(q.get('tab')) ?? (!loaded || eventTab === null ? null : eventTab ?? (hasJobs ? 'jobs' : 'people'))
+  const tab = parseTab(q.get('tab')) ?? (!loaded || waiting ? null : eventTab ?? (hasJobs ? 'jobs' : 'people'))
   // Closing the event must not switch tabs under the viewer.
   useEffect(() => {
     const r = getRoute()
@@ -291,7 +293,7 @@ export function CalendarSection({ stack }: { stack: boolean }) {
     </section>
   )
   const detail = eventId
-    ? <EventDetail key={eventId} rawId={eventId} stack={stack} onClose={closeDetail} />
+    ? <EventDetail key={eventId} rawId={eventId} stack={stack} onClose={closeDetail} onMissing={() => setMissing(eventId)} />
     : jobId && <JobDetail rawId={jobId} stack={stack} onClose={closeDetail} />
 
   return (

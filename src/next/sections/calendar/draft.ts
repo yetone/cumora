@@ -178,16 +178,18 @@ function wireOf(d: Draft, was: CalendarEvent | null): CalendarEventInput {
 
 type Field = keyof CalendarEventInput
 
-/** The message for the first field in `sent` the draft cannot save. */
+/** The message for the first field in `sent` the draft cannot save. A stored
+ *  event never lacks its end date, so that is checked whether sent or not:
+ *  picking "On a date" without one leaves the rule as it was. */
 function problemOf(d: Draft, was: CalendarEvent | null, sent: (k: Field) => boolean): MessageKey | null {
   const { start, end } = boundsOf(d, was)
   const minutes = Number(d.remindMinutes)
   if (sent('title') && !d.title.trim()) return 'event.titleRequired'
   if (sent('startAt') && Number.isNaN(start.getTime())) return 'event.startTimeRequired'
   if ((sent('startAt') || sent('endAt')) && end && !(end.getTime() >= start.getTime())) return 'event.endBeforeStart'
-  if (sent('recurrence') && d.repeat && endsOn(d) && !d.until) return 'event.untilRequired'
+  if (d.repeat && endsOn(d) && !d.until) return 'event.untilRequired'
   if (sent('reminderMinutesBefore') && d.remind && !(Number.isInteger(minutes) && minutes >= 1 && minutes <= MAX_REMINDER_MINUTES)) return 'event.reminderRange'
-  if (sent('assigneeId') && d.kind === 'agent_task' && !d.assigneeId) return 'event.assigneeRequired'
+  if ((sent('kind') || sent('assigneeId')) && d.kind === 'agent_task' && !d.assigneeId) return 'event.assigneeRequired'
   return null
 }
 

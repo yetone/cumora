@@ -129,7 +129,8 @@ function EventBody({ ev, stack, onClose }: { ev: CalendarEvent; stack: boolean; 
   )
 }
 
-export function EventDetail({ rawId, stack, onClose }: { rawId: string; stack: boolean; onClose: () => void }) {
+/** `onMissing` runs when the event cannot be loaded and shows as not available. */
+export function EventDetail({ rawId, stack, onClose, onMissing }: { rawId: string; stack: boolean; onClose: () => void; onMissing?: () => void }) {
   const t = useT()
   const resolvedId = useResolvedCalendarId(rawId)
   const epoch = useAuth((s) => s.contextEpoch)
@@ -162,6 +163,7 @@ export function EventDetail({ rawId, stack, onClose }: { rawId: string; stack: b
         }
       }
       setMissing(errText(e))
+      onMissing?.()
     })
     return () => { live = false }
   }, [event, loaded, wasOpen, id, rawId, attempt])

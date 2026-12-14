@@ -97,6 +97,14 @@ describe('event form', () => {
     assert.equal(edited(was, { until: '2026-12-24' }).recurrence?.until, '2026-12-24T14:59:59.999Z')
   })
 
+  it('checks a change of kind or of Ends whose stored fields stay the same', () => {
+    const meeting = job({ kind: 'personal', assigneeId: null, targetConversationId: null, agentPrompt: null })
+    const from = draftOf(meeting, undefined, NOW)
+    assert.deepEqual(patchOf({ ...from, kind: 'agent_task' }, from, meeting), { problem: 'event.assigneeRequired' })
+    assert.deepEqual(patchOf({ ...draftOf(job(), undefined, NOW), ends: 'until' }, draftOf(job(), undefined, NOW), job()), { problem: 'event.untilRequired' })
+    assert.deepEqual(edited(job(), { kind: 'personal' }), { kind: 'personal', assigneeId: null, targetConversationId: null, agentPrompt: null })
+  })
+
   it('keeps a 0-minute reminder that the form would refuse', () => {
     const was = job({ reminderMinutesBefore: 0, reminderChannel: 'toast' })
     assert.deepEqual(edited(was, { title: 'Renamed' }), { title: 'Renamed' })
