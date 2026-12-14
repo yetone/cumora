@@ -19,9 +19,9 @@
  * missed twenty messages".
  *
  * Requiring both `view` and `mobileStack` keeps this shell-agnostic: desktop
- * never moves `mobileStack` off 'chat' (only src/mobile touches it, and
- * `selectConversation` sets it), and mobile keeps `view === 'conversations'`
- * while it is in a chat.
+ * keeps `mobileStack` at 'chat' except while the Settings dialog covers the
+ * chat (`projectRoute` in src/next/router.ts), and mobile keeps
+ * `view === 'conversations'` while it is in a chat.
  */
 export interface WatchInputs {
   /** The conversation a message just arrived in. */

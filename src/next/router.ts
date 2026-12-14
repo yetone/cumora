@@ -217,8 +217,8 @@ let stackedLayout = false
  * Write the route into `useApp`. App.tsx marks a conversation read only while
  * it is watched, which `mobileStack` says (lib/watching.ts). `stacked` = the
  * phone layout, where the chat is its own screen and is on top only while the
- * URL names a room. On a desktop the chat sits beside the list, so it is
- * always on top.
+ * URL names a room. On a desktop the chat sits beside the list, so it is on
+ * top unless the Settings dialog covers it.
  */
 export function projectRoute(route: Route, stacked: boolean): void {
   stackedLayout = stacked
@@ -236,7 +236,7 @@ export function projectRoute(route: Route, stacked: boolean): void {
     openBoardCardId: route.peek?.kind === 'board' ? route.peek.cardId : null,
     openCalendarEventId: route.peek?.kind === 'event' ? route.peek.id : null,
   }
-  next.mobileStack = !stacked ? 'chat'
+  next.mobileStack = !stacked ? (route.search.has(ME_SHEET) ? 'sheet' : 'chat')
     : !isChat ? 'list'
       : route.search.has(ROOM_SHEET) || route.search.has(SETTINGS_SHEET) ? 'sheet' : 'chat'
   const changed = (Object.keys(next) as Array<keyof typeof next>).some((k) => {

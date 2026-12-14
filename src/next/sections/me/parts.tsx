@@ -18,7 +18,7 @@ import { detectLocale, LOCALES, useLocaleStore, useT, type Locale, type MessageK
 import { useAuth } from '@/stores/auth'
 import { usePrefs } from '@/stores/preferences'
 import { useCopy } from '../../hooks'
-import { getRoute, goBack, navigate, withRoute, type Route } from '../../router'
+import { getRoute, goBack, href, ME_SHEET, navigate, withRoute, type Route } from '../../router'
 import { Menu, Spinner, T_QUICK, useMenu } from '../../ui/primitives'
 import { IActivity, IBell, ICheck, IChevronRight, IComputer, ICopy, IFolder, IInfo, IUsers } from '../../ui/icons'
 
@@ -109,9 +109,13 @@ export function closeSheet(sheet: string): void {
 }
 
 /** Leave a dialog without a Back step, for actions that remount the app
- *  (switching workspace): the remounted screen must not reopen it. */
+ *  (switching workspace): the remounted screen must not reopen it. The
+ *  desktop's Settings stays open, over the chat list, since the screen behind
+ *  it belongs to the workspace being left. */
 export function dropSheet(): void {
-  navigate(withRoute(getRoute(), { params: SHEET_PARAMS }), { replace: true })
+  const r = getRoute()
+  const group = r.search.get(ME_SHEET)
+  navigate(group ? href({ section: 'chats', params: { [ME_SHEET]: group } }) : withRoute(r, { params: SHEET_PARAMS }), { replace: true })
 }
 
 /* ── Locale: lib/i18n stores an explicit pick; no entry = follow the browser ── */

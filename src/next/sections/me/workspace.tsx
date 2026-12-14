@@ -539,7 +539,11 @@ export function WorkspacePage({ route }: { route: Route }) {
           <PopUp
             label={t('me.workspace.switch')}
             value={activeId ?? ''}
-            onChange={(id) => setActive(id)}
+            onChange={(id) => {
+              if (id === activeId) return
+              dropSheet()
+              setActive(id)
+            }}
             items={companies.map((c) => ({ key: c.id, label: c.name, detail: t(roleKey(c.role)) }))}
           />
         </Row>
