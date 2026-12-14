@@ -18,7 +18,7 @@ import { Avatar } from '../../ui/Avatar'
 import { Combobox } from '../../ui/Combobox'
 import { ICheck, IX } from '../../ui/icons'
 import { IconButton, Segmented, Spinner, Switch, useCoarse } from '../../ui/primitives'
-import { boundsOf, draftOf, inputOf, MAX_REMINDER_MINUTES, nextRuns, ruleOf, type Draft, type Prefill, type RepeatEnd } from './draft'
+import { boundsOf, draftOf, endsAfter, endsOn, inputOf, MAX_REMINDER_MINUTES, nextRuns, patchOf, ruleOf, type Draft, type Prefill, type RepeatEnd } from './draft'
 import './eventForm.css'
 
 const UNITS = { daily: 'day', weekly: 'week', monthly: 'month', yearly: 'year' } as const
@@ -73,7 +73,10 @@ export function EventForm({ event, prefill, onDone, onDeleted }: {
   const t = useT()
   const locale = useLocale()
   const coarse = useCoarse()
-  const [d, setDraft] = useState(() => draftOf(event, prefill, new Date()))
+  // The event and its draft as the form opened, so an edit saves only what the
+  // viewer changed, even when the event changes in the store meanwhile.
+  const [opened] = useState(() => ({ event, draft: draftOf(event, prefill, new Date()) }))
+  const [d, setDraft] = useState(opened.draft)
   const set = (patch: Partial<Draft>) => setDraft((x) => ({ ...x, ...patch }))
   const [busy, setBusy] = useState<'save' | 'delete' | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -82,7 +85,7 @@ export function EventForm({ event, prefill, onDone, onDeleted }: {
   const rooms = useConversations((s) => s.list)
 
   const task = d.kind === 'agent_task'
-  const { start } = boundsOf(d, event)
+  const { start } = boundsOf(d, opened.event)
   const startValid = !Number.isNaN(start.getTime())
   const rule = startValid ? ruleOf(d, start) : null
   const runs = rule ? nextRuns(start, rule, new Date(), 3) : []
@@ -106,17 +109,23 @@ export function EventForm({ event, prefill, onDone, onDeleted }: {
   }
 
   const submit = async () => {
-    const out = inputOf(d, event)
+    const was = opened.event
+    const out = was ? patchOf(d, opened.draft, was) : inputOf(d)
     if ('problem' in out) {
       haptic('error')
       setError(t(out.problem))
       return
     }
+    // The server refuses a patch with nothing in it.
+    if ('patch' in out && Object.keys(out.patch).length === 0) {
+      onDone()
+      return
+    }
     setBusy('save')
     setError(null)
     try {
-      if (event) await useCalendar.getState().update(event.id, out.input)
-      else await useCalendar.getState().create(out.input)
+      if (was && 'patch' in out) await useCalendar.getState().update(was.id, out.patch)
+      else if ('input' in out) await useCalendar.getState().create(out.input)
       haptic('success')
       onDone()
     } catch (e) {
@@ -178,7 +187,7 @@ export function EventForm({ event, prefill, onDone, onDeleted }: {
             <div className="nx-evform__line">
               <input type="date" className="nx-input" aria-label={t('event.startsLabel')} value={d.startDate} onChange={(e) => set({ startDate: e.target.value })} />
               {!d.allDay && (
-                <input type="time" step={300} className="nx-input nx-evform__time" aria-label={t('event.startsLabel')} value={d.startTime} onChange={(e) => set({ startTime: e.target.value })} />
+                <input type="time" className="nx-input nx-evform__time" aria-label={t('event.startsLabel')} value={d.startTime} onChange={(e) => set({ startTime: e.target.value })} />
               )}
             </div>
           </Field>
@@ -186,7 +195,7 @@ export function EventForm({ event, prefill, onDone, onDeleted }: {
             <div className="nx-evform__line">
               <input type="date" className="nx-input" aria-label={t('event.endsLabel')} value={d.endDate} onChange={(e) => set({ endDate: e.target.value, endTime: d.endTime || d.startTime })} />
               {!d.allDay && (
-                <input type="time" step={300} className="nx-input nx-evform__time" aria-label={t('event.endsLabel')} disabled={!d.endDate} value={d.endTime} onChange={(e) => set({ endTime: e.target.value })} />
+                <input type="time" className="nx-input nx-evform__time" aria-label={t('event.endsLabel')} disabled={!d.endDate} value={d.endTime} onChange={(e) => set({ endTime: e.target.value })} />
               )}
               {d.endDate && <IconButton label={t('event.clearEnd')} onClick={() => set({ endDate: '', endTime: '' })}><IX /></IconButton>}
             </div>
@@ -238,10 +247,10 @@ export function EventForm({ event, prefill, onDone, onDeleted }: {
                     onChange={(ends) => set({ ends })}
                     items={[{ key: 'never', label: t('event.endNever') }, { key: 'until', label: t('event.endOn') }, { key: 'count', label: t('event.endAfter') }]}
                   />
-                  {d.ends === 'until' && (
+                  {endsOn(d) && (
                     <input type="date" className="nx-input nx-evform__until" aria-label={t('event.endOn')} value={d.until} onChange={(e) => set({ until: e.target.value })} />
                   )}
-                  {d.ends === 'count' && (
+                  {endsAfter(d) && (
                     <span className="nx-evform__line">
                       <input
                         type="number"
@@ -280,8 +289,10 @@ export function EventForm({ event, prefill, onDone, onDeleted }: {
           {d.remind && (
             <div className="nx-evform__more">
               <div className="nx-evform__chips">
-                {LEADS.map((m) => (
-                  <Chip key={m} on={d.remindMinutes === String(m)} onClick={() => set({ remindMinutes: String(m) })}>{leadName(m, locale)}</Chip>
+                {(opened.draft.remind && opened.draft.remindMinutes === '0' ? [0, ...LEADS] : LEADS).map((m) => (
+                  <Chip key={m} on={d.remindMinutes === String(m)} onClick={() => set({ remindMinutes: String(m) })}>
+                    {m === 0 ? t('routines.reminder.atStart') : leadName(m, locale)}
+                  </Chip>
                 ))}
               </div>
               <div className="nx-evform__line">

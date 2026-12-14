@@ -19,7 +19,9 @@ export interface Prefill {
   kind?: CalendarEventKind
 }
 
-export type RepeatEnd = 'never' | 'until' | 'count'
+/** `both` is a stored rule that ends on a date or after a count, whichever
+ *  comes first: the form shows and keeps it until "Ends" is changed. */
+export type RepeatEnd = 'never' | 'until' | 'count' | 'both'
 
 export interface Draft {
   title: string
@@ -40,6 +42,9 @@ export interface Draft {
   ends: RepeatEnd
   /** The last local day the series runs on. */
   until: string
+  /** The stored bound, kept while `until` still shows its date: the old
+   *  editor saved local midnight, which drops that day's runs. */
+  untilAt: string | null
   count: string
   remind: boolean
   remindMinutes: string
@@ -86,8 +91,9 @@ export function draftOf(e: CalendarEvent | null, prefill: Prefill | undefined, n
     freq: r?.freq ?? 'weekly',
     interval: String(r?.interval ?? 1),
     days: r?.freq === 'weekly' && r.byweekday?.length ? localWeekdays(r.byweekday, start) : [],
-    ends: r?.until ? 'until' : r?.count ? 'count' : 'never',
+    ends: r?.until && r.count ? 'both' : r?.until ? 'until' : r?.count ? 'count' : 'never',
     until: r?.until ? dateText(new Date(r.until)) : '',
+    untilAt: r?.until ?? null,
     count: String(r?.count ?? 10),
     remind: e?.reminderMinutesBefore != null && !!e.reminderChannel,
     remindMinutes: String(e?.reminderMinutesBefore ?? 10),
@@ -120,15 +126,19 @@ export function boundsOf(d: Draft, was: CalendarEvent | null): { start: Date; en
  *  clock: the server's bound is an inclusive instant. */
 export const untilEndOf = (date: string): string => instant(date, '23:59:59.999').toISOString()
 
+export const endsOn = (d: Draft): boolean => d.ends === 'until' || d.ends === 'both'
+export const endsAfter = (d: Draft): boolean => d.ends === 'count' || d.ends === 'both'
+
 /** The draft's repeat rule for a series starting at `start`, or null for a one-off. */
 export function ruleOf(d: Draft, start: Date): RecurrenceRule | null {
   if (!d.repeat) return null
+  const kept = d.untilAt !== null && dateText(new Date(d.untilAt)) === d.until
   return {
     freq: d.freq,
     interval: atLeastOne(d.interval),
     ...(d.freq === 'weekly' && d.days.length ? { byweekday: utcWeekdays(d.days, start) } : {}),
-    until: d.ends === 'until' && d.until ? untilEndOf(d.until) : null,
-    count: d.ends === 'count' ? atLeastOne(d.count) : null,
+    until: endsOn(d) && d.until ? (kept ? d.untilAt : untilEndOf(d.until)) : null,
+    count: endsAfter(d) ? atLeastOne(d.count) : null,
   }
 }
 
@@ -144,33 +154,59 @@ export function nextRuns(start: Date, rule: RecurrenceRule | null, now: Date, n:
   return runs
 }
 
-/** The event to save, or the message for what is missing. */
-export function inputOf(d: Draft, was: CalendarEvent | null): { input: CalendarEventInput } | { problem: MessageKey } {
-  const title = d.title.trim()
-  if (!title) return { problem: 'event.titleRequired' }
+/** Every field of the event the draft describes. */
+function wireOf(d: Draft, was: CalendarEvent | null): CalendarEventInput {
   const { start, end } = boundsOf(d, was)
-  if (Number.isNaN(start.getTime())) return { problem: 'event.startTimeRequired' }
-  if (end && !(end.getTime() >= start.getTime())) return { problem: 'event.endBeforeStart' }
-  if (d.repeat && d.ends === 'until' && !d.until) return { problem: 'event.untilRequired' }
-  const minutes = Number(d.remindMinutes)
-  if (d.remind && !(Number.isInteger(minutes) && minutes >= 1 && minutes <= MAX_REMINDER_MINUTES)) return { problem: 'event.reminderRange' }
+  const valid = !Number.isNaN(start.getTime())
   const task = d.kind === 'agent_task'
-  if (task && !d.assigneeId) return { problem: 'event.assigneeRequired' }
   return {
-    input: {
-      title,
-      kind: d.kind,
-      description: d.description.trim() || null,
-      assigneeId: task ? d.assigneeId : null,
-      targetConversationId: task ? d.targetConversationId : null,
-      agentPrompt: task ? d.agentPrompt.trim() || null : null,
-      startAt: start.toISOString(),
-      endAt: end ? end.toISOString() : null,
-      allDay: d.allDay,
-      recurrence: ruleOf(d, start),
-      reminderMinutesBefore: d.remind ? minutes : null,
-      reminderChannel: d.remind ? d.channel : null,
-      isPrivate: d.isPrivate,
-    },
+    title: d.title.trim(),
+    kind: d.kind,
+    description: d.description.trim() || null,
+    assigneeId: task ? d.assigneeId : null,
+    targetConversationId: task ? d.targetConversationId : null,
+    agentPrompt: task ? d.agentPrompt.trim() || null : null,
+    startAt: valid ? start.toISOString() : '',
+    endAt: end && !Number.isNaN(end.getTime()) ? end.toISOString() : null,
+    allDay: d.allDay,
+    recurrence: valid ? ruleOf(d, start) : null,
+    reminderMinutesBefore: d.remind ? Number(d.remindMinutes) : null,
+    reminderChannel: d.remind ? d.channel : null,
+    isPrivate: d.isPrivate,
   }
+}
+
+type Field = keyof CalendarEventInput
+
+/** The message for the first field in `sent` the draft cannot save. */
+function problemOf(d: Draft, was: CalendarEvent | null, sent: (k: Field) => boolean): MessageKey | null {
+  const { start, end } = boundsOf(d, was)
+  const minutes = Number(d.remindMinutes)
+  if (sent('title') && !d.title.trim()) return 'event.titleRequired'
+  if (sent('startAt') && Number.isNaN(start.getTime())) return 'event.startTimeRequired'
+  if ((sent('startAt') || sent('endAt')) && end && !(end.getTime() >= start.getTime())) return 'event.endBeforeStart'
+  if (sent('recurrence') && d.repeat && endsOn(d) && !d.until) return 'event.untilRequired'
+  if (sent('reminderMinutesBefore') && d.remind && !(Number.isInteger(minutes) && minutes >= 1 && minutes <= MAX_REMINDER_MINUTES)) return 'event.reminderRange'
+  if (sent('assigneeId') && d.kind === 'agent_task' && !d.assigneeId) return 'event.assigneeRequired'
+  return null
+}
+
+/** A new event to save, or the message for what is missing. */
+export function inputOf(d: Draft): { input: CalendarEventInput } | { problem: MessageKey } {
+  const problem = problemOf(d, null, () => true)
+  return problem ? { problem } : { input: wireOf(d, null) }
+}
+
+/** The fields of `was` the viewer changed, from `from`, the draft the form
+ *  opened with. A field goes out only when its value differs from what the
+ *  same conversion makes of `from`, so a value the form cannot show as stored
+ *  (an end date and a count, local midnight, a 0-minute reminder) stays as it
+ *  was. A moved start changes the rule when the UTC weekdays it counts move.
+ *  Only the fields sent are checked. */
+export function patchOf(d: Draft, from: Draft, was: CalendarEvent): { patch: Partial<CalendarEventInput> } | { problem: MessageKey } {
+  const before = wireOf(from, was)
+  const after = wireOf(d, was)
+  const fields = (Object.keys(after) as Field[]).filter((k) => JSON.stringify(after[k]) !== JSON.stringify(before[k]))
+  const problem = problemOf(d, was, (k) => fields.includes(k))
+  return problem ? { problem } : { patch: Object.fromEntries(fields.map((k) => [k, after[k]])) }
 }
