@@ -12,7 +12,8 @@ import { useParticipants } from '@/stores/participants'
 import type { CalendarEvent, CalendarReminderChannel, RecurrenceRule } from '@/types'
 import { dateFormatter } from '../../format'
 import { haptic } from '../../haptics'
-import { describeRepeat, errText, RunNow, weekdayName, zoneName } from '../../panel/RoutineEvent'
+import { errText, RunNow, zoneName } from '../../panel/RoutineEvent'
+import { describeRepeat, utcWeekdays, weekdayName } from '../../panel/routines'
 import { Avatar } from '../../ui/Avatar'
 import { Combobox } from '../../ui/Combobox'
 import { ICheck, IX } from '../../ui/icons'
@@ -259,7 +260,7 @@ export function EventForm({ event, prefill, onDone, onDeleted }: {
               </Field>
               {rule && (
                 <div className="nx-evform__preview">
-                  <span>{describeRepeat({ ...rule, byweekday: d.freq === 'weekly' ? shownDays : undefined }, t, locale)}</span>
+                  <span>{describeRepeat({ ...rule, byweekday: d.freq === 'weekly' ? utcWeekdays(shownDays, start) : undefined }, start, t, locale)}</span>
                   <span className="nx-field__label">{t('event.nextRuns')}</span>
                   {runs.length > 0 ? (
                     <ol className="nx-evform__runs">

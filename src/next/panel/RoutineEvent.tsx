@@ -13,7 +13,7 @@ import { useConversations } from '@/stores/conversations'
 import { useParticipants } from '@/stores/participants'
 import { useLocale, useT, type Locale } from '@/lib/i18n'
 import { nextOccurrenceOnOrAfter } from '@/lib/recurrence'
-import type { CalendarDispatch, CalendarEvent, RecurrenceRule } from '@/types'
+import type { CalendarDispatch, CalendarEvent } from '@/types'
 import { dateFormatter } from '../format'
 import { haptic } from '../haptics'
 import { href, linkClick } from '../router'
@@ -22,6 +22,7 @@ import { Avatar } from '../ui/Avatar'
 import { Spinner, Switch } from '../ui/primitives'
 import { IChat, ICheck, IHash, IMail, IPencil, IX } from '../ui/icons'
 import { closeJob, JobBar } from './JobBar'
+import { describeRepeat } from './routines'
 
 type T = ReturnType<typeof useT>
 
@@ -40,26 +41,6 @@ const IPlay = (p: SVGProps<SVGSVGElement>) => (
 
 export function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
-}
-
-/** Weekday names through Intl; 2026-01-04 is a Sunday, so index = getDay(). */
-export function weekdayName(index: number, locale: Locale, width: 'short' | 'narrow' = 'short'): string {
-  return dateFormatter(locale, { weekday: width }).format(new Date(2026, 0, 4 + index))
-}
-
-export function describeRepeat(r: RecurrenceRule | null, t: T, locale: Locale): string {
-  if (!r) return t('routines.repeat.none')
-  let base = r.interval > 1 ? t(`routines.repeat.every.${r.freq}`, { n: r.interval }) : t(`routines.repeat.each.${r.freq}`)
-  if (r.freq === 'weekly' && r.byweekday?.length) {
-    // A plain separator from the catalogue: Intl.ListFormat puts a conjunction into
-    // Korean ("월, 수 및 금") where a calendar writes "월, 수, 금".
-    const days = r.byweekday.map((d) => weekdayName(d, locale)).join(t('routines.repeat.daySep'))
-    base = t('routines.repeat.on', { base, days })
-  }
-  const parts = [base]
-  if (r.until) parts.push(t('routines.repeat.until', { date: dateFormatter(locale, DATE).format(new Date(r.until)) }))
-  if (r.count) parts.push(t('routines.repeat.count', { n: r.count }))
-  return parts.join(' · ')
 }
 
 const sameDay = (a: Date, b: Date): boolean => a.toDateString() === b.toDateString()
@@ -326,7 +307,7 @@ export function EventView({ ev, phone, back }: { ev: CalendarEvent; phone: boole
         <Kv label={t('routines.when')}>
           {whenLabel(ev, locale)} <span className="nx-routine-kv__zone nx-mono">{zoneName(start, locale)}</span>
         </Kv>
-        <Kv label={t('routines.repeats')}>{describeRepeat(ev.recurrence, t, locale)}</Kv>
+        <Kv label={t('routines.repeats')}>{describeRepeat(ev.recurrence, start, t, locale)}</Kv>
         {next && <Kv label={t('routines.nextUp')}>{dateFormatter(locale, STAMP).format(next)}</Kv>}
         <Kv label={t('routines.reminder')}>{describeReminder(ev, t, locale)}</Kv>
         <Kv label={t('routines.visibility')}>{t(ev.isPrivate ? 'routines.visPrivate' : 'routines.visShared')}</Kv>

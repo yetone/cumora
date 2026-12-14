@@ -93,7 +93,7 @@ export function RunsLink({ day, n, className, style, compact = false }: {
     <CalLink
       className={className}
       style={style}
-      params={{ ...EDITOR_PARAMS, tab: 'jobs', date: ymd(day), event: null }}
+      params={{ ...EDITOR_PARAMS, tab: 'jobs', date: ymd(day), event: null, job: null, hour: null }}
       replace
       aria-label={t(n === 1 ? 'calendar.agentRunsOne' : 'calendar.agentRunsOther', { n: n.toLocaleString(locale) })}
     >

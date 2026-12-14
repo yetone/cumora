@@ -521,9 +521,201 @@ html.nx:lang(ko) .nx-calendar-grid { --gutter: 64px; }
 .nx-calendar-row--runs { min-height: 44px; color: var(--primary); font-size: var(--text-caption); }
 
 /* ── Agent jobs ────────────────────────────────────────────────────── */
-.nx-calendar-jobs__group.nx-group-label { padding: 12px 16px 4px; background: var(--card); }
-.nx-calendar-job.nx-row { margin: 0 8px; padding: 8px; border-radius: var(--radius); }
-.nx-calendar-job:has(> [aria-current="true"]) { background: var(--selected); }
+/* One row per job; the list switches to the phone layout by its own width,
+   so a desktop with the detail docked and a phone read the same. */
+.nx-jobs { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; container-type: inline-size; }
+.nx-jobs-list { flex: 1; min-height: 0; }
+.nx-jobs-empty { padding: 16px; }
+
+.nx-jobs-top { display: flex; flex: none; flex-direction: column; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+.nx-jobs-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.nx-jobs-day { display: flex; align-items: center; gap: 4px; }
+.nx-jobs-day h2 { margin: 0 0 0 4px; font-size: var(--text-title); font-weight: 600; white-space: nowrap; }
+.nx-jobs-summary { margin: 0; font-size: var(--text-caption); color: var(--muted-foreground); }
+.nx-jobs-summary .nx-mono { color: var(--foreground); }
+.nx-jobs-summary .nx-spinner { margin-left: 8px; vertical-align: middle; }
+.nx-jobs-cap {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in oklab, var(--warn) 14%, var(--card));
+  font-size: var(--text-caption);
+}
+
+/* Runs per hour. Bars grow by transform; the outline of a pending move is
+   static, so it may use height. */
+.nx-jobs-load { --bar: color-mix(in oklab, var(--primary) 32%, var(--card)); }
+/* The dark card is near black, so the tint needs more of the primary to read as a bar. */
+html.nx.dark .nx-jobs-load { --bar: color-mix(in oklab, var(--primary) 52%, var(--card)); }
+.nx-jobs-load__bars { display: flex; align-items: stretch; gap: 2px; height: 56px; border-bottom: 1px solid var(--border); }
+.nx-jobs-load__bar { position: relative; flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; cursor: pointer; }
+.nx-jobs-load__bar:disabled { cursor: default; }
+.nx-jobs-load__bar i {
+  position: absolute;
+  inset: 0;
+  border-radius: 2px 2px 0 0;
+  background: var(--bar);
+  transform-origin: bottom;
+  transition: transform var(--duration-fast) var(--ease-smooth-out), background-color var(--duration-quick);
+}
+@media (hover: hover) {
+  .nx-jobs-load__bar:hover:not(:disabled) i { background: color-mix(in oklab, var(--primary) 56%, var(--card)); }
+}
+.nx-jobs-load__bar[aria-pressed="true"] i { background: var(--primary); }
+.nx-jobs-load__bar s {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  border: 2px solid var(--foreground);
+  border-bottom: 0;
+  border-radius: 2px 2px 0 0;
+  pointer-events: none;
+}
+.nx-jobs-load__bar[aria-current="time"]::after {
+  content: "";
+  position: absolute;
+  bottom: -8px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 999px;
+  background: var(--destructive);
+}
+.nx-jobs-load__bar:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.nx-jobs-load__axis { position: relative; height: 12px; margin-top: 8px; }
+.nx-jobs-load__axis span { position: absolute; font-size: var(--text-micro); line-height: 12px; color: var(--muted-foreground); white-space: nowrap; }
+.nx-jobs-load__legend { margin: 4px 0 0; font-size: var(--text-micro); color: var(--muted-foreground); }
+
+.nx-jobs-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.nx-jobs-chips { display: flex; flex: 1 1 auto; align-items: center; gap: 8px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.nx-jobs-chips > * { flex: none; }
+.nx-jobs-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--input);
+  color: var(--foreground);
+  font: 500 var(--text-caption) / 1 var(--font-sans);
+  white-space: nowrap;
+  transition: background-color var(--duration-quick), color var(--duration-quick);
+}
+.nx-jobs-chip span { color: var(--muted-foreground); }
+@media (hover: hover) {
+  .nx-jobs-chip:hover { background: var(--accent); }
+}
+.nx-jobs-chip[aria-pressed="true"] { background: var(--foreground); box-shadow: none; color: var(--background); }
+.nx-jobs-chip[aria-pressed="true"] span { color: inherit; opacity: 0.7; }
+.nx-jobs-search { position: relative; flex: 0 1 280px; min-width: 160px; }
+.nx-jobs-search svg { position: absolute; top: 50%; left: 8px; width: 16px; height: 16px; color: var(--muted-foreground); translate: 0 -50%; pointer-events: none; }
+.nx-jobs-search .nx-input { padding-left: 32px; }
+.nx-jobs[data-stack] .nx-jobs-search { flex-basis: 100%; order: -1; }
+
+.nx-jobs-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 16px 4px;
+  background: var(--card);
+  font-size: var(--text-caption);
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
+.nx-jobs-group b { font-weight: 600; color: var(--foreground); }
+
+.nx-jobs-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  min-height: 52px;
+  margin: 0 8px;
+  padding: 8px;
+  border-radius: var(--radius);
+  transition: background-color var(--duration-quick);
+}
+@media (hover: hover) {
+  .nx-jobs-row:hover { background: var(--accent); }
+}
+.nx-jobs-row:has(> [aria-current="true"]),
+.nx-jobs-row[data-picked] { background: var(--selected); }
+.nx-jobs-row__check { grid-column: 1; width: 16px; height: 16px; margin: 0 12px 0 0; accent-color: var(--primary); }
+.nx-jobs-row__open {
+  grid-column: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1.2fr) 128px;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+.nx-jobs-row__open:focus-visible { outline: 2px solid var(--ring); outline-offset: 4px; border-radius: var(--radius-sm); }
+.nx-jobs-row[data-paused] .nx-jobs-row__open { opacity: 0.55; }
+.nx-jobs-row__name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.nx-jobs-row__title,
+.nx-jobs-row__sub,
+.nx-jobs-row__when { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-jobs-row__title { font-weight: 500; }
+.nx-jobs-row__sub,
+.nx-jobs-row__when { font-size: var(--text-caption); color: var(--muted-foreground); }
+.nx-jobs-row__sub--narrow { display: none; }
+.nx-jobs-row__next { font-size: var(--text-caption); text-align: right; white-space: nowrap; }
+.nx-jobs-row__end { grid-column: 3; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; max-width: 200px; margin-left: 12px; }
+.nx-jobs-row__end:empty { margin-left: 0; }
+.nx-jobs-row__end .nx-routine__error { flex-basis: 100%; margin: 0; text-align: right; }
+
+/* A day on 24 hours: a tick per run, the past ones dimmer, a line at now. */
+.nx-jobs-strip { position: relative; display: block; height: 20px; overflow: hidden; border-radius: 4px; background: color-mix(in oklab, var(--foreground) 5%, var(--card)); }
+.nx-jobs-strip i { position: absolute; top: 4px; bottom: 4px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--primary); }
+.nx-jobs-strip i[data-past] { opacity: 0.35; }
+.nx-jobs-strip i[data-off] { background: var(--muted-foreground); opacity: 0.4; }
+.nx-jobs-strip b { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--destructive); }
+
+@container (max-width: 720px) {
+  .nx-jobs-row { align-items: start; }
+  .nx-jobs-row__check { align-self: center; }
+  .nx-jobs-row__open { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .nx-jobs-row__when,
+  .nx-jobs-row__next,
+  .nx-jobs-row__sub--wide { display: none; }
+  .nx-jobs-row__sub--narrow { display: block; }
+}
+
+/* What is picked, and what to do with it, floating over the list. */
+.nx-jobs-pick {
+  position: absolute;
+  right: 0;
+  bottom: 16px;
+  left: 0;
+  z-index: 4;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  margin: 0 auto;
+  padding: 4px 4px 4px 12px;
+  border-radius: var(--radius-lg);
+  background: var(--popover);
+  box-shadow: var(--shadow-float);
+  animation: nx-rise var(--duration-fast) var(--ease-smooth-out) both;
+}
+.nx-jobs-pick__count { margin-right: 4px; font-size: var(--text-caption); font-weight: 500; white-space: nowrap; }
+/* A time never breaks from its "PM" ("오후"). */
+.nx-job__times { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.nx-job__times span { white-space: nowrap; }
+.nx-jobs-pick .nx-field__error { flex-basis: 100%; margin: 0; padding: 0 8px 4px 0; }
+.nx-jobs[data-stack] .nx-jobs-pick { bottom: 8px; }
 
 /* ── Detail ────────────────────────────────────────────────────────── */
 .nx-calendar-detail {
@@ -550,6 +742,7 @@ html.nx:lang(ko) .nx-calendar-grid { --gutter: 64px; }
 .nx-calendar-detail__title h2 { margin: 0; font-size: var(--text-title); font-weight: 600; overflow-wrap: anywhere; text-wrap: balance; }
 .nx-calendar-detail__title p { margin: 2px 0 0; font-size: var(--text-caption); color: var(--muted-foreground); }
 .nx-calendar-detail__text .nx-group-label,
+.nx-calendar-detail__label.nx-group-label,
 .nx-calendar-detail .nx-routine-runs__head { padding: 0 0 4px; }
 .nx-calendar-detail__text p {
   margin: 0;
@@ -582,4 +775,16 @@ html.nx:lang(ko) .nx-calendar-grid { --gutter: 64px; }
   .nx-calendar-mini__day { min-height: 52px; }
   .nx-calendar-row { min-height: 56px; }
   .nx-calendar-row__title { font-size: var(--text-title); }
+  .nx-jobs-load__bars { height: 64px; }
+  .nx-jobs-chip { height: 36px; }
+  .nx-jobs-chip::before { content: ""; position: absolute; inset: -4px 0; }
+  .nx-jobs-search .nx-input { height: 44px; font-size: 16px; }
+  .nx-jobs-row { min-height: 56px; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+  .nx-jobs-row:not([data-picking]) .nx-jobs-row__check { display: none; }
+  .nx-jobs-row__check { width: 20px; height: 20px; }
+  .nx-jobs-row__title { font-size: var(--text-title); }
+  .nx-jobs-row__end .nx-switch { margin: 8px 0; }
+  .nx-jobs-pick .nx-btn,
+  .nx-jobs-pick .nx-icon-btn { min-width: 44px; height: 44px; }
+  .nx-jobs-pick .nx-btn { padding: 0 8px; }
 }

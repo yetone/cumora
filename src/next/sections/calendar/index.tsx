@@ -8,7 +8,8 @@
  * pushed over it on a phone; the editor is a dialog. The URL holds all of it:
  *   ?tab=jobs|people
  *   &view=day|week|month|agenda &date=YYYY-MM-DD   the calendar
- *   &event=<id> [&edit=1]   detail, then its editor
+ *   &date= &hour=H &job=<id>   the jobs tab's day, hour and open job (Jobs.tsx)
+ *   &event=<id> [&edit=1]   detail, then its editor; over an open job, one of its times
  *   &new=1 [&from=&to=YYYY-MM-DDTHH:mm &allday=1]   editor for a new event
  * `calendar.changed` WebSocket events keep the store (stores/calendar.ts)
  * current, so every view updates in place.
@@ -22,12 +23,13 @@ import { useCalendar } from '@/stores/calendar'
 import type { CalendarEvent, CalendarEventKind } from '@/types'
 import { claimHardwareBack } from '../../hardwareBack'
 import { getRoute, goBack, navigate, useRoute, withRoute, type Route } from '../../router'
-import { dialogOpen, IconButton, INERT, menuOpen, Segmented, SPRING_SHEET, Spinner, T_FAST } from '../../ui/primitives'
+import { dialogOpen, IconButton, INERT, menuOpen, Segmented, SPRING_SHEET, Spinner, T_FAST, useCoarse } from '../../ui/primitives'
 import { IChevronLeft, IChevronRight, IPlus } from '../../ui/icons'
 import { Agenda } from './Agenda'
 import { nextQuarter, type Prefill } from './draft'
 import { EventDetail } from './EventDetail'
 import { EventDialog } from './EventDialog'
+import { JobDetail } from './JobDetail'
 import { Jobs } from './Jobs'
 import { MonthCompact, MonthGrid } from './MonthView'
 import {
@@ -46,8 +48,12 @@ const parseTab = (raw: string | null): Tab | null => (raw === 'jobs' || raw === 
  *  they replace the entry: Back still leaves the section. */
 const go = (params: Record<string, string | null>) => navigate(withRoute(getRoute(), { params }), { replace: true })
 
+/** Closes what is on top: an event (one of a job's times opens over the
+ *  job), else the job. */
 function closeDetail(): void {
-  goBack(withRoute(getRoute(), { params: { ...EDITOR_PARAMS, event: null } }))
+  const r = getRoute()
+  if (r.search.has('event')) goBack(withRoute(r, { params: { ...EDITOR_PARAMS, event: null } }))
+  else if (r.search.has('job')) goBack(withRoute(r, { params: { job: null } }))
 }
 
 function findEvent(events: CalendarEvent[], raw: string): CalendarEvent | undefined {
@@ -241,9 +247,12 @@ export function CalendarSection({ stack }: { stack: boolean }) {
   // the list, so the tab waits for it instead of showing one and switching.
   const tab = parseTab(q.get('tab')) ?? (loaded ? (hasJobs ? 'jobs' : 'people') : null)
   const eventId = q.get('event')
+  const jobId = q.get('job')
+  const open = eventId !== null || jobId !== null
+  const coarse = useCoarse()
 
   useEffect(() => { void useCalendar.getState().load() }, [])
-  useDetailCloses(eventId !== null)
+  useDetailCloses(open)
 
   const main = (
     <section className="nx-calendar__main" aria-label={t('calendar.title')}>
@@ -260,19 +269,21 @@ export function CalendarSection({ stack }: { stack: boolean }) {
         <People route={route} stack={stack} loaded={loaded} />
       ) : (
         <div className="nx-calendar__view" key="jobs">
-          {tab && loaded ? <Jobs /> : <div className="nx-center"><Spinner large label={t('calendar.loading')} /></div>}
+          {tab ? <Jobs route={route} stack={stack} loaded={loaded} coarse={coarse} /> : <div className="nx-center"><Spinner large label={t('calendar.loading')} /></div>}
         </div>
       )}
     </section>
   )
-  const detail = eventId && <EventDetail key={eventId} rawId={eventId} stack={stack} onClose={closeDetail} />
+  const detail = eventId
+    ? <EventDetail key={eventId} rawId={eventId} stack={stack} onClose={closeDetail} />
+    : jobId && <JobDetail rawId={jobId} stack={stack} onClose={closeDetail} />
 
   return (
     <>
-      {stack ? <Stack open={eventId !== null} base={main} detail={detail} /> : (
-        <div className="nx-calendar" data-dock={eventId ? '' : undefined}>
+      {stack ? <Stack open={open} base={main} detail={detail} /> : (
+        <div className="nx-calendar" data-dock={open ? '' : undefined}>
           {main}
-          {eventId && (
+          {open && (
             <motion.div className="nx-calendar__dock" initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} transition={T_FAST}>
               {detail}
             </motion.div>

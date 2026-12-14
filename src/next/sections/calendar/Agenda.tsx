@@ -9,7 +9,7 @@ import { GroupedVirtuoso } from 'react-virtuoso'
 import { useConversations } from '@/stores/conversations'
 import { useParticipants } from '@/stores/participants'
 import { useLocale, useT } from '@/lib/i18n'
-import { describeRepeat } from '../../panel/RoutineEvent'
+import { describeRepeat } from '../../panel/routines'
 import { ILock } from '../../ui/icons'
 import { addDays, AGENDA_DAYS, byDay, DAY_LONG, dtf, sameDay, TIME, type Occ, type Range } from './model'
 import { CalLink, EDITOR_PARAMS, EventLink, KindMark } from './parts'
@@ -26,7 +26,7 @@ export const AgendaRow = memo(function AgendaRow({ o }: { o: Occ }) {
   })
   const f = dtf(locale, TIME)
   const endsToday = o.end.getTime() > o.start.getTime() && sameDay(o.start, new Date(o.end.getTime() - 1))
-  const sub = [assignee, room, ev.recurrence ? describeRepeat(ev.recurrence, t, locale) : null].filter(Boolean).join(' · ')
+  const sub = [assignee, room, ev.recurrence ? describeRepeat(ev.recurrence, new Date(ev.startAt), t, locale) : null].filter(Boolean).join(' · ')
   return (
     <EventLink id={ev.id} className="nx-calendar-row" data-paused={ev.status === 'paused' || undefined}>
       <span className="nx-calendar-row__time nx-mono">

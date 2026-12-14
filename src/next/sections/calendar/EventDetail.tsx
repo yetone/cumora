@@ -17,8 +17,9 @@ import { nextOccurrenceOnOrAfter } from '@/lib/recurrence'
 import { useResolvedCalendarId } from '@/lib/useArtifactId'
 import type { CalendarEvent } from '@/types'
 import {
-  DeleteButton, describeReminder, describeRepeat, errText, Kv, RunNow, Runs, StatusRow, whenLabel, zoneName,
+  DeleteButton, describeReminder, errText, Kv, RunNow, Runs, StatusRow, whenLabel, zoneName,
 } from '../../panel/RoutineEvent'
+import { describeRepeat } from '../../panel/routines'
 import { getRoute, href, linkClick, navigate, useRoute, withRoute } from '../../router'
 import { Avatar } from '../../ui/Avatar'
 import { IconButton, Spinner } from '../../ui/primitives'
@@ -29,7 +30,7 @@ import { EDITOR_PARAMS, KindMark } from './parts'
 /** The server's answer for an event the viewer may no longer open. */
 const gone = (e: unknown): boolean => e instanceof ApiError && (e.status === 401 || e.status === 403 || e.status === 404)
 
-function DetailBar({ stack, onClose, children }: { stack: boolean; onClose: () => void; children?: ReactNode }) {
+export function DetailBar({ stack, onClose, children }: { stack: boolean; onClose: () => void; children?: ReactNode }) {
   const t = useT()
   return (
     <header className="nx-calendar-detail__bar">
@@ -42,7 +43,7 @@ function DetailBar({ stack, onClose, children }: { stack: boolean; onClose: () =
   )
 }
 
-function TextBlock({ label, text }: { label: string; text: string }) {
+export function TextBlock({ label, text }: { label: string; text: string }) {
   return (
     <section className="nx-calendar-detail__text">
       <h3 className="nx-group-label">{label}</h3>
@@ -88,7 +89,7 @@ function EventBody({ ev, stack, onClose }: { ev: CalendarEvent; stack: boolean; 
           <Kv label={t('routines.when')}>
             {whenLabel(ev, locale)} <span className="nx-routine-kv__zone nx-mono">{zoneName(start, locale)}</span>
           </Kv>
-          <Kv label={t('routines.repeats')}>{describeRepeat(ev.recurrence, t, locale)}</Kv>
+          <Kv label={t('routines.repeats')}>{describeRepeat(ev.recurrence, start, t, locale)}</Kv>
           {next && <Kv label={t('routines.nextUp')}>{stampLabel(next, locale)}</Kv>}
           <Kv label={t('routines.reminder')}>{describeReminder(ev, t, locale)}</Kv>
           <Kv label={t('routines.visibility')}>{t(ev.isPrivate ? 'routines.visPrivate' : 'routines.visShared')}</Kv>

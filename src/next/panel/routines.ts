@@ -10,7 +10,12 @@
  * them, so the schedule changes without sub-daily support on the server.
  */
 import type { CalendarEventInput } from '@/api/client'
+import type { Locale, MessageKey } from '@/lib/i18n'
+import { occurrencesBetween } from '@/lib/recurrence'
 import type { CalendarEvent, CalendarEventStatus, Conversation, RecurrenceRule } from '@/types'
+import { dateFormatter } from '../format'
+
+type T = (key: MessageKey, vars?: Record<string, string | number>) => string
 
 /** Whether the event posts into `c`. One booked without a room posts into a
  *  1:1 room holding its creator and its assignee (`resolveTargetConversation`
@@ -114,6 +119,31 @@ export function minuteOf(e: CalendarEvent): number {
 
 export function hhmm(minute: number): string {
   return `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`
+}
+
+/** Weekday names through Intl; 2026-01-04 is a Sunday, so index = getDay(). */
+export function weekdayName(index: number, locale: Locale, width: 'short' | 'narrow' = 'short'): string {
+  return dateFormatter(locale, { weekday: width }).format(new Date(2026, 0, 4 + index))
+}
+
+const UNTIL: Intl.DateTimeFormatOptions = { year: 'numeric', month: 'short', day: 'numeric' }
+
+/** "Every week on Mon, Wed" for a rule whose series starts at `start`. The
+ *  rule holds the UTC weekdays the server counts (`utcWeekdays`); the words
+ *  name the viewer's, as the event form does. */
+export function describeRepeat(r: RecurrenceRule | null, start: Date, t: T, locale: Locale): string {
+  if (!r) return t('routines.repeat.none')
+  let base = r.interval > 1 ? t(`routines.repeat.every.${r.freq}`, { n: r.interval }) : t(`routines.repeat.each.${r.freq}`)
+  if (r.freq === 'weekly' && r.byweekday?.length) {
+    // A plain separator from the catalogue: Intl.ListFormat puts a conjunction into
+    // Korean ("월, 수 및 금") where a calendar writes "월, 수, 금".
+    const days = localWeekdays(r.byweekday, start).map((d) => weekdayName(d, locale)).join(t('routines.repeat.daySep'))
+    base = t('routines.repeat.on', { base, days })
+  }
+  const parts = [base]
+  if (r.until) parts.push(t('routines.repeat.until', { date: dateFormatter(locale, UNTIL).format(new Date(r.until)) }))
+  if (r.count) parts.push(t('routines.repeat.count', { n: r.count }))
+  return parts.join(' · ')
 }
 
 /** The days of the week a member runs on, in the viewer's time zone
@@ -348,4 +378,42 @@ export async function applyPlan(f: Family, plan: Plan, days: number[], cal: Plan
   await answered(plan.retime.map((e) => cal.update(e.id, retimed(e, days))))
   keeping(f.events.find((e) => !plan.drop.includes(e)) ?? made[0])
   await answered(plan.drop.map((e) => cal.remove(e.id)))
+}
+
+/** Minutes after local midnight of each run `e` makes on the local day that
+ *  starts at `day`, ascending, as if every run came `offset` minutes later. */
+export function minutesOn(e: CalendarEvent, day: Date, offset = 0): number[] {
+  const ms = offset * 60_000
+  const end = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1)
+  // A rule runs at most once a day; a 25-hour day can hold a second run.
+  return occurrencesBetween(new Date(e.startAt), e.recurrence, new Date(day.getTime() - ms), new Date(end.getTime() - ms), 2)
+    .map((d) => {
+      const at = new Date(d.getTime() + ms)
+      return at.getHours() * 60 + at.getMinutes()
+    })
+}
+
+/** One member's change when its job moves. */
+export interface Shift {
+  e: CalendarEvent
+  patch: Pick<CalendarEventInput, 'startAt' | 'endAt' | 'recurrence'> & { title?: string }
+}
+
+/** Every time of a weekly job moved `offset` minutes, the members kept with
+ *  their ids and run history. A run pushed past midnight lands on the next
+ *  day, so its weekdays move with it, and the gaps between the job's runs
+ *  stay as they were. A member whose title names its own time ("PR digest
+ *  09:07") is renamed to the new one. Each starts at its next run after
+ *  `now` (`memberAt`), so the scheduler fires nothing at once. */
+export function shiftPlan(f: Family, offset: number, now: Date): Shift[] {
+  return f.events.map((e) => {
+    const days = daysOf(e)
+    if (!days) throw new Error(`${e.id} has no week to move`)
+    const from = minuteOf(e)
+    const minute = ((from + offset) % 1440 + 1440) % 1440
+    const turn = Math.floor((from + offset) / 1440)
+    const title = e.title.replace(hhmm(from), hhmm(minute))
+    const next = memberAt(e, minute, days.map((d) => mod7(d + turn)), title, e.status, now)
+    return { e, patch: { startAt: next.startAt, endAt: next.endAt, recurrence: next.recurrence, ...(title !== e.title ? { title } : {}) } }
+  })
 }

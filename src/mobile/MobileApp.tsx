@@ -163,7 +163,7 @@ export function MobileApp() {
     !(view === 'conversations' && (stack === 'chat' || stack === 'sheet')) &&
     !(view === 'whispers' && whisperId !== null) &&
     !(view === 'agents' && route.id !== null) &&
-    !(view === 'calendar' && route.search.has('event')) &&
+    !(view === 'calendar' && (route.search.has('event') || route.search.has('job'))) &&
     view !== 'me' &&
     !infoParticipantId
 

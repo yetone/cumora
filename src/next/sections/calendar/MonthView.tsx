@@ -7,7 +7,7 @@
 import { memo, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { useLocale, useT } from '@/lib/i18n'
 import { useHold } from '../../hooks'
-import { weekdayName } from '../../panel/RoutineEvent'
+import { weekdayName } from '../../panel/routines'
 import { navigate } from '../../router'
 import { Menu, useMenu } from '../../ui/primitives'
 import { byDay, dateLabel, DAY_LONG, dtf, sameDay, TIME, wallTime, ymd, type Occ, type Range } from './model'

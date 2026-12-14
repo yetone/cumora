@@ -21,10 +21,10 @@ import { Avatar } from '../ui/Avatar'
 import { Spinner, Switch } from '../ui/primitives'
 import { IChevronRight, IClock, IRepeat } from '../ui/icons'
 import { JobBar } from './JobBar'
-import { describeRepeat, errText, EventView, RunNow, weekdayName } from './RoutineEvent'
+import { errText, EventView, RunNow } from './RoutineEvent'
 import {
-  answered, applyPlan, DAY_PRESETS, dayPresetOf, daysOf, familiesOf, minuteOf, nextExpiry, planFor, postsInto, RECENT_MS, recentOf, rhythmOf, runDays, scheduleOf,
-  TIME_PRESETS, timePresetOf, timesFor, type DayPreset, type Family, type Plan, type Ran, type Schedule, type TimePreset,
+  answered, applyPlan, DAY_PRESETS, describeRepeat, dayPresetOf, daysOf, familiesOf, minuteOf, nextExpiry, planFor, postsInto, RECENT_MS, recentOf, rhythmOf, runDays, scheduleOf,
+  TIME_PRESETS, timePresetOf, timesFor, weekdayName, type DayPreset, type Family, type Plan, type Ran, type Schedule, type TimePreset,
 } from './routines'
 
 type T = ReturnType<typeof useT>
@@ -75,7 +75,7 @@ export function caption(f: Family, next: Date | null, t: T, locale: Locale): str
   if (!first.recurrence) return dateTime(first.startAt, locale)
   const week = scheduleOf(f)
   // No week to read: every N days or weeks, monthly, yearly.
-  if (!week) return `${describeRepeat(first.recurrence, t, locale)} · ${clock(new Date(first.startAt), locale)}`
+  if (!week) return `${describeRepeat(first.recurrence, new Date(first.startAt), t, locale)} · ${clock(new Date(first.startAt), locale)}`
   const parts: string[] = []
   if (!week.days) parts.push(t('routines.timesAWeek', { n: week.runs }))
   else {
@@ -110,7 +110,7 @@ function RowLink({ to, e, face, title, hint, phone }: { to: string; e: CalendarE
 
 /** A row's switch (pausing or resuming every event it stands for) and
  *  chevron; a failed toggle wraps its error under the row. */
-export function RowEnd({ events, label }: { events: CalendarEvent[]; label: string }) {
+export function RowEnd({ events, label, chevron = true }: { events: CalendarEvent[]; label: string; chevron?: boolean }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   return (
@@ -134,7 +134,7 @@ export function RowEnd({ events, label }: { events: CalendarEvent[]; label: stri
           }
         }}
       />
-      <IChevronRight aria-hidden />
+      {chevron && <IChevronRight aria-hidden />}
       {error && <p className="nx-field__error nx-routine__error" role="alert">{error}</p>}
     </>
   )
@@ -165,7 +165,7 @@ function DoneRow({ e, face, phone }: { e: Ran; face: boolean; phone: boolean }) 
   )
 }
 
-function TimeRow({ e, next, phone }: { e: CalendarEvent; next: boolean; phone: boolean }) {
+export function TimeRow({ e, next, phone }: { e: CalendarEvent; next: boolean; phone: boolean }) {
   const t = useT()
   const locale = useLocale()
   const days = daysOf(e)
@@ -187,8 +187,9 @@ function TimeRow({ e, next, phone }: { e: CalendarEvent; next: boolean; phone: b
 /** The job's days and times as two picks: choose, see the schedule the choice
  *  makes and what it books, apply. A time already booked stays with its run
  *  history. Days or times no pick has (an agent booked them) read "Custom"
- *  until one is chosen; the times below list them. */
-function Presets({ f, week }: { f: Family; week: Schedule }) {
+ *  until one is chosen; the times below list them. `param` is the query
+ *  parameter that names the open job. */
+export function Presets({ f, week, param }: { f: Family; week: Schedule; param: 'routine' | 'job' }) {
   const t = useT()
   const locale = useLocale()
   const dayNow = dayPresetOf(week.days)
@@ -213,7 +214,7 @@ function Presets({ f, week }: { f: Family; week: Schedule }) {
       await applyPlan(f, plan, wantDays, useCalendar.getState(), new Date(), (stays) => {
         // The URL names one member of the job. Before that one goes, it names one that stays, or this view would close with it.
         const route = getRoute()
-        if (stays && plan.drop.some((e) => e.id === route.search.get('routine'))) navigate(withRoute(route, { params: { routine: stays.id } }), { replace: true })
+        if (stays && plan.drop.some((e) => e.id === route.search.get(param))) navigate(withRoute(route, { params: { [param]: stays.id } }), { replace: true })
       })
       haptic('success')
       setDayPick(null)
@@ -292,7 +293,7 @@ function JobView({ f, week, phone }: { f: Family; week: Schedule; phone: boolean
         <RunNow ev={f.events.find((e) => e.id === next?.id) ?? f.events[0]} />
       </JobBar>
       {assignee && <p className="nx-job__who"><Avatar p={assignee} size={20} presence />{assignee.name}</p>}
-      <Presets f={f} week={week} />
+      <Presets f={f} week={week} param="routine" />
       <h4 className="nx-group-label">{t('routines.times')}</h4>
       <div className="nx-rows nx-routine-list">
         {f.events.map((e) => <TimeRow key={e.id} e={e} next={e.id === next?.id} phone={phone} />)}
