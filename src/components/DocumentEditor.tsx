@@ -110,12 +110,11 @@ function updateImageNodeAttrs(
 
 interface DocumentEditorProps {
   documentId: string
-  variant?: 'full' | 'peek'
-  onClose?: () => void
-  onOpenFull?: () => void
+  /** `panel`: the room's panel (src/next/panel) shows the title and the buttons, so only the presence row stays here. */
+  variant?: 'full' | 'panel'
 }
 
-export function DocumentEditor({ documentId, variant = 'full', onClose, onOpenFull }: DocumentEditorProps) {
+export function DocumentEditor({ documentId, variant = 'full' }: DocumentEditorProps) {
   const t = useT()
   const user = useAuth((s) => s.user)
   const doc = useDocuments((s) => s.list.find((d) => d.id === documentId) ?? null)
@@ -177,70 +176,48 @@ export function DocumentEditor({ documentId, variant = 'full', onClose, onOpenFu
     try { await rename(doc.id, trimmed) } catch { setTitleDraft(doc.title) }
   }
 
-  const isPeek = variant === 'peek'
+  if (variant === 'panel') return (
+    <div className="h-full flex flex-col bg-cloud">
+      <div className="flex justify-end px-4 py-2 border-b border-ink-100">
+        <PresenceStrip session={session} synced={synced} />
+      </div>
+      <CollaborativeEditor
+        session={session}
+        synced={synced}
+        syncError={syncError}
+        userName={user.name}
+        userColor={colorForId(user.id)}
+        documentId={documentId}
+        variant={variant}
+      />
+    </div>
+  )
 
   return (
     <div className="h-full flex flex-col bg-cloud">
-      <header
-        className={cn(
-          'border-b border-ink-100 flex items-center gap-2.5 min-w-0',
-          isPeek ? 'px-4 py-3 bg-gradient-to-b from-cloud to-sky2-50/35' : 'px-6 py-3',
-        )}
-      >
+      <header className="border-b border-ink-100 flex items-center gap-2.5 min-w-0 px-6 py-3">
         <input
           value={titleDraft}
           onChange={(e) => setTitleDraft(e.target.value)}
           onBlur={commitTitle}
           onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
-          className={cn(
-            'flex-1 min-w-0 bg-transparent font-medium text-ink-900 focus:outline-none',
-            isPeek ? 'text-[16px] leading-[1.35]' : 'text-xl',
-          )}
+          className="flex-1 min-w-0 bg-transparent font-medium text-ink-900 focus:outline-none text-xl"
           placeholder={t('docEdit.untitledPh')}
           aria-label={t('docEdit.titleAria')}
         />
         <div className="shrink-0">
           <PresenceStrip session={session} synced={synced} />
         </div>
-        {isPeek && onOpenFull ? (
-          <button
-            type="button"
-            onClick={onOpenFull}
-            className="w-8 h-8 rounded-[8px] grid place-items-center text-ink-500 hover:text-skype-deep hover:bg-sky2-100 transition"
-            title={t('docEdit.openInDocs')}
-            aria-label={t('docEdit.openInDocs')}
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
-              <path d="M14 4h6v6" />
-              <path d="M20 4l-9 9" />
-              <path d="M20 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4" />
-            </svg>
-          </button>
-        ) : null}
-        {isPeek && onClose ? (
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-8 h-8 rounded-[8px] grid place-items-center text-ink-400 hover:text-ink-900 hover:bg-ink-100/70 transition"
-            title={t('docEdit.closeDocument')}
-            aria-label={t('docEdit.closeDocument')}
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="w-4 h-4">
-              <path d="M6 6l12 12M18 6L6 18" />
-            </svg>
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => {
-              if (!confirm(t('docEdit.deleteConfirm'))) return
-              void remove(doc.id).catch(() => { /* swallow */ })
-            }}
-            className="text-xs leading-none text-[var(--doc-muted-strong)] hover:text-red-600 transition-colors"
-          >
-            {t('docEdit.deleteAction')}
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => {
+            if (!confirm(t('docEdit.deleteConfirm'))) return
+            void remove(doc.id).catch(() => { /* swallow */ })
+          }}
+          className="text-xs leading-none text-[var(--doc-muted-strong)] hover:text-red-600 transition-colors"
+        >
+          {t('docEdit.deleteAction')}
+        </button>
       </header>
       <CollaborativeEditor
         session={session}
@@ -262,7 +239,7 @@ interface CollaborativeEditorProps {
   userName: string
   userColor: string
   documentId: string
-  variant: 'full' | 'peek'
+  variant: 'full' | 'panel'
 }
 
 function CollaborativeEditor({ session, synced, syncError, userName, userColor, documentId, variant }: CollaborativeEditorProps) {
@@ -308,7 +285,7 @@ function CollaborativeEditor({ session, synced, syncError, userName, userColor, 
       attributes: {
         class: cn(
           'tiptap prose prose-stone max-w-none focus:outline-none min-h-full font-serif',
-          variant === 'peek' ? 'px-6 py-6' : 'px-10 py-8',
+          variant === 'panel' ? 'px-6 py-6' : 'px-10 py-8',
         ),
       },
     },

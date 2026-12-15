@@ -6,7 +6,7 @@
  * history. Its title and fields edit in place (`TitleEdit`, `EventRows`),
  * as they do in the Schedule's event detail.
  */
-import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type SVGProps } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type SVGProps } from 'react'
 import { api } from '@/api/client'
 import { useApp } from '@/stores/app'
 import { useCalendar } from '@/stores/calendar'
@@ -17,7 +17,7 @@ import { nextOccurrenceOnOrAfter } from '@/lib/recurrence'
 import type { CalendarDispatch, CalendarEvent } from '@/types'
 import { dateFormatter, zoneName } from '../format'
 import { haptic } from '../haptics'
-import { href, linkClick } from '../router'
+import { href, linkClick, openPeek } from '../router'
 import { draftOf, patchOf, type Draft } from '../sections/calendar/draft'
 import {
   Field, KindField, NOTES_MAX, PeopleField, PrivacyField, PROMPT_MAX, ReminderFields, RepeatFields, RoomField, TITLE_MAX, WhenFields, type GroupProps,
@@ -27,6 +27,7 @@ import { IconButton, Spinner, Switch } from '../ui/primitives'
 import { IChat, ICheck, IHash, IMail, IPencil, IX } from '../ui/icons'
 import { closeJob, JobBar } from './JobBar'
 import { describeRepeat } from './routines'
+import { InPanel } from './state'
 
 type T = ReturnType<typeof useT>
 
@@ -467,6 +468,7 @@ export function TitleEdit({ ev, level, untitled }: { ev: CalendarEvent; level: 2
 export function EventRows({ ev }: { ev: CalendarEvent }) {
   const t = useT()
   const locale = useLocale()
+  const inRoom = useContext(InPanel)
   const assignee = useParticipants((s) => (ev.assigneeId ? s.byId[ev.assigneeId] : undefined))
   const room = useConversations((s) => (ev.targetConversationId ? s.list.find((c) => c.id === ev.targetConversationId) : undefined))
   const start = new Date(ev.startAt)
@@ -509,7 +511,11 @@ export function EventRows({ ev }: { ev: CalendarEvent }) {
           <EditRow
             ev={ev}
             label={t('calendar.assignee')}
-            value={!assignee ? t('calendar.nobody') : assignee.kind === 'agent' ? (
+            value={!assignee ? t('calendar.nobody') : inRoom ? (
+              <button type="button" className="nx-routine-kv__link" onClick={() => openPeek({ kind: 'agent', id: assignee.id })}>
+                <Avatar p={assignee} size={20} presence={assignee.kind === 'agent'} />{assignee.name}
+              </button>
+            ) : assignee.kind === 'agent' ? (
               <a className="nx-routine-kv__link" href={href({ section: 'agents', id: assignee.id })} onClick={linkClick}>
                 <Avatar p={assignee} size={20} presence />{assignee.name}
               </a>

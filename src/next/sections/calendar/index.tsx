@@ -171,7 +171,7 @@ function NewEventDialog({ route, kind }: { route: Route; kind: CalendarEventKind
     goBack(withRoute(r, { params: EDITOR_PARAMS }))
   }, [])
   useEffect(() => { if (open) closing.current = false }, [open])
-  return <EventDialog open={open} event={null} prefill={prefill} onClose={close} />
+  return <EventDialog open={open} prefill={prefill} onClose={close} />
 }
 
 /** Escape (unless a menu or dialog is on top) and Android's Back close the

@@ -315,6 +315,9 @@
 .nx-msg[data-mine] .nx-bubble[data-kind="poll"] { padding: 0; background: none; color: var(--foreground); }
 .nx-bubble[data-kind="poll"] > :first-child { margin-top: 0; }
 .nx-msg[data-pending] .nx-bubble { opacity: 0.6; }
+/* The message the open panel came from (panel/state.ts). */
+.nx-msg[data-source],
+.nx-line[data-source] { background: var(--selected); }
 
 .nx-bubble__subject { font-weight: 600; margin-bottom: 4px; }
 /* Markdown from RichBody: keep its block rhythm inside the bubble. */
@@ -802,6 +805,7 @@
 }
 .nx-to-latest[data-show] { opacity: 1; pointer-events: auto; transform: none; }
 .nx-to-latest svg { width: 16px; height: 16px; }
+.nx-to-latest[data-count] { display: inline-flex; gap: 4px; width: auto; padding: 0 12px; font-size: var(--text-caption); font-weight: 500; }
 @media (pointer: coarse) {
   .nx-to-latest { width: 44px; height: 44px; }
 }

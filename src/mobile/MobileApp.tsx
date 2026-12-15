@@ -6,12 +6,7 @@ import { TabBar, libraryTabOf } from '@/next/TabBar'
 import { MobileWhispersList, MobileWhisperRoom } from './MobileWhispers'
 import { MobileConvene } from './MobileConvene'
 import { MobileLibrary } from './MobileLibrary'
-import { DocumentEditor } from '@/components/DocumentEditor'
-import { BoardPeekContent, CalendarEventPeekContent } from '@/components/ArtifactPeekContent'
-import { useDocuments } from '@/stores/documents'
-import { IDoc } from '@/components/icons'
 import { initPushNotifications } from '@/lib/push'
-import { MobileParticipantInfo } from './MobileParticipantInfo'
 import { useSwipeBackProps } from './useSwipeBack'
 import { ViewBoundary } from './ViewBoundary'
 import { goBack, href, navigate, useRoute } from '@/next/router'
@@ -21,6 +16,7 @@ import { ChatView } from '@/next/chat/ChatView'
 import { AgentsSection } from '@/next/sections/agents'
 import { CalendarSection } from '@/next/sections/calendar'
 import { MeSection } from '@/next/sections/me'
+import { PanelSheet } from '@/next/panel/PanelSheet'
 
 const ShippingWorkspace = lazy(() => import('@/components/ShippingWorkspace').then((module) => ({ default: module.ShippingWorkspace })))
 
@@ -41,79 +37,12 @@ const slideTransition = { type: 'spring' as const, stiffness: 320, damping: 38, 
  *  as "jank". 140ms is just long enough to mask the layout pop. */
 const fadeTransition = { duration: 0.14, ease: [0.4, 0, 0.2, 1] as const }
 
-function MobileDocumentPeek({ documentId, onClose }: { documentId: string; onClose: () => void }) {
-  const t = useT()
-  const loaded = useDocuments((s) => s.loaded)
-  const load = useDocuments((s) => s.load)
-  const doc = useDocuments((s) => s.list.find((d) => d.id === documentId) ?? null)
-
-  useEffect(() => {
-    if (!loaded) void load()
-  }, [load, loaded])
-
-  if (!loaded) {
-    return (
-      <div className="h-full bg-cloud grid place-items-center">
-        <div className="flex flex-col items-center gap-3 text-ink-400">
-          <div className="w-12 h-12 rounded-[12px] grid place-items-center bg-sky2-50 text-skype-deep">
-            <IDoc className="w-5 h-5" />
-          </div>
-          <div className="text-[12.5px] font-display italic">{t('mapp.openingDoc')}</div>
-        </div>
-      </div>
-    )
-  }
-
-  if (!doc) {
-    return (
-      <div className="h-full bg-cloud grid place-items-center px-8 text-center">
-        <div className="max-w-[260px]">
-          <div className="mx-auto w-12 h-12 rounded-[12px] grid place-items-center bg-coral-soft/45 text-coral-deep">
-            <IDoc className="w-5 h-5" />
-          </div>
-          <div className="mt-3 text-[14px] font-semibold text-ink-900">{t('mapp.docUnavailable')}</div>
-          <div className="mt-1 text-[12px] text-ink-500 leading-relaxed">
-            {t('mapp.docUnavailableBody')}
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="mt-4 h-8 px-3 rounded-[8px] text-[12px] font-semibold text-ink-600 border border-ink-100 hover:bg-sky2-50 transition"
-          >
-            {t('mapp.docUnavailableClose')}
-          </button>
-        </div>
-      </div>
-    )
-  }
-
-  return (
-    <DocumentEditor
-      documentId={documentId}
-      variant="peek"
-      onClose={onClose}
-    />
-  )
-}
-
 export function MobileApp() {
   const t = useT()
   const view = useApp((s) => s.view)
   const convoId = useApp((s) => s.selectedConversationId)
   const stack = useApp((s) => s.mobileStack)
   const pushStack = useApp((s) => s.pushMobileStack)
-  const documentId = useApp((s) => s.openDocumentId)
-  const closeDocumentPeek = useApp((s) => s.closeDocumentPeek)
-  const boardId = useApp((s) => s.openBoardId)
-  const boardCardId = useApp((s) => s.openBoardCardId)
-  const closeBoardPeek = useApp((s) => s.closeBoardPeek)
-  const calendarEventId = useApp((s) => s.openCalendarEventId)
-  const closeCalendarEventPeek = useApp((s) => s.closeCalendarEventPeek)
-  // Mobile reuses the desktop `infoAgentId` flag — tapping an avatar or
-  // mention chip anywhere flips it on, which we surface as a slide-up
-  // overlay (MobileParticipantInfo) below.
-  const infoParticipantId = useApp((s) => s.infoAgentId)
-  const closeAgentInfo = useApp((s) => s.closeAgentInfo)
   const route = useRoute()
   const whisperId = route.section === 'whispers' ? route.id : null
   const setWhisperId = (id: string | null) => {
@@ -126,7 +55,6 @@ export function MobileApp() {
   // hooks need to be stable across renders).
   const chatSwipe = useSwipeBackProps(() => pushStack('list'))
   const whisperSwipe = useSwipeBackProps(() => setWhisperId(null))
-  const participantSwipe = useSwipeBackProps(() => closeAgentInfo())
 
   // Parallax — when a top layer (chat / info / whisper room) is
   // sliding right under the user's finger, the layer ABOUT TO BE
@@ -138,14 +66,6 @@ export function MobileApp() {
   // wiring needed.
   const listPeekX = useParallax(chatSwipe.x)
   const whisperListPeekX = useParallax(whisperSwipe.x)
-  const artifactKey = documentId
-    ? `doc-${documentId}`
-    : boardId
-      ? `board-${boardId}`
-      : calendarEventId
-        ? `calendar-${calendarEventId}`
-        : null
-
   useEffect(() => {
     if (!convoId && stack !== 'list') pushStack('list')
   }, [convoId, stack, pushStack])
@@ -164,8 +84,7 @@ export function MobileApp() {
     !(view === 'whispers' && whisperId !== null) &&
     !(view === 'agents' && route.id !== null) &&
     !(view === 'calendar' && (route.search.has('event') || route.search.has('job'))) &&
-    view !== 'me' &&
-    !infoParticipantId
+    view !== 'me'
 
   return (
     <div className="relative z-10 h-[100dvh] w-screen flex flex-col bg-paper">
@@ -325,45 +244,7 @@ export function MobileApp() {
       </main>
 
       {showTabBar && <TabBar />}
-      <AnimatePresence>
-        {artifactKey && (
-          <motion.div
-            key={artifactKey}
-            className="absolute inset-0 z-40 bg-cloud"
-            initial={{ y: '6%', opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            exit={{ y: '6%', opacity: 0 }}
-            transition={slideTransition}
-          >
-            {documentId ? (
-              <MobileDocumentPeek documentId={documentId} onClose={closeDocumentPeek} />
-            ) : boardId ? (
-              <BoardPeekContent boardId={boardId} focusCardId={boardCardId} onClose={closeBoardPeek} />
-            ) : calendarEventId ? (
-              <CalendarEventPeekContent eventId={calendarEventId} onClose={closeCalendarEventPeek} />
-            ) : null}
-          </motion.div>
-        )}
-      </AnimatePresence>
-      {/* Participant detail — slides in from the right when an avatar /
-          mention chip is tapped. Sits on top of artifact peeks so a
-          mention click inside a doc peek still navigates the user to
-          the profile cleanly. */}
-      <AnimatePresence>
-        {infoParticipantId && (
-          <motion.div
-            key={`participant-${infoParticipantId}`}
-            className="absolute inset-0 z-50 bg-paper"
-            initial={{ x: '100%' }}
-            animate={{ x: 0 }}
-            exit={{ x: '100%' }}
-            transition={slideTransition}
-            {...participantSwipe.props}
-          >
-            <MobileParticipantInfo />
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <PanelSheet />
     </div>
   )
 }

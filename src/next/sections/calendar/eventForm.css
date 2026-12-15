@@ -97,17 +97,12 @@ html.nx .nx-dialog__body:has(> .nx-evform) { padding: 0; overflow: hidden; }
   border-top: 1px solid var(--border);
 }
 .nx-evform__error { flex-basis: 100%; margin: 0; overflow-wrap: anywhere; }
-.nx-evform__side,
-.nx-evform__main { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.nx-evform__side .nx-field__error { flex-basis: 100%; margin: 0; }
-.nx-evform__main { margin-left: auto; }
+.nx-evform__main { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
 
 @media (pointer: coarse) {
   .nx-evform__chip { height: 44px; min-width: 44px; font-size: var(--text-body); }
   .nx-evform__days .nx-evform__chip { flex: 1; min-width: 0; }
   .nx-evform__person { min-height: 44px; }
-  .nx-evform__side,
   .nx-evform__main { flex-basis: 100%; margin-left: 0; }
-  .nx-evform__side .nx-btn,
   .nx-evform__main .nx-btn { flex: 1 1 0; }
 }

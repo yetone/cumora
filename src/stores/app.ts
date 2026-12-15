@@ -18,14 +18,10 @@ interface AppState {
   mobileStack: 'list' | 'chat' | 'sheet'
   pushMobileStack: (s: 'list' | 'chat' | 'sheet') => void
 
-  /**
-   * Right info pane on desktop. null = pane is closed. Set to an agent id to
-   * pin that specific agent's profile open. Closing happens explicitly (× in
-   * the pane); the pane no longer rotates as agent statuses change.
-   */
+  /** The person whose profile is the room panel's top item, projected from
+   *  the URL (src/next/router.ts); classic mention chips open it. */
   infoAgentId: string | null
   openAgentInfo: (agentId: string) => void
-  closeAgentInfo: () => void
 
   /**
    * Composer state — currently-quoted message id, keyed by conversation.
@@ -48,7 +44,7 @@ interface AppState {
 
   /**
    * Composer drafts, keyed by composer SCOPE (a conversation id, or
-   * `<id>::thread::<rootId>` for the desktop thread drawer).
+   * `<id>::thread::<rootId>` for a thread in the room panel).
    *
    * The composer is remounted on every room switch and unmounted whenever the
    * conversation leaves the screen, so component state cannot hold a
@@ -63,30 +59,16 @@ interface AppState {
   updateComposerDraft: (scope: string, updater: (current: ComposerDraft) => ComposerDraft) => void
   clearComposerDrafts: () => void
 
-  /**
-   * Thread drawer state — when set, the right pane shows the thread view
-   * for `{ convoId, rootId }`. Null means closed. Only one open at a time;
-   * opening a new thread replaces the previous.
-   */
-  openThread: { convoId: string; rootId: string } | null
-  openThreadView: (convoId: string, rootId: string) => void
-  closeThreadView: () => void
-
-  /**
-   * Conversation-side artifact peeks. Artifacts opened from chat messages
-   * occupy the same right rail as threads / agent profiles so the user can
-   * inspect the work without leaving the conversation.
-   */
+  /** The document, board (and card) or calendar event that is the room
+   *  panel's top item, projected from the URL; classic artifact cards and
+   *  links open them. */
   openDocumentId: string | null
   openDocumentPeek: (documentId: string) => void
-  closeDocumentPeek: () => void
   openBoardId: string | null
   openBoardCardId: string | null
   openBoardPeek: (boardId: string, cardId?: string | null) => void
-  closeBoardPeek: () => void
   openCalendarEventId: string | null
   openCalendarEventPeek: (eventId: string) => void
-  closeCalendarEventPeek: () => void
 
   /**
    * Email composer state — when set, an overlay drawer is rendered on top
@@ -115,12 +97,8 @@ export const useApp = create<AppState>((set) => ({
   pushMobileStack: (s) => set({ mobileStack: s }),
 
   infoAgentId: null,
-  // Opening agent info closes any open thread — they share the same right
-  // slot in DesktopApp. Keeping both states in sync here means the UI never
-  // sees both flags on at once.
   openAgentInfo: (agentId) =>
-    set({ infoAgentId: agentId, openThread: null, openDocumentId: null, openBoardId: null, openBoardCardId: null, openCalendarEventId: null }),
-  closeAgentInfo: () => set({ infoAgentId: null }),
+    set({ infoAgentId: agentId, openDocumentId: null, openBoardId: null, openBoardCardId: null, openCalendarEventId: null }),
 
   replyingTo: {},
   setReplyingTo: (convoId, messageId) => set((s) => {
@@ -150,24 +128,16 @@ export const useApp = create<AppState>((set) => ({
     return { composerDrafts: {} }
   }),
 
-  openThread: null,
-  openThreadView: (convoId, rootId) =>
-    set({ openThread: { convoId, rootId }, infoAgentId: null, openDocumentId: null, openBoardId: null, openBoardCardId: null, openCalendarEventId: null }),
-  closeThreadView: () => set({ openThread: null }),
-
   openDocumentId: null,
   openDocumentPeek: (documentId) =>
-    set({ openDocumentId: documentId, openBoardId: null, openBoardCardId: null, openCalendarEventId: null, openThread: null, infoAgentId: null }),
-  closeDocumentPeek: () => set({ openDocumentId: null }),
+    set({ openDocumentId: documentId, openBoardId: null, openBoardCardId: null, openCalendarEventId: null, infoAgentId: null }),
   openBoardId: null,
   openBoardCardId: null,
   openBoardPeek: (boardId, cardId = null) =>
-    set({ openBoardId: boardId, openBoardCardId: cardId, openDocumentId: null, openCalendarEventId: null, openThread: null, infoAgentId: null }),
-  closeBoardPeek: () => set({ openBoardId: null, openBoardCardId: null }),
+    set({ openBoardId: boardId, openBoardCardId: cardId, openDocumentId: null, openCalendarEventId: null, infoAgentId: null }),
   openCalendarEventId: null,
   openCalendarEventPeek: (eventId) =>
-    set({ openCalendarEventId: eventId, openDocumentId: null, openBoardId: null, openBoardCardId: null, openThread: null, infoAgentId: null }),
-  closeCalendarEventPeek: () => set({ openCalendarEventId: null }),
+    set({ openCalendarEventId: eventId, openDocumentId: null, openBoardId: null, openBoardCardId: null, infoAgentId: null }),
 
   composeEmail: null,
   openComposeNew: () => set({ composeEmail: { mode: 'new' } }),

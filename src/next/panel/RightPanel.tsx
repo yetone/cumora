@@ -13,7 +13,7 @@ import { useMe } from '@/stores/auth'
 import { useConversations } from '@/stores/conversations'
 import { useParticipants } from '@/stores/participants'
 import type { Conversation } from '@/types'
-import { ROOM_SHEET, closePanel, getRoute, goBack, navigate, openPeek, useRoute, withRoute, type Peek, type Route } from '../router'
+import { ROOM_SHEET, closePanel, getRoute, goBack, navigate, useRoute, withRoute, type Route } from '../router'
 import { Avatar } from '../ui/Avatar'
 import { Dialog, IconButton, Segmented, dialogOpen } from '../ui/primitives'
 import { IHash, IMail, ISettings, IX } from '../ui/icons'
@@ -21,6 +21,7 @@ import { openEdit } from './EditDialog'
 import { TABS, setRoomPanel, useRoomPanel } from './layout'
 import { MembersTab } from './MembersTab'
 import { RoutinesTab } from './RoutinesTab'
+import { InPanel } from './state'
 
 function panelShown(r: Route, open: boolean): boolean {
   return open && r.section === 'chats' && r.id !== null && r.stack.length === 0
@@ -50,14 +51,6 @@ function sheetShown(r: Route): boolean {
 /** The phone's pill. A push, so Back closes the sheet. */
 export function openRoomSheet(): void {
   navigate(withRoute(getRoute(), { params: { [ROOM_SHEET]: '1' }, stack: [] }))
-}
-
-/** What a row opens. On a desktop it covers the panel, which comes back when
- *  it closes. A phone's peek is a screen under the sheet's layer, so it takes
- *  the sheet's place. */
-export function openFromPanel(peek: Peek, phone: boolean): void {
-  if (phone) navigate(withRoute(getRoute(), { stack: [peek], params: { [ROOM_SHEET]: null } }), { replace: true })
-  else openPeek(peek)
 }
 
 function Identity({ c }: { c: Conversation }) {
@@ -93,6 +86,7 @@ function PanelContent({ c, phone }: { c: Conversation; phone: boolean }) {
   const t = useT()
   const tab = useRoomPanel((s) => s.tab)
   return (
+    <InPanel.Provider value>
     <div className="nx-room-panel">
       <Identity c={c} />
       <Segmented
@@ -101,8 +95,9 @@ function PanelContent({ c, phone }: { c: Conversation; phone: boolean }) {
         onChange={(k) => setRoomPanel({ tab: k })}
         items={TABS.map((k) => ({ key: k, label: t(`panel.${k}`) }))}
       />
-      {tab === 'routines' ? <RoutinesTab c={c} phone={phone} /> : <MembersTab c={c} phone={phone} />}
+      {tab === 'routines' ? <RoutinesTab c={c} phone={phone} /> : <MembersTab c={c} />}
     </div>
+    </InPanel.Provider>
   )
 }
 

@@ -71,9 +71,6 @@ export const IPhone = (p: IconProps) => (
 export const IFile = (p: IconProps) => (
   <svg {...base} {...p}><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6M14 13H8M14 17H8"/></svg>
 )
-export const IFigma = (p: IconProps) => (
-  <svg {...base} {...p}><circle cx="12" cy="6" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="12" r="3"/><circle cx="12" cy="18" r="3"/></svg>
-)
 export const IExit = (p: IconProps) => (
   <svg {...base} {...p}><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9"/></svg>
 )

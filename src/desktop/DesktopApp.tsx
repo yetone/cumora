@@ -2,11 +2,6 @@ import { lazy, Suspense, useEffect } from 'react'
 import { useApp } from '@/stores/app'
 import { useDevtools } from '@/stores/devtools'
 import { useResizableWidth } from '@/lib/useResizableWidth'
-import { InfoPane } from './InfoPane'
-import { ThreadDrawer } from './ThreadDrawer'
-import { DocumentPeekPane } from './DocumentPeekPane'
-import { BoardPeekPane } from './BoardPeekPane'
-import { CalendarPeekPane } from './CalendarPeekPane'
 import { WhispersView } from './WhispersView'
 import { ConveneView } from './ConveneView'
 import { BoardsView } from './BoardsView'
@@ -16,6 +11,7 @@ import { EmailComposer } from '@/components/EmailComposer'
 import { Sidebar } from '@/next/chat/Sidebar'
 import { ChatEmpty, ChatView } from '@/next/chat/ChatView'
 import { panelWidthKey } from '@/next/panel/layout'
+import { PanelStack } from '@/next/panel/PanelStack'
 import { RightPanel, RoomPopup, useRoomPanelShown } from '@/next/panel/RightPanel'
 import { AgentsSection } from '@/next/sections/agents'
 import { CalendarSection } from '@/next/sections/calendar'
@@ -36,47 +32,35 @@ function ChatColumn() {
 }
 
 function ConversationsLayout() {
-  const infoOpen = useApp((s) => s.infoAgentId !== null)
-  const threadOpen = useApp((s) => s.openThread !== null)
-  const documentOpen = useApp((s) => s.openDocumentId !== null)
-  const boardOpen = useApp((s) => s.openBoardId !== null)
-  const calendarOpen = useApp((s) => s.openCalendarEventId !== null)
   const route = useRoute()
-  // Not for a room the list does not hold, or the column would open beside the cloud.
-  const panelShown = useRoomPanelShown()
-  const roomOpen = useConversations((s) => panelShown && s.list.some((c) => c.id === route.id))
-  // Thread + info + artifact peeks compete for the same right slot. Opening one closes the
-  // other implicitly via the store action (see openThreadView /
-  // openAgentInfo / artifact peek actions). Render thread if both somehow
-  // ended up set, since the thread is the more action-oriented pane.
-  const artifactOpen = documentOpen || boardOpen || calendarOpen
-  // The room panel takes a column from 1280px; below that it floats over the chat.
+  // Not for a room the list does not hold, or a column would open beside the cloud.
+  const listed = useConversations((s) => route.id !== null && s.list.some((c) => c.id === route.id))
+  const roomOpen = useRoomPanelShown() && listed
+  const top = route.stack[route.stack.length - 1]
+  const stackOpen = route.section === 'chats' && listed && top !== undefined
+  const wide = top?.kind === 'doc' || top?.kind === 'board'
+  // The room panel takes a column from 1280px; below that it floats over the
+  // chat. The panel stack always takes one and folds the chat list instead,
+  // and a document or board, which opens wider, keeps the list from 1440px.
   const docked = useMedia('(min-width: 1280px)')
-  const rightOpen = threadOpen || infoOpen || artifactOpen || (roomOpen && docked)
+  const roomy = useMedia('(min-width: 1440px)')
+  const listFolded = stackOpen && (!docked || (wide && !roomy))
+  const rightOpen = stackOpen || (roomOpen && docked)
   const panel = useResizableWidth(panelWidthKey(), 360, { min: 320, max: Math.max(320, Math.round(window.innerWidth * 0.35)), dir: -1 })
   const panelWidth = `max(320px, min(${panel.width}px, 35vw))`
-  const rightColumn = roomOpen ? panelWidth : documentOpen || boardOpen ? 'clamp(420px, 42vw, 640px)' : '420px'
+  const rightColumn = stackOpen && wide ? 'clamp(420px, 42vw, 640px)' : panelWidth
   const { width, onResizeStart } = useResizableWidth('sidebar:conversations', 320, { min: 240, max: 520 })
+  const columns = [listFolded ? null : `${width}px`, 'minmax(0, 1fr)', rightOpen ? rightColumn : null].filter(Boolean).join(' ')
   return (
-    <div
-      className="relative grid h-full overflow-hidden"
-      style={{ gridTemplateColumns: rightOpen ? `${width}px minmax(0, 1fr) ${rightColumn}` : `${width}px minmax(0, 1fr)` }}
-    >
-      <Sidebar onResizeStart={onResizeStart} />
+    <div className="relative grid h-full overflow-hidden" style={{ gridTemplateColumns: columns }}>
+      {/* Folded, the list stays mounted, keeping its scroll and filter. */}
+      <div style={{ display: listFolded ? 'none' : 'contents' }}><Sidebar onResizeStart={onResizeStart} /></div>
       <ChatColumn />
-      {threadOpen
-        ? <ThreadDrawer />
-        : documentOpen
-          ? <DocumentPeekPane />
-          : boardOpen
-            ? <BoardPeekPane />
-            : calendarOpen
-              ? <CalendarPeekPane />
-              : infoOpen
-                ? <InfoPane />
-                : roomOpen && docked
-                  ? <RightPanel convoId={route.id!} onResizeStart={panel.onResizeStart} />
-                  : null}
+      {stackOpen
+        ? <PanelStack onResizeStart={wide ? undefined : panel.onResizeStart} />
+        : roomOpen && docked
+          ? <RightPanel convoId={route.id!} onResizeStart={panel.onResizeStart} />
+          : null}
       {roomOpen && !docked && <RoomPopup convoId={route.id!} left={width} width={panelWidth} onResizeStart={panel.onResizeStart} />}
     </div>
   )

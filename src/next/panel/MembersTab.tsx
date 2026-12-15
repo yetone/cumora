@@ -11,7 +11,7 @@ import type { Conversation, Participant } from '@/types'
 import { AddMembersDialog } from '../chat/RoomDialogs'
 import { Avatar } from '../ui/Avatar'
 import { IPlus } from '../ui/icons'
-import { openFromPanel } from './RightPanel'
+import { openPeek } from '../router'
 
 const STATUS_KEY = {
   avail: 'info.statusAvail',
@@ -21,7 +21,7 @@ const STATUS_KEY = {
   resting: 'info.statusResting',
 } as const
 
-export function MembersTab({ c, phone }: { c: Conversation; phone: boolean }) {
+export function MembersTab({ c }: { c: Conversation }) {
   const t = useT()
   const me = useMe()
   const [adding, setAdding] = useState(false)
@@ -55,7 +55,7 @@ export function MembersTab({ c, phone }: { c: Conversation; phone: boolean }) {
         const who = p.role ?? (p.kind === 'human' && !you ? t('convo.roleHuman') : null)
         const status = STATUS_KEY[p.status as keyof typeof STATUS_KEY]
         return (
-          <button key={p.id} type="button" className="nx-person" disabled={you} onClick={() => openFromPanel({ kind: 'agent', id: p.id }, phone)}>
+          <button key={p.id} type="button" className="nx-person" disabled={you} onClick={() => openPeek({ kind: 'agent', id: p.id })}>
             <Avatar p={p} size={32} presence />
             <span className="nx-person__text">
               <b>{p.name}</b>

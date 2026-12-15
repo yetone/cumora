@@ -93,7 +93,7 @@ function parsePeek(raw: string): Peek | null {
   return null
 }
 
-function encodePeek(p: Peek): string {
+export function encodePeek(p: Peek): string {
   return p.kind === 'board' ? `board:${p.id}${p.cardId ? `:${p.cardId}` : ''}` : `${p.kind}:${p.id}`
 }
 
@@ -223,12 +223,14 @@ export function linkClick(e: MouseEvent<HTMLAnchorElement>, opts: { replace?: bo
 
 /* ── Panel stack ────────────────────────────────────────────────────── */
 
-/** Set while a click that started inside the panel is handled (the panel's
- *  onClickCapture), so what it opens goes on top of the stack. */
+/** Whether the latest click landed inside the panel (the panel's
+ *  onClickCapture, which also sees its portaled menus), so what it opens goes
+ *  on top of the stack, even when an opener writes after an await. Every
+ *  click clears it first: a window capture listener runs before React's. */
 let inPanel = false
+window.addEventListener('click', () => { inPanel = false }, true)
 export function markPanelClick(): void {
   inPanel = true
-  setTimeout(() => { inPanel = false })
 }
 
 /** The URL a jump back several levels settles on once `history.go` lands. */
@@ -309,7 +311,6 @@ export function projectRoute(route: Route, stacked: boolean): void {
     // Back to the phone's list keeps the room selected, so the chat sliding out
     // still shows its messages.
     selectedConversationId: route.section === 'chats' && (route.id !== null || !stacked) ? route.id : s.selectedConversationId,
-    openThread: isChat && top?.kind === 'thread' ? { convoId: route.id!, rootId: top.id } : null,
     infoAgentId: top?.kind === 'agent' ? top.id : null,
     openDocumentId: top?.kind === 'doc' ? top.id : null,
     openBoardId: top?.kind === 'board' ? top.id : null,
@@ -319,13 +320,7 @@ export function projectRoute(route: Route, stacked: boolean): void {
   next.mobileStack = !stacked ? (route.search.has(ME_SHEET) ? 'sheet' : 'chat')
     : !isChat ? 'list'
       : route.search.has(ROOM_SHEET) || route.search.has(SETTINGS_SHEET) || route.stack.length > 0 ? 'sheet' : 'chat'
-  const changed = (Object.keys(next) as Array<keyof typeof next>).some((k) => {
-    const a = s[k]
-    const b = next[k]
-    if (k === 'openThread') return (a as typeof s.openThread)?.rootId !== (b as typeof s.openThread)?.rootId
-      || (a as typeof s.openThread)?.convoId !== (b as typeof s.openThread)?.convoId
-    return a !== b
-  })
+  const changed = (Object.keys(next) as Array<keyof typeof next>).some((k) => s[k] !== next[k])
   if (!changed) return
   projecting = true
   try {
@@ -336,12 +331,11 @@ export function projectRoute(route: Route, stacked: boolean): void {
 }
 
 function classicTop(s: ReturnType<typeof useApp.getState>): Peek | null {
-  return s.openThread ? { kind: 'thread', id: s.openThread.rootId }
-    : s.infoAgentId ? { kind: 'agent', id: s.infoAgentId }
-      : s.openDocumentId ? { kind: 'doc', id: s.openDocumentId }
-        : s.openBoardId ? { kind: 'board', id: s.openBoardId, cardId: s.openBoardCardId }
-          : s.openCalendarEventId ? { kind: 'event', id: s.openCalendarEventId }
-            : null
+  return s.infoAgentId ? { kind: 'agent', id: s.infoAgentId }
+    : s.openDocumentId ? { kind: 'doc', id: s.openDocumentId }
+      : s.openBoardId ? { kind: 'board', id: s.openBoardId, cardId: s.openBoardCardId }
+        : s.openCalendarEventId ? { kind: 'event', id: s.openCalendarEventId }
+          : null
 }
 
 /** Translate writes that classic code makes to `useApp` into navigations. */
@@ -376,12 +370,10 @@ export function bindLegacyWrites(): () => void {
       } else if (s.mobileStack === 'list') goBack(href({ section: 'chats' }))
       return
     }
-    // A classic opener writes one field and clears the rest; a classic close
-    // clears the field of the panel's top item.
+    // A classic opener (an artifact card, a link, a mention chip) writes one
+    // field and clears the rest.
     const want = classicTop(s)
-    if (samePeek(want, cur.stack[cur.stack.length - 1])) return
-    if (want) openPeek(want)
-    else popPeek()
+    if (want && !samePeek(want, cur.stack[cur.stack.length - 1])) openPeek(want)
   })
 }
 

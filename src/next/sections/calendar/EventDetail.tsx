@@ -46,14 +46,14 @@ export function TextBlock({ label, text }: { label: string; text: string }) {
   )
 }
 
-function EventBody({ ev, stack, onClose }: { ev: CalendarEvent; stack: boolean; onClose: () => void }) {
+function EventBody({ ev, stack, bar, onClose }: { ev: CalendarEvent; stack: boolean; bar: boolean; onClose: () => void }) {
   const t = useT()
   const locale = useLocale()
   const [nonce, setNonce] = useState(0)
   const agent = ev.kind === 'agent_task'
   return (
     <aside className="nx-calendar-detail" aria-label={t('calendar.detail')}>
-      <DetailBar stack={stack} onClose={onClose} />
+      {bar && <DetailBar stack={stack} onClose={onClose} />}
       <div className="nx-calendar-detail__body nx-scroll">
         <div className="nx-calendar-detail__title">
           <KindMark ev={ev} size={36} />
@@ -83,8 +83,15 @@ function EventBody({ ev, stack, onClose }: { ev: CalendarEvent; stack: boolean; 
   )
 }
 
-/** `onMissing` runs when the event cannot be loaded and shows as not available. */
-export function EventDetail({ rawId, stack, onClose, onMissing }: { rawId: string; stack: boolean; onClose: () => void; onMissing?: () => void }) {
+/** `onMissing` runs when the event cannot be loaded and shows as not available.
+ *  `bar={false}` leaves the close bar to the host, as the room's panel draws its own. */
+export function EventDetail({ rawId, stack, onClose, onMissing, bar = true }: {
+  rawId: string
+  stack: boolean
+  onClose: () => void
+  onMissing?: () => void
+  bar?: boolean
+}) {
   const t = useT()
   const resolvedId = useResolvedCalendarId(rawId)
   const epoch = useAuth((s) => s.contextEpoch)
@@ -122,10 +129,10 @@ export function EventDetail({ rawId, stack, onClose, onMissing }: { rawId: strin
     return () => { live = false }
   }, [event, loaded, wasOpen, id, rawId, attempt])
 
-  if (event) return <EventBody ev={event} stack={stack} onClose={onClose} />
+  if (event) return <EventBody ev={event} stack={stack} bar={bar} onClose={onClose} />
   return (
     <aside className="nx-calendar-detail" aria-label={t('calendar.detail')}>
-      <DetailBar stack={stack} onClose={onClose} />
+      {bar && <DetailBar stack={stack} onClose={onClose} />}
       {listError || missing ? (
         <div className="nx-empty nx-calendar-detail__gone" role="alert">
           <b>{t('calendar.unavailable')}</b>

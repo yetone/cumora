@@ -309,7 +309,7 @@ export interface Message {
    *  when the original was deleted — bubble renders "[deleted]". */
   quoted?: QuotedSummary
   /** Number of OTHER messages quoting this one. Drives the "N 条回复" link
-   *  under the bubble that opens the thread drawer. Server-computed on
+   *  under the bubble that opens the thread in the room panel. Server-computed on
    *  fetch; 0 / undefined means no replies. */
   replyCount?: number
   /** Optimistic-render flags. Only set on locally-inserted messages awaiting

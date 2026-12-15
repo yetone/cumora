@@ -235,7 +235,7 @@ function restoreMessageReactions(
   })
 }
 
-function fromApi(m: ApiMessage): Message {
+export function fromApi(m: ApiMessage): Message {
   // Always render local HH:MM. If `at` came back as an ISO timestamp, reformat;
   // if `at` is missing, derive from createdAt; if neither, use now.
   let at: string

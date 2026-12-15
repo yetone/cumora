@@ -35,9 +35,10 @@ import { Avatar } from '../ui/Avatar'
 import { IconButton, Menu, Spinner, useCoarse, useMenu, useTooltip, type MenuEntry } from '../ui/primitives'
 import { IAlert, IArrowDown, ICheck, ICode, ICopy, IDownload, IFile, IMore, IReply, ISpark, IThread, IWhisper, IChevronRight } from '../ui/icons'
 import { failureDetail, failureReason, failureText } from './failures'
-import { buildItems, floatingDay, listAnchor, loadOlderUntilShown, rowMessages, type DayPill, type Item, type Pos, type Stamp } from './model'
+import { buildItems, floatingDay, listAnchor, loadOlderUntilShown, rowMessages, TALK_KINDS, type DayPill, type Item, type Pos, type Stamp } from './model'
 import { holdsRows, NoticeRun, openedStarts } from './NoticeRun'
 import { nameOf } from './Sidebar'
+import { notePress, usePanelSource } from '../panel/state'
 
 type Translate = ReturnType<typeof useT>
 
@@ -268,6 +269,12 @@ function pauseText(t: Translate, ms: number): string {
 /** One listener for every time in the room. An attribute flip instead of
  *  state, so showing all times re-renders no row; it resets with the list,
  *  which ChatView remounts per room. */
+/** Which message a click landed in, so a panel it opens knows where it came from. */
+function notePressedRow(e: MouseEvent<HTMLDivElement>) {
+  const row = (e.target as Element).closest('[id^="m-"]')
+  if (row) notePress(row.id.slice(2))
+}
+
 function toggleTimes(e: MouseEvent<HTMLDivElement>) {
   if ((e.target as Element).closest('.nx-stamp')) e.currentTarget.toggleAttribute('data-all-times')
 }
@@ -286,7 +293,7 @@ function Face({ p }: { p: Participant }) {
 
 /** The quoted message above a reply: who and its first 140 characters, or a
  *  note that it is gone. A click jumps to it. */
-function Quote({ msg }: { msg: Message }) {
+export function Quote({ msg }: { msg: Message }) {
   const t = useT()
   const q = msg.quoted
   const target = msg.quotedMessageId
@@ -322,11 +329,14 @@ interface BubbleProps {
   /** Touch first (useCoarse): the long-press sheet holds Copy, since there is
    *  no hover to show its button, and a finger swipes left to reply. */
   coarse: boolean
-  /** The phone shows no thread yet, so it offers none to start. */
-  phone: boolean
+  /** Drawn in a thread, whose composer always answers the thread: no Reply or
+   *  Thread, and no anchor id, which the room's copy of the row keeps. */
+  inThread?: boolean
+  /** The message the open panel came from, tinted while it stays open. */
+  source?: boolean
 }
 
-const Bubble = memo(function Bubble({ msg, author, mine, pos, stamp, fresh, at, hl, coarse, phone }: BubbleProps) {
+export const Bubble = memo(function Bubble({ msg, author, mine, pos, stamp, fresh, at, hl, coarse, inThread = false, source = false }: BubbleProps) {
   const t = useT()
   const locale = useLocale()
   const menu = useMenu()
@@ -343,11 +353,11 @@ const Bubble = memo(function Bubble({ msg, author, mine, pos, stamp, fresh, at, 
 
   const react = (emoji: string) => { void toggleReaction(msg.id, emoji) }
   const reply = () => useApp.getState().setReplyingTo(msg.conversationId, msg.id)
-  const swipeRef = useSwipe(coarse ? reply : null, hold.onTouchCancel)
+  const swipeRef = useSwipe(coarse && !inThread ? reply : null, hold.onTouchCancel)
   const thread = () => openPeek({ kind: 'thread', id: msg.id })
   const entries: MenuEntry[] = [
-    { key: 'reply', label: t('msg.reply'), icon: <IReply />, onSelect: reply },
-    ...(!phone ? [{ key: 'thread', label: t('msg.thread'), icon: <IThread />, onSelect: thread }] : []),
+    ...(!inThread ? [{ key: 'reply', label: t('msg.reply'), icon: <IReply />, onSelect: reply }] : []),
+    ...(!inThread ? [{ key: 'thread', label: t('msg.thread'), icon: <IThread />, onSelect: thread }] : []),
     // A mouse copies from the button beside the bubble (CopyText); touch has no hover, so the sheet keeps Copy.
     ...(hasText && coarse ? [{ key: 'copy', label: t('msg.copy'), icon: <ICopy />, onSelect: () => void copyText(msg.body).catch(() => haptic('error')) }] : []),
   ]
@@ -355,16 +365,17 @@ const Bubble = memo(function Bubble({ msg, author, mine, pos, stamp, fresh, at, 
   return (
     <div
       ref={swipeRef}
-      id={`m-${msg.id}`}
+      id={inThread ? undefined : `m-${msg.id}`}
       className="nx-msg"
       data-mine={mine || undefined}
       data-pos={pos}
       data-fresh={fresh ? (mine ? 'send' : 'reveal') : undefined}
       data-pending={msg.pending || undefined}
       data-hl={hl}
+      data-source={source || undefined}
     >
       {/* Before the halves that slide, so they paint over it while they move. */}
-      {coarse && <span className="nx-swipe" aria-hidden><IReply /></span>}
+      {coarse && !inThread && <span className="nx-swipe" aria-hidden><IReply /></span>}
       <div className="nx-msg__gutter">
         {!mine && turn && <Face p={author} />}
       </div>
@@ -388,8 +399,8 @@ const Bubble = memo(function Bubble({ msg, author, mine, pos, stamp, fresh, at, 
           {hasText && <CopyText text={msg.body} />}
           <div className="nx-msg__tools" role="toolbar" aria-label={t('msg.actions')}>
             {REACTIONS.slice(0, 3).map((e) => <QuickReaction key={e} msg={msg} emoji={e} />)}
-            <IconButton small label={t('msg.reply')} onClick={reply}><IReply /></IconButton>
-            {!phone && <IconButton small label={t('msg.thread')} onClick={thread}><IThread /></IconButton>}
+            {!inThread && <IconButton small label={t('msg.reply')} onClick={reply}><IReply /></IconButton>}
+            {!inThread && <IconButton small label={t('msg.thread')} onClick={thread}><IThread /></IconButton>}
             <IconButton small label={t('msg.more')} onClick={(e) => menu.toggleFrom(e.currentTarget, mine ? 'end' : 'start')}><IMore /></IconButton>
           </div>
         </div>
@@ -470,7 +481,7 @@ function Step({ m }: { m: Message }) {
   )
 }
 
-function WorkRun({ item, author }: { item: Extract<Item, { type: 'work' }>; author: Participant | undefined }) {
+export function WorkRun({ item, author }: { item: Extract<Item, { type: 'work' }>; author: Participant | undefined }) {
   const t = useT()
   const first = item.msgs[0].id
   const [open, setOpen] = useState(() => openRuns.has(first))
@@ -509,7 +520,7 @@ function WorkRun({ item, author }: { item: Extract<Item, { type: 'work' }>; auth
 
 /** Two agents whispering, as one line. The workspace owner, who can read
  *  whispers, opens them from it. */
-function WhisperLine({ msg }: { msg: Message }) {
+export function WhisperLine({ msg }: { msg: Message }) {
   const t = useT()
   const owner = useIsOwner()
   const names = useParticipants(useShallow((s) => (msg.whisperLink?.pair ?? []).map((id) => s.byId[id]?.name ?? '?')))
@@ -530,7 +541,7 @@ function WhisperLine({ msg }: { msg: Message }) {
 /** One agent's engine failures in a row (buildItems), as one line: who, how
  *  many times and when, and the last line of the latest error. A click opens
  *  every failure's text. */
-function FailureLine({ item, author }: { item: Extract<Item, { type: 'fail' }>; author: Participant | undefined }) {
+export function FailureLine({ item, author }: { item: Extract<Item, { type: 'fail' }>; author: Participant | undefined }) {
   const t = useT()
   const texts = item.msgs.map((m) => failureText(m) ?? '')
   const n = item.msgs.length
@@ -742,8 +753,25 @@ export function MessageList({ convoId, bottomInset, find, phone, latest }: {
   const pendingJump = useApp((s) => s.pendingJumpMessageId)
   const byId = useParticipants((s) => s.byId)
   const coarse = useCoarse()
+  const source = usePanelSource((s) => s.id)
   const ref = useRef<VirtuosoHandle>(null)
   const [atBottom, setAtBottom] = useState(true)
+  // Messages from others that arrived below the view; the list never scrolls
+  // to them by itself, so the button to the latest counts them.
+  const [unseen, setUnseen] = useState(0)
+  const newest = useRef(raw.at(-1)?.id ?? null)
+  useEffect(() => {
+    const before = newest.current
+    newest.current = raw.at(-1)?.id ?? null
+    if (atBottom) {
+      setUnseen(0)
+      return
+    }
+    const from = before ? raw.findIndex((m) => m.id === before) : -1
+    if (from < 0) return
+    const fresh = raw.slice(from + 1).filter((m) => m.authorId !== me && TALK_KINDS.has(m.kind)).length
+    if (fresh > 0) setUnseen((n) => n + fresh)
+  }, [raw, atBottom, me])
   // openedStarts is left out of the dependencies on purpose. A failure enters it
   // only when it already starts its line, so adding it changes none of the rows
   // drawn now. The rows it affects come with an older page, which changes raw,
@@ -990,7 +1018,9 @@ export function MessageList({ convoId, bottomInset, find, phone, latest }: {
       return (
         <>
           {sep}
-          {it.msg.kind === 'whisper-link' ? <WhisperLine msg={it.msg} /> : <div className="nx-line" id={`m-${it.msg.id}`}><SystemRow msg={it.msg} animate={false} /></div>}
+          {it.msg.kind === 'whisper-link'
+            ? <WhisperLine msg={it.msg} />
+            : <div className="nx-line" id={`m-${it.msg.id}`} data-source={it.msg.id === source || undefined}><SystemRow msg={it.msg} animate={false} /></div>}
         </>
       )
     }
@@ -1008,11 +1038,11 @@ export function MessageList({ convoId, bottomInset, find, phone, latest }: {
           at={it.at}
           hl={it.key === currentHit ? 'current' : hitSet.has(it.key) ? 'match' : undefined}
           coarse={coarse}
-          phone={phone}
+          source={it.msg.id === source}
         />
       </>
     )
-  }, [byId, locale, t, seen, currentHit, hitSet, float, coarse, phone])
+  }, [byId, locale, t, seen, currentHit, hitSet, float, coarse, phone, source])
 
   const firstLoad = !loaded && !error
   const slowFirstLoad = useSteadyFlag(firstLoad, 400, 500)
@@ -1045,7 +1075,7 @@ export function MessageList({ convoId, bottomInset, find, phone, latest }: {
   const floating = { bottom: bottomInset + 8 }
 
   return (
-    <div ref={box} className="nx-transcript" onClick={toggleTimes}>
+    <div ref={box} className="nx-transcript" onClick={toggleTimes} onClickCapture={notePressedRow}>
       <Virtuoso
         ref={ref}
         scrollerRef={onScroller}
@@ -1082,10 +1112,12 @@ export function MessageList({ convoId, bottomInset, find, phone, latest }: {
         type="button"
         className="nx-to-latest"
         data-show={!atBottom || undefined}
+        data-count={unseen > 0 || undefined}
         style={floating}
         aria-label={t('msg.latest')}
         onClick={() => ref.current?.scrollToIndex({ index: 'LAST', align: 'end', behavior: 'smooth' })}
       >
+        {unseen > 0 && <span>{t('msg.newCount', { n: unseen })}</span>}
         <IArrowDown />
       </button>
     </div>

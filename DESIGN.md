@@ -43,6 +43,15 @@ The maintainer chose a different shell header from the fork's: no top-level scre
 - Every top-level screen, its loading and failure states included, shows the viewer's own avatar (`src/next/MeAvatar.tsx`) at the left of its header row, with the screen's buttons on the right. On a phone it opens Settings; on a desktop it opens a menu with Settings and Sign out.
 - A landmark with no visible heading is named with its section's `nav.*` label.
 
+## Room panel
+
+The maintainer chose a panel that stacks what a message points at, in place of the fork's panel that shows one thing at a time (`src/next/panel/`: `PanelStack.tsx`, `PanelSheet.tsx`, `stack.tsx`).
+
+- A reply thread, a person, a document, a board or a calendar event opens beside the room. A link clicked inside the panel goes on top of the stack; one clicked anywhere else starts a new stack. The URL holds the whole stack, one `peek` param per level (`src/next/router.ts`).
+- The header row shows the top item and, under it, the trail of the levels below, starting from the room; a crumb steps back to its level. The back arrow and Back step down one level. The close button closes the whole stack, and so does Escape on a desktop; focus goes back to the message the panel came from, which the room tints while the panel is open.
+- The room panel (Routines and Members) is the stack's floor and shows again when the stack closes. Threads, people and events open at the room panel's width; documents and boards open wider. Below 1280px, and below 1440px for a document or board, the chat list folds to leave the chat room.
+- On a phone the stack is a sheet. Beside a room it opens at half height, so the message stays in view; elsewhere it opens at full height. The grip and the header drag it up to full height, down to half height, then down one level.
+
 ## Schedule
 
 The Schedule screen (`src/next/sections/calendar/`) departs from the fork's calendar section, which draws every event in one calendar. Agents book a job several times a day as one event per time, so a busy workspace can fire hundreds of agent runs a day (one the maintainer showed ran about a thousand), and drawn as calendar blocks they bury the people's events. The screen has two tabs: Agent jobs and Personal.

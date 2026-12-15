@@ -406,12 +406,13 @@ interface FieldProps {
 /**
  * A date in the app's language: the field shows it through Intl, and a
  * calendar (a bottom sheet on touch) picks it. The value is `YYYY-MM-DD`, or
- * '' for none. `clearable` adds Clear; `min`, also `YYYY-MM-DD`, turns the days
- * before it off.
+ * '' for none, which shows `placeholder`. `clearable` adds Clear; `min`, also
+ * `YYYY-MM-DD`, turns the days before it off.
  */
-export function DateField({ value, onChange, label, clearable = false, disabled, min, className }: FieldProps & {
+export function DateField({ value, onChange, label, clearable = false, disabled, min, placeholder, className }: FieldProps & {
   clearable?: boolean
   min?: string
+  placeholder?: string
 }) {
   const t = useT()
   const locale = useLocale()
@@ -419,7 +420,7 @@ export function DateField({ value, onChange, label, clearable = false, disabled,
   return (
     <PickerField
       label={label}
-      text={date ? dateFormatter(locale, DAY).format(date) : value || t('picker.empty')}
+      text={date ? dateFormatter(locale, DAY).format(date) : value || placeholder || t('picker.empty')}
       empty={!value}
       icon={<ICalendar />}
       disabled={disabled}

@@ -68,16 +68,23 @@ const { useApp } = await import('../src/stores/app')
 
 const url = () => loc.pathname + loc.search
 const kinds = () => getRoute().stack.map((p) => (p.kind === 'board' ? `board:${p.id}:${p.cardId}` : `${p.kind}:${p.id}`))
-/** A click inside the panel, finished before the next click starts. */
+/** A click anywhere: the window's capture listener clears the panel's mark. */
+const click = () => { for (const cb of listeners.click ?? []) cb() }
+/** A click inside the panel. */
 async function inPanel(open: () => void): Promise<void> {
+  click()
   markPanelClick()
   open()
-  await new Promise((r) => setTimeout(r))
+}
+/** A click outside the panel. */
+function outside(open: () => void): void {
+  click()
+  open()
 }
 /** thread m1, then profile a1 and board b1 from inside the panel, each a push. */
 async function threeLevels(): Promise<void> {
   reset(['/c/r1', { nxDepth: 0 }])
-  openPeek({ kind: 'thread', id: 'm1' })
+  outside(() => openPeek({ kind: 'thread', id: 'm1' }))
   await inPanel(() => openPeek({ kind: 'agent', id: 'a1' }))
   await inPanel(() => openPeek({ kind: 'board', id: 'b1', cardId: null }))
   calls.length = 0
@@ -126,14 +133,14 @@ describe('panel stack', () => {
 
   it('brings the panel back to an item it already holds', async () => {
     await threeLevels()
-    openPeek({ kind: 'thread', id: 'm1' })
+    outside(() => openPeek({ kind: 'thread', id: 'm1' }))
     assert.deepEqual(calls, ['go -2'])
     assert.deepEqual(kinds(), ['thread:m1'])
   })
 
   it('replaces the board on top when another of its cards opens', async () => {
     reset(['/c/r1', { nxDepth: 0 }])
-    openPeek({ kind: 'thread', id: 'm1' })
+    outside(() => openPeek({ kind: 'thread', id: 'm1' }))
     await inPanel(() => openPeek({ kind: 'board', id: 'b1', cardId: 'c1' }))
     await inPanel(() => openPeek({ kind: 'board', id: 'b1', cardId: 'c2' }))
     assert.deepEqual(kinds(), ['thread:m1', 'board:b1:c2'])
@@ -142,7 +149,7 @@ describe('panel stack', () => {
 
   it('keeps a stack opened from the room behind the next one, and still closes to the room', async () => {
     await threeLevels()
-    openPeek({ kind: 'doc', id: 'd1' })
+    outside(() => openPeek({ kind: 'doc', id: 'd1' }))
     assert.deepEqual(kinds(), ['doc:d1'])
     history.back()
     assert.deepEqual(kinds(), ['thread:m1', 'agent:a1', 'board:b1:null'])
@@ -166,7 +173,7 @@ describe('panel stack', () => {
 
   it('closes to the room after Settings opened over the panel and closed again', () => {
     reset(['/c/r1', { nxDepth: 0 }])
-    openPeek({ kind: 'thread', id: 'm1' })
+    outside(() => openPeek({ kind: 'thread', id: 'm1' }))
     navigate(withRoute(getRoute(), { params: { me: 'profile' } }))
     assert.deepEqual(kinds(), ['thread:m1'])
     move(-1)
@@ -230,23 +237,23 @@ describe('phone projection', () => {
     off()
   })
 
-  it('opens a classic thread as a new stack in place of the peek it closes', () => {
-    reset(['/c/r1', { nxDepth: 0 }], ['/c/r1?peek=doc:d1', { nxDepth: 1, nxFrom: 0 }])
-    projectRoute(getRoute(), false)
-    const off = bindLegacyWrites()
-    useApp.getState().openThreadView('r1', 'm1')
-    assert.deepEqual(calls, ['push /c/r1?peek=thread%3Am1'])
-    off()
+  it('stacks what a panel click opens even when the opener writes after an await', async () => {
+    reset(['/c/r1', { nxDepth: 0 }], ['/c/r1?peek=thread:m1', { nxDepth: 1, nxFrom: 0 }])
+    await inPanel(() => {})
+    await new Promise((r) => setTimeout(r, 20))
+    openPeek({ kind: 'board', id: 'b1', cardId: 'c1' })
+    assert.deepEqual(kinds(), ['thread:m1', 'board:b1:c1'])
   })
 
-  it('steps back when a classic close pops the panel, so the next Back does not reopen it', () => {
-    reset(['/me/trust', { nxDepth: 1 }])
-    navigate(withRoute(getRoute(), { stack: [{ kind: 'agent', id: 'a1' }] }))
-    projectRoute(getRoute(), true)
+  it('opens what a classic card opens as a new stack, or on top of the stack from inside the panel', async () => {
+    reset(['/c/r1', { nxDepth: 0 }], ['/c/r1?peek=thread:m1', { nxDepth: 1, nxFrom: 0 }])
+    projectRoute(getRoute(), false)
     const off = bindLegacyWrites()
-    useApp.getState().closeAgentInfo()
-    assert.equal(calls.at(-1), 'go -1')
-    assert.equal(url(), '/me/trust')
+    await inPanel(() => useApp.getState().openDocumentPeek('d1'))
+    assert.deepEqual(kinds(), ['thread:m1', 'doc:d1'])
+    projectRoute(getRoute(), false)
+    outside(() => useApp.getState().openBoardPeek('b1', 'c1'))
+    assert.deepEqual(kinds(), ['board:b1:c1'])
     off()
   })
 

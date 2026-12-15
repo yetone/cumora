@@ -2,9 +2,8 @@
  * Mobile Library — Documents and Boards in one tab.
  *
  * Each subview reads the same store the desktop view uses (no mock data)
- * and opens artifacts through the existing artifact-peek channel
- * (openDocumentPeek / openBoardPeek). The peek pane in MobileApp slides up
- * the shared editor / kanban UI.
+ * and opens artifacts through the classic peek writes (openDocumentPeek /
+ * openBoardPeek), which open them in the panel sheet (next/panel/PanelSheet.tsx).
  */
 import { useEffect, useState } from 'react'
 import { useApp } from '@/stores/app'
