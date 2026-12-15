@@ -206,6 +206,10 @@ export function DeleteButton({ ev, onDeleted }: { ev: CalendarEvent; onDeleted: 
   )
 }
 
+/** A click opens the editor unless it lands on a link or a button, or ends a text selection. */
+const opensEditor = (e: ReactMouseEvent): boolean =>
+  !(e.target as Element).closest('a, button') && window.getSelection()?.type !== 'Range'
+
 /** One part of `ev` edited in place: the viewer's changes laid over the
  *  event as the store holds it now, so a field changed elsewhere meanwhile
  *  shows the new value. Saving sends only the fields the changes touch
@@ -285,7 +289,7 @@ function EditRow({ ev, label, value, aside, heading = true, children }: {
       form.current?.scrollIntoView({ block: 'nearest' })
     } else if (refocus.current) {
       refocus.current = false
-      row.current?.querySelector<HTMLButtonElement>('.nx-kv-edit__pencil')?.focus()
+      row.current?.querySelector<HTMLButtonElement>('.nx-edit-pencil')?.focus()
     }
   }, [f.open])
   const close = () => {
@@ -297,16 +301,12 @@ function EditRow({ ev, label, value, aside, heading = true, children }: {
     return (
       <div
         ref={row}
-        className="nx-row nx-routine-kv nx-kv-edit"
-        onClick={(e) => {
-          // Links in the value keep working, and selecting its text opens nothing.
-          if ((e.target as Element).closest('a, button') || window.getSelection()?.type === 'Range') return
-          f.start()
-        }}
+        className="nx-row nx-routine-kv nx-kv-edit nx-editable"
+        onClick={(e) => { if (opensEditor(e)) f.start() }}
       >
         <span className="nx-routine-kv__label">{label}</span>
         <span className="nx-routine-kv__value">{value}</span>
-        <IconButton small className="nx-kv-edit__pencil" label={t('routines.editField', { field: label })} onClick={f.start}>
+        <IconButton small className="nx-edit-pencil" label={t('routines.editField', { field: label })} onClick={f.start}>
           <IPencil />
         </IconButton>
       </div>
@@ -347,9 +347,10 @@ function EditRow({ ev, label, value, aside, heading = true, children }: {
 /** Its buttons act without taking focus, so the box's blur does not save first. */
 const keepFocus = (e: ReactMouseEvent) => e.preventDefault()
 
-/** The prompt or the notes as text that turns into a text box in place.
- *  Leaving the box saves it, so a click elsewhere keeps what was typed;
- *  Escape or Cancel puts the text back. */
+/** The prompt or the notes, as text that turns into a text box in place.
+ *  Leaving the box for another part of the app saves it, so a click
+ *  elsewhere keeps what was typed; switching windows does not, and Escape
+ *  or Cancel puts the text back. */
 function TextEdit({ ev, field, label, empty, max }: {
   ev: CalendarEvent
   field: 'agentPrompt' | 'description'
@@ -363,8 +364,15 @@ function TextEdit({ ev, field, label, empty, max }: {
   const text = ev[field] ?? ''
   const value = f.d[field]
   return (
-    <section className="nx-text-edit">
-      <h3 className="nx-group-label">{label}</h3>
+    <section className="nx-text-edit nx-editable">
+      <div className="nx-text-edit__head">
+        <h3 className="nx-group-label">{label}</h3>
+        {!f.open && (
+          <IconButton small className="nx-edit-pencil" label={t('routines.editField', { field: label })} onClick={f.start}>
+            <IPencil />
+          </IconButton>
+        )}
+      </div>
       {f.open ? (
         <>
           <textarea
@@ -376,7 +384,7 @@ function TextEdit({ ev, field, label, empty, max }: {
             value={value}
             onFocus={(e) => e.currentTarget.setSelectionRange(value.length, value.length)}
             onChange={(e) => f.set(field === 'agentPrompt' ? { agentPrompt: e.target.value } : { description: e.target.value })}
-            onBlur={(e) => { if (!e.currentTarget.parentElement?.contains(e.relatedTarget)) void f.save() }}
+            onBlur={(e) => { if (document.hasFocus() && !e.currentTarget.parentElement?.contains(e.relatedTarget)) void f.save() }}
             onKeyDown={(e) => {
               if (e.key === 'Escape') {
                 e.preventDefault()
@@ -397,46 +405,56 @@ function TextEdit({ ev, field, label, empty, max }: {
           </div>
         </>
       ) : (
-        <button type="button" className="nx-text-edit__show" data-empty={!text || undefined} onClick={f.start}>{text || empty}</button>
+        <div className="nx-text-edit__show" data-empty={!text || undefined} onClick={(e) => { if (opensEditor(e)) f.start() }}>{text || empty}</div>
       )}
     </section>
   )
 }
 
 /** The event's title as a heading that turns into a text field in place.
- *  Enter or leaving the field saves it, Escape puts it back, and an emptied
- *  title goes back to the old one. */
+ *  Enter or leaving the field for another part of the app saves it, Escape
+ *  puts it back, and an emptied title goes back to the old one. */
 export function TitleEdit({ ev, level, untitled }: { ev: CalendarEvent; level: 2 | 3; untitled: string }) {
   const t = useT()
   const f = useFieldEdit(ev)
   const Heading = level === 2 ? 'h2' : 'h3'
+  if (!f.open) {
+    return (
+      <div className="nx-title-edit nx-editable" onClick={(e) => { if (opensEditor(e)) f.start() }}>
+        <Heading className="nx-title-edit__show">{ev.title || untitled}</Heading>
+        <IconButton small className="nx-edit-pencil" label={t('routines.editField', { field: t('event.titleLabel') })} onClick={f.start}>
+          <IPencil />
+        </IconButton>
+      </div>
+    )
+  }
   return (
-    <div className="nx-title-edit">
+    <div className="nx-title-edit" data-editing>
       <Heading>
-        {f.open ? (
-          <input
-            className="nx-title-edit__input"
-            aria-label={t('event.titleLabel')}
-            autoFocus
-            maxLength={TITLE_MAX}
-            value={f.d.title}
-            onFocus={(e) => e.currentTarget.select()}
-            onChange={(e) => f.set({ title: e.target.value })}
-            onBlur={() => { if (f.d.title.trim()) void f.save(); else f.close() }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                e.preventDefault()
-                e.currentTarget.blur()
-              } else if (e.key === 'Escape') {
-                e.preventDefault()
-                e.stopPropagation()
-                f.close()
-              }
-            }}
-          />
-        ) : (
-          <button type="button" className="nx-title-edit__show" onClick={f.start}>{ev.title || untitled}</button>
-        )}
+        <input
+          className="nx-title-edit__input"
+          aria-label={t('event.titleLabel')}
+          autoFocus
+          maxLength={TITLE_MAX}
+          value={f.d.title}
+          onFocus={(e) => e.currentTarget.select()}
+          onChange={(e) => f.set({ title: e.target.value })}
+          onBlur={() => {
+            if (!document.hasFocus()) return
+            if (f.d.title.trim()) void f.save()
+            else f.close()
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+              e.preventDefault()
+              e.currentTarget.blur()
+            } else if (e.key === 'Escape') {
+              e.preventDefault()
+              e.stopPropagation()
+              f.close()
+            }
+          }}
+        />
       </Heading>
       {f.error && <span className="nx-field__error nx-title-edit__error" role="alert">{f.error}</span>}
     </div>
