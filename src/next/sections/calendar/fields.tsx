@@ -14,6 +14,7 @@ import { dateFormatter } from '../../format'
 import { describeRepeat, utcWeekdays, weekdayName } from '../../panel/routines'
 import { Avatar } from '../../ui/Avatar'
 import { Combobox } from '../../ui/Combobox'
+import { DateField, TimeField } from '../../ui/DateTime'
 import { ICheck, IX } from '../../ui/icons'
 import { IconButton, Segmented, Switch } from '../../ui/primitives'
 import { boundsOf, endsAfter, endsOn, MAX_REMINDER_MINUTES, nextRuns, ruleOf, type Draft, type RepeatEnd } from './draft'
@@ -91,20 +92,24 @@ export function WhenFields({ d, set }: GroupProps) {
     <>
       <Toggle label={t('event.allDay')} checked={d.allDay} onChange={(allDay) => set({ allDay })} />
       <Field label={t('event.startsLabel')}>
-        <div className="nx-evform__line">
-          <input type="date" className="nx-input" aria-label={t('event.startsLabel')} value={d.startDate} onChange={(e) => set({ startDate: e.target.value })} />
+        <div className="nx-evform__line nx-evform__line--wrap">
+          <DateField className="nx-evform__date" label={t('event.startsLabel')} value={d.startDate} onChange={(startDate) => set({ startDate })} />
           {!d.allDay && (
-            <input type="time" className="nx-input nx-evform__time" aria-label={t('event.startsLabel')} value={d.startTime} onChange={(e) => set({ startTime: e.target.value })} />
+            <TimeField className="nx-evform__time" label={t('event.startsLabel')} value={d.startTime} onChange={(startTime) => set({ startTime })} />
           )}
         </div>
       </Field>
       <Field label={t('event.endsLabel')} aside={<span className="nx-evform__aside">{t('common.optional')}</span>}>
-        <div className="nx-evform__line">
-          <input type="date" className="nx-input" aria-label={t('event.endsLabel')} value={d.endDate} onChange={(e) => set({ endDate: e.target.value, endTime: d.endTime || d.startTime })} />
-          {!d.allDay && (
-            <input type="time" className="nx-input nx-evform__time" aria-label={t('event.endsLabel')} disabled={!d.endDate} value={d.endTime} onChange={(e) => set({ endTime: e.target.value })} />
+        <div className="nx-evform__line nx-evform__line--wrap">
+          <DateField className="nx-evform__date" label={t('event.endsLabel')} value={d.endDate} onChange={(endDate) => set({ endDate, endTime: d.endTime || d.startTime })} />
+          {(!d.allDay || d.endDate) && (
+            <span className="nx-evform__line">
+              {!d.allDay && (
+                <TimeField className="nx-evform__time" label={t('event.endsLabel')} disabled={!d.endDate} value={d.endTime} onChange={(endTime) => set({ endTime })} />
+              )}
+              {d.endDate && <IconButton label={t('event.clearEnd')} onClick={() => set({ endDate: '', endTime: '' })}><IX /></IconButton>}
+            </span>
           )}
-          {d.endDate && <IconButton label={t('event.clearEnd')} onClick={() => set({ endDate: '', endTime: '' })}><IX /></IconButton>}
         </div>
       </Field>
     </>
@@ -167,7 +172,7 @@ export function RepeatFields({ d, set, was }: GroupProps & { was: CalendarEvent 
                 items={[{ key: 'never', label: t('event.endNever') }, { key: 'until', label: t('event.endOn') }, { key: 'count', label: t('event.endAfter') }]}
               />
               {endsOn(d) && (
-                <input type="date" className="nx-input nx-evform__until" aria-label={t('event.endOn')} value={d.until} onChange={(e) => set({ until: e.target.value })} />
+                <DateField className="nx-evform__until" label={t('event.endOn')} value={d.until} onChange={(until) => set({ until })} />
               )}
               {endsAfter(d) && (
                 <span className="nx-evform__line">

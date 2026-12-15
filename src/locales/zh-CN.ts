@@ -1736,6 +1736,15 @@ export const zhCN: Partial<Record<keyof typeof en, string>> = {
   'adminPager.range': '第 {from}–{to} 条，共 {total} 条',
   'adminPager.prev': '上一页',
   'adminPager.next': '下一页',
+  // ─── 日期和时间字段 (src/next/ui/DateTime.tsx) ─────────────────────
+  'picker.empty': '无',
+  'picker.today': '今天',
+  'picker.clear': '清除',
+  'picker.prevMonth': '上个月',
+  'picker.nextMonth': '下个月',
+  'picker.period': '上午/下午',
+  'picker.hour': '小时',
+  'picker.minute': '分钟',
   // ─── 组合框默认文案 ───────────────────────────────────────────────────
   'combobox.select': '请选择',
   'combobox.search': '搜索…',

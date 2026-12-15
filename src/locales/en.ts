@@ -1734,6 +1734,15 @@ export const en = {
   'adminPager.range': '{from}–{to} of {total}',
   'adminPager.prev': 'Prev',
   'adminPager.next': 'Next',
+  // ─── date and time fields (src/next/ui/DateTime.tsx) ──────────────
+  'picker.empty': 'None',
+  'picker.today': 'Today',
+  'picker.clear': 'Clear',
+  'picker.prevMonth': 'Previous month',
+  'picker.nextMonth': 'Next month',
+  'picker.period': 'AM/PM',
+  'picker.hour': 'Hour',
+  'picker.minute': 'Minute',
   // ─── Combobox defaults ────────────────────────────────────────────────
   'combobox.select': 'Select',
   'combobox.search': 'Search…',

@@ -742,6 +742,15 @@ export const ko: Partial<Record<keyof typeof en, string>> = {
   'msgview.messageDeleted': '[삭제된 메시지]',
   'msgview.jumpToOriginal': '원래 메시지로 이동',
 
+  // ─── date and time fields (src/next/ui/DateTime.tsx) ──────────────
+  'picker.empty': '없음',
+  'picker.today': '오늘',
+  'picker.clear': '지우기',
+  'picker.prevMonth': '이전 달',
+  'picker.nextMonth': '다음 달',
+  'picker.period': '오전/오후',
+  'picker.hour': '시',
+  'picker.minute': '분',
   // ─── Combobox defaults ────────────────────────────────────────────────
   'combobox.select': '선택하세요',
   'combobox.search': '검색…',

@@ -17,6 +17,7 @@ import { haptic } from '../../haptics'
 import { caption, nextRun, Presets, RowEnd, TimeRow } from '../../panel/RoutinesTab'
 import { errText, RunNow, Runs } from '../../panel/RoutineEvent'
 import { answered, hhmm, scheduleOf, shiftPlan, type Schedule } from '../../panel/routines'
+import { TimeField } from '../../ui/DateTime'
 import { Spinner } from '../../ui/primitives'
 import { DetailBar, EventDetail, TextBlock } from './EventDetail'
 import { dayOf, LoadBar, removeAll, useMove } from './Jobs'
@@ -79,7 +80,13 @@ function StartsAt({ r, week, stack }: { r: JobRow; week: Schedule; stack: boolea
     <div className="nx-rows">
       <label className="nx-row nx-job__pick">
         <span className="nx-row__text">{t('calendar.job.startsAt')}</span>
-        <input type="time" className="nx-input nx-mono nx-job__select" value={value} disabled={busy} onChange={(e) => { setValue(e.target.value); setError(null) }} />
+        <TimeField
+          className="nx-job__select"
+          label={t('calendar.job.startsAt')}
+          value={value}
+          disabled={busy}
+          onChange={(next) => { setValue(next); setError(null) }}
+        />
       </label>
       {(offset !== 0 || busy || error) && (
         <div className="nx-job__plan">

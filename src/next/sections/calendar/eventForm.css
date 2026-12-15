@@ -21,6 +21,7 @@ html.nx .nx-dialog__body:has(> .nx-evform) { padding: 0; overflow: hidden; }
 .nx-evform__line { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .nx-evform__line--wrap { flex-wrap: wrap; }
 .nx-evform__line > .nx-input { flex: 1; min-width: 0; }
+.nx-evform__line > .nx-evform__date { flex: 1 0 auto; width: auto; max-width: 100%; }
 .nx-evform__line > .nx-evform__time { flex: none; width: 136px; }
 .nx-evform__line > .nx-evform__num,
 .nx-evform__line .nx-evform__num { flex: none; width: 72px; }
