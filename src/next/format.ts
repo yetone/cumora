@@ -61,6 +61,11 @@ export function exactTime(d: Date, locale: Locale): string {
   return dateFormatter(locale, { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: 'shortOffset' }).format(d)
 }
 
+/** Short zone name ("GMT+9", "PDT") so travellers know which clock they see. */
+export function zoneName(d: Date, locale: Locale): string {
+  return dateFormatter(locale, { timeZoneName: 'short' }).formatToParts(d).find((p) => p.type === 'timeZoneName')?.value ?? ''
+}
+
 const UNITS: Array<[Intl.RelativeTimeFormatUnit, number]> = [
   ['week', 604_800_000],
   ['day', 86_400_000],

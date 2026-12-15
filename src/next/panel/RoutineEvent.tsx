@@ -14,7 +14,7 @@ import { useParticipants } from '@/stores/participants'
 import { useLocale, useT, type Locale } from '@/lib/i18n'
 import { nextOccurrenceOnOrAfter } from '@/lib/recurrence'
 import type { CalendarDispatch, CalendarEvent } from '@/types'
-import { dateFormatter } from '../format'
+import { dateFormatter, zoneName } from '../format'
 import { haptic } from '../haptics'
 import { href, linkClick } from '../router'
 import { EventDialog } from '../sections/calendar/EventDialog'
@@ -56,11 +56,6 @@ export function whenLabel(ev: CalendarEvent, locale: Locale): string {
   }
   const f = dateFormatter(locale, { ...STAMP, year: 'numeric' })
   return end && end.getTime() > start.getTime() ? f.formatRange(start, end) : f.format(start)
-}
-
-/** Short zone name ("GMT+9", "PDT") so travellers know which clock they see. */
-export function zoneName(d: Date, locale: Locale): string {
-  return dateFormatter(locale, { timeZoneName: 'short' }).formatToParts(d).find((p) => p.type === 'timeZoneName')?.value ?? ''
 }
 
 /** "10 minutes before · in the app", with the largest whole unit Intl can name. */

@@ -11,7 +11,7 @@ import {
 } from 'react'
 import { useLocale, useT } from '@/lib/i18n'
 import { useHold, useNow } from '../../hooks'
-import { zoneName } from '../../panel/RoutineEvent'
+import { zoneName } from '../../format'
 import { navigate } from '../../router'
 import { Menu, useMenu } from '../../ui/primitives'
 import {

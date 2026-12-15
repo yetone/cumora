@@ -17,8 +17,9 @@ import { nextOccurrenceOnOrAfter } from '@/lib/recurrence'
 import { useResolvedCalendarId } from '@/lib/useArtifactId'
 import type { CalendarEvent } from '@/types'
 import {
-  DeleteButton, describeReminder, errText, Kv, RunNow, Runs, StatusRow, whenLabel, zoneName,
+  DeleteButton, describeReminder, errText, Kv, RunNow, Runs, StatusRow, whenLabel,
 } from '../../panel/RoutineEvent'
+import { zoneName } from '../../format'
 import { describeRepeat } from '../../panel/routines'
 import { getRoute, href, linkClick, navigate, useRoute, withRoute } from '../../router'
 import { Avatar } from '../../ui/Avatar'
