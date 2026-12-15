@@ -7,6 +7,7 @@ import { ResizeHandle } from '@/components/ResizeHandle'
 import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n'
 import { useResizableWidth } from '@/lib/useResizableWidth'
+import { MeAvatar } from '@/next/MeAvatar'
 import type { Participant } from '@/types'
 
 function StubRoom() {
@@ -46,11 +47,11 @@ export function WhispersView() {
   return (
     <div className="grid h-full overflow-hidden"
       style={{ gridTemplateColumns: `${width}px 1fr` }}>
-      <aside className="relative flex flex-col overflow-hidden border-r border-ink-100 bg-paper">
-        <div className="px-[18px] pt-[18px] pb-3">
-          <h1 className="font-display font-medium text-[26px] tracking-tight text-ink-900 leading-none mb-1">
-            {t('whispers.title')}
-          </h1>
+      <aside className="relative flex flex-col overflow-hidden border-r border-ink-100 bg-paper" aria-label={t('nav.whispers')}>
+        <div className="px-[18px] pb-3">
+          <div className="-ml-0.5 flex h-14 items-center">
+            <MeAvatar phone={false} />
+          </div>
           <div className="text-[12px] text-ink-500 font-display italic">
             {t('whispers.subtitle')} · <b className="not-italic text-whisper-deep font-semibold">{list.length}</b>
           </div>

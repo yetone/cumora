@@ -70,17 +70,7 @@ html.nx.dark {
 @media (max-width: 860px) {
   .nx-me-side { width: 184px; }
 }
-.nx-me-side__title {
-  flex: none;
-  display: flex;
-  align-items: center;
-  height: 46px;
-  margin: 0;
-  padding: 0 16px;
-  font-size: var(--me-title-3);
-  font-weight: 600;
-}
-.nx-me-side__scroll { flex: 1; min-height: 0; padding: 0 8px 12px; }
+.nx-me-side__scroll { flex: 1; min-height: 0; padding: 4px 8px 12px; }
 .nx-me-who { display: flex; align-items: center; gap: 8px; padding: 4px 8px 8px; }
 .nx-me-who__text { min-width: 0; display: flex; flex-direction: column; }
 .nx-me-who__text b,
@@ -111,17 +101,7 @@ html.nx.dark {
 
 /* Page */
 .nx-me-page { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.nx-me-page__head { flex: none; display: flex; align-items: center; gap: 12px; height: 46px; padding: 0 16px; }
-.nx-me-page__title {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  font-size: var(--me-title-2);
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+.nx-me-page__head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 46px; padding: 0 16px; }
 .nx-me-page__scroll { flex: 1; min-height: 0; }
 .nx-me-col {
   max-width: 1200px;
@@ -154,30 +134,16 @@ html.nx.dark {
 .nx-me-screen { display: flex; flex-direction: column; height: 100%; }
 .nx-me-screen__head {
   flex: none;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  display: flex;
   align-items: center;
   height: 52px;
   padding: var(--safe-top) 4px 0;
   box-sizing: content-box;
 }
-.nx-me-screen__head h1 {
-  grid-column: 2;
-  max-width: 56vw;
-  margin: 0;
-  font-size: var(--me-title-2);
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .nx-me-back {
-  grid-column: 1;
-  grid-row: 1;
-  justify-self: start;
   display: inline-flex;
   align-items: center;
-  max-width: 100%;
+  gap: 2px;
   height: 44px;
   padding: 0 8px 0 4px;
   border: 0;
@@ -186,11 +152,8 @@ html.nx.dark {
   color: var(--primary);
   font: inherit;
   font-size: var(--me-title-3);
+  white-space: nowrap;
 }
-/* A label with no room beside the title wraps onto a clipped second line,
-   leaving the chevron alone, as iOS does. */
-.nx-me-back__in { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; height: 22px; overflow: hidden; }
-.nx-me-back__in span { white-space: nowrap; line-height: 22px; }
 .nx-me-back svg { flex: none; width: 22px; height: 22px; }
 .nx-me-screen__body { flex: 1; min-height: 0; }
 .nx-me[data-layout="stack"] .nx-me-col { padding: 4px 16px calc(24px + var(--safe-bottom)); }

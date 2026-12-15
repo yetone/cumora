@@ -6,6 +6,7 @@ import { useParticipants } from '@/stores/participants'
 import { useT } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { IPlus } from '@/components/icons'
+import { MeAvatar } from '@/next/MeAvatar'
 
 export function DocumentsView() {
   const t = useT()
@@ -38,9 +39,9 @@ export function DocumentsView() {
 
   return (
     <div className="grid h-full overflow-hidden" style={{ gridTemplateColumns: '280px 1fr' }}>
-      <aside className="border-r border-ink-100 bg-cloud flex flex-col min-h-0">
-        <header className="px-4 py-3 flex items-center justify-between border-b border-ink-100">
-          <h2 className="font-display text-sm font-medium text-ink-900">{t('docs.title')}</h2>
+      <aside className="border-r border-ink-100 bg-cloud flex flex-col min-h-0" aria-label={t('nav.docs')}>
+        <header className="px-4 h-14 flex items-center justify-between border-b border-ink-100">
+          <MeAvatar phone={false} />
           <button
             type="button"
             onClick={handleCreate}

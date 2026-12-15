@@ -27,6 +27,7 @@ import { CalendarLink } from '@/components/CalendarLink'
 import { SkypeEmoji } from '@/components/SkypeEmoji'
 import { TwEmoji } from '@/components/TwEmoji'
 import { IBack, IMore } from '@/components/icons'
+import { MeAvatar } from '@/next/MeAvatar'
 import { parseBody, parseBlocks } from '@/lib/utils'
 import type { ApiWhisper, ApiWhisperMessage } from '@/api/client'
 import type { Participant } from '@/types'
@@ -200,24 +201,13 @@ export function MobileWhispersList({ onSelect }: { onSelect: (id: string) => voi
   }, [loaded])
 
   return (
-    <section className="flex flex-col h-full bg-paper">
+    <section className="flex flex-col h-full bg-paper" aria-label={t('nav.whispers')}>
       <div
         className="sticky top-0 z-10 bg-paper/95 backdrop-blur-md"
-        style={{ paddingTop: 'max(env(safe-area-inset-top), 12px)' }}
+        style={{ paddingTop: 'env(safe-area-inset-top)' }}
       >
-        <div className="px-4 pt-2 pb-2 flex items-center gap-2.5">
-          <div
-            className="w-7 h-7 rounded-full grid place-items-center text-whisper-deep shrink-0"
-            style={{
-              background: 'radial-gradient(circle at 30% 30%, var(--whisper-100), var(--whisper-50))',
-              border: '1px solid var(--whisper-100)',
-            }}
-          >
-            <EyeGlyph size={14} />
-          </div>
-          <h1 className="font-display font-medium text-[26px] tracking-tight text-ink-900 leading-none">
-            {t('mwhisp.title')}
-          </h1>
+        <div className="pl-3 pr-4 h-14 flex items-center gap-2.5">
+          <MeAvatar phone />
           <span
             className="ml-auto inline-flex items-center gap-1.5 py-1 px-2.5 rounded-full text-[10px] font-bold uppercase tracking-[0.08em]"
             style={{

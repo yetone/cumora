@@ -27,8 +27,7 @@ import { dateFormatter, dateTime, listStamp } from '../format'
 import { haptic } from '../haptics'
 import { openPalette, useHold, useLastPresent } from '../hooks'
 import { getRoute, href, linkClick, navigate, useRoute } from '../router'
-import { Avatar } from '../ui/Avatar'
-import { unreadBadge, useDaemonOutdated, useDepartedIds, useMeParticipant } from '../shellState'
+import { unreadBadge, useDepartedIds } from '../shellState'
 import {
   IAgents, IArrowDown, IArrowLeft, IArrowRight, IArrowUp, IBell, IBellOff, IChat, ICheck, IChecks, IChevronDown, IClock, ICompose, IExit, IEye, IEyeOff,
   IFolder, IListFilter, IMail, IPencil, IPin, IPlus, ISearch, ITrash, IUsers, IX,
@@ -37,6 +36,7 @@ import { IconButton, Menu, MOD, Spinner, useCoarse, useMenu, useTooltip, Dialog,
 import { MAX_CATEGORY_NAME, OTHER_GROUP, byTileOrder, positionAt } from './layoutModel'
 import { buildSections, matchesFilter, mentionsOf, peerLeft, STATIC_FILTERS, unreadOf, type ListFilter, type RoomGroup, type StaticFilter } from './listModel'
 import { InviteDialog } from '../sections/me/workspace'
+import { MeAvatar } from '../MeAvatar'
 import { AddMembersDialog, AddToGroupDialog, ConfirmDialog } from './RoomDialogs'
 import { RoomGlyph } from './RoomGlyph'
 import { useRoomLayout } from './roomLayout'
@@ -1156,26 +1156,6 @@ function useProjects(): ApiProject[] {
   return projects
 }
 
-/** The phone's way to the person's own screen, floating at the top left of
- *  the chat list. A desktop reaches it from the rail's avatar. */
-function PhoneMe() {
-  const t = useT()
-  const me = useMeParticipant()
-  const outdated = useDaemonOutdated()
-  return (
-    <a
-      href={href({ section: 'me' })}
-      onClick={(e) => linkClick(e)}
-      className="nx-sidebar__me"
-      aria-label={outdated ? `${t('nav.me')} · ${t('common.daemonOutdatedTip')}` : t('nav.me')}
-      data-haptic
-    >
-      <Avatar p={me} size={32} />
-      {outdated && <span className="nx-rail__alert" aria-hidden />}
-    </a>
-  )
-}
-
 /** The active View filter, removable in one tap. */
 function FilterChip({ filter, setFilter, projects }: { filter: ListFilter; setFilter: (f: ListFilter) => void; projects: ApiProject[] }) {
   const t = useT()
@@ -1219,7 +1199,7 @@ function Header({ phone, filter, setFilter, projects, add }: {
   return (
     <>
       <header className="nx-sidebar__head">
-        {phone ? <PhoneMe /> : <h1>{t('nav.chats')}</h1>}
+        <MeAvatar phone={phone} />
         <IconButton label={t('chats.view')} tipPlace="below" ring active={filter !== 'all'} aria-haspopup="menu" onClick={(e) => view.toggleFrom(e.currentTarget, 'end')}>
           <IListFilter />
         </IconButton>

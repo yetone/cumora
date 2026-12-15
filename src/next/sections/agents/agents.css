@@ -26,12 +26,6 @@
   height: 56px;
   padding: 0 12px 0 16px;
 }
-.nx-agents-head h1 {
-  flex: 1;
-  margin: 0;
-  font-size: var(--text-title);
-  font-weight: 600;
-}
 .nx-agents-filters { flex: none; padding: 0 12px 8px; }
 .nx-agents-filters .nx-seg { display: flex; width: 100%; }
 .nx-agents-filters .nx-seg__tab { flex: 1 1 auto; justify-content: center; }
@@ -245,6 +239,7 @@
 .nx-agents-stack .nx-agents-list { background: var(--background); }
 .nx-agents-stack .nx-agents-head,
 .nx-agents-stack .nx-agents-bar { height: calc(56px + var(--safe-top)); padding-top: var(--safe-top); }
+.nx-agents-stack .nx-agents-head { padding-left: 12px; }
 .nx-agents-stack .nx-agents-scroll { padding-bottom: calc(12px + var(--nx-dock)); }
 .nx-agents-stack .nx-agents-profile { padding-bottom: calc(16px + var(--safe-bottom)); }
 

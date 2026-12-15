@@ -15,6 +15,7 @@ import { useParticipants } from '@/stores/participants'
 import { IDoc, IBoard, IPlus } from '@/components/icons'
 import { cn } from '@/lib/utils'
 import { useT, type MessageKey, useTLabel } from '@/lib/i18n'
+import { MeAvatar } from '@/next/MeAvatar'
 
 type LibTab = 'documents' | 'boards'
 
@@ -29,6 +30,7 @@ const TAB_LABEL_KEY: Record<LibTab, MessageKey> = {
 }
 
 export function MobileLibrary({ tab, onTab: setTab }: { tab: LibTab; onTab: (tab: LibTab) => void }) {
+  const t = useT()
   // i18n: prefer the translated key, fall back to the inline English.
   const tLabel = useTLabel()
   const create = useDocuments((s) => s.create)
@@ -56,16 +58,14 @@ export function MobileLibrary({ tab, onTab: setTab }: { tab: LibTab; onTab: (tab
   }
 
   return (
-    <section className="relative flex flex-col h-full bg-paper">
+    <section className="relative flex flex-col h-full bg-paper" aria-label={t(tab === 'documents' ? 'nav.docs' : 'nav.boards')}>
       <div className="sticky top-0 z-10 backdrop-blur-md bg-paper/95"
-        style={{ paddingTop: 'max(env(safe-area-inset-top), 12px)' }}>
-        <div className="px-4 pt-2 pb-2">
-          <h1 className="font-display font-medium text-[26px] tracking-tight text-ink-900 leading-none">
-            Library
-          </h1>
-          <div className="text-[12.5px] text-ink-500 mt-0.5 font-display italic">
-            documents & boards
-          </div>
+        style={{ paddingTop: 'env(safe-area-inset-top)' }}>
+        <div className="px-3 h-14 flex items-center">
+          <MeAvatar phone />
+        </div>
+        <div className="px-4 pb-2 text-[12.5px] text-ink-500 font-display italic">
+          documents & boards
         </div>
         <div className="px-3 pb-3 flex gap-1.5">
           {TABS.map(({ key, label, Icon }) => {

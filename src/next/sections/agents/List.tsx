@@ -6,6 +6,7 @@ import { useAuth } from '@/stores/auth'
 import { useParticipants } from '@/stores/participants'
 import type { Participant } from '@/types'
 import { useHold } from '../../hooks'
+import { MeAvatar } from '../../MeAvatar'
 import { linkClick, navigate, type Route } from '../../router'
 import { Avatar } from '../../ui/Avatar'
 import { IconButton, Menu, Spinner, T_FAST, type MenuAnchor, type MenuEntry } from '../../ui/primitives'
@@ -105,7 +106,8 @@ function AgentMenu({ open, route, actions, onClose }: {
   return <Menu open={open !== null && p !== undefined} anchor={open?.anchor ?? null} onClose={onClose} entries={entries} />
 }
 
-export function AgentList({ route, roster, refreshing, actions }: {
+export function AgentList({ phone, route, roster, refreshing, actions }: {
+  phone: boolean
   route: Route
   roster: Roster
   refreshing: boolean
@@ -162,7 +164,7 @@ export function AgentList({ route, roster, refreshing, actions }: {
   return (
     <aside className="nx-agents-list" aria-label={t('agents.title')}>
       <header className="nx-agents-head">
-        <h1>{t('agents.title')}</h1>
+        <MeAvatar phone={phone} />
         {refreshing && <Spinner label={t('agents.refreshing')} />}
         <IconButton label={t('agents.hire')} tipPlace="below" ring onClick={() => navigate(dialogHref(route, 'new'))}>
           <IPlus />

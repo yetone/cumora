@@ -104,18 +104,25 @@
   right: -2px;
   box-shadow: 0 0 0 2px var(--sidebar);
 }
-.nx-rail__me {
+
+/* ── Own avatar (MeAvatar.tsx), top left of every top-level screen ─── */
+.nx-self {
   position: relative;
   display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
+  flex: none;
+  margin-right: auto;
+  padding: 0;
   border: 0;
   border-radius: 999px;
   background: none;
+  box-shadow: 0 0 0 1px var(--border), var(--shadow-card);
+  transition: transform var(--duration-quick) var(--ease-smooth-out);
 }
-.nx-rail__me[aria-current="page"] { box-shadow: 0 0 0 2px var(--primary); }
-.nx-rail__alert {
+/* A 44px touch target around the 32px avatar. */
+.nx-self::before { content: ''; position: absolute; inset: -6px; }
+.nx-self:active { transform: scale(0.92); }
+.nx-self[aria-current="page"] { box-shadow: 0 0 0 2px var(--primary); }
+.nx-self__alert {
   position: absolute;
   top: 2px;
   right: 2px;
@@ -201,29 +208,7 @@ html.nx {
   pointer-events: none;
 }
 .nx-sidebar[data-phone] .nx-sidebar__head > * { pointer-events: auto; }
-.nx-sidebar__me {
-  position: relative;
-  display: grid;
-  flex: none;
-  margin-right: auto;
-  border-radius: 999px;
-  box-shadow: 0 0 0 1px var(--border), var(--shadow-card);
-  transition: transform var(--duration-quick) var(--ease-smooth-out);
-}
-/* A 44px touch target around the 32px avatar. */
-.nx-sidebar__me::before { content: ''; position: absolute; inset: -6px; }
-.nx-sidebar__me:active { transform: scale(0.92); }
 .nx-sidebar__clear { height: 56px; }
-.nx-sidebar__head h1 {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  font-size: var(--text-title);
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 /* The active View filter, removable in one tap. */
 .nx-sidebar__filter { flex: none; display: flex; padding: 0 16px 8px; }
 .nx-filter-chip {

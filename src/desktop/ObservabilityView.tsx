@@ -15,6 +15,7 @@ import { ResizeHandle } from '@/components/ResizeHandle'
 import { RichBody, CodeBlock } from '@/components/Message'
 import { useParticipants } from '@/stores/participants'
 import { useResizableWidth } from '@/lib/useResizableWidth'
+import { MeAvatar } from '@/next/MeAvatar'
 import { useT, type MessageKey } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 
@@ -751,15 +752,13 @@ function WakeEconomicsPanel(props: {
   )
   const group = buckets.find((b) => b.conversationKind === 'group')
   return (
-    <main className="flex h-full min-h-0 flex-col overflow-hidden bg-paper">
-      <div className="border-b border-ink-100 px-6 py-4">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h1 className="font-display text-[25px] font-medium tracking-tight text-ink-900">{t('obs.wakesTitle')}</h1>
-            <div className="mt-1 text-[12px] text-ink-500">{t('obs.wakesSubtitle')}</div>
-          </div>
+    <main className="flex h-full min-h-0 flex-col overflow-hidden bg-paper" aria-label={t('nav.observe')}>
+      <div className="border-b border-ink-100 px-6 pb-4">
+        <div className="-ml-2 flex h-14 items-center justify-between gap-3">
+          <MeAvatar phone={false} />
           <RefreshButton loading={props.loading} onClick={props.onRefresh} />
         </div>
+        <div className="text-[12px] text-ink-500">{t('obs.wakesSubtitle')}</div>
         <div className="mt-4 flex flex-wrap items-end gap-3">
           <div className="grid grid-cols-4 gap-1 rounded-[11px] border border-ink-100 bg-cloud p-1">
             {DEV_PANELS.map((item) => (
@@ -962,16 +961,14 @@ function TriageEconomicsPanel(props: {
   const { data } = props
   const net = data?.estimatedNetSavingsUsd ?? 0
   return (
-    <main className="flex h-full min-h-0 flex-col overflow-hidden bg-paper">
-      <div className="border-b border-ink-100 px-6 py-4">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h1 className="font-display text-[25px] font-medium tracking-tight text-ink-900">{t('obs.triageTitle')}</h1>
-            <div className="mt-1 text-[12px] text-ink-500">
-              {t('obs.triageSubtitle')}
-            </div>
-          </div>
+    <main className="flex h-full min-h-0 flex-col overflow-hidden bg-paper" aria-label={t('nav.observe')}>
+      <div className="border-b border-ink-100 px-6 pb-4">
+        <div className="-ml-2 flex h-14 items-center justify-between gap-3">
+          <MeAvatar phone={false} />
           <RefreshButton loading={props.loading} onClick={props.onRefresh} />
+        </div>
+        <div className="text-[12px] text-ink-500">
+          {t('obs.triageSubtitle')}
         </div>
         <div className="mt-4 flex flex-wrap items-end gap-3">
           <div className="grid grid-cols-4 gap-1 rounded-[11px] border border-ink-100 bg-cloud p-1">
@@ -1391,18 +1388,16 @@ export function ObservabilityView() {
       className="grid h-full min-h-0 overflow-hidden bg-paper"
       style={{ gridTemplateColumns: `${sidebarWidth}px minmax(0, 1fr)` }}
     >
-      <section className="relative flex min-h-0 min-w-0 flex-col border-r border-ink-100">
-        <div className="border-b border-ink-100 px-5 py-4">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <h1 className="font-display text-[25px] font-medium tracking-tight text-ink-900">{t('obs.title')}</h1>
-              <div className="mt-1 text-[12px] text-ink-500">{t('obs.subtitle')}</div>
-            </div>
+      <section className="relative flex min-h-0 min-w-0 flex-col border-r border-ink-100" aria-label={t('nav.observe')}>
+        <div className="border-b border-ink-100 px-5 pb-4">
+          <div className="-ml-1 flex h-14 items-center justify-between gap-3">
+            <MeAvatar phone={false} />
             <RefreshButton
               loading={panel === 'traces' ? loading : workspaceLoading}
               onClick={() => panel === 'traces' ? void loadRuns() : void loadWorkspaceFiles()}
             />
           </div>
+          <div className="text-[12px] text-ink-500">{t('obs.subtitle')}</div>
 
           <div className="mt-4 grid grid-cols-4 gap-1 rounded-[11px] border border-ink-100 bg-cloud p-1">
             {DEV_PANELS.map((item) => (

@@ -185,7 +185,7 @@ export function AgentsSection({ stack }: { stack: boolean }) {
   const actions = useAgentActions(refresh)
   useEffect(() => { void useComputers.getState().refresh() }, [])
 
-  const list = <AgentList route={route} roster={roster} refreshing={refreshing} actions={actions} />
+  const list = <AgentList phone={stack} route={route} roster={roster} refreshing={refreshing} actions={actions} />
   const profile = route.id ? <AgentProfile key={route.id} id={route.id} route={route} roster={roster} actions={actions} /> : null
 
   return (

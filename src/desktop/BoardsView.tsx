@@ -11,6 +11,7 @@ import { ResizeHandle } from '@/components/ResizeHandle'
 import { Select } from '@/components/Select'
 import { DateTimePicker } from '@/components/DateTimePicker'
 import { useResizableWidth } from '@/lib/useResizableWidth'
+import { MeAvatar } from '@/next/MeAvatar'
 import { useT } from '@/lib/i18n'
 import { IBoard, IPlus, IAt, ITrash, IMore } from '@/components/icons'
 import { cn } from '@/lib/utils'
@@ -83,10 +84,10 @@ function BoardsSidebar({ onResizeStart }: { onResizeStart: (e: React.MouseEvent)
   }
 
   return (
-    <aside className="h-full overflow-y-auto border-r border-ink-100 bg-cloud/40 relative">
+    <aside className="h-full overflow-y-auto border-r border-ink-100 bg-cloud/40 relative" aria-label={t('nav.boards')}>
       <ResizeHandle onMouseDown={onResizeStart} />
-      <div className="px-4 py-4 flex items-center justify-between">
-        <h2 className="text-lg font-semibold text-ink-900">{t('boards.title')}</h2>
+      <div className="px-4 h-14 flex items-center justify-between">
+        <MeAvatar phone={false} />
         <button
           type="button"
           onClick={() => setCreating(true)}

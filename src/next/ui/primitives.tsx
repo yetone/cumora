@@ -72,19 +72,28 @@ export function Portal({ children }: { children: ReactNode }) {
 /* ── Tooltip ────────────────────────────────────────────────────────── */
 interface TipState { text: string; x: number; y: number; below: boolean }
 const TipContext = createContext<(s: TipState | null) => void>(() => {})
+const TIP_WINDOW_MARGIN = 8
 
 export function TooltipLayer({ children }: { children: ReactNode }) {
   const [tip, setTip] = useState<TipState | null>(null)
+  const box = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!tip || !el) return
+    const half = el.offsetWidth / 2
+    el.style.left = `${Math.min(Math.max(tip.x, half + TIP_WINDOW_MARGIN), window.innerWidth - half - TIP_WINDOW_MARGIN)}px`
+  }, [tip])
   return (
     <TipContext.Provider value={setTip}>
       {children}
       {tip && (
         <Portal>
           <div
+            ref={box}
             className="nx-tooltip"
             role="tooltip"
             // translate, not transform: nx-pop animates transform and its last frame would replace the offset.
-            style={{ left: tip.x, top: tip.y, translate: `-50% ${tip.below ? '6px' : 'calc(-100% - 6px)'}` }}
+            style={{ top: tip.y, translate: `-50% ${tip.below ? '6px' : 'calc(-100% - 6px)'}` }}
           >{tip.text}</div>
         </Portal>
       )}

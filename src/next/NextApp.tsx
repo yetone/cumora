@@ -7,8 +7,6 @@
 import { useEffect, useLayoutEffect, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { DesktopApp } from '@/desktop/DesktopApp'
 import { MobileApp } from '@/mobile/MobileApp'
-import { Avatar } from '@/components/Avatar'
-import { api } from '@/api/client'
 import { useIsMobile } from '@/lib/utils'
 import { isElectron, isMac, isWindows, trafficLightInset } from '@/lib/runtime'
 import { useLocaleStore, useT, type MessageKey } from '@/lib/i18n'
@@ -18,10 +16,11 @@ import { useAuth } from '@/stores/auth'
 import { useConversations } from '@/stores/conversations'
 import { useDevtools } from '@/stores/devtools'
 import { useNativeChrome, useNextDocument } from './document'
-import { getRoute, href, linkClick, ME_SHEET, navigate, useRoute, useRouteBridge, withRoute, type Section } from './router'
-import { unreadBadge, useDaemonOutdated, useIsOwner, useMeParticipant, useUnreadTotal } from './shellState'
+import { href, linkClick, ME_SHEET, navigate, useRoute, useRouteBridge, type Section } from './router'
+import { unreadBadge, useIsOwner, useUnreadTotal } from './shellState'
 import { Menu, TooltipLayer, useMenu, useTooltip } from './ui/primitives'
 import { Palette } from './chat/Palette'
+import { openSettings } from './MeAvatar'
 import { CreateWorkspaceDialog, InviteDialog } from './sections/me/workspace'
 import { useRecentRooms, visitRoom } from './chat/recentStore'
 import { bindPressHaptics } from './haptics'
@@ -74,9 +73,6 @@ function useLibraryCalendarUrl(): void {
     if (old) navigate(href({ section: 'calendar' }), { replace: true })
   }, [old])
 }
-
-/** Opens Settings on group `group` over the screen in the URL. */
-const openSettings = (group: string) => navigate(withRoute(getRoute(), { params: { [ME_SHEET]: group } }))
 
 /** Marks the page `data-input="pointer"` after a click or a tap, until Tab or
  *  an arrow key moves focus: focus rings show only then (tokens.css). */
@@ -191,7 +187,6 @@ function Rail() {
         {nav.map((item) => <RailLink key={item.section} item={item} active={route.section === item.section} />)}
       </div>
       <AppearanceButton />
-      <MeButton active={route.search.has(ME_SHEET)} />
     </nav>
   )
 }
@@ -310,50 +305,6 @@ function AppearanceButton() {
           option('system', 'common.appearance.system', <IMonitor />),
           option('light', 'common.appearance.light', <ISun />),
           option('dark', 'common.appearance.dark', <IMoon />),
-        ]}
-      />
-    </>
-  )
-}
-
-async function signOut(): Promise<void> {
-  // Revoke the session on the server before clearing local state, so a leaked
-  // token stops working everywhere. Local sign-out still happens offline.
-  try { await api.authLogout() } catch (e) { console.warn('[signout] server call failed', e) }
-  useAuth.getState().clear()
-  location.assign('/')
-}
-
-function MeButton({ active }: { active: boolean }) {
-  const t = useT()
-  const me = useMeParticipant()
-  const outdated = useDaemonOutdated()
-  const menu = useMenu()
-  const tip = useTooltip(outdated ? t('common.daemonOutdatedTip') : me.name)
-  return (
-    <>
-      <button
-        type="button"
-        className="nx-rail__me"
-        data-haptic
-        aria-current={active ? 'page' : undefined}
-        aria-label={me.name}
-        aria-haspopup="menu"
-        onClick={(e) => menu.toggleFrom(e.currentTarget)}
-        {...tip}
-      >
-        <Avatar p={me} size={28} showStatus={false} ringColor="var(--sidebar)" />
-        {outdated && <span className="nx-rail__alert" aria-hidden />}
-      </button>
-      <Menu
-        open={menu.open}
-        anchor={menu.anchor}
-        onClose={menu.close}
-        entries={[
-          ...(outdated ? [{ label: t('common.daemonOutdatedTip') }] : []),
-          { key: 'me', label: t('nav.me'), onSelect: () => openSettings('profile') },
-          'sep',
-          { key: 'signout', label: t('common.signOut'), danger: true, onSelect: () => void signOut() },
         ]}
       />
     </>

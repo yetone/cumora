@@ -7,6 +7,7 @@ import { Select } from '@/components/Select'
 import { cn } from '@/lib/utils'
 import { posthog } from '@/lib/observability'
 import { useT, type MessageKey } from '@/lib/i18n'
+import { MeAvatar } from '@/next/MeAvatar'
 
 const STATUS_LABEL_KEY: Record<ShippingFeatureStatus, MessageKey> = {
   draft: 'ship.statusDraft',
@@ -88,15 +89,13 @@ export function ShippingWorkspace({ compact = false }: { compact?: boolean }) {
   return (
     <div className={cn('ship-workspace h-full min-h-0 bg-[var(--ship-canvas)]', compact ? 'relative overflow-hidden' : 'grid grid-cols-[300px_minmax(0,1fr)]')}>
       {showList && (
-        <aside className={cn('h-full overflow-y-auto border-r border-ink-100 bg-cloud', compact && 'absolute inset-0 border-r-0')}>
-          <div className="sticky top-0 z-10 border-b border-ink-100 bg-cloud/95 px-4 py-4 backdrop-blur">
-            <div className="flex items-center justify-between">
-              <div>
-                <h1 className="text-[18px] font-semibold text-ink-900">{t('nav.ship')}</h1>
-                <p className="mt-0.5 text-[11px] text-ink-400">{t('ship.subtitle')}</p>
-              </div>
+        <aside className={cn('h-full overflow-y-auto border-r border-ink-100 bg-cloud', compact && 'absolute inset-0 border-r-0')} aria-label={t('nav.ship')}>
+          <div className="sticky top-0 z-10 border-b border-ink-100 bg-cloud/95 px-4 pb-3 backdrop-blur" style={compact ? { paddingTop: 'env(safe-area-inset-top)' } : undefined}>
+            <div className={cn('flex h-14 items-center justify-between', compact && '-ml-1')}>
+              <MeAvatar phone={compact} />
               <button type="button" onClick={() => setCreating(true)} className="grid h-9 w-9 place-items-center rounded-xl bg-skype text-white shadow-soft" aria-label={t('ship.newFeature')} title={t('ship.newFeatureTitle')}><IPlus className="h-4 w-4" /></button>
             </div>
+            <p className="text-[11px] text-ink-400">{t('ship.subtitle')}</p>
           </div>
           {creating && <CreateFeature onClose={() => setCreating(false)} />}
           {dueReadbacks > 0 && (

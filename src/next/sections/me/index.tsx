@@ -229,7 +229,6 @@ function Sidebar({ route, active, onPick }: { route: Route; active: GroupKey | n
   const facts = useGroupFacts(false)
   return (
     <nav className="nx-me-side" aria-label={t('me.title')}>
-      <h1 className="nx-me-side__title">{t('me.title')}</h1>
       <div className="nx-me-side__scroll nx-scroll">
         <Me />
         {CLUSTERS.map((c) => (
@@ -295,7 +294,6 @@ function Split({ route, group, onClose }: { route: Route; group: GroupKey; onClo
       <Sidebar route={route} active={searching ? null : group} onPick={() => setQ('')} />
       <section className="nx-me-page" aria-label={searching ? t('me.find') : t(GROUP_TITLE[group])}>
         <header className="nx-me-page__head">
-          <h2 className="nx-me-page__title">{searching ? t('me.find.results') : t(GROUP_TITLE[group])}</h2>
           <FindField value={q} onChange={setQ} inputRef={find} />
           <IconButton label={t('common.close')} small onClick={onClose}><IX /></IconButton>
         </header>
@@ -333,15 +331,15 @@ export function SettingsDialog() {
 }
 
 /* ── Phone ──────────────────────────────────────────────────────────── */
-function Screen({ back, title, onBack, children }: { back: string; title: string; onBack: () => void; children: ReactNode }) {
+function Screen({ back, label, onBack, children }: { back: string; label: string; onBack: () => void; children: ReactNode }) {
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null)
   return (
-    <section className="nx-me-screen" aria-label={title}>
+    <section className="nx-me-screen" aria-label={label}>
       <header className="nx-me-screen__head">
         <button type="button" className="nx-me-back" onClick={onBack}>
-          <span className="nx-me-back__in"><IChevronLeft /><span>{back}</span></span>
+          <IChevronLeft />
+          {back}
         </button>
-        <h1>{title}</h1>
       </header>
       <div ref={setScroller} className="nx-me-screen__body nx-scroll">
         <ScrollParentProvider value={scroller}>{children}</ScrollParentProvider>
@@ -376,7 +374,7 @@ function Stack({ route, group }: { route: Route; group: GroupKey | null }) {
   return (
     <div className="nx-me" data-layout="stack">
       <motion.div className="nx-me-stack__base" style={{ x: group ? baseX : 0 }} {...(group ? { inert: '' } : {})}>
-        <Screen back={t('nav.chats')} title={t('me.title')} onBack={toChats}>
+        <Screen back={t('nav.chats')} label={t('me.title')} onBack={toChats}>
           <div className="nx-me-col">
             <FindField value={q} onChange={setQ} inputRef={find} />
             {query ? <Results q={query} route={route} stack /> : (
@@ -400,7 +398,7 @@ function Stack({ route, group }: { route: Route; group: GroupKey | null }) {
             {...swipe.props}
             style={{ ...swipe.props.style, zIndex: 1 }}
           >
-            <Screen back={t('me.title')} title={t(GROUP_TITLE[group])} onBack={toList}>
+            <Screen back={t('me.title')} label={t(GROUP_TITLE[group])} onBack={toList}>
               <div className="nx-me-col"><Page route={route} stack /></div>
             </Screen>
           </motion.div>
