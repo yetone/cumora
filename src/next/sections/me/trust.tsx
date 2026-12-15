@@ -21,8 +21,8 @@ function useAgentHref(stack: boolean): (id: string) => string {
   // The chat list keeps the room it had open, as the rail's Chats link does.
   const room = useApp((s) => s.selectedConversationId)
   return (id) => (stack
-    ? withRoute(route, { peek: { kind: 'agent', id } })
-    : href({ section: 'chats', id: room, peek: { kind: 'agent', id } }))
+    ? withRoute(route, { stack: [{ kind: 'agent', id }] })
+    : href({ section: 'chats', id: room, stack: [{ kind: 'agent', id }] }))
 }
 
 /** One agent's autonomy threshold as a range input, here and on the agent's

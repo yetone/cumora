@@ -13,7 +13,7 @@ import { useMe } from '@/stores/auth'
 import { useConversations } from '@/stores/conversations'
 import { useParticipants } from '@/stores/participants'
 import type { Conversation } from '@/types'
-import { ROOM_SHEET, getRoute, goBack, navigate, useRoute, withRoute, type Peek, type Route } from '../router'
+import { ROOM_SHEET, closePanel, getRoute, goBack, navigate, openPeek, useRoute, withRoute, type Peek, type Route } from '../router'
 import { Avatar } from '../ui/Avatar'
 import { Dialog, IconButton, Segmented, dialogOpen } from '../ui/primitives'
 import { IHash, IMail, ISettings, IX } from '../ui/icons'
@@ -23,7 +23,7 @@ import { MembersTab } from './MembersTab'
 import { RoutinesTab } from './RoutinesTab'
 
 function panelShown(r: Route, open: boolean): boolean {
-  return open && r.section === 'chats' && r.id !== null && !r.threadId && !r.peek
+  return open && r.section === 'chats' && r.id !== null && r.stack.length === 0
 }
 
 /** Whether a desktop shows the panel in its right column now. */
@@ -31,8 +31,8 @@ export function useRoomPanelShown(): boolean {
   return panelShown(useRoute(), useRoomPanel((s) => s.open))
 }
 
-/** The desktop's pill, header button and close button. Opening takes the
- *  column from a thread or peek, which Back brings back. */
+/** The desktop's pill, header button and close button. The room panel is the
+ *  floor of the panel's stack, so opening it closes the stack. */
 export function toggleRoomPanel(): void {
   const r = getRoute()
   if (panelShown(r, useRoomPanel.getState().open)) {
@@ -40,25 +40,24 @@ export function toggleRoomPanel(): void {
     return
   }
   setRoomPanel({ open: true })
-  if (r.threadId || r.peek) navigate(withRoute(r, { threadId: null, peek: null }))
+  if (r.stack.length > 0) closePanel()
 }
 
 function sheetShown(r: Route): boolean {
-  return r.search.has(ROOM_SHEET) && !r.threadId && !r.peek
+  return r.search.has(ROOM_SHEET) && r.stack.length === 0
 }
 
 /** The phone's pill. A push, so Back closes the sheet. */
 export function openRoomSheet(): void {
-  navigate(withRoute(getRoute(), { params: { [ROOM_SHEET]: '1' }, threadId: null, peek: null }))
+  navigate(withRoute(getRoute(), { params: { [ROOM_SHEET]: '1' }, stack: [] }))
 }
 
 /** What a row opens. On a desktop it covers the panel, which comes back when
  *  it closes. A phone's peek is a screen under the sheet's layer, so it takes
  *  the sheet's place. */
 export function openFromPanel(peek: Peek, phone: boolean): void {
-  const r = getRoute()
-  if (phone) navigate(withRoute(r, { peek, threadId: null, params: { [ROOM_SHEET]: null } }), { replace: true })
-  else navigate(withRoute(r, { peek, threadId: null }))
+  if (phone) navigate(withRoute(getRoute(), { stack: [peek], params: { [ROOM_SHEET]: null } }), { replace: true })
+  else openPeek(peek)
 }
 
 function Identity({ c }: { c: Conversation }) {

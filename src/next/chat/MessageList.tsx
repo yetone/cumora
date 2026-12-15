@@ -29,7 +29,7 @@ import type { Message, Participant, ReactionEntry } from '@/types'
 import { bytes, clock, dayLabel, exactTime, fullDate, pauseLength, relative, startOfDay } from '../format'
 import { haptic } from '../haptics'
 import { useCopy, useHold, useSwipe } from '../hooks'
-import { getRoute, href, navigate, withRoute } from '../router'
+import { getRoute, href, navigate, openPeek } from '../router'
 import { useIsOwner } from '../shellState'
 import { Avatar } from '../ui/Avatar'
 import { IconButton, Menu, Spinner, useCoarse, useMenu, useTooltip, type MenuEntry } from '../ui/primitives'
@@ -46,10 +46,9 @@ const EMPTY: Message[] = []
  *  toolbar offers the first three. */
 const REACTIONS = ['👍', '❤️', '👀', '🌤️', '🔥', '👏', '✅', '🎯', '📌']
 
-/** Opens someone's info (the classic info pane on a desktop, the profile
- *  screen on a phone), in the same navigation that closes a thread. */
+/** Opens someone's profile in the panel. */
 function openInfo(id: string) {
-  navigate(withRoute(getRoute(), { peek: { kind: 'agent', id }, threadId: null }))
+  openPeek({ kind: 'agent', id })
 }
 
 /**
@@ -345,7 +344,7 @@ const Bubble = memo(function Bubble({ msg, author, mine, pos, stamp, fresh, at, 
   const react = (emoji: string) => { void toggleReaction(msg.id, emoji) }
   const reply = () => useApp.getState().setReplyingTo(msg.conversationId, msg.id)
   const swipeRef = useSwipe(coarse ? reply : null, hold.onTouchCancel)
-  const thread = () => navigate(withRoute(getRoute(), { threadId: msg.id, peek: null }))
+  const thread = () => openPeek({ kind: 'thread', id: msg.id })
   const entries: MenuEntry[] = [
     { key: 'reply', label: t('msg.reply'), icon: <IReply />, onSelect: reply },
     ...(!phone ? [{ key: 'thread', label: t('msg.thread'), icon: <IThread />, onSelect: thread }] : []),

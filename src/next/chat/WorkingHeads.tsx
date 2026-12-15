@@ -17,7 +17,7 @@ import { useParticipants } from '@/stores/participants'
 import type { Participant } from '@/types'
 import { elapsed } from '../format'
 import { useNow } from '../hooks'
-import { getRoute, navigate, withRoute } from '../router'
+import { openPeek } from '../router'
 import { Avatar } from '../ui/Avatar'
 import { Menu, T_FAST, useCoarse, useMenu } from '../ui/primitives'
 import { nameOf, typingLine } from './Sidebar'
@@ -74,7 +74,7 @@ function WorkingRow({ p, name, since, onClose }: { p: Participant; name: string;
       className="nx-person"
       onClick={() => {
         onClose()
-        navigate(withRoute(getRoute(), { peek: { kind: 'agent', id: p.id }, threadId: null }))
+        openPeek({ kind: 'agent', id: p.id })
       }}
     >
       <Avatar p={p} size={28} presence />

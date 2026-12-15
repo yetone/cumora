@@ -24,8 +24,10 @@ export const SETTINGS_SHEET = 'settings'
  *  from (sections/me); it names the open group. A phone keeps `/me/<group>`. */
 export const ME_SHEET = 'me'
 
-/** Right-panel peeks opened from inside a conversation. */
+/** One level of the panel beside a room (a sheet on a phone): a reply thread
+ *  or something a message points at. */
 export type Peek =
+  | { kind: 'thread'; id: string }
   | { kind: 'agent'; id: string }
   | { kind: 'doc'; id: string }
   | { kind: 'board'; id: string; cardId: string | null }
@@ -35,9 +37,8 @@ export interface Route {
   section: Section
   /** Conversation, whisper, agent, board or document id. */
   id: string | null
-  /** Thread root message id (chats only). */
-  threadId: string | null
-  peek: Peek | null
+  /** The panel's levels, bottom first, one repeated `peek` param each. */
+  stack: Peek[]
   search: URLSearchParams
 }
 
@@ -73,15 +74,18 @@ const VIEW_SECTION = Object.fromEntries(
   Object.entries(SECTION_VIEW).map(([section, view]) => [view, section]),
 ) as Record<ViewKey['view'], Section>
 
+/** The deepest panel a URL keeps; a deeper link keeps its newest levels. */
+const MAX_STACK = 8
+
 /** Paths this router owns. The admin console has its own router under /admin. */
 export function isAppPath(pathname: string): boolean {
   return pathname !== '/admin' && !pathname.startsWith('/admin/')
 }
 
-function parsePeek(raw: string | null): Peek | null {
-  if (!raw) return null
+function parsePeek(raw: string): Peek | null {
   const [kind, id, extra] = raw.split(':')
   if (!id) return null
+  if (kind === 'thread') return { kind, id }
   if (kind === 'agent') return { kind, id }
   if (kind === 'doc') return { kind, id }
   if (kind === 'event') return { kind, id }
@@ -93,20 +97,27 @@ function encodePeek(p: Peek): string {
   return p.kind === 'board' ? `board:${p.id}${p.cardId ? `:${p.cardId}` : ''}` : `${p.kind}:${p.id}`
 }
 
+export function samePeek(a: Peek | null | undefined, b: Peek | null | undefined): boolean {
+  return a === b || (!!a && !!b && encodePeek(a) === encodePeek(b))
+}
+
 export function parseRoute(pathname: string, searchString: string): Route {
   const search = new URLSearchParams(searchString)
   const parts = pathname.split('/').filter(Boolean).map(decodeURIComponent)
   const section = SECTION_SEGMENTS[parts[0] ?? ''] ?? 'chats'
   const id = parts[1] ?? null
-  const threadId = section === 'chats' && parts[2] === 't' ? parts[3] ?? null : null
-  return { section, id, threadId, peek: parsePeek(search.get('peek')), search }
+  // A thread lives in the room the path names.
+  const room = section === 'chats' && id !== null
+  const stack = search.getAll('peek').map(parsePeek)
+    .filter((p): p is Peek => p !== null && (p.kind !== 'thread' || room))
+    .slice(-MAX_STACK)
+  return { section, id, stack, search }
 }
 
 export interface RouteInput {
   section: Section
   id?: string | null
-  threadId?: string | null
-  peek?: Peek | null
+  stack?: Peek[]
   /** Extra query params (tab, card, event, ...). */
   params?: Record<string, string | null | undefined>
 }
@@ -116,25 +127,23 @@ export function href(r: RouteInput): string {
   let path = ''
   if (r.section !== 'chats' || r.id) path += `/${segment}`
   if (r.id) path += `/${encodeURIComponent(r.id)}`
-  if (r.section === 'chats' && r.id && r.threadId) path += `/t/${encodeURIComponent(r.threadId)}`
   const q = new URLSearchParams()
-  if (r.peek) q.set('peek', encodePeek(r.peek))
+  for (const p of r.stack ?? []) q.append('peek', encodePeek(p))
   for (const [k, v] of Object.entries(r.params ?? {})) if (v) q.set(k, v)
   const qs = q.toString()
   return `${path || '/'}${qs ? `?${qs}` : ''}`
 }
 
-/** The same route with some fields changed (keeps peek and params unless told). */
+/** The same route with some fields changed. Params and the stack stay unless
+ *  told, but the stack belongs to the screen in the path, so it goes when the
+ *  section or the id changes. */
 export function withRoute(cur: Route, patch: Partial<RouteInput>): string {
   const params: Record<string, string> = {}
   cur.search.forEach((v, k) => { if (k !== 'peek') params[k] = v })
-  return href({
-    section: patch.section ?? cur.section,
-    id: patch.id !== undefined ? patch.id : cur.id,
-    threadId: patch.threadId !== undefined ? patch.threadId : cur.threadId,
-    peek: patch.peek !== undefined ? patch.peek : cur.peek,
-    params: { ...params, ...patch.params },
-  })
+  const section = patch.section ?? cur.section
+  const id = patch.id !== undefined ? patch.id : cur.id
+  const moved = section !== cur.section || id !== cur.id
+  return href({ section, id, stack: patch.stack ?? (moved ? [] : cur.stack), params: { ...params, ...patch.params } })
 }
 
 /* ── Location store ─────────────────────────────────────────────────── */
@@ -142,8 +151,17 @@ export function withRoute(cur: Route, patch: Partial<RouteInput>): string {
 const NAV_EVENT = 'nx:navigate'
 let cachedKey = ''
 let cachedRoute: Route = parseRoute('/', '')
-/** Depth of history entries this app pushed, so Back can stay in-app. */
-let depth = 0
+
+/** What the app keeps in each history entry: how many entries it pushed
+ *  before this one, and, while the panel is open, the depth of the entry the
+ *  panel's own entries started from. History state survives a reload, which
+ *  module state would not. */
+interface NavState { nxDepth: number; nxFrom?: number }
+
+function navState(): NavState {
+  const s = history.state as Partial<NavState> | null
+  return { nxDepth: s?.nxDepth ?? 0, nxFrom: s?.nxFrom }
+}
 
 function snapshot(): Route {
   const key = location.pathname + location.search
@@ -173,25 +191,21 @@ export function useRoute(): Route {
 
 export function navigate(to: string, opts: { replace?: boolean } = {}): void {
   if (to === location.pathname + location.search) return
-  if (opts.replace) {
-    history.replaceState({ nxDepth: depth }, '', to)
-  } else {
-    depth += 1
-    history.pushState({ nxDepth: depth }, '', to)
-  }
+  const cur = navState()
+  const nxDepth = opts.replace ? cur.nxDepth : cur.nxDepth + 1
+  const panelled = new URLSearchParams(to.split('?')[1] ?? '').has('peek')
+  const nxFrom = !panelled ? undefined : getRoute().stack.length > 0 ? (cur.nxFrom ?? cur.nxDepth) : cur.nxDepth
+  const state: NavState = nxFrom === undefined ? { nxDepth } : { nxDepth, nxFrom }
+  if (opts.replace) history.replaceState(state, '', to)
+  else history.pushState(state, '', to)
   window.dispatchEvent(new Event(NAV_EVENT))
 }
 
 /** Back within the app when there is in-app history, else go to `fallback`. */
 export function goBack(fallback: string): void {
-  const stateDepth = (history.state as { nxDepth?: number } | null)?.nxDepth ?? 0
-  if (stateDepth > 0) history.back()
+  if (navState().nxDepth > 0) history.back()
   else navigate(fallback, { replace: true })
 }
-
-window.addEventListener('popstate', () => {
-  depth = (history.state as { nxDepth?: number } | null)?.nxDepth ?? 0
-})
 
 export function useNavigate(): (to: string, opts?: { replace?: boolean }) => void {
   return useCallback((to: string, opts?: { replace?: boolean }) => navigate(to, opts), [])
@@ -207,38 +221,104 @@ export function linkClick(e: MouseEvent<HTMLAnchorElement>, opts: { replace?: bo
   navigate(to, opts)
 }
 
+/* ── Panel stack ────────────────────────────────────────────────────── */
+
+/** Set while a click that started inside the panel is handled (the panel's
+ *  onClickCapture), so what it opens goes on top of the stack. */
+let inPanel = false
+export function markPanelClick(): void {
+  inPanel = true
+  setTimeout(() => { inPanel = false })
+}
+
+/** The URL a jump back several levels settles on once `history.go` lands. */
+let landing: string | null = null
+
+window.addEventListener('popstate', () => {
+  if (landing === null) return
+  const to = landing
+  landing = null
+  if (to !== location.pathname + location.search) history.replaceState(history.state, '', to)
+})
+
+/** Open something in the panel. From inside the panel it goes on top of the
+ *  stack (another card of the board on top replaces it); from anywhere else
+ *  it starts a new stack. Something already in the stack brings the panel
+ *  back to its level. */
+export function openPeek(item: Peek): void {
+  if (landing !== null) return
+  const r = getRoute()
+  const at = r.stack.findIndex((p) => samePeek(p, item))
+  if (at >= 0) {
+    jumpPanel(at + 1)
+    return
+  }
+  const top = r.stack[r.stack.length - 1]
+  if (inPanel && top?.kind === 'board' && item.kind === 'board' && top.id === item.id) {
+    navigate(withRoute(r, { stack: [...r.stack.slice(0, -1), item] }), { replace: true })
+    return
+  }
+  navigate(withRoute(r, { stack: inPanel ? [...r.stack, item].slice(-MAX_STACK) : [item] }))
+}
+
+/** Back to the first `level` items; 0 closes the panel. It walks back through
+ *  the entries the panel pushed, so Back afterwards goes where it went before
+ *  they were pushed, and a link that opened the stack whole is shortened in
+ *  place. */
+export function jumpPanel(level: number): void {
+  const r = getRoute()
+  if (landing !== null || level < 0 || level >= r.stack.length) return
+  const target = withRoute(r, { stack: r.stack.slice(0, level) })
+  const s = navState()
+  const own = s.nxDepth - (s.nxFrom ?? s.nxDepth)
+  const steps = level === 0 ? own : Math.min(r.stack.length - level, own)
+  if (steps <= 0) {
+    navigate(target, { replace: true })
+    return
+  }
+  landing = target
+  history.go(-steps)
+}
+
+export function popPeek(): void {
+  jumpPanel(getRoute().stack.length - 1)
+}
+
+export function closePanel(): void {
+  jumpPanel(0)
+}
+
 /* ── Classic projection ─────────────────────────────────────────────── */
 
 let projecting = false
-/** The layout the route was last projected for. */
-let stackedLayout = false
 
 /**
  * Write the route into `useApp`. App.tsx marks a conversation read only while
  * it is watched, which `mobileStack` says (lib/watching.ts). `stacked` = the
  * phone layout, where the chat is its own screen and is on top only while the
- * URL names a room. On a desktop the chat sits beside the list, so it is on
- * top unless the Settings dialog covers it.
+ * URL names a room and no sheet covers it. On a desktop the chat sits beside
+ * the list and the panel, so it is on top unless the Settings dialog covers it.
+ * The classic fields hold the panel's top item only.
  */
 export function projectRoute(route: Route, stacked: boolean): void {
-  stackedLayout = stacked
   const s = useApp.getState()
   const isChat = route.section === 'chats' && route.id !== null
+  const top = route.stack[route.stack.length - 1]
   const next: Partial<ReturnType<typeof useApp.getState>> = {
     view: SECTION_VIEW[route.section],
     // Back to the phone's list keeps the room selected, so the chat sliding out
     // still shows its messages.
     selectedConversationId: route.section === 'chats' && (route.id !== null || !stacked) ? route.id : s.selectedConversationId,
-    openThread: isChat && route.threadId ? { convoId: route.id!, rootId: route.threadId } : null,
-    infoAgentId: route.peek?.kind === 'agent' ? route.peek.id : null,
-    openDocumentId: route.peek?.kind === 'doc' ? route.peek.id : null,
-    openBoardId: route.peek?.kind === 'board' ? route.peek.id : null,
-    openBoardCardId: route.peek?.kind === 'board' ? route.peek.cardId : null,
-    openCalendarEventId: route.peek?.kind === 'event' ? route.peek.id : null,
+    openThread: isChat && top?.kind === 'thread' ? { convoId: route.id!, rootId: top.id } : null,
+    infoAgentId: top?.kind === 'agent' ? top.id : null,
+    openDocumentId: top?.kind === 'doc' ? top.id : null,
+    openBoardId: top?.kind === 'board' ? top.id : null,
+    openBoardCardId: top?.kind === 'board' ? top.cardId : null,
+    openCalendarEventId: top?.kind === 'event' ? top.id : null,
   }
   next.mobileStack = !stacked ? (route.search.has(ME_SHEET) ? 'sheet' : 'chat')
     : !isChat ? 'list'
-      : route.search.has(ROOM_SHEET) || route.search.has(SETTINGS_SHEET) ? 'sheet' : 'chat'
+      : route.search.has(ROOM_SHEET) || route.search.has(SETTINGS_SHEET) || route.stack.length > 0 ? 'sheet' : 'chat'
   const changed = (Object.keys(next) as Array<keyof typeof next>).some((k) => {
     const a = s[k]
     const b = next[k]
@@ -255,12 +335,13 @@ export function projectRoute(route: Route, stacked: boolean): void {
   }
 }
 
-function peekOf(s: ReturnType<typeof useApp.getState>): Peek | null {
-  return s.infoAgentId ? { kind: 'agent', id: s.infoAgentId }
-    : s.openDocumentId ? { kind: 'doc', id: s.openDocumentId }
-      : s.openBoardId ? { kind: 'board', id: s.openBoardId, cardId: s.openBoardCardId }
-        : s.openCalendarEventId ? { kind: 'event', id: s.openCalendarEventId }
-          : null
+function classicTop(s: ReturnType<typeof useApp.getState>): Peek | null {
+  return s.openThread ? { kind: 'thread', id: s.openThread.rootId }
+    : s.infoAgentId ? { kind: 'agent', id: s.infoAgentId }
+      : s.openDocumentId ? { kind: 'doc', id: s.openDocumentId }
+        : s.openBoardId ? { kind: 'board', id: s.openBoardId, cardId: s.openBoardCardId }
+          : s.openCalendarEventId ? { kind: 'event', id: s.openCalendarEventId }
+            : null
 }
 
 /** Translate writes that classic code makes to `useApp` into navigations. */
@@ -295,33 +376,25 @@ export function bindLegacyWrites(): () => void {
       } else if (s.mobileStack === 'list') goBack(href({ section: 'chats' }))
       return
     }
-    const peek = peekOf(s)
-    if (s.openThread !== prev.openThread) {
-      // Opening a thread closes the peek in the same write.
-      navigate(withRoute(cur, { threadId: s.openThread?.rootId ?? null, peek }))
-      return
-    }
-    const prevPeek = cur.peek
-    const same = (peek === null && prevPeek === null)
-      || (peek !== null && prevPeek !== null && encodePeek(peek) === encodePeek(prevPeek))
-    if (same) return
-    // On a phone the peek is a screen over the page, so closing it steps back,
-    // as the Back key does; a pushed entry would bring it back on the next Back.
-    if (peek === null && stackedLayout) goBack(withRoute(cur, { peek: null }))
-    else navigate(withRoute(cur, { peek, threadId: peek ? null : cur.threadId }))
+    // A classic opener writes one field and clears the rest; a classic close
+    // clears the field of the panel's top item.
+    const want = classicTop(s)
+    if (samePeek(want, cur.stack[cur.stack.length - 1])) return
+    if (want) openPeek(want)
+    else popPeek()
   })
 }
 
 /**
  * Android's Back key (lib/native.ts sends it as `cumora:hardware-back`): close
- * what is on top, then leave the screen, then the section. Left unhandled on
- * the chat list, native code closes the app.
+ * the panel's top item, then leave the screen, then the section. Left
+ * unhandled on the chat list, native code closes the app.
  */
 export function handleHardwareBack(e: Event, route: Route, stacked: boolean): void {
   if (e.defaultPrevented) return
-  if (route.threadId || route.peek) {
+  if (route.stack.length > 0) {
     e.preventDefault()
-    goBack(withRoute(route, { threadId: null, peek: null }))
+    popPeek()
     return
   }
   if (stacked && route.id) {

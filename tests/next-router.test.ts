@@ -4,47 +4,197 @@
  * `view` + `selectedConversationId` + `mobileStack`, so a write that never
  * reaches the URL, or a projection that says the chat is on top while the
  * phone shows the list, marks messages read that nobody saw.
+ *
+ * The panel beside a room keeps its whole stack in the URL and walks back
+ * through the history entries it pushed, so Back after closing it goes where
+ * it went before the panel opened.
  */
 import assert from 'node:assert/strict'
 import { beforeEach, describe, it } from 'node:test'
 
 const calls: string[] = []
 const loc = { pathname: '/', search: '' }
-let state: unknown = null
+let entries: Array<{ url: string; state: unknown }> = [{ url: '/', state: null }]
+let index = 0
+const listeners: Record<string, Array<() => void>> = {}
 const setUrl = (url: string) => {
   const [p, q] = url.split('?')
   loc.pathname = p
   loc.search = q ? `?${q}` : ''
 }
+const move = (n: number) => {
+  index = Math.max(0, Math.min(entries.length - 1, index + n))
+  setUrl(entries[index].url)
+  for (const cb of listeners.popstate ?? []) cb()
+}
+/** A history whose entries are `list` (url and state), standing on the last. */
+const reset = (...list: Array<[string, unknown]>) => {
+  entries = list.map(([url, state]) => ({ url, state }))
+  index = entries.length - 1
+  setUrl(entries[index].url)
+  calls.length = 0
+}
 const g = globalThis as Record<string, unknown>
-g.window = { addEventListener() {}, removeEventListener() {}, dispatchEvent() { return true } }
+g.window = {
+  addEventListener(type: string, cb: () => void) { (listeners[type] ??= []).push(cb) },
+  removeEventListener(type: string, cb: () => void) { listeners[type] = (listeners[type] ?? []).filter((x) => x !== cb) },
+  dispatchEvent() { return true },
+}
 g.document = { addEventListener() {}, visibilityState: 'visible' }
 g.location = loc
 g.history = {
-  get state() { return state },
-  pushState(s: unknown, _t: string, url: string) { calls.push(`push ${url}`); state = s; setUrl(url) },
-  replaceState(s: unknown, _t: string, url: string) { calls.push(`replace ${url}`); state = s; setUrl(url) },
-  back() { calls.push('back') },
+  get state() { return entries[index].state },
+  pushState(s: unknown, _t: string, url: string) {
+    calls.push(`push ${url}`)
+    entries = [...entries.slice(0, index + 1), { url, state: s }]
+    index += 1
+    setUrl(url)
+  },
+  replaceState(s: unknown, _t: string, url: string) {
+    calls.push(`replace ${url}`)
+    entries[index] = { url, state: s }
+    setUrl(url)
+  },
+  back() { calls.push('back'); move(-1) },
+  go(n: number) { calls.push(`go ${n}`); move(n) },
 }
 g.Event = class { constructor(public type: string) {} }
 
-const { href, parseRoute, projectRoute, bindLegacyWrites, getRoute } = await import('../src/next/router')
+const {
+  href, parseRoute, withRoute, navigate, projectRoute, bindLegacyWrites, getRoute,
+  openPeek, popPeek, closePanel, markPanelClick, handleHardwareBack,
+} = await import('../src/next/router')
 const { useApp } = await import('../src/stores/app')
 
+const url = () => loc.pathname + loc.search
+const kinds = () => getRoute().stack.map((p) => (p.kind === 'board' ? `board:${p.id}:${p.cardId}` : `${p.kind}:${p.id}`))
+/** A click inside the panel, finished before the next click starts. */
+async function inPanel(open: () => void): Promise<void> {
+  markPanelClick()
+  open()
+  await new Promise((r) => setTimeout(r))
+}
+/** thread m1, then profile a1 and board b1 from inside the panel, each a push. */
+async function threeLevels(): Promise<void> {
+  reset(['/c/r1', { nxDepth: 0 }])
+  openPeek({ kind: 'thread', id: 'm1' })
+  await inPanel(() => openPeek({ kind: 'agent', id: 'a1' }))
+  await inPanel(() => openPeek({ kind: 'board', id: 'b1', cardId: null }))
+  calls.length = 0
+}
+
 describe('routes', () => {
-  it('round-trips a room, its thread and a section with params', () => {
+  it('round-trips a room, its panel stack and a section with params', () => {
     assert.equal(href({ section: 'chats' }), '/')
-    assert.equal(href({ section: 'chats', id: 'a b', threadId: 'm1' }), '/c/a%20b/t/m1')
+    assert.equal(
+      href({ section: 'chats', id: 'a b', stack: [{ kind: 'thread', id: 'm1' }, { kind: 'board', id: 'b1', cardId: 'c1' }] }),
+      '/c/a%20b?peek=thread%3Am1&peek=board%3Ab1%3Ac1',
+    )
     assert.equal(href({ section: 'library', params: { tab: 'boards' } }), '/library?tab=boards')
-    const r = parseRoute('/c/a%20b/t/m1', '')
-    assert.deepEqual([r.section, r.id, r.threadId], ['chats', 'a b', 'm1'])
+    const r = parseRoute('/c/a%20b', '?peek=thread%3Am1&peek=board:b1:c1')
+    assert.deepEqual([r.section, r.id, r.stack], ['chats', 'a b', [{ kind: 'thread', id: 'm1' }, { kind: 'board', id: 'b1', cardId: 'c1' }]])
+  })
+
+  it('keeps threads to a room and skips what it cannot read', () => {
+    assert.deepEqual(parseRoute('/library', '?peek=thread:m1&peek=doc:d1&peek=nope:x&peek=agent').stack, [{ kind: 'doc', id: 'd1' }])
+  })
+
+  it('keeps the newest eight levels of a deeper link', () => {
+    const q = Array.from({ length: 10 }, (_, i) => `peek=doc:d${i}`).join('&')
+    const stack = parseRoute('/c/r1', `?${q}`).stack
+    assert.equal(stack.length, 8)
+    assert.deepEqual(stack[0], { kind: 'doc', id: 'd2' })
+  })
+
+  it('drops the stack with the room it belongs to', () => {
+    const r = parseRoute('/c/r1', '?peek=agent:a1&tab=x')
+    assert.equal(withRoute(r, { id: 'r2' }), '/c/r2?tab=x')
+    assert.equal(withRoute(r, { params: { tab: 'y' } }), '/c/r1?peek=agent%3Aa1&tab=y')
+  })
+})
+
+describe('panel stack', () => {
+  it('stacks what the panel opens, and steps and closes back through its own entries', async () => {
+    await threeLevels()
+    assert.deepEqual(kinds(), ['thread:m1', 'agent:a1', 'board:b1:null'])
+    popPeek()
+    assert.deepEqual(kinds(), ['thread:m1', 'agent:a1'])
+    closePanel()
+    assert.deepEqual(calls, ['go -1', 'go -2'])
+    assert.equal(url(), '/c/r1')
+  })
+
+  it('brings the panel back to an item it already holds', async () => {
+    await threeLevels()
+    openPeek({ kind: 'thread', id: 'm1' })
+    assert.deepEqual(calls, ['go -2'])
+    assert.deepEqual(kinds(), ['thread:m1'])
+  })
+
+  it('replaces the board on top when another of its cards opens', async () => {
+    reset(['/c/r1', { nxDepth: 0 }])
+    openPeek({ kind: 'thread', id: 'm1' })
+    await inPanel(() => openPeek({ kind: 'board', id: 'b1', cardId: 'c1' }))
+    await inPanel(() => openPeek({ kind: 'board', id: 'b1', cardId: 'c2' }))
+    assert.deepEqual(kinds(), ['thread:m1', 'board:b1:c2'])
+    assert.equal(calls.at(-1), 'replace /c/r1?peek=thread%3Am1&peek=board%3Ab1%3Ac2')
+  })
+
+  it('keeps a stack opened from the room behind the next one, and still closes to the room', async () => {
+    await threeLevels()
+    openPeek({ kind: 'doc', id: 'd1' })
+    assert.deepEqual(kinds(), ['doc:d1'])
+    history.back()
+    assert.deepEqual(kinds(), ['thread:m1', 'agent:a1', 'board:b1:null'])
+    move(1)
+    closePanel()
+    assert.equal(calls.at(-1), 'go -4')
+    assert.equal(url(), '/c/r1')
+  })
+
+  it('closes to the room after a reload in the middle of the stack', async () => {
+    reset(
+      ['/c/r1', { nxDepth: 0 }],
+      ['/c/r1?peek=thread:m1', { nxDepth: 1, nxFrom: 0 }],
+      ['/c/r1?peek=thread:m1&peek=agent:a1', { nxDepth: 2, nxFrom: 0 }],
+    )
+    await inPanel(() => openPeek({ kind: 'doc', id: 'd1' }))
+    closePanel()
+    assert.equal(calls.at(-1), 'go -3')
+    assert.equal(url(), '/c/r1')
+  })
+
+  it('closes to the room after Settings opened over the panel and closed again', () => {
+    reset(['/c/r1', { nxDepth: 0 }])
+    openPeek({ kind: 'thread', id: 'm1' })
+    navigate(withRoute(getRoute(), { params: { me: 'profile' } }))
+    assert.deepEqual(kinds(), ['thread:m1'])
+    move(-1)
+    closePanel()
+    assert.equal(calls.at(-1), 'go -1')
+    assert.equal(url(), '/c/r1')
+  })
+
+  it('shortens a stack that a link opened whole in place', () => {
+    reset(['/c/r1?peek=thread:m1&peek=agent:a1', null])
+    popPeek()
+    closePanel()
+    assert.deepEqual(calls, ['replace /c/r1?peek=thread%3Am1', 'replace /c/r1'])
+  })
+
+  it('pops one level on Android Back', async () => {
+    await threeLevels()
+    const e = { defaultPrevented: false, preventDefault() { this.defaultPrevented = true } } as unknown as Event
+    handleHardwareBack(e, getRoute(), true)
+    assert.equal(e.defaultPrevented, true)
+    assert.deepEqual(kinds(), ['thread:m1', 'agent:a1'])
   })
 })
 
 describe('phone projection', () => {
-  beforeEach(() => { calls.length = 0; state = null })
+  beforeEach(() => reset(['/', null]))
 
-  it('puts the chat on top only while the URL names a room', () => {
+  it('puts the chat on top only while the URL names a room and no sheet covers it', () => {
     projectRoute(parseRoute('/', ''), true)
     assert.equal(useApp.getState().mobileStack, 'list')
     projectRoute(parseRoute('/c/r1', ''), true)
@@ -54,10 +204,12 @@ describe('phone projection', () => {
     assert.equal(useApp.getState().mobileStack, 'sheet')
     projectRoute(parseRoute('/c/r1', '?settings=1'), true)
     assert.equal(useApp.getState().mobileStack, 'sheet')
+    projectRoute(parseRoute('/c/r1', '?peek=thread:m1'), true)
+    assert.equal(useApp.getState().mobileStack, 'sheet')
   })
 
   it('turns the classic stack moves into navigations', () => {
-    setUrl('/c/r1')
+    reset(['/c/r1', null])
     projectRoute(getRoute(), true)
     const off = bindLegacyWrites()
     useApp.getState().pushMobileStack('list')
@@ -66,7 +218,7 @@ describe('phone projection', () => {
   })
 
   it('keeps the room selected on the way back to the list, and a tap on it reopens it', () => {
-    setUrl('/c/r1')
+    reset(['/c/r1', null])
     projectRoute(getRoute(), true)
     setUrl('/')
     projectRoute(getRoute(), true)
@@ -78,22 +230,23 @@ describe('phone projection', () => {
     off()
   })
 
-  it('opens a thread without bringing back the peek it closed', () => {
-    setUrl('/c/r1?peek=doc:d1')
+  it('opens a classic thread as a new stack in place of the peek it closes', () => {
+    reset(['/c/r1', { nxDepth: 0 }], ['/c/r1?peek=doc:d1', { nxDepth: 1, nxFrom: 0 }])
     projectRoute(getRoute(), false)
     const off = bindLegacyWrites()
     useApp.getState().openThreadView('r1', 'm1')
-    assert.deepEqual(calls, ['push /c/r1/t/m1'])
+    assert.deepEqual(calls, ['push /c/r1?peek=thread%3Am1'])
     off()
   })
 
-  it('steps back when a phone peek closes, so the next Back does not reopen it', () => {
-    setUrl('/me/trust?peek=agent:a1')
-    state = { nxDepth: 2 }
+  it('steps back when a classic close pops the panel, so the next Back does not reopen it', () => {
+    reset(['/me/trust', { nxDepth: 1 }])
+    navigate(withRoute(getRoute(), { stack: [{ kind: 'agent', id: 'a1' }] }))
     projectRoute(getRoute(), true)
     const off = bindLegacyWrites()
     useApp.getState().closeAgentInfo()
-    assert.deepEqual(calls, ['back'])
+    assert.equal(calls.at(-1), 'go -1')
+    assert.equal(url(), '/me/trust')
     off()
   })
 
@@ -105,7 +258,7 @@ describe('phone projection', () => {
   })
 
   it('replaces the empty chat list when a room gets picked for it', () => {
-    setUrl('/')
+    reset(['/', null])
     projectRoute(getRoute(), false)
     const off = bindLegacyWrites()
     useApp.getState().setSelectedIfNone('r2')
