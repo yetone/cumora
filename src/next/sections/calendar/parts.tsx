@@ -14,8 +14,8 @@ import { wallTime, ymd } from './model'
 
 type Params = Record<string, string | null>
 
-/** The editor's query params, cleared together when it closes. */
-export const EDITOR_PARAMS = { new: null, edit: null, from: null, to: null, allday: null } satisfies Params
+/** The new-event form's query params, cleared together when it closes. */
+export const EDITOR_PARAMS = { new: null, from: null, to: null, allday: null } satisfies Params
 
 /** Editor for a new event; `from`/`to` prefill it in local wall time. */
 export function newEventHref(from?: Date, to?: Date, allDay = false): string {

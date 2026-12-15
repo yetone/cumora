@@ -136,6 +136,88 @@ html.nx:not([data-input="pointer"]) .nx-routine:has(.nx-routine__open:focus-visi
 @media (hover: hover) {
   .nx-routine-kv__link:hover { color: var(--primary); }
 }
+/* A fact that edits in place (RoutineEvent.tsx EditRow): the row opens its
+   controls, and its pencil shows on hover, on focus and always on touch. */
+.nx-kv-edit { cursor: pointer; transition: background-color var(--duration-quick); }
+.nx-rows > .nx-kv-edit:first-child { border-top-left-radius: var(--radius); border-top-right-radius: var(--radius); }
+.nx-rows > .nx-kv-edit:last-child { border-bottom-left-radius: var(--radius); border-bottom-right-radius: var(--radius); }
+.nx-kv-edit__pencil { flex: none; margin: -4px -4px -4px 0; color: var(--muted-foreground); opacity: 0; transition: opacity var(--duration-quick); }
+.nx-kv-edit:focus-within .nx-kv-edit__pencil { opacity: 1; }
+@media (hover: hover) {
+  .nx-kv-edit:hover { background: var(--accent); }
+  .nx-kv-edit:hover .nx-kv-edit__pencil { opacity: 1; }
+}
+@media (pointer: coarse) {
+  .nx-kv-edit__pencil { opacity: 1; }
+}
+.nx-kv-form { display: flex; flex-direction: column; gap: 12px; padding: 12px; outline: none; animation: nx-rise var(--duration-fast) var(--ease-smooth-out) both; }
+.nx-kv-form > * { flex-shrink: 0; }
+.nx-kv-form .nx-seg { align-self: flex-start; }
+.nx-rows > .nx-kv-form:not(:first-child),
+.nx-rows > .nx-kv-form + * { border-top: 1px solid var(--border); }
+.nx-kv-form__head { display: flex; align-items: baseline; gap: 8px; }
+.nx-kv-form__actions { display: flex; justify-content: flex-end; gap: 8px; }
+.nx-kv-form .nx-field__error,
+.nx-text-edit .nx-field__error { margin: 0; }
+/* The prompt and the notes: text in a card that turns into a text box. */
+.nx-text-edit { display: flex; flex-direction: column; gap: 4px; }
+.nx-text-edit__show {
+  display: block;
+  width: 100%;
+  padding: 12px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: 0 0 0 1px var(--border);
+  color: var(--foreground);
+  font: inherit;
+  line-height: 1.55;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  transition: background-color var(--duration-quick);
+}
+.nx-text-edit__show[data-empty] { color: var(--muted-foreground); }
+@media (hover: hover) {
+  .nx-text-edit__show:hover { background: color-mix(in oklch, var(--card) 96%, var(--foreground)); }
+}
+.nx-job .nx-text-edit__show { font-size: var(--text-caption); }
+.nx-text-edit textarea { resize: vertical; }
+.nx-text-edit .nx-kv-form__actions { padding-top: 4px; }
+/* The title: a heading that turns into a field without moving its text. */
+.nx-title-edit { min-width: 0; }
+.nx-job__bar > .nx-title-edit { flex: 1; }
+.nx-title-edit__show {
+  max-width: calc(100% + 12px);
+  margin: -2px -6px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  transition: background-color var(--duration-quick);
+}
+@media (hover: hover) {
+  .nx-title-edit__show:hover { background: var(--accent); }
+}
+.nx-title-edit__input {
+  display: block;
+  box-sizing: border-box;
+  width: calc(100% + 12px);
+  margin: -2px -6px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--ring);
+  color: inherit;
+  font: inherit;
+  outline: none;
+}
+.nx-title-edit__error { display: block; margin-top: 4px; }
 .nx-routine-event__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .nx-routine-event__actions .nx-field__error { flex-basis: 100%; margin: 0; }
 .nx-routine-event__meta { margin: 0; padding: 0 4px; font-size: var(--text-micro); color: var(--muted-foreground); }

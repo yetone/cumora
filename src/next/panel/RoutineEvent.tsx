@@ -2,10 +2,11 @@
  * One routine event opened in place of the Routines list (`?event=`): a
  * one-off, a series with no week to read, a finished routine, or one time of
  * a job. It shows when it fires (in the viewer's time zone), who it wakes and
- * where, and its controls: pause/resume, Run now, Edit, Delete, and its run
- * history. Edit opens the calendar's own editor in a dialog.
+ * where, and its controls: pause/resume, Run now, Delete, and its run
+ * history. Its title and fields edit in place (`TitleEdit`, `EventRows`),
+ * as they do in the Schedule's event detail.
  */
-import { useEffect, useState, type ReactNode, type SVGProps } from 'react'
+import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type SVGProps } from 'react'
 import { api } from '@/api/client'
 import { useApp } from '@/stores/app'
 import { useCalendar } from '@/stores/calendar'
@@ -17,9 +18,12 @@ import type { CalendarDispatch, CalendarEvent } from '@/types'
 import { dateFormatter, zoneName } from '../format'
 import { haptic } from '../haptics'
 import { href, linkClick } from '../router'
-import { EventDialog } from '../sections/calendar/EventDialog'
+import { draftOf, patchOf, type Draft } from '../sections/calendar/draft'
+import {
+  Field, KindField, NOTES_MAX, PeopleField, PrivacyField, PROMPT_MAX, ReminderFields, RepeatFields, RoomField, TITLE_MAX, WhenFields, type GroupProps,
+} from '../sections/calendar/fields'
 import { Avatar } from '../ui/Avatar'
-import { Spinner, Switch } from '../ui/primitives'
+import { IconButton, Spinner, Switch } from '../ui/primitives'
 import { IChat, ICheck, IHash, IMail, IPencil, IX } from '../ui/icons'
 import { closeJob, JobBar } from './JobBar'
 import { describeRepeat } from './routines'
@@ -202,6 +206,322 @@ export function DeleteButton({ ev, onDeleted }: { ev: CalendarEvent; onDeleted: 
   )
 }
 
+/** One part of `ev` edited in place: the viewer's changes laid over the
+ *  event as the store holds it now, so a field changed elsewhere meanwhile
+ *  shows the new value. Saving sends only the fields the changes touch
+ *  (draft.ts `patchOf`). */
+function useFieldEdit(ev: CalendarEvent) {
+  const t = useT()
+  const [edit, setEdit] = useState<Partial<Draft> | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  // A blur that lands after a save or Escape closed the editor must not save again.
+  const live = useRef(false)
+  const pending = useRef(false)
+  const base = useMemo(() => draftOf(ev, undefined, new Date()), [ev])
+  const d: Draft = { ...base, ...edit }
+  const close = () => {
+    live.current = false
+    setEdit(null)
+    setError(null)
+  }
+  const save = async () => {
+    if (!live.current || pending.current) return
+    const out = patchOf(d, base, ev)
+    if ('problem' in out) {
+      haptic('error')
+      setError(t(out.problem))
+      return
+    }
+    // The server refuses a patch with nothing in it.
+    if (Object.keys(out.patch).length === 0) {
+      close()
+      return
+    }
+    pending.current = true
+    setBusy(true)
+    setError(null)
+    try {
+      await useCalendar.getState().update(ev.id, out.patch)
+      haptic('success')
+      close()
+    } catch (e) {
+      haptic('error')
+      setError(errText(e))
+    } finally {
+      pending.current = false
+      setBusy(false)
+    }
+  }
+  const start = () => {
+    live.current = true
+    setEdit({})
+  }
+  const set = (patch: Partial<Draft>) => setEdit((x) => ({ ...x, ...patch }))
+  return { open: edit !== null, d, set, start, close, save, busy, error }
+}
+
+/** A row of an event's fields that turns into its controls in place. A click
+ *  on the row or its pencil opens them; Save, Cancel and Escape close them. */
+function EditRow({ ev, label, value, aside, heading = true, children }: {
+  ev: CalendarEvent
+  label: string
+  value: ReactNode
+  /** Beside the label while editing, as the zone sits beside "When". */
+  aside?: ReactNode
+  /** Off when the group's first control says the same ("Repeat" over a Repeat switch). */
+  heading?: boolean
+  children: (g: GroupProps) => ReactNode
+}) {
+  const t = useT()
+  const f = useFieldEdit(ev)
+  const row = useRef<HTMLDivElement>(null)
+  const form = useRef<HTMLFormElement>(null)
+  // Closing hands focus back to the row's pencil, where the keyboard left off.
+  const refocus = useRef(false)
+  useEffect(() => {
+    if (f.open) {
+      form.current?.focus({ preventScroll: true })
+      form.current?.scrollIntoView({ block: 'nearest' })
+    } else if (refocus.current) {
+      refocus.current = false
+      row.current?.querySelector<HTMLButtonElement>('.nx-kv-edit__pencil')?.focus()
+    }
+  }, [f.open])
+  const close = () => {
+    refocus.current = true
+    f.close()
+  }
+
+  if (!f.open) {
+    return (
+      <div
+        ref={row}
+        className="nx-row nx-routine-kv nx-kv-edit"
+        onClick={(e) => {
+          // Links in the value keep working, and selecting its text opens nothing.
+          if ((e.target as Element).closest('a, button') || window.getSelection()?.type === 'Range') return
+          f.start()
+        }}
+      >
+        <span className="nx-routine-kv__label">{label}</span>
+        <span className="nx-routine-kv__value">{value}</span>
+        <IconButton small className="nx-kv-edit__pencil" label={t('routines.editField', { field: label })} onClick={f.start}>
+          <IPencil />
+        </IconButton>
+      </div>
+    )
+  }
+  return (
+    <form
+      ref={form}
+      className="nx-kv-form"
+      tabIndex={-1}
+      aria-label={label}
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault()
+        refocus.current = true
+        void f.save()
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || e.defaultPrevented) return
+        e.preventDefault()
+        e.stopPropagation()
+        close()
+      }}
+    >
+      {heading && <span className="nx-kv-form__head"><span className="nx-routine-kv__label">{label}</span>{aside}</span>}
+      {children({ d: f.d, set: f.set })}
+      {f.error && <p className="nx-field__error" role="alert">{f.error}</p>}
+      <div className="nx-kv-form__actions">
+        <button type="button" className="nx-btn nx-btn--sm" onClick={close}>{t('common.cancel')}</button>
+        <button type="submit" className="nx-btn nx-btn--sm nx-btn--primary" disabled={f.busy} aria-busy={f.busy || undefined}>
+          {f.busy && <Spinner />}{t('common.save')}
+        </button>
+      </div>
+    </form>
+  )
+}
+
+/** Its buttons act without taking focus, so the box's blur does not save first. */
+const keepFocus = (e: ReactMouseEvent) => e.preventDefault()
+
+/** The prompt or the notes as text that turns into a text box in place.
+ *  Leaving the box saves it, so a click elsewhere keeps what was typed;
+ *  Escape or Cancel puts the text back. */
+function TextEdit({ ev, field, label, empty, max }: {
+  ev: CalendarEvent
+  field: 'agentPrompt' | 'description'
+  label: string
+  /** What the text reads while the event has none. */
+  empty: string
+  max: number
+}) {
+  const t = useT()
+  const f = useFieldEdit(ev)
+  const text = ev[field] ?? ''
+  const value = f.d[field]
+  return (
+    <section className="nx-text-edit">
+      <h3 className="nx-group-label">{label}</h3>
+      {f.open ? (
+        <>
+          <textarea
+            className="nx-input"
+            aria-label={label}
+            autoFocus
+            rows={Math.min(12, Math.max(3, value.split('\n').length + 1))}
+            maxLength={max}
+            value={value}
+            onFocus={(e) => e.currentTarget.setSelectionRange(value.length, value.length)}
+            onChange={(e) => f.set(field === 'agentPrompt' ? { agentPrompt: e.target.value } : { description: e.target.value })}
+            onBlur={(e) => { if (!e.currentTarget.parentElement?.contains(e.relatedTarget)) void f.save() }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.preventDefault()
+                e.stopPropagation()
+                f.close()
+              } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
+                e.preventDefault()
+                void f.save()
+              }
+            }}
+          />
+          {f.error && <p className="nx-field__error" role="alert">{f.error}</p>}
+          <div className="nx-kv-form__actions">
+            <button type="button" className="nx-btn nx-btn--sm" onMouseDown={keepFocus} onClick={f.close}>{t('common.cancel')}</button>
+            <button type="button" className="nx-btn nx-btn--sm nx-btn--primary" onMouseDown={keepFocus} disabled={f.busy} aria-busy={f.busy || undefined} onClick={() => void f.save()}>
+              {f.busy && <Spinner />}{t('common.save')}
+            </button>
+          </div>
+        </>
+      ) : (
+        <button type="button" className="nx-text-edit__show" data-empty={!text || undefined} onClick={f.start}>{text || empty}</button>
+      )}
+    </section>
+  )
+}
+
+/** The event's title as a heading that turns into a text field in place.
+ *  Enter or leaving the field saves it, Escape puts it back, and an emptied
+ *  title goes back to the old one. */
+export function TitleEdit({ ev, level, untitled }: { ev: CalendarEvent; level: 2 | 3; untitled: string }) {
+  const t = useT()
+  const f = useFieldEdit(ev)
+  const Heading = level === 2 ? 'h2' : 'h3'
+  return (
+    <div className="nx-title-edit">
+      <Heading>
+        {f.open ? (
+          <input
+            className="nx-title-edit__input"
+            aria-label={t('event.titleLabel')}
+            autoFocus
+            maxLength={TITLE_MAX}
+            value={f.d.title}
+            onFocus={(e) => e.currentTarget.select()}
+            onChange={(e) => f.set({ title: e.target.value })}
+            onBlur={() => { if (f.d.title.trim()) void f.save(); else f.close() }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                e.preventDefault()
+                e.currentTarget.blur()
+              } else if (e.key === 'Escape') {
+                e.preventDefault()
+                e.stopPropagation()
+                f.close()
+              }
+            }}
+          />
+        ) : (
+          <button type="button" className="nx-title-edit__show" onClick={f.start}>{ev.title || untitled}</button>
+        )}
+      </Heading>
+      {f.error && <span className="nx-field__error nx-title-edit__error" role="alert">{f.error}</span>}
+    </div>
+  )
+}
+
+/** An event's fields, each editable in place: when it runs, how it repeats,
+ *  its next run, the reminder, who sees it, its kind, who runs it and where
+ *  it posts, then its prompt and notes. */
+export function EventRows({ ev }: { ev: CalendarEvent }) {
+  const t = useT()
+  const locale = useLocale()
+  const assignee = useParticipants((s) => (ev.assigneeId ? s.byId[ev.assigneeId] : undefined))
+  const room = useConversations((s) => (ev.targetConversationId ? s.list.find((c) => c.id === ev.targetConversationId) : undefined))
+  const start = new Date(ev.startAt)
+  const agent = ev.kind === 'agent_task'
+  // A one-shot's next time is its own start, already under "When".
+  const next = ev.recurrence && ev.status === 'active' ? nextOccurrenceOnOrAfter(start, ev.recurrence, new Date()) : null
+  const zone = <span className="nx-routine-kv__zone nx-mono">{zoneName(start, locale)}</span>
+  return (
+    <>
+      <div className="nx-rows">
+        <EditRow ev={ev} label={t('routines.when')} value={<>{whenLabel(ev, locale)} {zone}</>} aside={zone}>
+          {(g) => <WhenFields {...g} />}
+        </EditRow>
+        <EditRow ev={ev} label={t('routines.repeats')} value={describeRepeat(ev.recurrence, start, t, locale)} heading={false}>
+          {(g) => <RepeatFields {...g} was={ev} />}
+        </EditRow>
+        {next && <Kv label={t('routines.nextUp')}>{dateFormatter(locale, STAMP).format(next)}</Kv>}
+        <EditRow ev={ev} label={t('routines.reminder')} value={describeReminder(ev, t, locale)} heading={false}>
+          {(g) => <ReminderFields {...g} zeroLead={ev.reminderMinutesBefore === 0 && !!ev.reminderChannel} />}
+        </EditRow>
+        <EditRow ev={ev} label={t('routines.visibility')} value={t(ev.isPrivate ? 'routines.visPrivate' : 'routines.visShared')}>
+          {(g) => <PrivacyField {...g} />}
+        </EditRow>
+      </div>
+      <div className="nx-rows">
+        <EditRow ev={ev} label={t('event.kindLabel')} value={t(agent ? 'calendar.agentTask' : 'calendar.personal')}>
+          {(g) => (
+            <>
+              <KindField {...g} />
+              {!agent && g.d.kind === 'agent_task' && (
+                <>
+                  <Field label={t('event.assignToLabel')}><PeopleField {...g} /></Field>
+                  <Field label={t('event.postInLabel')}><RoomField {...g} /></Field>
+                </>
+              )}
+            </>
+          )}
+        </EditRow>
+        {agent && (
+          <EditRow
+            ev={ev}
+            label={t('calendar.assignee')}
+            value={!assignee ? t('calendar.nobody') : assignee.kind === 'agent' ? (
+              <a className="nx-routine-kv__link" href={href({ section: 'agents', id: assignee.id })} onClick={linkClick}>
+                <Avatar p={assignee} size={20} presence />{assignee.name}
+              </a>
+            ) : (
+              <span className="nx-routine-kv__link"><Avatar p={assignee} size={20} />{assignee.name}</span>
+            )}
+          >
+            {(g) => <PeopleField {...g} />}
+          </EditRow>
+        )}
+        {agent && (
+          <EditRow
+            ev={ev}
+            label={t('routines.postsIn')}
+            value={room ? (
+              <a className="nx-routine-kv__link" href={href({ section: 'chats', id: room.id })} onClick={linkClick}>
+                {room.kind === 'direct' ? <IChat /> : room.kind === 'email' ? <IMail /> : <IHash />}{room.title}
+              </a>
+            ) : t(ev.targetConversationId ? 'routines.postsInHidden' : 'routines.postsInDirect')}
+          >
+            {(g) => <RoomField {...g} />}
+          </EditRow>
+        )}
+      </div>
+      {agent && <TextEdit ev={ev} field="agentPrompt" label={t('routines.prompt')} empty={t('routines.addPrompt')} max={PROMPT_MAX} />}
+      <TextEdit ev={ev} field="description" label={t('routines.notes')} empty={t('routines.addNotes')} max={NOTES_MAX} />
+    </>
+  )
+}
+
 function RunRow({ d }: { d: CalendarDispatch }) {
   const t = useT()
   const locale = useLocale()
@@ -279,53 +599,18 @@ export function EventView({ ev, phone, back }: { ev: CalendarEvent; phone: boole
   const t = useT()
   const locale = useLocale()
   const assignee = useParticipants((s) => (ev.assigneeId ? s.byId[ev.assigneeId] : undefined))
-  const room = useConversations((s) => (ev.targetConversationId ? s.list.find((c) => c.id === ev.targetConversationId) : undefined))
   const [nonce, setNonce] = useState(0)
-  const [editing, setEditing] = useState(false)
-  const start = new Date(ev.startAt)
-  // A one-shot's next time is its own start, already under "When".
-  const next = ev.recurrence && ev.status === 'active' ? nextOccurrenceOnOrAfter(start, ev.recurrence, new Date()) : null
-  const title = ev.title || t('routines.untitled')
   return (
     <div className="nx-job">
-      <JobBar param="event" phone={phone} label={back} title={title}>
-        <button type="button" className="nx-btn nx-btn--sm nx-btn--outline" onClick={() => setEditing(true)}>
-          <IPencil />{t('routines.edit')}
-        </button>
+      <JobBar param="event" phone={phone} label={back}>
+        <TitleEdit ev={ev} level={3} untitled={t('routines.untitled')} />
       </JobBar>
       <p className="nx-job__who">
         {assignee && <Avatar p={assignee} size={20} presence />}
         {[assignee?.name, t(`routines.state.${ev.status}`), ev.isPrivate ? t('routines.private') : null].filter(Boolean).join(' · ')}
       </p>
       {(ev.status === 'active' || ev.status === 'paused') && <StatusRow ev={ev} />}
-      <div className="nx-rows">
-        <Kv label={t('routines.when')}>
-          {whenLabel(ev, locale)} <span className="nx-routine-kv__zone nx-mono">{zoneName(start, locale)}</span>
-        </Kv>
-        <Kv label={t('routines.repeats')}>{describeRepeat(ev.recurrence, start, t, locale)}</Kv>
-        {next && <Kv label={t('routines.nextUp')}>{dateFormatter(locale, STAMP).format(next)}</Kv>}
-        <Kv label={t('routines.reminder')}>{describeReminder(ev, t, locale)}</Kv>
-        <Kv label={t('routines.visibility')}>{t(ev.isPrivate ? 'routines.visPrivate' : 'routines.visShared')}</Kv>
-        <Kv label={t('routines.postsIn')}>
-          {room ? (
-            <a className="nx-routine-kv__link" href={href({ section: 'chats', id: room.id })} onClick={linkClick}>
-              {room.kind === 'direct' ? <IChat /> : room.kind === 'email' ? <IMail /> : <IHash />}{room.title}
-            </a>
-          ) : t(ev.targetConversationId ? 'routines.postsInHidden' : 'routines.postsInDirect')}
-        </Kv>
-      </div>
-      {ev.agentPrompt && (
-        <>
-          <h4 className="nx-group-label">{t('routines.prompt')}</h4>
-          <p className="nx-job__prompt">{ev.agentPrompt}</p>
-        </>
-      )}
-      {ev.description && (
-        <>
-          <h4 className="nx-group-label">{t('routines.notes')}</h4>
-          <p className="nx-job__prompt">{ev.description}</p>
-        </>
-      )}
+      <EventRows ev={ev} />
       <div className="nx-routine-event__actions">
         <RunNow ev={ev} onRan={() => setNonce((n) => n + 1)} />
         <DeleteButton ev={ev} onDeleted={() => closeJob('event', phone)} />
@@ -334,7 +619,6 @@ export function EventView({ ev, phone, back }: { ev: CalendarEvent; phone: boole
       <p className="nx-routine-event__meta">
         {t('routines.stamps', { created: dateFormatter(locale, DATE).format(new Date(ev.createdAt)), updated: dateFormatter(locale, DATE).format(new Date(ev.updatedAt)) })}
       </p>
-      <EventDialog open={editing} event={ev} onClose={() => setEditing(false)} onDeleted={() => closeJob('event', phone)} />
     </div>
   )
 }

@@ -5,12 +5,13 @@
  * they would bury the people's events. Agent work therefore lives in the
  * jobs tab, and the calendar holds personal events with one count of agent
  * runs per day. An event's detail is docked beside the tab on a desktop and
- * pushed over it on a phone; the editor is a dialog. The URL holds all of it:
+ * pushed over it on a phone, and edits its fields in place; a new event's
+ * form is a dialog. The URL holds all of it:
  *   ?tab=jobs|people
  *   &view=day|week|month|agenda &date=YYYY-MM-DD   the calendar
  *   &date= &hour=H &job=<id>   the jobs tab's day, hour and open job (Jobs.tsx)
- *   &event=<id> [&edit=1]   detail, then its editor; over an open job, one of its times
- *   &new=1 [&from=&to=YYYY-MM-DDTHH:mm &allday=1]   editor for a new event
+ *   &event=<id>   detail; over an open job, one of its times
+ *   &new=1 [&from=&to=YYYY-MM-DDTHH:mm &allday=1]   the form for a new event
  * `calendar.changed` WebSocket events keep the store (stores/calendar.ts)
  * current, so every view updates in place.
  */
@@ -145,13 +146,11 @@ function People({ route, stack, loaded }: { route: Route; stack: boolean; loaded
   )
 }
 
-/** The event form for `?new=1` or `?edit=1`. A new event on the people's
- *  calendar is a personal one; anywhere else it starts as an agent task. */
-function EditorDialog({ route, kind }: { route: Route; kind: CalendarEventKind | undefined }) {
+/** The event form for `?new=1`. A new event on the people's calendar is a
+ *  personal one; anywhere else it starts as an agent task. */
+function NewEventDialog({ route, kind }: { route: Route; kind: CalendarEventKind | undefined }) {
   const q = route.search
-  const creating = q.get('new') === '1'
-  const editRaw = !creating && q.get('edit') === '1' ? q.get('event') : null
-  const event = useCalendar((s) => (editRaw ? findEvent(s.events, editRaw) : undefined))
+  const open = q.get('new') === '1'
   const from = q.get('from')
   const to = q.get('to')
   const allDay = q.get('allday') === '1'
@@ -166,20 +165,12 @@ function EditorDialog({ route, kind }: { route: Route; kind: CalendarEventKind |
   const closing = useRef(false)
   const close = useCallback(() => {
     const r = getRoute()
-    if (closing.current || (r.search.get('new') !== '1' && r.search.get('edit') !== '1')) return
+    if (closing.current || r.search.get('new') !== '1') return
     closing.current = true
-    const id = r.search.get('event')
-    // Deleted from inside the editor: the detail it opened from is gone
-    // too, so leave both in place rather than stepping back onto it.
-    if (r.search.get('edit') === '1' && id && !findEvent(useCalendar.getState().events, id)) {
-      navigate(withRoute(r, { params: { ...EDITOR_PARAMS, event: null } }), { replace: true })
-    } else {
-      goBack(withRoute(r, { params: EDITOR_PARAMS }))
-    }
+    goBack(withRoute(r, { params: EDITOR_PARAMS }))
   }, [])
-  const open = creating || event !== undefined
   useEffect(() => { if (open) closing.current = false }, [open])
-  return <EventDialog open={open} event={creating ? null : event ?? null} prefill={creating ? prefill : undefined} onClose={close} />
+  return <EventDialog open={open} event={null} prefill={prefill} onClose={close} />
 }
 
 /** Escape (unless a menu or dialog is on top) and Android's Back close the
@@ -308,7 +299,7 @@ export function CalendarSection({ stack }: { stack: boolean }) {
           )}
         </div>
       )}
-      <EditorDialog route={route} kind={tab === 'people' ? 'personal' : undefined} />
+      <NewEventDialog route={route} kind={tab === 'people' ? 'personal' : undefined} />
     </>
   )
 }

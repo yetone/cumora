@@ -230,7 +230,6 @@ export { dtf }
 export const TIME: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-digit' }
 export const DAY_LONG: Intl.DateTimeFormatOptions = { weekday: 'long', month: 'long', day: 'numeric' }
 const DATE: Intl.DateTimeFormatOptions = { year: 'numeric', month: 'short', day: 'numeric' }
-const STAMP: Intl.DateTimeFormatOptions = { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }
 
 /** Header title for the visible range. */
 export function rangeLabel(view: View, cursor: Date, range: Range, locale: Locale): string {
@@ -245,10 +244,6 @@ export function timeLabel(o: Occ, locale: Locale): string {
   return o.end.getTime() > o.start.getTime() && sameDay(o.start, new Date(o.end.getTime() - 1))
     ? f.formatRange(o.start, o.end)
     : f.format(o.start)
-}
-
-export function stampLabel(d: Date, locale: Locale): string {
-  return dtf(locale, STAMP).format(d)
 }
 
 export function dateLabel(d: Date, locale: Locale): string {

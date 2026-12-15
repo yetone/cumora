@@ -1,31 +1,24 @@
 /**
  * One event: what it is, when it fires (in the viewer's timezone), who it
- * wakes and where, and its controls: pause/resume, run now, edit, delete,
- * and the dispatch history. The id comes from `?event=`; a short id (the
- * `ce-d53fa1f5` form agents paste) resolves like a git short SHA, and an
- * event the list does not hold yet is fetched on its own. The controls are
- * the ones a room's Routines tab shows for an event (panel/RoutineEvent.tsx).
+ * wakes and where, each editable in place, and its controls: pause/resume,
+ * run now, delete, and the dispatch history. The id comes from `?event=`; a
+ * short id (the `ce-d53fa1f5` form agents paste) resolves like a git short
+ * SHA, and an event the list does not hold yet is fetched on its own. The
+ * fields and controls are the ones a room's Routines tab shows for an event
+ * (panel/RoutineEvent.tsx).
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ApiError } from '@/api/client'
 import { useAuth } from '@/stores/auth'
 import { useCalendar } from '@/stores/calendar'
-import { useConversations } from '@/stores/conversations'
-import { useParticipants } from '@/stores/participants'
 import { useLocale, useT } from '@/lib/i18n'
-import { nextOccurrenceOnOrAfter } from '@/lib/recurrence'
 import { useResolvedCalendarId } from '@/lib/useArtifactId'
 import type { CalendarEvent } from '@/types'
-import {
-  DeleteButton, describeReminder, errText, Kv, RunNow, Runs, StatusRow, whenLabel,
-} from '../../panel/RoutineEvent'
-import { zoneName } from '../../format'
-import { describeRepeat } from '../../panel/routines'
-import { getRoute, href, linkClick, navigate, useRoute, withRoute } from '../../router'
-import { Avatar } from '../../ui/Avatar'
+import { DeleteButton, errText, EventRows, RunNow, Runs, StatusRow, TitleEdit } from '../../panel/RoutineEvent'
+import { getRoute, navigate, withRoute } from '../../router'
 import { IconButton, Spinner } from '../../ui/primitives'
-import { IChat, IChevronLeft, IHash, IMail, IPencil, IX } from '../../ui/icons'
-import { dateLabel, stampLabel } from './model'
+import { IChevronLeft, IX } from '../../ui/icons'
+import { dateLabel } from './model'
 import { EDITOR_PARAMS, KindMark } from './parts'
 
 /** The server's answer for an event the viewer may no longer open. */
@@ -55,27 +48,17 @@ export function TextBlock({ label, text }: { label: string; text: string }) {
 
 function EventBody({ ev, stack, onClose }: { ev: CalendarEvent; stack: boolean; onClose: () => void }) {
   const t = useT()
-  const route = useRoute()
   const locale = useLocale()
-  const assignee = useParticipants((s) => (ev.assigneeId ? s.byId[ev.assigneeId] : undefined))
-  const room = useConversations((s) => (ev.targetConversationId ? s.list.find((c) => c.id === ev.targetConversationId) : undefined))
   const [nonce, setNonce] = useState(0)
-  const start = new Date(ev.startAt)
   const agent = ev.kind === 'agent_task'
-  // A one-shot's next time is its own start, already under "When".
-  const next = ev.recurrence && ev.status === 'active' ? nextOccurrenceOnOrAfter(start, ev.recurrence, new Date()) : null
   return (
     <aside className="nx-calendar-detail" aria-label={t('calendar.detail')}>
-      <DetailBar stack={stack} onClose={onClose}>
-        <a className="nx-btn nx-btn--sm nx-btn--outline" href={withRoute(route, { params: { ...EDITOR_PARAMS, edit: '1' } })} onClick={linkClick}>
-          <IPencil />{t('routines.edit')}
-        </a>
-      </DetailBar>
+      <DetailBar stack={stack} onClose={onClose} />
       <div className="nx-calendar-detail__body nx-scroll">
         <div className="nx-calendar-detail__title">
           <KindMark ev={ev} size={36} />
           <div>
-            <h2>{ev.title || t('calendar.untitled')}</h2>
+            <TitleEdit ev={ev} level={2} untitled={t('calendar.untitled')} />
             <p>
               {[
                 t(agent ? 'calendar.agentTask' : 'calendar.personal'),
@@ -86,37 +69,7 @@ function EventBody({ ev, stack, onClose }: { ev: CalendarEvent; stack: boolean; 
           </div>
         </div>
         {(ev.status === 'active' || ev.status === 'paused') && <StatusRow ev={ev} />}
-        <div className="nx-rows">
-          <Kv label={t('routines.when')}>
-            {whenLabel(ev, locale)} <span className="nx-routine-kv__zone nx-mono">{zoneName(start, locale)}</span>
-          </Kv>
-          <Kv label={t('routines.repeats')}>{describeRepeat(ev.recurrence, start, t, locale)}</Kv>
-          {next && <Kv label={t('routines.nextUp')}>{stampLabel(next, locale)}</Kv>}
-          <Kv label={t('routines.reminder')}>{describeReminder(ev, t, locale)}</Kv>
-          <Kv label={t('routines.visibility')}>{t(ev.isPrivate ? 'routines.visPrivate' : 'routines.visShared')}</Kv>
-        </div>
-        {agent && (
-          <div className="nx-rows">
-            <Kv label={t('calendar.assignee')}>
-              {!assignee ? t('calendar.nobody') : assignee.kind === 'agent' ? (
-                <a className="nx-routine-kv__link" href={href({ section: 'agents', id: assignee.id })} onClick={linkClick}>
-                  <Avatar p={assignee} size={20} presence />{assignee.name}
-                </a>
-              ) : (
-                <span className="nx-routine-kv__link"><Avatar p={assignee} size={20} />{assignee.name}</span>
-              )}
-            </Kv>
-            <Kv label={t('routines.postsIn')}>
-              {room ? (
-                <a className="nx-routine-kv__link" href={href({ section: 'chats', id: room.id })} onClick={linkClick}>
-                  {room.kind === 'direct' ? <IChat /> : room.kind === 'email' ? <IMail /> : <IHash />}{room.title}
-                </a>
-              ) : t(ev.targetConversationId ? 'routines.postsInHidden' : 'routines.postsInDirect')}
-            </Kv>
-          </div>
-        )}
-        {ev.agentPrompt && <TextBlock label={t('routines.prompt')} text={ev.agentPrompt} />}
-        {ev.description && <TextBlock label={t('routines.notes')} text={ev.description} />}
+        <EventRows ev={ev} />
         <div className="nx-routine-event__actions">
           {agent && <RunNow ev={ev} onRan={() => setNonce((n) => n + 1)} />}
           <DeleteButton ev={ev} onDeleted={onClose} />

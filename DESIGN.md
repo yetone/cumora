@@ -42,6 +42,7 @@ The Schedule screen (`src/next/sections/calendar/`) departs from the fork's cale
 
 - Draw agent work per job or per time bucket, never one block per run.
 - The calendar grid holds people's events. Each day shows its agent runs as one count, which opens that day's jobs.
+- An event's detail, here and in a room's Routines tab, edits its fields in place: a row opens its own controls with Cancel and Save, and the title, prompt and notes turn into text fields that save when they lose focus. Only a new event's form is a dialog.
 
 ## Settings
 

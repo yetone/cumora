@@ -744,6 +744,8 @@ html.nx.dark .nx-jobs-load { --bar: color-mix(in oklab, var(--primary) 52%, var(
 .nx-calendar-detail__text .nx-group-label,
 .nx-calendar-detail__label.nx-group-label,
 .nx-calendar-detail .nx-routine-runs__head { padding: 0 0 4px; }
+.nx-calendar-detail .nx-text-edit .nx-group-label { padding: 0; }
+.nx-calendar-detail__title > div { flex: 1; min-width: 0; }
 .nx-calendar-detail__text p {
   margin: 0;
   padding: 12px;
