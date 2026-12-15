@@ -1,7 +1,7 @@
 /**
  * Atlas Cloud LLM provider — model-prefix routing, like OrcaRouter.
  *
- * Atlas Cloud (https://www.atlascloud.ai) is an OpenAI-compatible AI gateway
+ * Atlas Cloud (https://www.atlascloud.ai?utm_source=github&utm_medium=link&utm_campaign=cumora) is an OpenAI-compatible AI gateway
  * that also implements the Responses API (POST /v1/responses; checked live
  * with qwen/qwen3.7-plus and openai/gpt-5.4-mini).
  * That means opting a model in is a pure base-URL swap, not a translation: an

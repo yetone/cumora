@@ -36,7 +36,7 @@
  *                              pure base-URL swap (server/src/orcarouter.ts),
  *                              since OrcaRouter speaks the Responses API
  *                              natively — no translation needed.
- *   - `atlascloud/<model>`   → Atlas Cloud (https://www.atlascloud.ai), also a
+ *   - `atlascloud/<model>`   → Atlas Cloud (https://www.atlascloud.ai?utm_source=github&utm_medium=link&utm_campaign=cumora), also a
  *                              pure base-URL swap (server/src/atlascloud.ts),
  *                              since it serves the Responses API.
  * Everything else about the returned client (chat.completions, images,
