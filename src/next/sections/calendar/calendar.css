@@ -52,7 +52,6 @@
   padding: 8px 12px 8px 16px;
   border-bottom: 1px solid var(--border);
 }
-.nx-calendar__top h1 { margin: 0; font-size: var(--text-title); font-weight: 600; }
 .nx-calendar__grow { flex: 1; }
 .nx-calendar__tabs { flex-basis: 100%; }
 .nx-calendar__tabs .nx-seg { display: flex; width: 100%; }
@@ -763,7 +762,7 @@ html.nx.dark .nx-jobs-load { --bar: color-mix(in oklab, var(--primary) 52%, var(
 .nx-calendar-stack__base,
 .nx-calendar-stack__pushed { position: absolute; inset: 0; background: var(--card); }
 .nx-calendar-stack__pushed { box-shadow: -8px 0 24px rgb(0 0 0 / 0.08); }
-.nx-calendar-stack .nx-calendar__top { padding-top: calc(8px + var(--safe-top)); }
+.nx-calendar-stack .nx-calendar__top { padding: calc(6px + var(--safe-top)) 12px 8px; }
 .nx-calendar-stack .nx-calendar-detail__bar { height: calc(56px + var(--safe-top)); padding-top: var(--safe-top); }
 .nx-calendar-stack .nx-calendar-detail__body { padding-bottom: calc(16px + var(--safe-bottom)); }
 

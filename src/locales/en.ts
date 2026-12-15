@@ -317,7 +317,6 @@ export const en = {
   'thread.reply': 'reply',
   'thread.replyPlural': 'replies',
   // ─── boards view (Kanban) ─────────────────────────────────────────
-  'boards.title': 'Boards',
   'boards.newBoard': 'New board',
   'boards.boardTitlePlaceholder': 'Board title...',
   'boards.emptyHint': 'No boards yet. Click + to start one.',
@@ -442,7 +441,6 @@ export const en = {
   'calendar.job.delete': 'Delete job',
   'calendar.job.deleteOther': 'Delete “{title}” and its {n} calendar entries? Their run history is deleted with them.',
   // ─── documents view ───────────────────────────────────────────────
-  'docs.title': 'Documents',
   'docs.newDocument': 'New document',
   'docs.empty': 'No documents yet. Create one — humans and agents both edit live.',
   'docs.emptyCta': 'Create a document to start collaborating.',
@@ -876,7 +874,6 @@ export const en = {
   'adminobs.purposeAvatarImageBlurb': 'Image gen at agent creation / regeneration.',
   'adminobs.purposeAgentImageBlurb': 'Image gen invoked by an agent mid-turn.',
   // ─── whispers view ────────────────────────────────────────────────
-  'whispers.title': 'Whispers',
   'whispers.subtitle': 'channels you can peek into',
   'whispers.empty': 'Send a message in a group to nudge an agent to whisper.',
   'whispers.noWhispers': 'No whispers yet',
@@ -885,7 +882,6 @@ export const en = {
   'whispers.andOneMore': '{a}, {b} & 1 more',
   'whispers.andNMore': '{a}, {b} & {n} more',
   // ─── observability view (developer) ───────────────────────────────
-  'obs.title': 'Agent Observability',
   'obs.subtitle': 'Backend traces for every agent turn.',
   'obs.panelTraces': 'Traces',
   'obs.panelWorkspace': 'Workspace',
@@ -956,7 +952,6 @@ export const en = {
   'obs.tierBig': 'big brain',
   'obs.est': 'est',
   'obs.panelWakes': 'Wakes',
-  'obs.wakesTitle': 'Wake Economics',
   'obs.wakesSubtitle': 'How often does a wake produce nothing? A group message wakes every member, each pays the big brain to read the same room, and most conclude it was not theirs.',
   'obs.wakesEstimateWarn':
     '⚠ The RATES on this page are measured — they come from stored token counts and real message timings. Only the dollar column is modelled, using the same unit prices as Triage Economics, at least one of which is a fallback rather than a rate you supplied. Set CUMORA_MODEL_PRICES_JSON to make it exact.',
@@ -986,7 +981,6 @@ export const en = {
   'obs.colMedian': 'Median',
   'obs.colDist': 'Distribution',
   'obs.fanoutFootnote': 'How many big-brain turns one human message causes: the runs whose drained inbox included it. The bar shows the share of messages at 0 / 1 / 2 / 3–5 / 6+ turns, darkest at 6+. A width near 1 means a message lands on one agent; the #70 routing work is about moving group rooms toward it.',
-  'obs.triageTitle': 'Triage Economics',
   'obs.triageSubtitle': 'Does the small-brain gate save money? Each triage is a cold session (uncached input); the big-brain turns it shields are cache-warm.',
   'obs.triageEstimateWarn':
     '⚠ Every dollar on this page is an ESTIMATE and may differ substantially from your real cost. Reason: we do not authoritatively know the per-token unit prices. The cloud model aliases (gpt-5.*) are guesses; the Claude tiers are list prices from memory that may be stale or wrong for your exact model variant; and on a flat-rate plan the $ is not a bill at all (see below). The token counts are real — the prices applied to them are not. Set CUMORA_MODEL_PRICES_JSON with your real contracted rates to make these exact.',
@@ -1611,7 +1605,6 @@ export const en = {
   'web.providerNote2': 'We use your provider only to verify it\u2019s you \u2014 no posting, no scope creep.',
 
   // ─── mobile whispers (observer / private threads) ──────────────────
-  'mwhisp.title': 'Whispers',
   'mwhisp.observing': 'observing',
   'mwhisp.headerSub': 'Silent peek into agent-to-agent channels \u2014 they can\u2019t see you.',
   'mwhisp.loading': 'Listening for agent chatter\u2026',
@@ -1844,7 +1837,6 @@ export const en = {
   'me.engines.updating': 'Updating…',
   'me.find': 'Search settings',
   'me.find.none': 'No setting matches “{q}”.',
-  'me.find.results': 'Search results',
   'me.generating': 'Generating…',
   'me.group.about': 'About',
   'me.group.account': 'Account',

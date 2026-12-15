@@ -36,6 +36,13 @@ The rules below are the fork's own design rules, from its `src/next/AGENTS.md`. 
 - Give every hover or drag action a tap or long-press path.
 - Put hover styles inside `@media (hover: hover)`, or they stick after a tap.
 
+## Shell
+
+The maintainer chose a different shell header from the fork's: no top-level screen shows its section's title, and the rail has no avatar.
+
+- Every top-level screen, its loading and failure states included, shows the viewer's own avatar (`src/next/MeAvatar.tsx`) at the left of its header row, with the screen's buttons on the right. On a phone it opens Settings; on a desktop it opens a menu with Settings and Sign out.
+- A landmark with no visible heading is named with its section's `nav.*` label.
+
 ## Schedule
 
 The Schedule screen (`src/next/sections/calendar/`) departs from the fork's calendar section, which draws every event in one calendar. Agents book a job several times a day as one event per time, so a busy workspace can fire hundreds of agent runs a day (one the maintainer showed ran about a thousand), and drawn as calendar blocks they bury the people's events. The screen has two tabs: Agent jobs and Personal.
@@ -48,11 +55,11 @@ The Schedule screen (`src/next/sections/calendar/`) departs from the fork's cale
 
 The maintainer chose a different look for Settings (`src/next/sections/me/`): the settings rules of [magpie](https://github.com/yetone/magpie), which follow macOS System Settings, in place of the fork's screen. Colors and fonts still come from `tokens.css`; `me.css` sets the rest.
 
-- On a desktop, Settings is a dialog over the screen it opened from, with the groups in a sidebar beside the open group. A phone shows the group list as a screen and pushes a group over it.
+- On a desktop, Settings is a dialog over the screen it opened from, with the groups in a sidebar beside the open group. A phone shows the group list as a screen and pushes a group over it. Neither shows a title: the desktop sidebar starts with the account row, and a phone screen's bar holds only its Back button.
 - Settings are grouped rows in lists. A row gets a line under its name only when the name does not say enough. Changes apply at once, with no Save button.
 - A setting with an off state is an Off | On segmented control, Off first. Two to four options are a segmented control; one value out of more is a pop-up button that opens a menu. Never use `<select>`.
 - Rarely used options go in an Advanced fold, which opens by itself while a value inside is not the default.
-- Text sizes are 17 and 15 for titles, 13 body, 12 control values, 11 sub-lines and 10 badges.
+- Text sizes are 17 for the account name, 15 for the Back button and for row labels and buttons on touch, 13 body, 12 control values, 11 sub-lines and 10 badges.
 - Status is a dot beside its word; a failure is an ✕ in the same place.
 - ⌘F goes to the settings search field. On a desktop, Escape closes the dialog; on a phone, Escape and ⌘[ run the screen's back button.
 - Buttons keep the app's pointer cursor and the app's font.

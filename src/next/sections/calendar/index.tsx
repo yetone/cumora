@@ -23,6 +23,7 @@ import { useSwipeBackProps } from '@/mobile/useSwipeBack'
 import { useCalendar } from '@/stores/calendar'
 import type { CalendarEvent, CalendarEventKind } from '@/types'
 import { claimHardwareBack } from '../../hardwareBack'
+import { MeAvatar } from '../../MeAvatar'
 import { getRoute, goBack, navigate, useRoute, withRoute, type Route } from '../../router'
 import { dialogOpen, IconButton, INERT, menuOpen, Segmented, SPRING_SHEET, Spinner, T_FAST, useCoarse } from '../../ui/primitives'
 import { IChevronLeft, IChevronRight, IPlus } from '../../ui/icons'
@@ -75,7 +76,7 @@ function Head({ tab, stack }: { tab: Tab | null; stack: boolean }) {
   )
   return (
     <header className="nx-calendar__top" data-stack={stack || undefined}>
-      <h1>{t('calendar.title')}</h1>
+      <MeAvatar phone={stack} />
       {!stack && tabs}
       <span className="nx-calendar__grow" />
       {stack

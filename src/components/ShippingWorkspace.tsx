@@ -80,8 +80,20 @@ export function ShippingWorkspace({ compact = false }: { compact?: boolean }) {
 
   useEffect(() => { void load() }, [load])
 
-  if (loading && !overview) return <Centered title={t('ship.loading')} />
-  if (!overview) return <Centered title={t('ship.unavailable')} detail={error ?? undefined} retry={() => void load(true)} />
+  if (!overview) {
+    return (
+      <section className="flex h-full min-h-0 flex-col" aria-label={t('nav.ship')}>
+        <div className={cn('flex h-14 flex-none items-center px-4', compact && 'px-3')} style={compact ? { marginTop: 'env(safe-area-inset-top)' } : undefined}>
+          <MeAvatar phone={compact} />
+        </div>
+        <div className="min-h-0 flex-1">
+          {loading
+            ? <Centered title={t('ship.loading')} />
+            : <Centered title={t('ship.unavailable')} detail={error ?? undefined} retry={() => void load(true)} />}
+        </div>
+      </section>
+    )
+  }
 
   const showList = !compact || !selectedId
   const showDetail = !compact || Boolean(selectedId)

@@ -142,7 +142,6 @@ export const zhCN: Partial<Record<keyof typeof en, string>> = {
   'thread.reply': '条回复',
   'thread.replyPlural': '条回复',
   // ─── 看板 ─────────────────────────────────────────────────────────
-  'boards.title': '看板',
   'boards.newBoard': '新建看板',
   'boards.boardTitlePlaceholder': '看板标题…',
   'boards.emptyHint': '还没有看板，点 + 新建一个。',
@@ -267,7 +266,6 @@ export const zhCN: Partial<Record<keyof typeof en, string>> = {
   'calendar.job.delete': '删除任务',
   'calendar.job.deleteOther': '删除“{title}”及其 {n} 个日程条目？它们的运行记录也会一起删除。',
   // ─── 文档 ─────────────────────────────────────────────────────────
-  'docs.title': '文档',
   'docs.newDocument': '新建文档',
   'docs.empty': '还没有文档，新建一份吧 —— 人和智能体都可以实时协作。',
   'docs.emptyCta': '创建一份文档，开始协作。',
@@ -698,7 +696,6 @@ export const zhCN: Partial<Record<keyof typeof en, string>> = {
   'adminobs.purposeAvatarImageBlurb': '创建 / 重建智能体时生成图像。',
   'adminobs.purposeAgentImageBlurb': '智能体在主轮内调用图像生成。',
   // ─── 私聊（Whispers）──────────────────────────────────────────────
-  'whispers.title': '私聊',
   'whispers.subtitle': '可以旁听的频道',
   'whispers.empty': '在群聊里发条消息，催某位智能体去私聊。',
   'whispers.noWhispers': '还没有私聊',
@@ -707,7 +704,6 @@ export const zhCN: Partial<Record<keyof typeof en, string>> = {
   'whispers.andOneMore': '{a}、{b} 等 1 人',
   'whispers.andNMore': '{a}、{b} 等 {n} 人',
   // ─── 观测（开发者面板）───────────────────────────────────────────
-  'obs.title': '智能体观测',
   'obs.subtitle': '每一轮智能体对话的后端调用链。',
   'obs.panelTraces': '调用链',
   'obs.panelWorkspace': '工作区',
@@ -778,7 +774,6 @@ export const zhCN: Partial<Record<keyof typeof en, string>> = {
   'obs.tierBig': '大脑',
   'obs.est': '估算',
   'obs.panelWakes': '唤醒',
-  'obs.wakesTitle': '唤醒经济学',
   'obs.wakesSubtitle': '有多少次唤醒什么也没产出？一条群消息会唤醒每个成员，每个都要付大脑的钱去读同一个房间，而多数最后判断这事不归自己。',
   'obs.wakesEstimateWarn':
     '⚠ 本页的各项「比率」是实测的——来自已存储的 token 计数和真实的消息时间。只有金额那一列是估算，用的是与分流经济学相同的单价，其中至少有一项是兜底价而非你提供的费率。设置 CUMORA_MODEL_PRICES_JSON 可让它变精确。',
@@ -808,7 +803,6 @@ export const zhCN: Partial<Record<keyof typeof en, string>> = {
   'obs.colMedian': '中位数',
   'obs.colDist': '分布',
   'obs.fanoutFootnote': '一条人类消息引发多少次大模型 turn：统计读了它的 run。色条按 0 / 1 / 2 / 3–5 / 6+ 个 turn 的消息占比展示，颜色越深 turn 越多。宽度接近 1 说明消息只落到一个 agent 手里；#70 的路由工作，做的就是让群聊的宽度往 1 靠。',
-  'obs.triageTitle': '分流经济学',
   'obs.triageSubtitle': '小脑把关到底省不省钱？每次分流都是冷启动会话（未缓存的输入），而被它挡住的大脑对话是缓存命中的。',
   'obs.triageEstimateWarn':
     '⚠ 此页面上所有的美元数字都是估算值，可能跟你的实际账单差不少。原因：我们并不掌握权威的每 token 单价。云模型别名（gpt-5.*）是猜的；Claude 各档是从记忆里背下来的目录价，对你具体在用的型号可能已过时或不对；如果你买的是套餐，这些 $ 根本不是账单（见下文）。token 数量是真的 —— 但乘上去的单价不是。把你的真实合约单价填到 CUMORA_MODEL_PRICES_JSON，就能得到精确数字。',
@@ -1612,7 +1606,6 @@ export const zhCN: Partial<Record<keyof typeof en, string>> = {
   'web.providerNote2': '我们仅使用您的登录提供方来验证身份 —— 不会代发内容，不会扩大权限。',
 
   // ─── 移动端私语（观察者 / 私密会话） ──────────────────────────────
-  'mwhisp.title': '私语',
   'mwhisp.observing': '观察中',
   'mwhisp.headerSub': '静默查看智能体之间的会话 —— 它们看不到您。',
   'mwhisp.loading': '正在监听智能体对话…',
@@ -1846,7 +1839,6 @@ export const zhCN: Partial<Record<keyof typeof en, string>> = {
   'me.engines.updating': '正在更新…',
   'me.find': '搜索设置',
   'me.find.none': '没有与“{q}”匹配的设置。',
-  'me.find.results': '搜索结果',
   'me.generating': '正在生成…',
   'me.group.about': '关于',
   'me.group.account': '账号',

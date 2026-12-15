@@ -1044,7 +1044,6 @@ export const ko: Partial<Record<keyof typeof en, string>> = {
   'me.engines.updating': '업데이트 중…',
   'me.find': '설정 찾기',
   'me.find.none': '“{q}”에 맞는 설정이 없어요.',
-  'me.find.results': '찾은 설정',
   'me.generating': '생성 중…',
   'me.group.about': '정보',
   'me.group.account': '계정',
