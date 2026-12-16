@@ -148,18 +148,18 @@ describe('documents and boards', () => {
     assert.equal(desktop('/library'), '/docs')
     assert.equal(desktop('/library?tab=documents&peek=doc:doc_a'), '/docs/doc_a')
     assert.equal(desktop('/library?tab=boards&peek=board:b1:card-x'), '/boards/b1?card=card-x')
-    assert.equal(phone('/library?tab=boards&peek=board:b1:card-x'), null)
+    assert.equal(phone('/library?tab=boards&peek=board:b1:card-x'), '/boards/b1?card=card-x')
     assert.equal(phone('/docs'), '/library?tab=documents')
     assert.equal(phone('/boards'), '/library?tab=boards')
     assert.equal(phone('/docs/doc_a'), '/library?peek=doc%3Adoc_a&tab=documents')
-    assert.equal(phone('/boards/b1?card=card-x'), '/library?peek=board%3Ab1%3Acard-x&tab=boards')
+    assert.equal(phone('/boards/b1?card=card-x'), null)
     for (const narrow of [false, true]) assert.equal(layoutHref(at('/library?tab=calendar'), narrow), '/calendar')
     assert.equal(phone('/c/r1?peek=doc:doc_a'), null)
   })
 
   it('lands where the phone redirect leaves it after one round trip', () => {
-    const there = phone('/boards/b1?card=card-x')!
-    assert.equal(desktop(there), '/boards/b1?card=card-x')
+    const there = phone('/docs/doc_a')!
+    assert.equal(desktop(there), '/docs/doc_a')
   })
 })
 

@@ -37,6 +37,7 @@ export const IChevronLeft = (p: P) => <svg {...base} {...p}><path d="m15 18-6-6 
 export const IChevronRight = (p: P) => <svg {...base} {...p}><path d="m9 18 6-6-6-6" /></svg>
 export const IChevronDown = (p: P) => <svg {...base} {...p}><path d="m6 9 6 6 6-6" /></svg>
 export const IPanelRight = (p: P) => <svg {...base} {...p}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M15 4v16" /></svg>
+export const IPanelLeft = (p: P) => <svg {...base} {...p}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" /></svg>
 export const IReply = (p: P) => <svg {...base} {...p}><path d="M9 17 4 12l5-5" /><path d="M20 18v-2a4 4 0 0 0-4-4H4" /></svg>
 export const IThread = (p: P) => <svg {...base} {...p}><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.4A8 8 0 1 1 21 12Z" /><path d="M8 11h8M8 14.5h5" /></svg>
 export const ICopy = (p: P) => <svg {...base} {...p}><rect x="9" y="9" width="12" height="12" rx="2" /><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1" /></svg>

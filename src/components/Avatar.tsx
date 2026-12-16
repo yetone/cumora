@@ -80,7 +80,7 @@ export function Avatar({ p, size = 44, showStatus = true, statusOverride, ringCo
   )
 }
 
-export function AvatarMini({ p, size = 28, ringColor = 'var(--cloud)' }: { p: Participant; size?: number; ringColor?: string }) {
+function AvatarMini({ p, size = 28, ringColor = 'var(--cloud)' }: { p: Participant; size?: number; ringColor?: string }) {
   const cachedSrc = useCachedAvatarSrc(p.id, p.avatarUrl)
   const { showImg, imgKey, onError } = useAvatarImg(cachedSrc)
   return (

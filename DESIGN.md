@@ -60,6 +60,15 @@ The Schedule screen (`src/next/sections/calendar/`) departs from the fork's cale
 - The calendar grid holds people's events. Each day shows its agent runs as one count, which opens that day's jobs.
 - An event's detail, here and in a room's Routines tab, edits its fields in place: a row opens its own controls with Cancel and Save, and the title, prompt and notes turn into text fields that save when they lose focus. Only a new event's form is a dialog.
 
+## Boards
+
+The maintainer chose a different board from the fork's (`src/next/sections/boards/`): a card opens beside the board instead of over it, and a phone moves cards from a sheet instead of by dragging.
+
+- A card opens in a 400px column beside the board, with no scrim, at every desktop width, so the board stays in view and its cards still drag. Below 1440px the board list folds while a card is open, and the board header then starts with the viewer's avatar and a button that brings the list back.
+- A card's face and due label are one component (`CardFace` in `parts.tsx`) on the board and in the room panel's board.
+- On a desktop a card moves by pointer drag, by Alt+arrow keys (up and down within its column, left and right to the end of the next column) and from its menu. A drag draws a drop line on the target list and never moves the other cards; positions are measured once, when the card lifts.
+- A phone lists boards in the Library and opens one as its own screen, one column at a time under column tabs. A long press on a card opens its move sheet; there is no touch drag. A card opens as a pushed screen with the comment field at the bottom.
+
 ## Settings
 
 The maintainer chose a different look for Settings (`src/next/sections/me/`): the settings rules of [magpie](https://github.com/yetone/magpie), which follow macOS System Settings, in place of the fork's screen. Colors and fonts still come from `tokens.css`; `me.css` sets the rest.

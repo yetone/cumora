@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore, type MouseEvent } from 'react'
 import { useApp } from '@/stores/app'
 import type { ViewKey } from '@/types'
+import { bindShellBack } from './hardwareBack'
 
 export type Section =
   | 'chats' | 'whispers' | 'agents' | 'boards' | 'calendar' | 'docs'
@@ -154,24 +155,25 @@ export function fullHref(p: Peek): string | null {
   return null
 }
 
-/** A phone keeps documents and boards in the Library and opens them in the
- *  panel sheet; a desktop gives each its own section. A URL of the other
- *  layout's kind, from a link or from a window resized across the phone
- *  width, becomes this layout's. The Library's old calendar tab is Schedule. */
+/** A phone lists documents and boards in the Library, opens a document in
+ *  the panel sheet and a board as its own screen; a desktop gives each its
+ *  own section. A URL of the other layout's kind, from a link or from a
+ *  window resized across the phone width, becomes this layout's. The
+ *  Library's old calendar tab is Schedule. */
 export function layoutHref(route: Route, phone: boolean): string | null {
   if (route.section === 'library') {
     const tab = route.search.get('tab')
     if (tab === 'calendar') return href({ section: 'calendar' })
-    if (phone) return null
     const top = route.stack[route.stack.length - 1]
+    if (phone) return top?.kind === 'board' ? fullHref(top) : null
     if (top?.kind === 'doc' || top?.kind === 'board') return fullHref(top)
     return href({ section: tab === 'boards' ? 'boards' : 'docs' })
   }
-  if (!phone || (route.section !== 'docs' && route.section !== 'boards')) return null
-  const stack: Peek[] = route.id === null ? []
-    : route.section === 'docs' ? [{ kind: 'doc', id: route.id }]
-      : [{ kind: 'board', id: route.id, cardId: route.search.get('card') }]
-  return href({ section: 'library', stack, params: { tab: route.section === 'docs' ? 'documents' : 'boards' } })
+  if (!phone) return null
+  if (route.section === 'boards') return route.id === null ? href({ section: 'library', params: { tab: 'boards' } }) : null
+  if (route.section !== 'docs') return null
+  const stack: Peek[] = route.id === null ? [] : [{ kind: 'doc', id: route.id }]
+  return href({ section: 'library', stack, params: { tab: 'documents' } })
 }
 
 /* ── Location store ─────────────────────────────────────────────────── */
@@ -439,10 +441,6 @@ export function useRouteBridge(stacked: boolean): boolean {
     return off
   }, [])
   useLayoutEffect(() => { projectRoute(route, stacked) }, [route, stacked])
-  useEffect(() => {
-    const onBack = (e: Event) => handleHardwareBack(e, getRoute(), stacked)
-    window.addEventListener('cumora:hardware-back', onBack)
-    return () => window.removeEventListener('cumora:hardware-back', onBack)
-  }, [stacked])
+  useEffect(() => bindShellBack((e) => handleHardwareBack(e, getRoute(), stacked)), [stacked])
   return bound
 }

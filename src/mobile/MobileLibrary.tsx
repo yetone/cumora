@@ -1,9 +1,9 @@
 /**
  * Mobile Library — Documents and Boards in one tab.
  *
- * Each subview reads the same store the desktop view uses (no mock data)
- * and opens artifacts through the classic peek writes (openDocumentPeek /
- * openBoardPeek), which open them in the panel sheet (next/panel/PanelSheet.tsx).
+ * Each subview reads the same store the desktop view uses (no mock data).
+ * A document opens through the classic peek write (openDocumentPeek) in the
+ * panel sheet (next/panel/PanelSheet.tsx); a board opens its own screen.
  */
 import { useEffect, useState } from 'react'
 import { useApp } from '@/stores/app'
@@ -15,6 +15,7 @@ import { IDoc, IBoard, IPlus } from '@/components/icons'
 import { cn } from '@/lib/utils'
 import { useT, type MessageKey, useTLabel } from '@/lib/i18n'
 import { MeAvatar } from '@/next/MeAvatar'
+import { href, navigate } from '@/next/router'
 
 type LibTab = 'documents' | 'boards'
 
@@ -35,7 +36,6 @@ export function MobileLibrary({ tab, onTab: setTab }: { tab: LibTab; onTab: (tab
   const create = useDocuments((s) => s.create)
   const createBoard = useBoards((s) => s.createBoard)
   const openDocumentPeek = useApp((s) => s.openDocumentPeek)
-  const openBoardPeek = useApp((s) => s.openBoardPeek)
   const [creating, setCreating] = useState(false)
 
   const onPlus = async () => {
@@ -47,7 +47,7 @@ export function MobileLibrary({ tab, onTab: setTab }: { tab: LibTab; onTab: (tab
         openDocumentPeek(d.id)
       } else {
         const id = await createBoard(tLabel('moblib.untitledBoard', 'Untitled board'))
-        openBoardPeek(id, null)
+        navigate(href({ section: 'boards', id }))
       }
     } catch (err) {
       console.warn('[library] create failed', err)
@@ -184,7 +184,6 @@ function BoardsList() {
   const list = useBoards((s) => s.list)
   const loadingList = useBoards((s) => s.loadingList)
   const loadList = useBoards((s) => s.loadList)
-  const openBoardPeek = useApp((s) => s.openBoardPeek)
   const byId = useParticipants((s) => s.byId)
   const me = useAuth((s) => s.user)
 
@@ -208,7 +207,7 @@ function BoardsList() {
             <button
               type="button"
               key={b.id}
-              onClick={() => openBoardPeek(b.id, null)}
+              onClick={() => navigate(href({ section: 'boards', id: b.id }))}
               className="w-full text-left grid grid-cols-[36px_1fr_auto] gap-3 py-3 px-4 active:bg-sky2-50 transition"
             >
               <div className="w-9 h-9 rounded-[10px] grid place-items-center text-skype-deep"

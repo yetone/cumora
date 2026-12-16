@@ -3,6 +3,7 @@ import { api, ws } from '@/api/client'
 import type {
   BoardSummary, BoardSnapshot, BoardCard, BoardCardComment, BoardCardLookup, BoardColumn,
 } from '@/types'
+import { slotPosition } from '@/lib/board-position'
 import { pendingCreateRequestId } from '@/lib/create-idempotency'
 import { commitIfContextCurrent, useAuth } from '@/stores/auth'
 
@@ -34,13 +35,14 @@ interface BoardsState {
   refreshBoard: (id: string) => Promise<void>
 
   createBoard: (title: string, description?: string) => Promise<string>
-  renameBoard: (id: string, title: string) => Promise<void>
+  updateBoard: (id: string, input: { title?: string; description?: string }) => Promise<void>
   deleteBoard: (id: string) => Promise<void>
 
   addColumn: (boardId: string, title: string) => Promise<void>
   renameColumn: (boardId: string, columnId: string, title: string) => Promise<void>
   setColumnKind: (boardId: string, columnId: string, kind: BoardColumn['kind']) => Promise<void>
   deleteColumn: (boardId: string, columnId: string) => Promise<void>
+  moveColumn: (boardId: string, columnId: string, toIndex: number) => Promise<void>
 
   addCard: (boardId: string, input: {
     columnId: string; title: string; description?: string; assigneeId?: string | null; dueOn?: string | null
@@ -50,12 +52,13 @@ interface BoardsState {
     assigneeId?: string | null; dueOn?: string | null
   }) => Promise<void>
   /** Optimistic move — patches the in-memory snapshot immediately, fires
-   *  the PATCH in the background, refetches on failure. */
+   *  the PATCH in the background, refetches and rethrows on failure. */
   moveCardOptimistic: (boardId: string, cardId: string, toColumnId: string, toIndex: number) => Promise<void>
   deleteCard: (boardId: string, cardId: string) => Promise<void>
 
   loadComments: (boardId: string, cardId: string) => Promise<void>
   addComment: (boardId: string, cardId: string, body: string) => Promise<void>
+  deleteComment: (boardId: string, cardId: string, commentId: string) => Promise<void>
 
   /** WS event handler — wire once at app boot. */
   applyEvent: (kind: string, boardId: string, cardId?: string) => void
@@ -193,8 +196,8 @@ export const useBoards = create<BoardsState>((set, get) => ({
     }
   },
 
-  renameBoard: async (id, title) => {
-    await api.updateBoard(id, { title })
+  updateBoard: async (id, input) => {
+    await api.updateBoard(id, input)
     await get().loadList()
     await get().refreshBoard(id)
   },
@@ -230,6 +233,21 @@ export const useBoards = create<BoardsState>((set, get) => ({
     await api.deleteBoardColumn(boardId, columnId)
     await get().refreshBoard(boardId)
   },
+  moveColumn: async (boardId, columnId, toIndex) => {
+    const prev = get().snapshots[boardId]
+    const column = prev?.columns.find((c) => c.id === columnId)
+    if (!prev || !column) return
+    const others = prev.columns.filter((c) => c.id !== columnId)
+    const position = slotPosition(others, toIndex)
+    const columns = [...others.slice(0, toIndex), { ...column, position }, ...others.slice(toIndex)]
+    set((s) => ({ snapshots: { ...s.snapshots, [boardId]: { ...prev, columns } } }))
+    try {
+      await api.updateBoardColumn(boardId, columnId, { position })
+    } catch (e) {
+      await get().refreshBoard(boardId)
+      throw e
+    }
+  },
 
   addCard: async (boardId, input) => {
     await api.createCard(boardId, input)
@@ -262,16 +280,7 @@ export const useBoards = create<BoardsState>((set, get) => ({
     const destSiblings = remaining
       .filter((c) => c.columnId === toColumnId)
       .sort((a, b) => a.position - b.position)
-    const clamped = Math.max(0, Math.min(toIndex, destSiblings.length))
-    const before = destSiblings[clamped - 1]
-    const after = destSiblings[clamped]
-    const newPos = before && after
-      ? (before.position + after.position) / 2
-      : before
-        ? before.position + 1000
-        : after
-          ? after.position - 1000
-          : 1000
+    const newPos = slotPosition(destSiblings, toIndex)
     const moved: BoardCard = { ...card, columnId: toColumnId, position: newPos }
     const next = [...remaining, moved]
     set((s) => ({ snapshots: { ...s.snapshots, [boardId]: { ...prev, cards: next } } }))
@@ -282,8 +291,8 @@ export const useBoards = create<BoardsState>((set, get) => ({
         return { cardLookups }
       })
     } catch (e) {
-      console.warn('[boards] move failed, refetching', e)
       await get().refreshBoard(boardId)
+      throw e
     }
   },
 
@@ -328,6 +337,11 @@ export const useBoards = create<BoardsState>((set, get) => ({
         },
       }
     })
+  },
+
+  deleteComment: async (boardId, cardId, commentId) => {
+    await api.deleteCardComment(boardId, cardId, commentId)
+    await Promise.all([get().loadComments(boardId, cardId), get().refreshBoard(boardId)])
   },
 
   applyEvent: (kind, boardId, cardId) => {
