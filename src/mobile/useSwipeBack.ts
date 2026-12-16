@@ -160,7 +160,7 @@ export function useSwipeBackProps(onBack: () => void): SwipeBackBundle {
       // Cancel — spring back to rest, seeded with the user's release
       // velocity so a flick that didn't quite commit pings back
       // snappily, while a slow drag oozes back. Tuning kept in sync
-      // with MobileApp's slideTransition (critically damped — no
+      // with SPRING_PUSH in next/ui/primitives.tsx (critically damped — no
       // overshoot past x:0 on the return).
       animate(x, 0, {
         type: 'spring',

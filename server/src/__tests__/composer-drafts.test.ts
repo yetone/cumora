@@ -1,8 +1,8 @@
 /**
  * Composer draft persistence policy.
  *
- * The bug these pin: desktop kept drafts in component state, and DesktopApp
- * mounts views conditionally — so switching to Boards unmounted ChatPane and
+ * The bug these pin: desktop kept drafts in component state, and the desktop
+ * shell mounts views conditionally — so switching to Boards unmounted ChatPane and
  * a half-typed message was gone. Mobile had already learned this and moved
  * drafts into the store; desktop had drifted. Both now share this module, and
  * it mirrors to localStorage so a reload can't lose a draft either.

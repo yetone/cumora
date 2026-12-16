@@ -399,13 +399,9 @@ export function bindLegacyWrites(): () => void {
       }
       return
     }
-    // The classic phone shell moves between the chat list and the chat by
-    // writing `mobileStack`, and its swipe-back gestures land here.
+    // Tapping the room that stayed selected after Back changes only `mobileStack`.
     if (s.mobileStack !== prev.mobileStack && cur.section === 'chats') {
-      // Tapping the room that stayed selected after Back changes only the stack.
-      if (!cur.id) {
-        if (s.mobileStack === 'chat' && s.selectedConversationId) navigate(href({ section: 'chats', id: s.selectedConversationId }))
-      } else if (s.mobileStack === 'list') goBack(href({ section: 'chats' }))
+      if (!cur.id && s.mobileStack === 'chat' && s.selectedConversationId) navigate(href({ section: 'chats', id: s.selectedConversationId }))
       return
     }
     // A classic opener (an artifact card, a link, a mention chip) writes one

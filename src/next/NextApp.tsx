@@ -1,12 +1,22 @@
 /**
  * The app shell. App.tsx mounts this once the user is signed in; data, auth
  * and WebSocket boot still happen in App.tsx. On a desktop it draws the title
- * strip and the section rail around the screens; on a phone the classic phone
- * host draws the tab bar (TabBar.tsx).
+ * strip and the section rail around the screens; on a phone, PhoneShell.tsx
+ * draws the screens under the tab bar (TabBar.tsx).
  */
 import { useEffect, useLayoutEffect, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { DesktopApp } from '@/desktop/DesktopApp'
-import { MobileApp } from '@/mobile/MobileApp'
+// The screens load before ./document: the cascade follows import order, and
+// their stylesheets have always come before ui.css, which wins the ties.
+import { EmailComposer } from '@/components/EmailComposer'
+import { ChatsLayout } from './chat/ChatsLayout'
+import { AgentsSection } from './sections/agents'
+import { BoardsSection } from './sections/boards'
+import { CalendarSection } from './sections/calendar'
+import { DocsSection } from './sections/docs'
+import { SettingsDialog } from './sections/me'
+import { PhoneShell } from './PhoneShell'
+import { initPushNotifications } from '@/lib/push'
 import { useIsMobile } from '@/lib/utils'
 import { isElectron, isMac, isWindows, trafficLightInset } from '@/lib/runtime'
 import { useLocaleStore, useT, type MessageKey } from '@/lib/i18n'
@@ -41,15 +51,33 @@ export function NextApp() {
   useLayoutUrl(phone)
   useGoneRoomGuard()
   useRecentVisits()
+  useDevtoolsGate()
   useEffect(() => bindPressHaptics(), [])
   useEffect(() => bindInputKind(), [])
+  useEffect(() => { void initPushNotifications() }, [])
   if (!bound) return null
   return (
     <TooltipLayer>
-      {phone ? <MobileApp /> : <DesktopShell />}
+      {phone ? <PhoneShell /> : <DesktopShell />}
       <Palette />
+      {!phone && (
+        <>
+          <EmailComposer />
+          <SettingsDialog />
+        </>
+      )}
     </TooltipLayer>
   )
+}
+
+function useDevtoolsGate(): void {
+  const section = useRoute().section
+  const loaded = useDevtools((s) => s.loaded)
+  const enabled = useDevtools((s) => s.enabled)
+  useEffect(() => { void useDevtools.getState().load() }, [])
+  useEffect(() => {
+    if (section === 'observability' && loaded && !enabled) navigate(href({ section: 'chats' }), { replace: true })
+  }, [section, loaded, enabled])
 }
 
 /** Settings is a dialog on a desktop (`?me=<group>`) and a section on a phone
@@ -119,13 +147,30 @@ function useRecentVisits(): void {
 /** The title strip exists where the desktop app draws its own window frame. */
 const ownTitleBar = isElectron && (isMac || isWindows)
 
+function DesktopScreen({ section }: { section: Section }) {
+  switch (section) {
+    case 'chats': return <ChatsLayout />
+    case 'agents': return <AgentsSection stack={false} />
+    case 'boards': return <BoardsSection stack={false} />
+    case 'calendar': return <CalendarSection stack={false} />
+    case 'docs': return <DocsSection />
+    case 'whispers':
+    case 'convene':
+    case 'shipping':
+    case 'observability':
+      return <DesktopApp section={section} />
+    default: return null
+  }
+}
+
 function DesktopShell() {
+  const section = useRoute().section
   return (
     <div className="nx-app">
       {ownTitleBar && <TitleStrip />}
       <div className="nx-app__body">
         <Rail />
-        <main className="nx-main"><DesktopApp /></main>
+        <main className="nx-main"><DesktopScreen section={section} /></main>
       </div>
     </div>
   )

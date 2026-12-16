@@ -56,6 +56,7 @@ export const zhCN: Partial<Record<keyof typeof en, string>> = {
   'nav.agents': '智能体',
   'nav.me': '设置',
   'nav.observe': '观测',
+  'nav.convene': '实时会话',
   'nav.sections': '版块',
   'nav.workspace': '工作区',
   'nav.more': '更多',

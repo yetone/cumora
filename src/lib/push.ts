@@ -116,8 +116,8 @@ function applyDeepLink(data: Record<string, unknown> | undefined): void {
     if (id) {
       useApp.getState().selectConversation(id)
       // Deep-link to the conversations rail — that's the view that hosts
-      // the chat surface on both mobile and desktop. Mobile's pushStack
-      // is handled by the existing convoId→pushStack effect in MobileApp.
+      // the chat surface on both mobile and desktop. The router turns both
+      // writes into the room's URL (next/router.ts).
       useApp.getState().setView('conversations')
     }
   }

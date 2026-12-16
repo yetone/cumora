@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useTransform, type MotionValue } from 'framer-motion'
 import { copyText } from '@/lib/clipboard'
 import { useT } from '@/lib/i18n'
 import { useAuth } from '@/stores/auth'
@@ -147,6 +148,16 @@ export function useSwipe(onSwipe: (() => void) | null, stopRowHold?: () => void)
     }, HOLD_MS)
   }, [enabled])
   return ref
+}
+
+export function useParallax(topX: MotionValue<number>): MotionValue<number> {
+  const [w, setW] = useState(() => window.innerWidth || 390)
+  useEffect(() => {
+    const onResize = () => setW(window.innerWidth || 390)
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+  return useTransform(topX, (v) => -w * 0.3 + (v / w) * (w * 0.3))
 }
 
 /** The last value that was not null. A dialog keeps showing what it was

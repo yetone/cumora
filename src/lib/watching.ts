@@ -6,7 +6,7 @@
  * at a thread the user cannot see:
  *
  *   - the window goes behind another app (still selected, socket still live)
- *   - desktop leaves `view === 'conversations'` — DesktopApp mounts views
+ *   - desktop leaves `view === 'conversations'` — the desktop shell mounts views
  *     conditionally, so the whole conversation is unmounted (see the note in
  *     stores/app.ts about composer drafts, which exists for the same reason)
  *   - mobile swipes back to the list or opens a sheet over the chat, which

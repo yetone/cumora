@@ -314,15 +314,6 @@ describe('phone projection', () => {
     assert.equal(useApp.getState().mobileStack, 'sheet')
   })
 
-  it('turns the classic stack moves into navigations', () => {
-    reset(['/c/r1', null])
-    projectRoute(getRoute(), true)
-    const off = bindLegacyWrites()
-    useApp.getState().pushMobileStack('list')
-    assert.deepEqual(calls, ['replace /'])
-    off()
-  })
-
   it('keeps the room selected on the way back to the list, and a tap on it reopens it', () => {
     reset(['/c/r1', null])
     projectRoute(getRoute(), true)

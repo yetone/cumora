@@ -1,8 +1,8 @@
 /**
  * The chat list. Pinned rooms sit on top as tiles, then the person's own
  * categories, then Other; with a View filter on, one flat list instead.
- * Desktop hosts it beside the chat (desktop/DesktopApp.tsx), the phone as its
- * first screen (mobile/MobileApp.tsx). Tiles, headers and rows are items of
+ * Desktop hosts it beside the chat (chat/ChatsLayout.tsx), the phone as its
+ * first screen (PhoneShell.tsx). Tiles, headers and rows are items of
  * one virtualized list, so a workspace with hundreds of rooms stays fast.
  */
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode, type RefObject } from 'react'
@@ -1229,7 +1229,7 @@ function Header({ phone, filter, setFilter, projects, add }: {
         entries={[
           { key: 'dm', label: t('chats.newDirect'), icon: <ICompose />, onSelect: () => openPalette('people') },
           { key: 'group', label: t('chats.newGroup'), icon: <IUsers />, onSelect: () => setCreating(true) },
-          // The email composer is a desktop drawer (desktop/DesktopApp.tsx).
+          // The email composer is a desktop drawer (NextApp.tsx).
           ...(phone ? [] : [{ key: 'mail', label: t('chats.newEmail'), icon: <IMail />, onSelect: () => useApp.getState().openComposeNew() }]),
           // The Agents section opens its hire dialog for ?new=1 (sections/agents).
           { key: 'agent', label: t('chats.hireAgent'), icon: <IAgents />, onSelect: () => navigate(href({ section: 'agents', params: { new: '1' } })) },

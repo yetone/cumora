@@ -1,8 +1,8 @@
 /**
  * The conversation: a floating header pill over the transcript (which opens
  * the room's panel), a find bar under it, and the composer floating at the
- * bottom. Desktop hosts it beside the chat list (desktop/DesktopApp.tsx), the
- * phone as a pushed screen (mobile/MobileApp.tsx).
+ * bottom. Desktop hosts it beside the chat list (chat/ChatsLayout.tsx), the
+ * phone as a pushed screen (PhoneShell.tsx).
  */
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
@@ -113,7 +113,7 @@ function ChatHeader({ c, phone, onSearch, searching }: {
       </div>
       {/* Sheets are portals, so they open over everything; the settings come
           after the phone's panel so they open on top of it. A desktop's panel
-          is a column of the layout (desktop/DesktopApp.tsx). */}
+          is a column of the layout (chat/ChatsLayout.tsx). */}
       {phone && <RoomSheet c={c} />}
       <EditDialog c={c} />
     </header>

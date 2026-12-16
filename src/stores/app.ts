@@ -16,7 +16,6 @@ interface AppState {
   /** mobile-only: which level of the navigation stack we're on; `sheet` is a
    *  room's panel or settings over its chat (next/router.ts projects it). */
   mobileStack: 'list' | 'chat' | 'sheet'
-  pushMobileStack: (s: 'list' | 'chat' | 'sheet') => void
 
   /** The person whose profile is the room panel's top item, projected from
    *  the URL (src/next/router.ts); classic mention chips open it. */
@@ -94,7 +93,6 @@ export const useApp = create<AppState>((set) => ({
   setSelectedIfNone: (id) => set((s) => s.selectedConversationId ? {} : { selectedConversationId: id }),
 
   mobileStack: 'list',
-  pushMobileStack: (s) => set({ mobileStack: s }),
 
   infoAgentId: null,
   openAgentInfo: (agentId) =>

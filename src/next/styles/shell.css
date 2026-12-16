@@ -14,7 +14,15 @@
   font-family: var(--font-sans);
 }
 .nx-app__body { flex: 1; min-height: 0; display: flex; }
-.nx-main { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
+.nx-main { position: relative; display: grid; flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: var(--card); }
+.nx-chats { position: relative; display: grid; height: 100%; overflow: hidden; }
+
+/* ── Phone screens ─────────────────────────────────────────────────── */
+.nx-phone { position: relative; z-index: 10; display: flex; flex-direction: column; width: 100vw; height: 100dvh; background: var(--background); }
+.nx-phone__main { position: relative; flex: 1; overflow: hidden; }
+.nx-phone__screen { position: absolute; inset: 0; }
+.nx-phone__base { position: absolute; inset: 0; z-index: 0; isolation: isolate; will-change: transform; }
+.nx-phone__pushed { position: absolute; inset: 0; z-index: 1; background: var(--background); }
 
 /* ── Desktop title strip ───────────────────────────────────────────── */
 /* 44px matches the traffic-light position and the Windows overlay height

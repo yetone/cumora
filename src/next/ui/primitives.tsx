@@ -16,6 +16,7 @@ export const T_QUICK = { duration: 0.15, ease: EASE_OUT }
 export const T_FAST = { duration: 0.25, ease: EASE_OUT }
 /** Springs for things a finger can throw: sheets, pushed screens. */
 export const SPRING_SHEET = { type: 'spring', stiffness: 420, damping: 40, mass: 0.9 } as const
+export const SPRING_PUSH = { type: 'spring', stiffness: 320, damping: 38, mass: 1 } as const
 
 export const MOD = isMac ? '⌘' : 'Ctrl'
 /** A dialog on screen keeps the keyboard: a global shortcut would take its

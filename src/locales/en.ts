@@ -50,6 +50,7 @@ export const en = {
   'nav.agents': 'Agents',
   'nav.me': 'Settings',
   'nav.observe': 'Observe',
+  'nav.convene': 'Live session',
   'nav.sections': 'Sections',
   'nav.workspace': 'Workspace',
   'nav.more': 'More',

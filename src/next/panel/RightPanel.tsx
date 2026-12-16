@@ -120,7 +120,7 @@ export function RightPanel({ convoId, onResizeStart }: { convoId: string; onResi
 }
 
 /** Below 1280px a desktop's panel floats over the chat instead of taking a
- *  column (desktop/DesktopApp.tsx); a click beside it or Esc closes it. */
+ *  column (chat/ChatsLayout.tsx); a click beside it or Esc closes it. */
 export function RoomPopup({ convoId, left, width, onResizeStart }: {
   convoId: string
   left: number
