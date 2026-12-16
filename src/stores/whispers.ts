@@ -27,8 +27,7 @@ export interface WhispersState {
   loadMessages: (id: string) => Promise<boolean>
 }
 
-function ownsWorkspace(): boolean {
-  const { companies, activeCompanyId } = useAuth.getState()
+function ownsWorkspace({ companies, activeCompanyId } = useAuth.getState()): boolean {
   return companies.find((c) => c.id === activeCompanyId)?.role === 'owner'
 }
 
@@ -76,7 +75,11 @@ export const useWhispers = create<WhispersState>((set) => ({
     try {
       await commitIfContextCurrent(
         () => api.getWhisperMessages(id),
-        (msgs) => set((s) => ({ byId: { ...s.byId, [id]: msgs } })),
+        (msgs) => set((s) => {
+          const fetched = new Set(msgs.map((m) => m.id))
+          const arrived = (s.byId[id] ?? []).filter((m) => !fetched.has(m.id))
+          return { byId: { ...s.byId, [id]: [...msgs, ...arrived].sort((a, b) => a.sequence - b.sequence) } }
+        }),
       )
       return true
     } catch {
@@ -101,6 +104,9 @@ export function bootWhispers() {
   void useWhispers.getState().loadList()
   if (wsBound) return
   wsBound = true
+  useAuth.subscribe((s, prev) => {
+    if (ownsWorkspace(s) && !ownsWorkspace(prev) && !useWhispers.getState().loaded) void useWhispers.getState().refreshList()
+  })
   ws.connect()
   ws.on((e) => {
     if (e.type === 'hello') {

@@ -527,7 +527,7 @@ export function WhisperLine({ msg }: { msg: Message }) {
   const owner = useIsOwner()
   const pair = msg.whisperLink?.pair ?? []
   const names = useParticipants(useShallow((s) => pair.map((id) => s.byId[id]?.name ?? '?')))
-  const latest = useWhispers((s) => s.list.find((w) => pair.every((id) => w.members.includes(id)))?.id ?? null)
+  const latest = useWhispers((s) => s.list.find((w) => w.members.length === 2 && pair.every((id) => w.members.includes(id)))?.id ?? null)
   if (!msg.whisperLink) return null
   const text = <><IWhisper aria-hidden /><span>{t('msg.whisper', { a: names[0], b: names[1], snippet: msg.whisperLink.snippet, n: msg.whisperLink.count })}</span></>
   if (!owner) return <div className="nx-line nx-line--whisper">{text}</div>

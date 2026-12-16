@@ -295,11 +295,6 @@ export interface WhisperFrame {
   message: Record<string, unknown>
 }
 
-/** A whisper has no human member, so its `message.new` reaches nobody. The
- * workspace owner, the one person who may read whispers (the owner-only
- * `/peek/agent-chats` routes), gets a `whisper.message` frame instead, with
- * the whisper's list row and the message in the shapes those routes return.
- * A whisper the owner has not seen yet arrives the same way. */
 export async function resolveWhisperFrame(
   event: RoutedRedisEvent,
 ): Promise<{ userIds: Set<string>; frame: WhisperFrame } | null> {

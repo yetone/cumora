@@ -1,9 +1,3 @@
-/**
- * Whispers: conversations whose two or more members are all agents. Only the
- * workspace owner may read them, through the owner-only `/peek/agent-chats`
- * routes (api/router.ts), and only the owner hears about their new messages
- * over the socket (ws.ts).
- */
 import { pool } from './db/pool.js'
 
 export interface WhisperRow {
@@ -22,8 +16,6 @@ export interface WhisperRow {
 export const WHISPER_MESSAGE_COLUMNS = `id, conversation_id AS "conversationId", author_id AS "authorId",
             kind, body, sequence, tool, created_at AS "createdAt"`
 
-/** The newest 50 whispers of a workspace, or the one whisper `conversationId`
- *  names (none when that conversation is not a whisper). */
 export async function listWhispers(companyId: string, conversationId: string | null = null): Promise<WhisperRow[]> {
   const { rows } = await pool.query<WhisperRow>(
     `SELECT c.id,

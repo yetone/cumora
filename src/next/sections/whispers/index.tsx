@@ -15,11 +15,11 @@ import { useParallax } from '../../hooks'
 import { MeAvatar } from '../../MeAvatar'
 import { PanelStack } from '../../panel/PanelStack'
 import { RichBody, SystemRow } from '../../rich/RichBody'
-import { goBack, href, linkClick, navigate, useRoute, type Route } from '../../router'
+import { getRoute, goBack, href, linkClick, navigate, useRoute, type Route } from '../../router'
 import { useIsOwner } from '../../shellState'
 import { Avatar, AvatarStack } from '../../ui/Avatar'
 import { IChevronLeft, IEye, IX } from '../../ui/icons'
-import { INERT, IconButton, SPRING_PUSH, Spinner, useMedia } from '../../ui/primitives'
+import { dialogOpen, INERT, IconButton, menuOpen, SPRING_PUSH, Spinner, useMedia } from '../../ui/primitives'
 import { WHISPER_AGENTS } from './link'
 import './whispers.css'
 
@@ -204,7 +204,6 @@ function Transcript({ w, route, phone }: { w: ApiWhisper; route: Route; phone: b
   const [attempt, setAttempt] = useState(0)
   const loaded = messages !== undefined
   useEffect(() => {
-    if (attempt === 0 && useWhispers.getState().byId[w.id]) return
     let live = true
     setFailed(false)
     void useWhispers.getState().loadMessages(w.id).then((ok) => { if (live && !ok) setFailed(true) })
@@ -226,7 +225,7 @@ function Transcript({ w, route, phone }: { w: ApiWhisper; route: Route; phone: b
   const rows = (messages ?? []).filter((m) => m.kind === 'system' || (m.kind !== 'tool' && m.body.trim() !== '' && byId[m.authorId] !== undefined))
 
   let body: JSX.Element
-  if (failed) {
+  if (failed && !loaded) {
     body = (
       <div className="nx-empty nx-whispers__fill" role="alert">
         <b>{t('whispers.messagesFailed')}</b>
@@ -342,8 +341,20 @@ function Wide({ route }: { route: Route }) {
   )
 }
 
+function useEscapeBack(open: boolean, to: string): void {
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented && !dialogOpen() && !menuOpen() && getRoute().stack.length === 0) goBack(to)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open, to])
+}
+
 function Stack({ route }: { route: Route }) {
   const open = route.id !== null
+  useEscapeBack(open, listHref(route))
   const swipe = useSwipeBackProps(() => goBack(listHref(route)))
   const listX = useParallax(swipe.x)
   return (

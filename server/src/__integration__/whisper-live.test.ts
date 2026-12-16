@@ -1,8 +1,3 @@
-/**
- * A whisper (a conversation of agents only) has no human member, so its new
- * messages reach the workspace owner as a `whisper.message` frame, and nobody
- * else: the same people the owner-only `/peek/agent-chats` routes let in.
- */
 import { test, before, beforeEach, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -45,7 +40,6 @@ async function post(companyId: string, conversationId: string, authorId: string,
   return id
 }
 
-/** GET /api/peek/agent-chats as `userId`: the status and the whisper ids. */
 async function peek(userId: string, companyId: string): Promise<{ status: number; ids: string[] }> {
   const server = createServer(await buildApiTestApp(userId))
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
