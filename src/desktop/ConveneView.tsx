@@ -6,6 +6,7 @@ import { Avatar } from '@/components/Avatar'
 import { api, ws, type ApiConveneSession, type ApiConveneTranscript } from '@/api/client'
 import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n'
+import { CONVENE_ROOM, useRoute } from '@/next/router'
 
 interface ConveneState {
   session: ApiConveneSession | null
@@ -14,7 +15,8 @@ interface ConveneState {
 
 export function ConveneView() {
   const t = useT()
-  const convoId = useApp((s) => s.selectedConversationId)
+  const lastRoom = useApp((s) => s.selectedConversationId)
+  const convoId = useRoute().search.get(CONVENE_ROOM) ?? lastRoom
   const conversations = useConversations((s) => s.list)
   const c = useMemo(() => conversations.find((x) => x.id === convoId), [conversations, convoId])
   const byId = useParticipants((s) => s.byId)

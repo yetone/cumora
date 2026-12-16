@@ -11,7 +11,7 @@ import { useConversations } from '@/stores/conversations'
 import type { Conversation } from '@/types'
 import { dateTime } from '../format'
 import { haptic } from '../haptics'
-import { SETTINGS_SHEET, getRoute, goBack, href, navigate, useRoute, withRoute } from '../router'
+import { CONVENE_ROOM, SETTINGS_SHEET, getRoute, goBack, href, navigate, useRoute, withRoute } from '../router'
 import { Dialog, Spinner, Switch } from '../ui/primitives'
 import { ICheck, IConvene, IExit, IHash } from '../ui/icons'
 import { ConfirmDialog } from '../chat/RoomDialogs'
@@ -203,7 +203,8 @@ function RoomSettings({ c }: { c: Conversation }) {
                 await api.startConvene(c.id, c.title || t('convene.sessionTitleFallback'))
                 haptic('success')
                 // In place of the settings, so Back returns to the room.
-                navigate(href({ section: 'convene' }), { replace: true })
+                const r = getRoute()
+                if (r.id === c.id && r.search.has(SETTINGS_SHEET)) navigate(href({ section: 'convene', params: { [CONVENE_ROOM]: c.id } }), { replace: true })
               } catch (e) {
                 haptic('error')
                 console.warn('[room] convene failed', e)

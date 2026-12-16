@@ -16,18 +16,24 @@ import { RichBody, CodeBlock } from '@/components/Message'
 import { useParticipants } from '@/stores/participants'
 import { useResizableWidth } from '@/lib/useResizableWidth'
 import { MeAvatar } from '@/next/MeAvatar'
+import { getRoute, navigate, useRoute, withRoute } from '@/next/router'
+import {
+  OBSERVABILITY_TABS as DEV_PANELS,
+  RUN_STATUS_FILTERS as STATUS_OPTIONS,
+  observabilityParams,
+  observabilityQuery,
+  type ObservabilityParams,
+  type ObservabilityTab as DevPanel,
+  type RunStatusFilter as StatusFilter,
+} from '@/next/sections/observability/params'
 import { useT, type MessageKey } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 
-type StatusFilter = ApiAgentRunStatus | 'all'
-type DevPanel = 'traces' | 'workspace' | 'triage' | 'wakes'
-const DEV_PANELS: DevPanel[] = ['traces', 'workspace', 'triage', 'wakes']
 const PANEL_LABEL_KEY: Record<DevPanel, MessageKey> = { traces: 'obs.panelTraces', workspace: 'obs.panelWorkspace', triage: 'obs.panelTriage', wakes: 'obs.panelWakes' }
 const TRIAGE_WINDOWS: { hours: number; key: MessageKey }[] = [
   { hours: 6, key: 'obs.window6h' }, { hours: 24, key: 'obs.window24h' }, { hours: 72, key: 'obs.window3d' }, { hours: 168, key: 'obs.window7d' },
 ]
 
-const STATUS_OPTIONS: StatusFilter[] = ['all', 'running', 'stalled', 'failed', 'completed', 'skipped']
 
 const STATUS_STYLE: Record<ApiAgentRunStatus, { key: MessageKey; cls: string; dot: string }> = {
   running: {
@@ -1172,24 +1178,30 @@ export function ObservabilityView() {
   const byId = useParticipants((s) => s.byId)
   const loaded = useParticipants((s) => s.loaded)
   const { width: sidebarWidth, onResizeStart } = useResizableWidth('sidebar:observability', 380, { min: 280, max: 600 })
-  const [panel, setPanel] = useState<DevPanel>('traces')
+  const params = observabilityParams(useRoute().search)
+  const go = (patch: Partial<ObservabilityParams>, push = false) => navigate(withRoute(getRoute(), { params: observabilityQuery(patch) }), { replace: !push })
+  const panel = params.tab
+  const setPanel = (tab: DevPanel) => go({ tab }, true)
+  const agentId = params.agent ?? 'all'
+  const setAgentId = (agent: string) => go({ agent: agent === 'all' ? null : agent })
+  const status = params.status
+  const setStatus = (next: StatusFilter) => go({ status: next })
+  const autoRefresh = params.autoRefresh
+  const setAutoRefresh = (on: boolean) => go({ autoRefresh: on })
+  const triageHours = params.hours
+  const setTriageHours = (hours: number) => go({ hours })
   const [runs, setRuns] = useState<ApiAgentRun[]>([])
   const [events, setEvents] = useState<ApiAgentEvent[]>([])
-  const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [agentId, setAgentId] = useState<string>('all')
-  const [status, setStatus] = useState<StatusFilter>('all')
-  const [autoRefresh, setAutoRefresh] = useState(true)
+  const selectedId = runs.some((run) => run.id === params.run) ? params.run : runs[0]?.id ?? null
   const [loading, setLoading] = useState(false)
   const [err, setErr] = useState<string | null>(null)
-  const [workspaceAgentId, setWorkspaceAgentId] = useState<string>('')
   const [workspaceFiles, setWorkspaceFiles] = useState<ApiAgentWorkspaceFile[]>([])
-  const [selectedPath, setSelectedPath] = useState<string | null>(null)
+  const selectedPath = workspaceFiles.some((file) => file.path === params.file) ? params.file : workspaceFiles[0]?.path ?? null
   const [workspaceFile, setWorkspaceFile] = useState<ApiAgentWorkspaceFileContent | null>(null)
   const [workspaceLoading, setWorkspaceLoading] = useState(false)
   const [workspaceErr, setWorkspaceErr] = useState<string | null>(null)
   const [triage, setTriage] = useState<ApiTriageEconomics | null>(null)
   const [wakes, setWakes] = useState<ApiWakeEconomics | null>(null)
-  const [triageHours, setTriageHours] = useState(24)
   const [triageLoading, setTriageLoading] = useState(false)
   const [triageErr, setTriageErr] = useState<string | null>(null)
   const [wakesLoading, setWakesLoading] = useState(false)
@@ -1218,10 +1230,7 @@ export function ObservabilityView() {
     if (!loaded) void useParticipants.getState().load()
   }, [loaded])
 
-  useEffect(() => {
-    if (workspaceAgentId || agents.length === 0) return
-    setWorkspaceAgentId(agents[0].id)
-  }, [agents, workspaceAgentId])
+  const workspaceAgentId = params.workspaceAgent ?? agents[0]?.id ?? ''
 
   const loadRuns = useCallback(async () => {
     setLoading(true)
@@ -1233,7 +1242,6 @@ export function ObservabilityView() {
         limit: 80,
       })
       setRuns(data)
-      setSelectedId((cur) => cur && data.some((run) => run.id === cur) ? cur : data[0]?.id ?? null)
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e))
     } finally {
@@ -1260,7 +1268,6 @@ export function ObservabilityView() {
     try {
       const files = await api.listAgentWorkspace(workspaceAgentId)
       setWorkspaceFiles(files)
-      setSelectedPath((cur) => cur && files.some((file) => file.path === cur) ? cur : files[0]?.path ?? null)
     } catch (e) {
       setWorkspaceErr(e instanceof Error ? e.message : String(e))
     } finally {
@@ -1458,9 +1465,9 @@ export function ObservabilityView() {
               <Select
                 value={workspaceAgentId}
                 onValueChange={(next) => {
-                  setWorkspaceAgentId(next)
-                  setSelectedPath(null)
+                  setWorkspaceFiles([])
                   setWorkspaceFile(null)
+                  go({ workspaceAgent: next, file: null })
                 }}
                 options={agents.length > 0
                   ? agents.map((agent) => ({ value: agent.id, label: agent.name }))
@@ -1492,7 +1499,7 @@ export function ObservabilityView() {
                 expanded={expandedFolders}
                 onToggle={toggleFolder}
                 selectedPath={selectedPath}
-                onSelect={setSelectedPath}
+                onSelect={(file) => go({ file }, true)}
               />
             )
           ) : (
@@ -1503,7 +1510,7 @@ export function ObservabilityView() {
             ) : (
               <div className="space-y-2">
                 {runs.map((run) => (
-                  <RunRow key={run.id} run={run} active={run.id === selectedId} onClick={() => setSelectedId(run.id)} />
+                  <RunRow key={run.id} run={run} active={run.id === selectedId} onClick={() => go({ run: run.id }, true)} />
                 ))}
               </div>
             )

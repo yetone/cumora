@@ -24,6 +24,10 @@ export const SETTINGS_SHEET = 'settings'
 /** Query param of the desktop's Settings, a dialog over the screen it opened
  *  from (sections/me); it names the open group. A phone keeps `/me/<group>`. */
 export const ME_SHEET = 'me'
+/** Query param of the room whose live session `/convene` shows. */
+export const CONVENE_ROOM = 'conversation'
+/** Query param of Ship's new-feature form. */
+export const SHIP_NEW = 'new'
 
 /** One level of the panel beside a room (a sheet on a phone): a reply thread
  *  or something a message points at. */
@@ -36,7 +40,7 @@ export type Peek =
 
 export interface Route {
   section: Section
-  /** Conversation, whisper, agent, board or document id. */
+  /** Conversation, whisper, agent, board, document or Ship feature id. */
   id: string | null
   /** The panel's levels, bottom first, one repeated `peek` param each. */
   stack: Peek[]

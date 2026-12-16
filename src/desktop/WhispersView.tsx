@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { useWhispers } from '@/stores/whispers'
 import { useParticipants } from '@/stores/participants'
 import { WhisperRoom } from '@/components/WhisperRoom'
@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n'
 import { useResizableWidth } from '@/lib/useResizableWidth'
 import { MeAvatar } from '@/next/MeAvatar'
+import { href, navigate, useRoute } from '@/next/router'
 import type { Participant } from '@/types'
 
 function StubRoom() {
@@ -33,7 +34,9 @@ export function WhispersView() {
   const t = useT()
   const list = useWhispers((s) => s.list)
   const byId = useParticipants((s) => s.byId)
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const route = useRoute()
+  const here = route.section === 'whispers'
+  const selectedId = here ? route.id : null
   const { width, onResizeStart } = useResizableWidth('sidebar:whispers', 320, { min: 240, max: 520 })
 
   useEffect(() => {
@@ -41,8 +44,8 @@ export function WhispersView() {
   }, [])
 
   useEffect(() => {
-    if (!selectedId && list[0]) setSelectedId(list[0].id)
-  }, [list, selectedId])
+    if (here && !selectedId && list[0]) navigate(href({ section: 'whispers', id: list[0].id }), { replace: true })
+  }, [here, list, selectedId])
 
   return (
     <div className="grid h-full overflow-hidden"
@@ -81,7 +84,7 @@ export function WhispersView() {
               <button
                 type="button"
                 key={w.id}
-                onClick={() => setSelectedId(w.id)}
+                onClick={() => navigate(href({ section: 'whispers', id: w.id }))}
                 className={cn(
                   'w-full text-left grid grid-cols-[44px_1fr_auto] gap-[11px] py-2.5 px-3 rounded-[12px] items-center transition mb-0.5',
                   !isSelected && 'hover:bg-whisper-50',

@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils'
 import { posthog } from '@/lib/observability'
 import { useT, type MessageKey } from '@/lib/i18n'
 import { MeAvatar } from '@/next/MeAvatar'
+import { SHIP_NEW, getRoute, goBack, href, navigate, useRoute, withRoute } from '@/next/router'
 
 const STATUS_LABEL_KEY: Record<ShippingFeatureStatus, MessageKey> = {
   draft: 'ship.statusDraft',
@@ -68,17 +69,26 @@ function featureProgress(feature: { requiredSquares: number; passedSquares: numb
 
 export function ShippingWorkspace({ compact = false }: { compact?: boolean }) {
   const t = useT()
+  const route = useRoute()
+  const here = route.section === 'shipping'
+  const selectedId = here ? route.id : null
+  const creating = here && route.search.has(SHIP_NEW)
   const overview = useShipping((s) => s.overview)
-  const selectedId = useShipping((s) => s.selectedId)
-  const detail = useShipping((s) => s.selectedId ? s.details[s.selectedId] : undefined)
+  const detail = useShipping((s) => selectedId ? s.details[selectedId] : undefined)
   const loading = useShipping((s) => s.loadingOverview)
   const loadingFeatureId = useShipping((s) => s.loadingFeatureId)
   const error = useShipping((s) => s.error)
   const load = useShipping((s) => s.load)
   const select = useShipping((s) => s.select)
-  const [creating, setCreating] = useState(false)
+  const first = overview?.features[0]?.id
 
   useEffect(() => { void load() }, [load])
+  useEffect(() => {
+    if (here && selectedId !== useShipping.getState().selectedId) void select(selectedId)
+  }, [here, selectedId, select])
+  useEffect(() => {
+    if (here && !compact && !selectedId && first) navigate(withRoute(getRoute(), { id: first }), { replace: true })
+  }, [here, compact, selectedId, first])
 
   if (!overview) {
     return (
@@ -105,11 +115,11 @@ export function ShippingWorkspace({ compact = false }: { compact?: boolean }) {
           <div className="sticky top-0 z-10 border-b border-ink-100 bg-cloud/95 px-4 pb-3 backdrop-blur" style={compact ? { paddingTop: 'env(safe-area-inset-top)' } : undefined}>
             <div className={cn('flex h-14 items-center justify-between', compact && '-ml-1')}>
               <MeAvatar phone={compact} />
-              <button type="button" onClick={() => setCreating(true)} className="grid h-9 w-9 place-items-center rounded-xl bg-skype text-white shadow-soft" aria-label={t('ship.newFeature')} title={t('ship.newFeatureTitle')}><IPlus className="h-4 w-4" /></button>
+              <button type="button" onClick={() => navigate(withRoute(getRoute(), { params: { [SHIP_NEW]: '1' } }))} className="grid h-9 w-9 place-items-center rounded-xl bg-skype text-white shadow-soft" aria-label={t('ship.newFeature')} title={t('ship.newFeatureTitle')}><IPlus className="h-4 w-4" /></button>
             </div>
             <p className="text-[11px] text-ink-400">{t('ship.subtitle')}</p>
           </div>
-          {creating && <CreateFeature onClose={() => setCreating(false)} />}
+          {creating && <CreateFeature />}
           {dueReadbacks > 0 && (
             <div className="mx-3 mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5">
               <div className="text-[11px] font-bold text-amber-800">{t('ship.readbacksDue', { n: dueReadbacks, plural: dueReadbacks === 1 ? '' : 's' })}</div>
@@ -120,7 +130,7 @@ export function ShippingWorkspace({ compact = false }: { compact?: boolean }) {
             {overview.features.map((feature) => {
               const progress = featureProgress(feature)
               return (
-                <button type="button" key={feature.id} onClick={() => void select(feature.id)} className={cn('mb-1 w-full rounded-xl px-3 py-3 text-left transition', selectedId === feature.id ? 'bg-sky2-50 ring-1 ring-sky2-200' : 'hover:bg-ink-50')}>
+                <button type="button" key={feature.id} onClick={() => navigate(withRoute(getRoute(), { id: feature.id }))} className={cn('mb-1 w-full rounded-xl px-3 py-3 text-left transition', selectedId === feature.id ? 'bg-sky2-50 ring-1 ring-sky2-200' : 'hover:bg-ink-50')}>
                   <div className="flex items-start justify-between gap-2">
                     <span className="min-w-0 truncate text-[13px] font-semibold text-ink-900">{feature.title}</span>
                     <Pill tone={feature.failedSquares ? 'bad' : feature.status === 'learned' ? 'good' : 'blue'}>{t(STATUS_LABEL_KEY[feature.status])}</Pill>
@@ -138,7 +148,7 @@ export function ShippingWorkspace({ compact = false }: { compact?: boolean }) {
       )}
       {showDetail && (
         <main className={cn('h-full min-w-0 overflow-y-auto bg-[var(--ship-canvas)]', compact && 'absolute inset-0')}>
-          {compact && <button type="button" onClick={() => void select(null)} className="sticky top-0 z-20 flex h-11 w-full items-center gap-1 border-b border-ink-100 bg-cloud/95 px-3 text-[12px] font-semibold text-skype-deep backdrop-blur"><IBack className="h-4 w-4" /> {t('ship.allFeatures')}</button>}
+          {compact && <button type="button" onClick={() => goBack(href({ section: 'shipping' }))} className="sticky top-0 z-20 flex h-11 w-full items-center gap-1 border-b border-ink-100 bg-cloud/95 px-3 text-[12px] font-semibold text-skype-deep backdrop-blur"><IBack className="h-4 w-4" /> {t('ship.allFeatures')}</button>}
           {selectedId && loadingFeatureId === selectedId && !detail ? <Centered title={t('ship.openingContract')} /> : detail ? <FeatureDetail feature={detail} /> : <Centered title={t('ship.pickOne')} />}
         </main>
       )}
@@ -151,20 +161,22 @@ function Centered({ title, detail, retry }: { title: string; detail?: string; re
   return <div className="grid h-full place-items-center p-8 text-center"><div><IShip className="mx-auto h-10 w-10 text-ink-300" /><div className="mt-3 text-[13px] font-semibold text-ink-700">{title}</div>{detail && <p className="mt-2 max-w-md text-[11px] text-coral-deep">{detail}</p>}{retry && <Button onClick={retry} className="mt-3">{t('ship.retry')}</Button>}</div></div>
 }
 
-function CreateFeature({ onClose }: { onClose: () => void }) {
+function CreateFeature() {
   const t = useT()
   const create = useShipping((s) => s.createFeature)
   const saving = useShipping((s) => s.saving)
   const byId = useParticipants((s) => s.byId)
   const participants = useMemo(() => Object.values(byId).filter((p) => !p.departedAt), [byId])
   const [form, setForm] = useState({ title: '', problem: '', desiredOutcome: '', contractSummary: '', builderIds: [] as string[] })
+  const onClose = () => goBack(withRoute(getRoute(), { params: { [SHIP_NEW]: null } }))
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!form.title.trim()) return
     try {
       await create(form)
       event('shipping_feature_created', { builder_count: form.builderIds.length })
-      onClose()
+      const r = getRoute()
+      if (r.section === 'shipping' && r.search.has(SHIP_NEW)) navigate(withRoute(r, { id: useShipping.getState().selectedId, params: { [SHIP_NEW]: null } }), { replace: true })
     } catch { /* the store keeps the form open and renders the API error */ }
   }
   return <form onSubmit={(e) => void submit(e)} className="m-3 rounded-2xl border border-sky2-200 bg-sky2-50/60 p-3 shadow-soft">

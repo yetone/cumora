@@ -67,7 +67,9 @@ g.Event = class { constructor(public type: string) {} }
 const {
   href, parseRoute, withRoute, navigate, projectRoute, bindLegacyWrites, getRoute,
   openPeek, popPeek, closePanel, markPanelClick, handleHardwareBack, fullHref, layoutHref,
+  CONVENE_ROOM, SHIP_NEW,
 } = await import('../src/next/router')
+const { observabilityParams, observabilityQuery } = await import('../src/next/sections/observability/params')
 const { useApp } = await import('../src/stores/app')
 
 const url = () => loc.pathname + loc.search
@@ -160,6 +162,60 @@ describe('documents and boards', () => {
   it('lands where the phone redirect leaves it after one round trip', () => {
     const there = phone('/docs/doc_a')!
     assert.equal(desktop(there), '/docs/doc_a')
+  })
+})
+
+describe('whispers, live sessions, Ship and observability', () => {
+  const at = (url: string) => {
+    const [p, q] = url.split('?')
+    return parseRoute(p, q ? `?${q}` : '')
+  }
+
+  it('names the open whisper, the live session’s room and the open feature', () => {
+    const w = at(href({ section: 'whispers', id: 'w 1' }))
+    assert.deepEqual([w.section, w.id], ['whispers', 'w 1'])
+    const c = at(href({ section: 'convene', params: { [CONVENE_ROOM]: 'r1' } }))
+    assert.deepEqual([c.section, c.search.get(CONVENE_ROOM)], ['convene', 'r1'])
+    const s = at(href({ section: 'shipping', id: 'f1' }))
+    assert.deepEqual([s.section, s.id], ['shipping', 'f1'])
+  })
+
+  it('keeps the new-feature form out of the feature it creates', () => {
+    const form = at(withRoute(at('/shipping/f1'), { params: { [SHIP_NEW]: '1' } }))
+    assert.equal(form.search.get(SHIP_NEW), '1')
+    assert.equal(form.id, 'f1')
+    assert.equal(withRoute(form, { id: 'f2', params: { [SHIP_NEW]: null } }), '/shipping/f2')
+  })
+
+  it('reads observability’s query, and an unknown value as its default', () => {
+    assert.deepEqual(observabilityParams(new URLSearchParams('')), {
+      tab: 'traces', agent: null, status: 'all', hours: 24, run: null, workspaceAgent: null, file: null, autoRefresh: true,
+    })
+    const odd = observabilityParams(new URLSearchParams('tab=nope&status=weird&hours=5'))
+    assert.deepEqual([odd.tab, odd.status, odd.hours], ['traces', 'all', 24])
+  })
+
+  it('writes observability’s state into the URL and reads it back, defaults left out', () => {
+    const to = href({ section: 'observability', params: observabilityQuery({ tab: 'workspace', status: 'failed', hours: 72, workspaceAgent: 'a1', file: 'notes/a.md', autoRefresh: false }) })
+    assert.equal(to, '/observability?tab=workspace&status=failed&hours=72&workspaceAgent=a1&file=notes%2Fa.md&auto=0')
+    const back = observabilityParams(at(to).search)
+    assert.deepEqual([back.tab, back.status, back.hours, back.workspaceAgent, back.file, back.autoRefresh], ['workspace', 'failed', 72, 'a1', 'notes/a.md', false])
+    const cleared = withRoute(at('/observability?tab=wakes&hours=72&run=r1&auto=0'), { params: observabilityQuery({ tab: 'traces', hours: 24, autoRefresh: true }) })
+    assert.equal(cleared, '/observability?run=r1')
+  })
+
+  it('steps a phone back from an open whisper or feature to its list', () => {
+    const back = () => {
+      const e = { defaultPrevented: false, preventDefault() { this.defaultPrevented = true } } as unknown as Event
+      handleHardwareBack(e, getRoute(), true)
+      return e.defaultPrevented
+    }
+    for (const section of ['whispers', 'shipping'] as const) {
+      reset([href({ section }), { nxDepth: 0 }])
+      navigate(href({ section, id: 'x1' }))
+      assert.equal(back(), true)
+      assert.equal(url(), href({ section }))
+    }
   })
 })
 
