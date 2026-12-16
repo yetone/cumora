@@ -17,9 +17,12 @@ import { CalendarSection } from './sections/calendar'
 import { ConveneSection } from './sections/convene'
 import { LibrarySection } from './sections/library'
 import { MeSection } from './sections/me'
+import { observabilityPushed } from './sections/observability/params'
 import { WhispersSection } from './sections/whispers'
 
 const ShippingSection = lazy(() => import('./sections/shipping').then((m) => ({ default: m.ShippingSection })))
+const ObservabilitySection = lazy(() => import('./sections/observability').then((m) => ({ default: m.ObservabilitySection })))
+const LAZY_FALLBACK = <div className="nx-center" aria-busy="true"><Spinner large /></div>
 
 const FADE = { duration: 0.14, ease: [0.4, 0, 0.2, 1] } as const
 
@@ -31,6 +34,7 @@ const SCREEN_NAME: Partial<Record<Section, MessageKey>> = {
   library: 'library.label',
   boards: 'nav.boards',
   shipping: 'nav.ship',
+  observability: 'nav.observe',
   agents: 'nav.agents',
   me: 'nav.me',
 }
@@ -43,6 +47,8 @@ function tabBarShown(route: Route): boolean {
       return route.id === null
     case 'shipping':
       return route.id === null && !route.search.has(SHIP_NEW)
+    case 'observability':
+      return !observabilityPushed(route.search)
     case 'calendar':
       return !route.search.has('event') && !route.search.has('job')
     case 'boards':
@@ -93,7 +99,8 @@ function Screen({ section }: { section: Section }) {
     case 'me': return <MeSection />
     case 'whispers': return <WhispersSection stack />
     case 'convene': return <ConveneSection stack />
-    case 'shipping': return <Suspense fallback={<div className="nx-center" aria-busy="true"><Spinner large /></div>}><ShippingSection stack /></Suspense>
+    case 'shipping': return <Suspense fallback={LAZY_FALLBACK}><ShippingSection stack /></Suspense>
+    case 'observability': return <Suspense fallback={LAZY_FALLBACK}><ObservabilitySection stack /></Suspense>
     default: return null
   }
 }

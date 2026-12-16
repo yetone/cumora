@@ -4,7 +4,7 @@ What the `design-renewal` branch still has to replace. [AGENTS.md](../AGENTS.md)
 
 ## Steps
 
-Take the stages below in order, one at a time. The shell in `src/next/NextApp.tsx` hosts the last classic screen through `src/desktop/DesktopApp.tsx`; the stage that replaces it deletes that host. For each stage:
+Take the stages below in order, one at a time. Every screen of the signed-in app now lives in `src/next/`, mounted by `src/next/NextApp.tsx`; what is left runs before sign-in or outside the app. For each stage:
 
 1. Before you change code, list every feature of the stage's classic code: each action, setting, state, gesture and shortcut, on desktop and on a phone, and each string. Put the list in your report to the maintainer and in the stage's commit message. opgginc/cumora forked from this repo at `ae9e21e`, so its redesign lacks what was added here since. `git log ae9e21e..origin/main -- <classic files>` shows it.
 2. Read the stage's screens, components and CSS in an opgginc/cumora checkout. Show the maintainer three designs drawn in that look, with the tokens in `src/next/styles/tokens.css` and the fork's own component styles. One of them follows the fork's screen with this repo's missing features added. Each places every feature on the list. Wait for their pick.
@@ -20,12 +20,11 @@ Paths in the right column are under opgginc/cumora's `src/next/`.
 
 | Stage | Classic code | Fork code to compare |
 | --- | --- | --- |
-| 9. Observability | `src/desktop/ObservabilityView.tsx`; the host `src/desktop/DesktopApp.tsx` | `sections/observability/` |
 | 10. Sign-in, onboarding, admin console, public web shell and classic styles | `src/components/AuthScreen.tsx`, `src/desktop/Onboarding.tsx` and its `TitleBar.tsx` with the `CompanySwitcher`, `WorkspaceSettingsModal` and `InvitePeopleModal` it shows, `src/admin/`, `src/web/WebShell.tsx`; `src/styles/globals.css` (imported by `src/main.tsx`), the fonts and boot colors in `index.html`, `tailwind.config.ts`, `postcss.config.js` and their packages | `auth/SignIn.tsx`; nothing for the rest |
 
 Each stage also moves onto the new tokens, or rebuilds, the classic components from `src/components/` that its screens render, and deletes the `src/mobile/` helpers that nothing uses after it. Stage 10 takes what is left.
 
-The renewed conversation in `src/next/chat/` still renders classic markup: `RichBody`, `SystemRow`, the artifact cards and the artifact link chips in `src/next/rich/`, which keep their classic look, and the classic `PollComposer`, `PollBubble`, `LinkPreview`, `ImageViewer`, `RichInput` and `TwEmoji`. Stage 10 restyles them.
+Some renewed screens still render classic markup. The conversation in `src/next/chat/`, whispers, the live session and observability's workspace files use `RichBody`, `CodeBlock`, `SystemRow`, the artifact cards and the artifact link chips in `src/next/rich/`, which keep their classic look, and the conversation also uses the classic `PollComposer`, `PollBubble`, `LinkPreview`, `ImageViewer`, `RichInput` and `TwEmoji`. Stage 10 restyles them.
 
 The marketing site in `website/` is not part of the renewal.
 

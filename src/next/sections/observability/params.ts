@@ -39,6 +39,11 @@ export function observabilityParams(search: URLSearchParams): ObservabilityParam
   }
 }
 
+export function observabilityPushed(search: URLSearchParams): boolean {
+  const p = observabilityParams(search)
+  return (p.tab === 'traces' && p.run !== null) || (p.tab === 'workspace' && p.file !== null)
+}
+
 /** The query params that change `/observability` to `next`, defaults left out. */
 export function observabilityQuery(next: Partial<ObservabilityParams>): Record<string, string | null> {
   const out: Record<string, string | null> = {}

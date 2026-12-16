@@ -5,7 +5,6 @@
  * draws the screens under the tab bar (TabBar.tsx).
  */
 import { lazy, Suspense, useEffect, useLayoutEffect, useState, type MouseEvent as ReactMouseEvent } from 'react'
-import { DesktopApp } from '@/desktop/DesktopApp'
 // The screens load before ./document: the cascade follows import order, and
 // their stylesheets have always come before ui.css, which wins the ties.
 import { EmailComposer } from '@/components/EmailComposer'
@@ -150,6 +149,7 @@ function useRecentVisits(): void {
 const ownTitleBar = isElectron && (isMac || isWindows)
 
 const ShippingSection = lazy(() => import('./sections/shipping').then((m) => ({ default: m.ShippingSection })))
+const ObservabilitySection = lazy(() => import('./sections/observability').then((m) => ({ default: m.ObservabilitySection })))
 
 function DesktopScreen({ section }: { section: Section }) {
   switch (section) {
@@ -161,7 +161,7 @@ function DesktopScreen({ section }: { section: Section }) {
     case 'whispers': return <WhispersSection stack={false} />
     case 'convene': return <ConveneSection stack={false} />
     case 'shipping': return <Suspense fallback={<div className="nx-center" aria-busy="true"><Spinner large /></div>}><ShippingSection stack={false} /></Suspense>
-    case 'observability': return <DesktopApp />
+    case 'observability': return <Suspense fallback={<div className="nx-center" aria-busy="true"><Spinner large /></div>}><ObservabilitySection stack={false} /></Suspense>
     default: return null
   }
 }

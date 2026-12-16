@@ -6,10 +6,11 @@
 import { forwardRef, type AnchorHTMLAttributes } from 'react'
 import { Button, TabBar as GlassTabBar } from 'glisse'
 import { useT, type MessageKey } from '@/lib/i18n'
+import { useDevtools } from '@/stores/devtools'
 import { href, linkClick, navigate, useRoute, type Route } from './router'
 import { unreadBadge, useIsOwner, useUnreadTotal } from './shellState'
 import { Menu, useMenu } from './ui/primitives'
-import { IAgents, IBoard, ICalendar, IChat, IDoc, IGrid, IShip, IWhisper } from './ui/icons'
+import { IAgents, IBoard, ICalendar, IChat, IDoc, IGrid, IObserve, IShip, IWhisper } from './ui/icons'
 
 /** The phone's library holds documents and boards, one at a time. */
 export type LibraryTab = 'documents' | 'boards'
@@ -40,6 +41,7 @@ export function TabBar() {
   const route = useRoute()
   const unread = useUnreadTotal()
   const owner = useIsOwner()
+  const devtools = useDevtools((s) => s.enabled)
   const menu = useMenu()
   const selected = selectedTab(route)
   const more: MoreItem[] = [
@@ -47,6 +49,7 @@ export function TabBar() {
     { key: 'shipping', label: 'nav.ship', icon: <IShip />, to: href({ section: 'shipping' }) },
     { key: 'calendar', label: 'nav.calendar', icon: <ICalendar />, to: href({ section: 'calendar' }) },
     { key: 'docs', label: 'nav.docs', icon: <IDoc />, to: libraryHref('documents') },
+    ...(devtools ? [{ key: 'observability', label: 'nav.observe' as const, icon: <IObserve />, to: href({ section: 'observability' }) }] : []),
   ]
   const moreActive = selected === null
   return (

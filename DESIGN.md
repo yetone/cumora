@@ -106,6 +106,17 @@ Ship (`src/next/sections/shipping/`) lists features beside the open one (`/shipp
 - Every status, risk, kind, method, environment and action shows in the reader's language, with a dot in its tone. The move button follows the classic order and hides in ready, releasing, paused and archived.
 - A control that waits shows a spinner; a failed save shows the server's message under the header and keeps what was typed.
 
+## Observability
+
+Observability (`src/next/sections/observability/`) is the developer view of what the agents did. It shows only while developer mode is on: otherwise the rail and More leave it out and `/observability` goes to chats. The tab, the filters, the run and the file are in the URL (`params.ts`).
+
+- Four tabs share one header row: the viewer's avatar, the tabs, the tab's pop-up buttons and Refresh. Traces and Workspace put a resizable list beside the open run or file on a desktop; a phone pushes the run or file over the list.
+- Auto refresh is on by default. Every 3 seconds while the window is visible it reloads the runs and the open run's events, and keeps what is on screen, opened events included. A failed refresh keeps the data and says why above it.
+- A run's events open in place. Model requests, model responses and tool calls show their fields and payloads, with the character count and "cut" when the server trimmed one; every event with data keeps its raw JSON in a closed fold.
+- A status this build does not know shows the server's value with a gray dot, never a guessed label.
+- Workspace files render Markdown with `RichBody` and code with `CodeBlock`, and show anything else as plain text.
+- The cost reports have no tiles: a sentence with the headline, rows of values with a line under each, and tables that scroll sideways on a phone. Every amount says it is an estimate, and the long explanations sit in folds.
+
 ## Settings
 
 The maintainer chose a different look for Settings (`src/next/sections/me/`): the settings rules of [magpie](https://github.com/yetone/magpie), which follow macOS System Settings, in place of the fork's screen. Colors and fonts still come from `tokens.css`; `me.css` sets the rest.
