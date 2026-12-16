@@ -13,6 +13,7 @@ import { ChatsLayout } from './chat/ChatsLayout'
 import { AgentsSection } from './sections/agents'
 import { BoardsSection } from './sections/boards'
 import { CalendarSection } from './sections/calendar'
+import { ConveneSection } from './sections/convene'
 import { DocsSection } from './sections/docs'
 import { WhispersSection } from './sections/whispers'
 import { SettingsDialog } from './sections/me'
@@ -156,7 +157,7 @@ function DesktopScreen({ section }: { section: Section }) {
     case 'calendar': return <CalendarSection stack={false} />
     case 'docs': return <DocsSection />
     case 'whispers': return <WhispersSection stack={false} />
-    case 'convene':
+    case 'convene': return <ConveneSection stack={false} />
     case 'shipping':
     case 'observability':
       return <DesktopApp section={section} />

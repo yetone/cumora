@@ -88,6 +88,15 @@ The maintainer chose one skeleton for the stage 9 screens (`src/next/sections/wh
 - New messages and new whispers arrive over the socket (`whisper.message`, sent to the owner only), so there is no refresh control.
 - `?agent=a,b` lists the whispers those agents are all in. The agent menu's Whisper item and a room's whisper line link there; the line opens the pair's newest whisper.
 
+## Live session
+
+A live session (`src/next/sections/convene/`) starts from a room's settings, and the URL names the room (`/convene?conversation=<id>`), so a phone shows the same session as a desktop.
+
+- The header row starts with the viewer's avatar (a Back arrow on a phone, where the tab bar hides), then Live or Ended, the room and the start time, with "Back to the room" on the right.
+- Every room member is a pill in one row. While the session is live, the author of the latest entry is Speaking; the others show Thinking, Working or Listening from their status.
+- The transcript renders Markdown, dims thoughts, shows a tool as one small line and a decision as a card. It follows new entries only while the reader is at the end. The side column (the List tab on a phone) lists every entry with its time, decisions included.
+- There is no stop button: a session ends by itself after each agent's turn. An ended session keeps its transcript with "Start again"; after a reload only "No live session" remains, because the server returns live sessions only.
+
 ## Settings
 
 The maintainer chose a different look for Settings (`src/next/sections/me/`): the settings rules of [magpie](https://github.com/yetone/magpie), which follow macOS System Settings, in place of the fork's screen. Colors and fonts still come from `tokens.css`; `me.css` sets the rest.

@@ -158,9 +158,6 @@ listing.
 
 ## Known mobile gaps tracked as follow-up work
 
-- **Convene tab**: shows an intentional empty state until the
-  workspace-wide active-sessions endpoint lands. Triggering a Convene
-  from a conversation header still works.
 - **Settings → Status**: removed pending a backend presence API.
   Resurface as a Status row once `setSelfStatus` exists server-side.
 - **Voice / camera capture**: composer attachment picker uses the

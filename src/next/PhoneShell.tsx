@@ -14,6 +14,7 @@ import { Sidebar } from './chat/Sidebar'
 import { AgentsSection } from './sections/agents'
 import { BoardsSection } from './sections/boards'
 import { CalendarSection } from './sections/calendar'
+import { ConveneSection } from './sections/convene'
 import { LibrarySection } from './sections/library'
 import { MeSection } from './sections/me'
 import { WhispersSection } from './sections/whispers'
@@ -41,6 +42,7 @@ function tabBarShown(route: Route): boolean {
     case 'calendar':
       return !route.search.has('event') && !route.search.has('job')
     case 'boards':
+    case 'convene':
     case 'me':
       return false
     default:
@@ -86,9 +88,8 @@ function Screen({ section }: { section: Section }) {
     case 'agents': return <AgentsSection stack />
     case 'me': return <MeSection />
     case 'whispers': return <WhispersSection stack />
-    case 'convene':
-    case 'shipping':
-      return <MobileApp section={section} />
+    case 'convene': return <ConveneSection stack />
+    case 'shipping': return <MobileApp />
     default: return null
   }
 }

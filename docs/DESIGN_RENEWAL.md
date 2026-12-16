@@ -20,7 +20,7 @@ Paths in the right column are under opgginc/cumora's `src/next/`.
 
 | Stage | Classic code | Fork code to compare |
 | --- | --- | --- |
-| 9. Convene, shipping and observability | `src/desktop/ConveneView.tsx`, `ShippingView.tsx`, `ObservabilityView.tsx`; `src/mobile/MobileConvene.tsx`; the hosts `src/desktop/DesktopApp.tsx` and `src/mobile/MobileApp.tsx` | `sections/convene/`, `sections/shipping/`, `sections/observability/` |
+| 9. Shipping and observability | `src/desktop/ShippingView.tsx`, `ObservabilityView.tsx`; the hosts `src/desktop/DesktopApp.tsx` and `src/mobile/MobileApp.tsx` | `sections/shipping/`, `sections/observability/` |
 | 10. Sign-in, onboarding, admin console, public web shell and classic styles | `src/components/AuthScreen.tsx`, `src/desktop/Onboarding.tsx` and its `TitleBar.tsx` with the `CompanySwitcher`, `WorkspaceSettingsModal` and `InvitePeopleModal` it shows, `src/admin/`, `src/web/WebShell.tsx`; `src/styles/globals.css` (imported by `src/main.tsx`), the fonts and boot colors in `index.html`, `tailwind.config.ts`, `postcss.config.js` and their packages | `auth/SignIn.tsx`; nothing for the rest |
 
 Each stage also moves onto the new tokens, or rebuilds, the classic components from `src/components/` that its screens render, and deletes the `src/mobile/` helpers that nothing uses after it. Stage 10 takes what is left.

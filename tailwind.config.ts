@@ -74,7 +74,6 @@ const config: Config = {
         soft: '0 2px 8px -2px rgba(10, 30, 60, 0.08)',
       },
       animation: {
-        'pulse-soft': 'pulse-soft 1.5s ease-in-out infinite',
         'rise': 'rise 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) backwards',
         'drift': 'drift 40s ease-in-out infinite',
         'shine': 'shine 2s linear infinite',
@@ -82,10 +81,6 @@ const config: Config = {
         'slide-in-right': 'slide-in-right 220ms cubic-bezier(0.2, 0.8, 0.2, 1)',
       },
       keyframes: {
-        'pulse-soft': {
-          '0%, 100%': { opacity: '1', transform: 'scale(1)' },
-          '50%': { opacity: '0.4', transform: 'scale(0.7)' },
-        },
         'rise': {
           'from': { opacity: '0', transform: 'translateY(8px)' },
           'to': { opacity: '1', transform: 'translateY(0)' },

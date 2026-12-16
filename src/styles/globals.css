@@ -92,7 +92,6 @@
    * frozen light-blue gradient. */
   --chrome: linear-gradient(180deg, #FBFDFF 0%, #F1F7FB 100%);
   --chrome-rail: linear-gradient(180deg, #F8FBFD, #EDF4F9);
-  --chrome-pane: linear-gradient(180deg, #FBFDFE, #F4F8FC);
   --chrome-warm: linear-gradient(180deg, #FBF8F0, #F4EEDD);
   --chrome-warm-rule: rgba(120, 110, 95, 0.25);
   --chrome-warm-rule-soft: rgba(120, 110, 95, 0.18);
@@ -178,7 +177,6 @@ html.dark {
   --cloud-rgb: 40 44 52;
   --chrome: rgb(var(--paper-rgb));
   --chrome-rail: rgb(var(--paper-rgb));
-  --chrome-pane: rgb(var(--paper-rgb));
   --chrome-warm: rgb(var(--paper-rgb));
   --chrome-warm-rule: rgb(var(--ink-200-rgb));
   --chrome-warm-rule-soft: rgb(var(--ink-100-rgb));

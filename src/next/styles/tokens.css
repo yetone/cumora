@@ -164,7 +164,6 @@ html.nx {
   --resting-rgb: 156 161 170;
   --chrome: var(--background);
   --chrome-rail: var(--background);
-  --chrome-pane: var(--background);
   --chrome-warm: var(--background);
   --error-card: var(--card);
   --select-face: var(--card);
