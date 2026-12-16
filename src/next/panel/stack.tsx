@@ -17,7 +17,7 @@ import { useMessages } from '@/stores/messages'
 import { useParticipants } from '@/stores/participants'
 import { haptic } from '../haptics'
 import { openSettings } from '../MeAvatar'
-import { closePanel, encodePeek, href, jumpPanel, navigate, parseRoute, popPeek, type Peek, type Route, type Section } from '../router'
+import { closePanel, encodePeek, fullHref, href, jumpPanel, navigate, parseRoute, popPeek, type Peek, type Route, type Section } from '../router'
 import { AgentProfile } from '../sections/agents/Profile'
 import { refreshRoster, useAgentActions, useRoster } from '../sections/agents/shared'
 import { EventDetail } from '../sections/calendar/EventDetail'
@@ -157,7 +157,8 @@ function Trail({ route }: { route: Route }) {
   const convoId = route.section === 'chats' ? route.id : null
   const room = useConversations((s) => (convoId ? s.list.find((c) => c.id === convoId)?.title : undefined))
   const below = route.stack.slice(0, -1)
-  const start = room ?? t(SECTION_LABEL[route.section] ?? 'nav.chats')
+  const section = route.section === 'library' && route.search.get('tab') !== 'boards' ? 'docs' : route.section
+  const start = room ?? t(SECTION_LABEL[section] ?? 'nav.chats')
   return (
     <nav className="nx-stack__trail" aria-label={t('panel.trail')}>
       <button type="button" onClick={closePanel}>{start}</button>
@@ -174,18 +175,12 @@ function Trail({ route }: { route: Route }) {
 /** The full screen for a document, board or event, which leaves the room. */
 function OpenFull({ p }: { p: Peek }) {
   const t = useT()
-  const open = p.kind === 'doc'
-    ? { label: t('panel.openInDocs'), go: () => { useDocuments.getState().select(p.id); navigate(href({ section: 'docs' })) } }
-    : p.kind === 'board'
-      ? { label: t('panel.openInBoards'), go: () => { useBoards.getState().selectBoard(p.id); navigate(href({ section: 'boards' })) } }
-      : p.kind === 'event'
-        ? { label: t('panel.openInSchedule'), go: () => navigate(href({ section: 'calendar', params: { event: p.id } })) }
-        : null
-  if (!open) return null
+  const to = fullHref(p)
+  if (!to) return null
   return (
-    <button type="button" className="nx-btn nx-btn--sm nx-btn--outline" onClick={open.go}>
+    <button type="button" className="nx-btn nx-btn--sm nx-btn--outline" onClick={() => navigate(to)}>
       <IExternal />
-      {open.label}
+      {t(p.kind === 'doc' ? 'panel.openInDocs' : p.kind === 'board' ? 'panel.openInBoards' : 'panel.openInSchedule')}
     </button>
   )
 }
@@ -206,7 +201,7 @@ export function StackHead({ route, phone }: { route: Route; phone: boolean }) {
         </div>
       </div>
       <div className="nx-stack__acts">
-        {!phone && <OpenFull p={top} />}
+        {(!phone || route.section === 'chats') && <OpenFull p={top} />}
         <IconButton small label={t('panel.close')} onClick={closePanel}><IX /></IconButton>
       </div>
     </header>

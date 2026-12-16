@@ -8,6 +8,10 @@
  * The panel beside a room keeps its whole stack in the URL and walks back
  * through the history entries it pushed, so Back after closing it goes where
  * it went before the panel opened.
+ *
+ * Documents and boards have their own sections on a desktop and live in the
+ * Library on a phone, so a link made on either layout must open the same
+ * document, board and card on the other.
  */
 import assert from 'node:assert/strict'
 import { beforeEach, describe, it } from 'node:test'
@@ -62,7 +66,7 @@ g.Event = class { constructor(public type: string) {} }
 
 const {
   href, parseRoute, withRoute, navigate, projectRoute, bindLegacyWrites, getRoute,
-  openPeek, popPeek, closePanel, markPanelClick, handleHardwareBack,
+  openPeek, popPeek, closePanel, markPanelClick, handleHardwareBack, fullHref, layoutHref,
 } = await import('../src/next/router')
 const { useApp } = await import('../src/stores/app')
 
@@ -117,6 +121,45 @@ describe('routes', () => {
     const r = parseRoute('/c/r1', '?peek=agent:a1&tab=x')
     assert.equal(withRoute(r, { id: 'r2' }), '/c/r2?tab=x')
     assert.equal(withRoute(r, { params: { tab: 'y' } }), '/c/r1?peek=agent%3Aa1&tab=y')
+  })
+})
+
+describe('documents and boards', () => {
+  const at = (url: string) => {
+    const [p, q] = url.split('?')
+    return parseRoute(p, q ? `?${q}` : '')
+  }
+  const desktop = (url: string) => layoutHref(at(url), false)
+  const phone = (url: string) => layoutHref(at(url), true)
+
+  it('opens a document, a board card or an event whole from the panel', () => {
+    assert.equal(fullHref({ kind: 'doc', id: 'doc_a' }), '/docs/doc_a')
+    assert.equal(fullHref({ kind: 'board', id: 'b1', cardId: 'card-x' }), '/boards/b1?card=card-x')
+    assert.equal(fullHref({ kind: 'board', id: 'b1', cardId: null }), '/boards/b1')
+    assert.equal(fullHref({ kind: 'event', id: 'ce-1' }), '/calendar?event=ce-1')
+    assert.equal(fullHref({ kind: 'agent', id: 'a1' }), null)
+  })
+
+  it('keeps each layout on its own URLs, so a link opens the same thing on both', () => {
+    assert.equal(desktop('/docs/doc_a'), null)
+    assert.equal(desktop('/boards/b1?card=card-x'), null)
+    assert.equal(desktop('/library?tab=boards'), '/boards')
+    assert.equal(desktop('/library?tab=documents'), '/docs')
+    assert.equal(desktop('/library'), '/docs')
+    assert.equal(desktop('/library?tab=documents&peek=doc:doc_a'), '/docs/doc_a')
+    assert.equal(desktop('/library?tab=boards&peek=board:b1:card-x'), '/boards/b1?card=card-x')
+    assert.equal(phone('/library?tab=boards&peek=board:b1:card-x'), null)
+    assert.equal(phone('/docs'), '/library?tab=documents')
+    assert.equal(phone('/boards'), '/library?tab=boards')
+    assert.equal(phone('/docs/doc_a'), '/library?peek=doc%3Adoc_a&tab=documents')
+    assert.equal(phone('/boards/b1?card=card-x'), '/library?peek=board%3Ab1%3Acard-x&tab=boards')
+    for (const narrow of [false, true]) assert.equal(layoutHref(at('/library?tab=calendar'), narrow), '/calendar')
+    assert.equal(phone('/c/r1?peek=doc:doc_a'), null)
+  })
+
+  it('lands where the phone redirect leaves it after one round trip', () => {
+    const there = phone('/boards/b1?card=card-x')!
+    assert.equal(desktop(there), '/boards/b1?card=card-x')
   })
 })
 

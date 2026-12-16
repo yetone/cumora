@@ -1,16 +1,15 @@
 import { useEffect, useRef } from 'react'
 import { useApp } from '@/stores/app'
 import { useBoards } from '@/stores/boards'
+import { href, navigate } from '@/next/router'
 import { useResolvedBoardId } from '@/lib/useArtifactId'
 import { IBoard } from './icons'
 
 export function BoardLink({ id: rawId }: { id: string }) {
   // Resolve a git-style short id (e.g. `board-ab12`) to the full board id.
   const id = useResolvedBoardId(rawId)
-  const setView = useApp((s) => s.setView)
   const view = useApp((s) => s.view)
   const openBoardPeek = useApp((s) => s.openBoardPeek)
-  const selectBoard = useBoards((s) => s.selectBoard)
   const loadList = useBoards((s) => s.loadList)
   const loadingList = useBoards((s) => s.loadingList)
   const summary = useBoards((s) => s.list.find((b) => b.id === id))
@@ -31,9 +30,8 @@ export function BoardLink({ id: rawId }: { id: string }) {
       onClick={(e) => {
         e.preventDefault()
         e.stopPropagation()
-        selectBoard(id)
         if (view === 'conversations') openBoardPeek(id)
-        else setView('boards')
+        else navigate(href({ section: 'boards', id }))
       }}
       className="inline-flex max-w-[260px] items-center gap-1.5 rounded-full border border-sky2-100 bg-sky2-50 px-2 py-0.5 text-[13px] font-semibold text-skype-deep no-underline transition hover:border-sky2-200 hover:bg-sky2-100"
       style={{ verticalAlign: '-0.16em' }}

@@ -60,6 +60,9 @@ function Sheet({ route }: { route: Route }) {
     flip.current = whole - half
     setFull(true)
   }
+  useLayoutEffect(() => {
+    if (!beside) grow()
+  }, [beside])
   const shrink = () => {
     if (!full) return
     void animate(y, whole - half, SPRING_SHEET).then(() => {

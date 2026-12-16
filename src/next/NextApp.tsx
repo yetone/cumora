@@ -16,7 +16,7 @@ import { useAuth } from '@/stores/auth'
 import { useConversations } from '@/stores/conversations'
 import { useDevtools } from '@/stores/devtools'
 import { useNativeChrome, useNextDocument } from './document'
-import { href, linkClick, ME_SHEET, navigate, useRoute, useRouteBridge, type Section } from './router'
+import { href, layoutHref, linkClick, ME_SHEET, navigate, useRoute, useRouteBridge, type Section } from './router'
 import { unreadBadge, useIsOwner, useUnreadTotal } from './shellState'
 import { Menu, TooltipLayer, useMenu, useTooltip } from './ui/primitives'
 import { Palette } from './chat/Palette'
@@ -38,7 +38,7 @@ export function NextApp() {
   const phone = useIsMobile()
   const bound = useRouteBridge(phone)
   useSettingsUrl(phone)
-  useLibraryCalendarUrl()
+  useLayoutUrl(phone)
   useGoneRoomGuard()
   useRecentVisits()
   useEffect(() => bindPressHaptics(), [])
@@ -64,14 +64,11 @@ function useSettingsUrl(phone: boolean): void {
   }, [phone, group, route.section, route.id])
 }
 
-/** Schedule is its own section; links and bookmarks to the Library's old
- *  calendar tab still reach it. */
-function useLibraryCalendarUrl(): void {
-  const route = useRoute()
-  const old = route.section === 'library' && route.search.get('tab') === 'calendar'
+function useLayoutUrl(phone: boolean): void {
+  const to = layoutHref(useRoute(), phone)
   useLayoutEffect(() => {
-    if (old) navigate(href({ section: 'calendar' }), { replace: true })
-  }, [old])
+    if (to) navigate(to, { replace: true })
+  }, [to])
 }
 
 /** Marks the page `data-input="pointer"` after a click or a tap, until Tab or

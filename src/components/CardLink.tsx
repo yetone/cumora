@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { useApp } from '@/stores/app'
 import { useBoards } from '@/stores/boards'
+import { href, navigate } from '@/next/router'
 import { useResolvedCardId } from '@/lib/useArtifactId'
 import { IBoard } from './icons'
 import type { BoardCardLookup } from '@/types'
@@ -9,10 +10,8 @@ export function CardLink({ id: rawId }: { id: string }) {
   // Resolve a git-style short id to the full card id (best-effort: cards are
   // only loaded per opened board, so an unopened board's card stays short).
   const id = useResolvedCardId(rawId)
-  const setView = useApp((s) => s.setView)
   const view = useApp((s) => s.view)
   const openBoardPeek = useApp((s) => s.openBoardPeek)
-  const selectBoard = useBoards((s) => s.selectBoard)
   const loadCard = useBoards((s) => s.loadCard)
   const loadingCardId = useBoards((s) => s.loadingCardId)
   const lookup = useBoards((s) => s.cardLookups[id])
@@ -28,9 +27,8 @@ export function CardLink({ id: rawId }: { id: string }) {
   const label = lookup?.card.title.trim() || id
 
   const open = (resolved: BoardCardLookup) => {
-    selectBoard(resolved.board.id)
     if (view === 'conversations') openBoardPeek(resolved.board.id, id)
-    else setView('boards')
+    else navigate(href({ section: 'boards', id: resolved.board.id, params: { card: id } }))
   }
 
   return (
@@ -46,7 +44,7 @@ export function CardLink({ id: rawId }: { id: string }) {
         void loadCard(id)
           .then(open)
           .catch(() => {
-            if (view !== 'conversations') setView('boards')
+            if (view !== 'conversations') navigate(href({ section: 'boards' }))
           })
       }}
       className="inline-flex max-w-[260px] items-center gap-1.5 rounded-full border border-sky2-100 bg-sky2-50 px-2 py-0.5 text-[13px] font-semibold text-skype-deep no-underline transition hover:border-sky2-200 hover:bg-sky2-100"

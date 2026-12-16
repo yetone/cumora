@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { useDocuments } from '@/stores/documents'
 import { DocumentEditor } from '@/components/DocumentEditor'
 import { useAuth } from '@/stores/auth'
@@ -7,31 +7,39 @@ import { useT } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { IPlus } from '@/components/icons'
 import { MeAvatar } from '@/next/MeAvatar'
+import { href, navigate, useRoute } from '@/next/router'
 
 export function DocumentsView() {
   const t = useT()
+  const route = useRoute()
+  const docsRoute = route.section === 'docs'
+  const docId = docsRoute ? route.id : null
   const list = useDocuments((s) => s.list)
   const loaded = useDocuments((s) => s.loaded)
-  const selectedId = useDocuments((s) => s.selectedId)
-  const select = useDocuments((s) => s.select)
   const load = useDocuments((s) => s.load)
   const create = useDocuments((s) => s.create)
   const byId = useParticipants((s) => s.byId)
   const me = useAuth((s) => s.user)
+  const known = list.some((d) => d.id === docId)
+  const lastShown = useRef<string | null>(null)
 
   useEffect(() => { void load() }, [load])
 
-  // Auto-pick the most recently updated doc the first time the list loads.
   useEffect(() => {
-    if (loaded && !selectedId && list.length > 0) {
-      select(list[0].id)
+    if (!docsRoute || !loaded) return
+    if (known) {
+      lastShown.current = docId
+      return
     }
-  }, [loaded, list, selectedId, select])
+    const neverListed = docId !== null && lastShown.current !== docId
+    if (neverListed) return
+    navigate(href({ section: 'docs', id: list[0]?.id ?? null }), { replace: true })
+  }, [docsRoute, loaded, known, docId, list])
 
   const handleCreate = async () => {
     try {
       const d = await create({ title: t('docs.untitled') })
-      select(d.id)
+      navigate(href({ section: 'docs', id: d.id }))
     } catch (e) {
       console.warn('[docs] create failed', e)
     }
@@ -64,12 +72,12 @@ export function DocumentsView() {
           {list.map((d) => {
             const author = byId[d.createdBy]
             const authorName = author?.name ?? (d.createdBy === me?.id ? t('common.you') : d.createdBy)
-            const active = d.id === selectedId
+            const active = d.id === docId
             return (
               <button
                 key={d.id}
                 type="button"
-                onClick={() => select(d.id)}
+                onClick={() => navigate(href({ section: 'docs', id: d.id }))}
                 className={cn(
                   'w-full text-left px-4 py-2.5 transition-colors block',
                   active
@@ -87,8 +95,8 @@ export function DocumentsView() {
         </div>
       </aside>
       <main className="min-h-0 overflow-hidden bg-cloud">
-        {selectedId ? (
-          <DocumentEditor documentId={selectedId} />
+        {docId ? (
+          loaded && <DocumentEditor documentId={docId} />
         ) : (
           <div className="h-full grid place-items-center text-ink-500 text-sm">
             {list.length === 0

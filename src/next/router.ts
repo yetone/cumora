@@ -146,6 +146,34 @@ export function withRoute(cur: Route, patch: Partial<RouteInput>): string {
   return href({ section, id, stack: patch.stack ?? (moved ? [] : cur.stack), params: { ...params, ...patch.params } })
 }
 
+/** The screen that shows a document, board or event whole, out of the panel. */
+export function fullHref(p: Peek): string | null {
+  if (p.kind === 'doc') return href({ section: 'docs', id: p.id })
+  if (p.kind === 'board') return href({ section: 'boards', id: p.id, params: { card: p.cardId } })
+  if (p.kind === 'event') return href({ section: 'calendar', params: { event: p.id } })
+  return null
+}
+
+/** A phone keeps documents and boards in the Library and opens them in the
+ *  panel sheet; a desktop gives each its own section. A URL of the other
+ *  layout's kind, from a link or from a window resized across the phone
+ *  width, becomes this layout's. The Library's old calendar tab is Schedule. */
+export function layoutHref(route: Route, phone: boolean): string | null {
+  if (route.section === 'library') {
+    const tab = route.search.get('tab')
+    if (tab === 'calendar') return href({ section: 'calendar' })
+    if (phone) return null
+    const top = route.stack[route.stack.length - 1]
+    if (top?.kind === 'doc' || top?.kind === 'board') return fullHref(top)
+    return href({ section: tab === 'boards' ? 'boards' : 'docs' })
+  }
+  if (!phone || (route.section !== 'docs' && route.section !== 'boards')) return null
+  const stack: Peek[] = route.id === null ? []
+    : route.section === 'docs' ? [{ kind: 'doc', id: route.id }]
+      : [{ kind: 'board', id: route.id, cardId: route.search.get('card') }]
+  return href({ section: 'library', stack, params: { tab: route.section === 'docs' ? 'documents' : 'boards' } })
+}
+
 /* ── Location store ─────────────────────────────────────────────────── */
 
 const NAV_EVENT = 'nx:navigate'
@@ -354,10 +382,7 @@ export function bindLegacyWrites(): () => void {
           navigate(href({ section: 'chats', id: s.selectedConversationId }), { replace })
         }
       } else if (section !== cur.section) {
-        // Classic "open in full" buttons set the artifact, then the view.
-        const id = section === 'docs' ? s.openDocumentId : section === 'boards' ? s.openBoardId : null
-        const params = section === 'boards' && s.openBoardCardId ? { card: s.openBoardCardId } : undefined
-        navigate(href({ section, id, params }))
+        navigate(href({ section }))
       }
       return
     }

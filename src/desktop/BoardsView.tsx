@@ -12,11 +12,14 @@ import { Select } from '@/components/Select'
 import { DateTimePicker } from '@/components/DateTimePicker'
 import { useResizableWidth } from '@/lib/useResizableWidth'
 import { MeAvatar } from '@/next/MeAvatar'
+import { getRoute, href, navigate, useRoute, withRoute } from '@/next/router'
 import { useT } from '@/lib/i18n'
 import { IBoard, IPlus, IAt, ITrash, IMore } from '@/components/icons'
 import { cn } from '@/lib/utils'
 import { boardDueStatus, localCalendarDay } from '@/lib/board-due-date'
 import type { BoardCard, BoardCardComment, BoardColumn, Participant } from '@/types'
+
+const LAST_BOARD_KEY = 'nx.lastBoard'
 
 /**
  * Boards view — Kanban for both humans and agents.
@@ -27,20 +30,28 @@ import type { BoardCard, BoardCardComment, BoardColumn, Participant } from '@/ty
  * recipient (human or agent) is reachable from anywhere.
  */
 export function BoardsView() {
+  const route = useRoute()
+  const boardsRoute = route.section === 'boards'
+  const boardId = boardsRoute ? route.id : null
+  const cardId = boardsRoute ? route.search.get('card') : null
   const list = useBoards((s) => s.list)
   const loadingList = useBoards((s) => s.loadingList)
-  const selectedId = useBoards((s) => s.selectedId)
   const loadList = useBoards((s) => s.loadList)
-  const selectBoard = useBoards((s) => s.selectBoard)
 
   useEffect(() => { void loadList() }, [loadList])
 
-  // Auto-pick the first board when one becomes available — matches the
-  // conversations pane's behaviour and avoids a perpetual "Pick a board"
-  // empty state for users who only have one.
   useEffect(() => {
-    if (!selectedId && list.length > 0) selectBoard(list[0].id)
-  }, [list, selectedId, selectBoard])
+    if (!boardsRoute || boardId || list.length === 0) return
+    const last = localStorage.getItem(LAST_BOARD_KEY)
+    const id = list.some((b) => b.id === last) ? last : list[0].id
+    navigate(href({ section: 'boards', id }), { replace: true })
+  }, [boardsRoute, boardId, list])
+
+  useEffect(() => {
+    if (!boardId) return
+    localStorage.setItem(LAST_BOARD_KEY, boardId)
+    if (!useBoards.getState().snapshots[boardId]) void useBoards.getState().loadBoard(boardId)
+  }, [boardId])
 
   // Same shape as ConversationsLayout — `minmax(0, 1fr)` is critical:
   // a plain `1fr` track expands to fit its widest child, which would
@@ -52,9 +63,9 @@ export function BoardsView() {
       className="h-full grid"
       style={{ gridTemplateColumns: `${width}px minmax(0, 1fr)` }}
     >
-      <BoardsSidebar onResizeStart={onResizeStart} />
-      {selectedId
-        ? <BoardCanvas boardId={selectedId} />
+      <BoardsSidebar boardId={boardId} onResizeStart={onResizeStart} />
+      {boardId
+        ? <BoardCanvas boardId={boardId} cardId={cardId} />
         : <EmptyBoardsState empty={!loadingList && list.length === 0} />}
     </div>
   )
@@ -62,11 +73,9 @@ export function BoardsView() {
 
 /* ============== Sidebar ============== */
 
-function BoardsSidebar({ onResizeStart }: { onResizeStart: (e: React.MouseEvent) => void }) {
+function BoardsSidebar({ boardId, onResizeStart }: { boardId: string | null; onResizeStart: (e: React.MouseEvent) => void }) {
   const t = useT()
   const list = useBoards((s) => s.list)
-  const selectedId = useBoards((s) => s.selectedId)
-  const selectBoard = useBoards((s) => s.selectBoard)
   const createBoard = useBoards((s) => s.createBoard)
   const [creating, setCreating] = useState(false)
   const [draft, setDraft] = useState('')
@@ -77,7 +86,7 @@ function BoardsSidebar({ onResizeStart }: { onResizeStart: (e: React.MouseEvent)
     setCreating(false)
     setDraft('')
     try {
-      await createBoard(title)
+      navigate(href({ section: 'boards', id: await createBoard(title) }))
     } catch (e) {
       console.warn('[boards] create failed', e)
     }
@@ -116,12 +125,12 @@ function BoardsSidebar({ onResizeStart }: { onResizeStart: (e: React.MouseEvent)
       )}
       <ul className="pb-4">
         {list.map((b) => {
-          const active = b.id === selectedId
+          const active = b.id === boardId
           return (
             <li key={b.id}>
               <button
                 type="button"
-                onClick={() => selectBoard(b.id)}
+                onClick={() => navigate(href({ section: 'boards', id: b.id }))}
                 className={cn(
                   'w-full text-left px-4 py-2.5 flex items-center gap-2.5 transition-colors',
                   active ? 'bg-skype/10 text-skype-deep' : 'text-ink-700 hover:bg-ink-50',
@@ -159,7 +168,7 @@ function EmptyBoardsState({ empty }: { empty: boolean }) {
 
 /* ============== Canvas (columns + cards) ============== */
 
-function BoardCanvas({ boardId }: { boardId: string }) {
+function BoardCanvas({ boardId, cardId }: { boardId: string; cardId: string | null }) {
   const t = useT()
   const byId = useParticipants((s) => s.byId)
   const snap = useBoards((s) => s.snapshots[boardId])
@@ -169,7 +178,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
   const renameBoard = useBoards((s) => s.renameBoard)
   const [addingCol, setAddingCol] = useState(false)
   const [colDraft, setColDraft] = useState('')
-  const [openCardId, setOpenCardId] = useState<string | null>(null)
+  const pushedCard = useRef<string | null>(null)
   const [editingTitle, setEditingTitle] = useState(false)
   const [titleDraft, setTitleDraft] = useState('')
   const [asOf, setAsOf] = useState(localCalendarDay)
@@ -205,7 +214,21 @@ function BoardCanvas({ boardId }: { boardId: string }) {
     )
   }
 
-  const openCard = openCardId ? snap.cards.find((c) => c.id === openCardId) ?? null : null
+  const openCard = cardId ? snap.cards.find((c) => c.id === cardId) ?? null : null
+
+  function showCard(id: string) {
+    pushedCard.current = id
+    navigate(withRoute(getRoute(), { params: { card: id } }))
+  }
+
+  function closeCard() {
+    if (pushedCard.current === cardId) {
+      pushedCard.current = null
+      history.back()
+    } else {
+      navigate(withRoute(getRoute(), { params: { card: null } }), { replace: true })
+    }
+  }
 
   async function submitNewColumn() {
     const t = colDraft.trim()
@@ -257,7 +280,10 @@ function BoardCanvas({ boardId }: { boardId: string }) {
           type="button"
           onClick={async () => {
             if (!confirm(t('boards.deleteBoardConfirm', { title: snap.title }))) return
-            try { await deleteBoard(boardId) } catch (e) { console.warn('[boards] delete failed', e) }
+            try {
+              await deleteBoard(boardId)
+              navigate(href({ section: 'boards' }), { replace: true })
+            } catch (e) { console.warn('[boards] delete failed', e) }
           }}
           className="w-8 h-8 rounded-md grid place-items-center text-ink-400 hover:bg-coral-50 hover:text-coral-deep"
           title={t('boards.deleteBoard')}
@@ -276,7 +302,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
               column={col}
               cards={cardsByColumn.get(col.id) ?? []}
               asOf={asOf}
-              onOpenCard={setOpenCardId}
+              onOpenCard={showCard}
             />
           ))}
           {addingCol ? (
@@ -311,7 +337,7 @@ function BoardCanvas({ boardId }: { boardId: string }) {
           boardId={boardId}
           card={openCard}
           columns={snap.columns}
-          onClose={() => setOpenCardId(null)}
+          onClose={closeCard}
         />
       )}
     </div>

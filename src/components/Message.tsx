@@ -579,7 +579,6 @@ export function DocumentArtifactCard({ id: rawId, conversationId }: { id: string
   const id = useResolvedDocumentId(rawId) // git-style short-id → full id
   const loaded = useDocuments((s) => s.loaded)
   const loadDocuments = useDocuments((s) => s.load)
-  const selectDocument = useDocuments((s) => s.select)
   const doc = useDocuments((s) => s.list.find((d) => d.id === id) ?? null)
   const byId = useParticipants((s) => s.byId)
   const openDocumentPeek = useApp((s) => s.openDocumentPeek)
@@ -593,10 +592,7 @@ export function DocumentArtifactCard({ id: rawId, conversationId }: { id: string
   const updated = doc ? timeAgo(doc.updatedAt, locale) : null
   const isPinnedHere = doc?.conversationId === conversationId
 
-  const open = () => {
-    selectDocument(id)
-    openDocumentPeek(id)
-  }
+  const open = () => openDocumentPeek(id)
 
   return (
     <button
@@ -663,7 +659,6 @@ export function BoardArtifactCard({ id: rawId }: { id: string }) {
   const loadBoard = useBoards((s) => s.loadBoard)
   const loadingBoardId = useBoards((s) => s.loadingBoardId)
   const snapshot = useBoards((s) => s.snapshots[id])
-  const selectBoard = useBoards((s) => s.selectBoard)
   const openBoardPeek = useApp((s) => s.openBoardPeek)
   const summary = list.find((b) => b.id === id) ?? null
   const didRequestList = useRef(false)
@@ -689,10 +684,7 @@ export function BoardArtifactCard({ id: rawId }: { id: string }) {
   const columns = snapshot?.columns.length ?? null
   const cards = snapshot?.cards.length ?? null
 
-  const open = () => {
-    selectBoard(id)
-    openBoardPeek(id)
-  }
+  const open = () => openBoardPeek(id)
 
   return (
     <button
@@ -752,7 +744,6 @@ export function CardArtifactCard({ id: rawId }: { id: string }) {
   const lookup = useBoards((s) => s.cardLookups[id])
   const loadingCardId = useBoards((s) => s.loadingCardId)
   const loadCard = useBoards((s) => s.loadCard)
-  const selectBoard = useBoards((s) => s.selectBoard)
   const openBoardPeek = useApp((s) => s.openBoardPeek)
   const byId = useParticipants((s) => s.byId)
   const [failed, setFailed] = useState(false)
@@ -772,15 +763,11 @@ export function CardArtifactCard({ id: rawId }: { id: string }) {
 
   const open = () => {
     if (lookup) {
-      selectBoard(lookup.board.id)
       openBoardPeek(lookup.board.id, id)
       return
     }
     void loadCard(id)
-      .then((resolved) => {
-        selectBoard(resolved.board.id)
-        openBoardPeek(resolved.board.id, id)
-      })
+      .then((resolved) => openBoardPeek(resolved.board.id, id))
       .catch(() => setFailed(true))
   }
 
