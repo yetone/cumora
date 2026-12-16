@@ -36,21 +36,31 @@ export interface Load<T> {
   reload: (quiet?: boolean) => void
 }
 
+interface LoadState<T> { key: string | null; data?: T; error: string | null; busy: boolean }
+
 export function useLoad<T>(key: string | null, fetch: () => Promise<T>): Load<T> {
-  const [state, setState] = useState<{ key: string | null; data?: T; error: string | null; busy: boolean }>({ key: null, error: null, busy: false })
+  const [state, setState] = useState<LoadState<T>>({ key: null, error: null, busy: false })
   const seq = useRef(0)
+  const inflight = useRef<string | null>(null)
   const fetchRef = useRef(fetch)
   fetchRef.current = fetch
   const run = useCallback((k: string | null, keep: boolean, quiet: boolean) => {
+    if (quiet && k !== null && inflight.current === k) return
     const n = ++seq.current
+    inflight.current = k
     if (k === null) {
       setState({ key: null, error: null, busy: false })
       return
     }
     setState((s) => (keep && s.key === k ? { ...s, busy: s.busy || !quiet } : { key: k, error: null, busy: true }))
+    const settle = (next: (s: LoadState<T>) => LoadState<T>) => {
+      if (seq.current !== n) return
+      inflight.current = null
+      setState(next)
+    }
     fetchRef.current().then(
-      (data) => { if (seq.current === n) setState({ key: k, data, error: null, busy: false }) },
-      (e: unknown) => { if (seq.current === n) setState((s) => ({ ...s, key: k, error: e instanceof Error ? e.message : String(e), busy: false })) },
+      (data) => settle(() => ({ key: k, data, error: null, busy: false })),
+      (e: unknown) => settle((s) => ({ ...s, key: k, error: e instanceof Error ? e.message : String(e), busy: false })),
     )
   }, [])
   useEffect(() => run(key, false, false), [key, run])

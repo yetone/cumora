@@ -1,8 +1,8 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { memo, useEffect, useState, type ReactNode } from 'react'
 import { api, type ApiAgentEvent, type ApiAgentRun } from '@/api/client'
 import { useT } from '@/lib/i18n'
 import type { Participant } from '@/types'
-import { linkClick, withRoute, type Route } from '../../router'
+import { linkClick, useRoute, withRoute, type Route } from '../../router'
 import { IChevronDown, IChevronRight } from '../../ui/icons'
 import { PopButton, Segmented } from '../../ui/primitives'
 import { isRecord, pretty, runStatus, traceText } from './model'
@@ -19,7 +19,7 @@ function RunStatus({ status }: { status: string }) {
   return <Dot tone={known?.tone ?? null}>{known ? t(known.key) : <span className="nx-mono">{status}</span>}</Dot>
 }
 
-function RunRow({ run, to, active }: { run: ApiAgentRun; to: string; active: boolean }) {
+const RunRow = memo(function RunRow({ run, to, active }: { run: ApiAgentRun; to: string; active: boolean }) {
   const t = useT()
   const f = useFormat()
   return (
@@ -37,7 +37,7 @@ function RunRow({ run, to, active }: { run: ApiAgentRun; to: string; active: boo
       </span>
     </a>
   )
-}
+})
 
 function RunList({ route, runs, selectedId, phone, filtered }: { route: Route; runs: Load<ApiAgentRun[]>; selectedId: string | null; phone: boolean; filtered: boolean }) {
   const t = useT()
@@ -195,7 +195,7 @@ function EventBody({ event }: { event: ApiAgentEvent }) {
   )
 }
 
-function EventRow({ event }: { event: ApiAgentEvent }) {
+const EventRow = memo(function EventRow({ event }: { event: ApiAgentEvent }) {
   const f = useFormat()
   const [open, setOpen] = useState(false)
   const has = Object.keys(event.data ?? {}).length > 0
@@ -220,7 +220,7 @@ function EventRow({ event }: { event: ApiAgentEvent }) {
       {open && <EventBody event={event} />}
     </div>
   )
-}
+})
 
 function Events({ events }: { events: Load<ApiAgentEvent[]> }) {
   const t = useT()
@@ -295,10 +295,16 @@ export function Traces({ route, params, phone, agents }: { route: Route; params:
   const t = useT()
   const runs = useLoad(`${params.agent ?? ''}|${params.status}`, () => api.getAgentRuns({ agentId: params.agent, status: params.status, limit: 80 }))
   const list = runs.data ?? []
-  const selectedId = phone ? params.run : list.some((r) => r.id === params.run) ? params.run : list[0]?.id ?? null
+  const listed = list.some((r) => r.id === params.run)
+  const first = list[0]?.id ?? null
+  const selectedId = phone || listed ? params.run : first
   const events = useLoad(selectedId, () => api.getAgentRunEvents(selectedId as string))
   useAutoRefresh(params.autoRefresh, runs.reload, events.reload)
   const selected = list.find((r) => r.id === selectedId) ?? null
+  const here = useRoute().section === 'observability'
+  useEffect(() => {
+    if (!phone && here && first && !listed) go({ run: first })
+  }, [phone, here, first, listed])
 
   const tools = (
     <>

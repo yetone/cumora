@@ -3,8 +3,6 @@ import type { MessageKey } from '@/lib/i18n'
 
 export type Tone = 'run' | 'ok' | 'bad' | 'warn' | 'mute'
 
-/** `agent_runs.status` is plain text on the server, so a newer server can send
- *  a status this build does not know; `runStatus` returns null for it. */
 const RUN_STATUS: Record<ApiAgentRunStatus, { key: MessageKey; tone: Tone }> = {
   running: { key: 'obs.status.running', tone: 'run' },
   stalled: { key: 'obs.status.stalled', tone: 'warn' },
@@ -25,7 +23,6 @@ export interface TreeNode {
   file?: ApiAgentWorkspaceFile
 }
 
-/** Folders for every `/`-separated prefix, folders before files, then by name. */
 export function buildFileTree(files: ApiAgentWorkspaceFile[]): TreeNode[] {
   const root: TreeNode = { name: '', path: '', kind: 'folder', children: [] }
   for (const f of files) {
@@ -82,8 +79,6 @@ export function signedUsd(n: number): string {
   return n >= 0 ? `+${usd(n)}` : usd(n)
 }
 
-/** The server's fixed cheap aliases (claude → haiku, codex → a mini, grok →
- *  grok-4.5); Cursor and OpenCode report the configured model. */
 export function isSmallModel(model: string): boolean {
   return /haiku|mini|grok-4\.5/i.test(model)
 }
@@ -92,7 +87,6 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 }
 
-/** A payload the server may have cut: `{ text, length, truncated }`, or a string. */
 export function traceText(value: unknown): { text: string; length?: number; truncated: boolean } | null {
   if (typeof value === 'string') return { text: value, truncated: false }
   if (!isRecord(value) || typeof value.text !== 'string') return null
