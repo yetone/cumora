@@ -4,15 +4,18 @@ import { ResizeHandle } from '@/components/ResizeHandle'
 import { useT } from '@/lib/i18n'
 import { useResizableWidth } from '@/lib/useResizableWidth'
 import { useDocuments } from '@/stores/documents'
+import { useListLoad, type ListLoad } from '../../hooks'
 import { MeAvatar } from '../../MeAvatar'
 import { getRoute, linkClick, navigate, useRoute, withRoute, type Route } from '../../router'
 import { IconButton, Menu, Spinner, useMenu } from '../../ui/primitives'
 import { ICheck, IDoc, IListFilter, IPlus, ISearch } from '../../ui/icons'
 import { errorText } from '../me/parts'
 import { DocEditor } from './Editor'
-import { DocRow, useDocsLoad, type ListLoad } from './parts'
+import { DocRow } from './parts'
 
 type Sort = 'recent' | 'title'
+
+export const loadDocs = () => useDocuments.getState().reload()
 
 function useCreateDoc(): { creating: boolean; error: string; create: () => void } {
   const t = useT()
@@ -122,7 +125,7 @@ function DocList({ route, load, width, onResizeStart, creator }: {
       <div className="nx-empty" role="alert">
         <b>{t('docs.loadFailed')}</b>
         {load.error}
-        <button type="button" className="nx-btn nx-btn--outline nx-btn--sm" onClick={load.retry}>{t('docs.retry')}</button>
+        <button type="button" className="nx-btn nx-btn--outline nx-btn--sm" onClick={load.retry}>{t('common.tryAgain')}</button>
       </div>
     )
   } else if (rows.length === 0 && q) {
@@ -173,7 +176,7 @@ function DocList({ route, load, width, onResizeStart, creator }: {
       {load.status === 'error' && list.length > 0 && (
         <p className="nx-docs-list__note" role="alert">
           <span>{t('docs.loadFailed')}</span>
-          <button type="button" className="nx-btn nx-btn--sm" onClick={load.retry}>{t('docs.retry')}</button>
+          <button type="button" className="nx-btn nx-btn--sm" onClick={load.retry}>{t('common.tryAgain')}</button>
         </p>
       )}
       {creator.error && <p className="nx-docs-list__note" role="alert"><span>{creator.error}</span></p>}
@@ -193,7 +196,7 @@ function Main({ route, load, creator }: { route: Route; load: ListLoad; creator:
       <div className="nx-empty nx-docs-main__state" role="alert">
         <b>{t('docs.loadFailed')}</b>
         {load.error}
-        <button type="button" className="nx-btn nx-btn--outline nx-btn--sm" onClick={load.retry}>{t('docs.retry')}</button>
+        <button type="button" className="nx-btn nx-btn--outline nx-btn--sm" onClick={load.retry}>{t('common.tryAgain')}</button>
       </div>
     ) : <div className="nx-center"><Spinner large label={t('docs.loading')} /></div>
   }
@@ -231,7 +234,7 @@ export function DocsSection() {
   const last = useRef(live)
   if (live.section === 'docs') last.current = live
   const route = last.current
-  const load = useDocsLoad()
+  const load = useListLoad(loadDocs)
   const creator = useCreateDoc()
   const { width, onResizeStart } = useResizableWidth('sidebar:docs', 280, { min: 220, max: 480 })
   useDefaultDoc(route, load, live.section === 'docs')

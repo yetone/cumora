@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { copyText } from '@/lib/clipboard'
 import { useT } from '@/lib/i18n'
+import { useAuth } from '@/stores/auth'
 import { haptic } from './haptics'
 import { bindSwipe } from './swipe'
 
@@ -159,4 +160,28 @@ export function useLastPresent<T>(value: T | null | undefined): T | null {
 /** Open the ⌘K palette (chat/Palette.tsx), on everything or on people only. */
 export function openPalette(mode: 'all' | 'people' = 'all'): void {
   window.dispatchEvent(new CustomEvent('nx:palette', { detail: mode }))
+}
+
+export interface ListLoad {
+  status: 'loading' | 'ready' | 'error'
+  error: string
+  retry: () => void
+}
+
+/** Runs `load` on mount and on a workspace switch, and again on `retry`;
+ *  what is on screen stays while it reloads. `load` must keep its identity. */
+export function useListLoad(load: () => Promise<unknown>): ListLoad {
+  const epoch = useAuth((s) => s.contextEpoch)
+  const [state, setState] = useState<{ status: ListLoad['status']; error: string }>({ status: 'loading', error: '' })
+  const seq = useRef(0)
+  const retry = useCallback(() => {
+    const n = ++seq.current
+    setState({ status: 'loading', error: '' })
+    load().then(
+      () => { if (seq.current === n) setState({ status: 'ready', error: '' }) },
+      (e) => { if (seq.current === n) setState({ status: 'error', error: e instanceof Error ? e.message : String(e) }) },
+    )
+  }, [load])
+  useEffect(retry, [retry, epoch])
+  return { ...state, retry }
 }

@@ -1,36 +1,21 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion, useTransform } from 'framer-motion'
 import { useSwipeBackProps } from '@/mobile/useSwipeBack'
 import { useT } from '@/lib/i18n'
 import { useResizableWidth } from '@/lib/useResizableWidth'
-import { useAuth } from '@/stores/auth'
 import { useBoards } from '@/stores/boards'
+import { useListLoad, type ListLoad } from '../../hooks'
 import { goBack, href, navigate, useRoute, type Route } from '../../router'
 import { INERT, IconButton, SPRING_SHEET, Spinner, useMedia } from '../../ui/primitives'
 import { IBoard, IChevronLeft, IPlus } from '../../ui/icons'
-import { errorText } from '../me/parts'
-import { BoardList, type ListLoad } from './BoardList'
+import { BoardList } from './BoardList'
 import { BoardView, LIBRARY, closeCard } from './BoardView'
 import { CardSheet } from './CardSheet'
 import { MentionProvider } from './parts'
 
 const LAST_BOARD_KEY = 'nx.lastBoard'
 
-function useListLoad(): ListLoad {
-  const epoch = useAuth((s) => s.contextEpoch)
-  const [state, setState] = useState<{ status: ListLoad['status']; error: string }>({ status: 'loading', error: '' })
-  const seq = useRef(0)
-  const retry = useCallback(() => {
-    const n = ++seq.current
-    setState({ status: 'loading', error: '' })
-    useBoards.getState().loadList().then(
-      () => { if (seq.current === n) setState({ status: 'ready', error: '' }) },
-      (e) => { if (seq.current === n) setState({ status: 'error', error: errorText(e) }) },
-    )
-  }, [])
-  useEffect(retry, [retry, epoch])
-  return { ...state, retry }
-}
+export const loadBoards = () => useBoards.getState().loadList()
 
 function useLastBoardsRoute(): Route {
   const live = useRoute()
@@ -197,7 +182,7 @@ function Stack({ route, load }: { route: Route; load: ListLoad }) {
 
 export function BoardsSection({ stack }: { stack: boolean }) {
   const route = useLastBoardsRoute()
-  const load = useListLoad()
+  const load = useListLoad(loadBoards)
   useDefaultBoard(stack)
   return (
     <MentionProvider>

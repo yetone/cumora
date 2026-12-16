@@ -158,11 +158,3 @@ export function tLabel(
   const v = t(key, vars)
   return v && v !== key ? v : fallback
 }
-
-/** Component-friendly form of {@link tLabel}: binds the current locale's
- *  translator once, so a component writes `const tLabel = useTLabel()`
- *  instead of re-declaring the wrapper. */
-export function useTLabel(): (key: MessageKey | '' | undefined, fallback: string, vars?: Record<string, string | number>) => string {
-  const t = useT()
-  return (key, fallback, vars) => tLabel(t, key, fallback, vars)
-}

@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useState } from 'react'
 import type { ApiDocument } from '@/api/client'
 import { useLocale, useT } from '@/lib/i18n'
 import { useAuth } from '@/stores/auth'
@@ -9,31 +9,7 @@ import { listStamp } from '../../format'
 import { useHold } from '../../hooks'
 import { IconButton, Menu, useMenu, type MenuEntry } from '../../ui/primitives'
 import { IDoc, IMore, ITrash } from '../../ui/icons'
-import { errorText } from '../me/parts'
 import './docs.css'
-
-export interface ListLoad {
-  status: 'loading' | 'ready' | 'error'
-  error: string
-  retry: () => void
-}
-
-/** Fetches the document list on mount and on a workspace switch; the list on screen stays while it refetches. */
-export function useDocsLoad(): ListLoad {
-  const epoch = useAuth((s) => s.contextEpoch)
-  const [state, setState] = useState<{ status: ListLoad['status']; error: string }>({ status: 'loading', error: '' })
-  const seq = useRef(0)
-  const retry = useCallback(() => {
-    const n = ++seq.current
-    setState({ status: 'loading', error: '' })
-    useDocuments.getState().reload().then(
-      () => { if (seq.current === n) setState({ status: 'ready', error: '' }) },
-      (e) => { if (seq.current === n) setState({ status: 'error', error: errorText(e) }) },
-    )
-  }, [])
-  useEffect(retry, [retry, epoch])
-  return { ...state, retry }
-}
 
 export function useAuthorName(id: string): string {
   const t = useT()

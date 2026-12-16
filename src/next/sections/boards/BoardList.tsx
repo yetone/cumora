@@ -6,20 +6,14 @@ import { ResizeHandle } from '@/components/ResizeHandle'
 import type { BoardSummary } from '@/types'
 import { ConfirmDialog } from '../../chat/RoomDialogs'
 import { listStamp } from '../../format'
-import { useHold } from '../../hooks'
+import { useHold, type ListLoad } from '../../hooks'
 import { MeAvatar } from '../../MeAvatar'
 import { href, linkClick, navigate } from '../../router'
 import { IconButton, Menu, Spinner, useMenu } from '../../ui/primitives'
 import { IBoard, IPanelLeft, IPencil, IPlus, ITrash } from '../../ui/icons'
 import { InlineEdit } from './parts'
 
-export interface ListLoad {
-  status: 'loading' | 'ready' | 'error'
-  error: string
-  retry: () => void
-}
-
-const BoardRow = memo(function BoardRow({ b, active }: { b: BoardSummary; active: boolean }) {
+export const BoardRow = memo(function BoardRow({ b, active }: { b: BoardSummary; active: boolean }) {
   const t = useT()
   const locale = useLocale()
   const author = useParticipants((s) => s.byId[b.createdBy]?.name)

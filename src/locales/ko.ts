@@ -200,10 +200,13 @@ export const ko: Partial<Record<keyof typeof en, string>> = {
   'docs.loading': '문서 목록을 불러오는 중',
   'docs.refreshing': '새로 고치는 중',
   'docs.loadFailed': '문서 목록을 불러오지 못했어요',
-  'docs.retry': '다시 시도',
   'docs.notFound': '문서를 찾을 수 없어요',
   'docs.notFoundBody': '지워졌거나 다른 워크스페이스의 문서예요.',
   'docs.openLatest': '최근 문서 열기',
+  'library.label': '라이브러리',
+  'library.creating': '만드는 중',
+  'library.createFailed': '만들지 못했어요: {msg}',
+  'boards.untitled': '제목 없는 보드',
 
   // ─── document editor (TipTap) ──────────────────────────────────────
   'docEdit.untitledPh': '제목 없음',

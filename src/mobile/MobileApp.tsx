@@ -2,10 +2,9 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import { AnimatePresence, motion, useTransform, type MotionValue } from 'framer-motion'
 import { useApp } from '@/stores/app'
 import { useT } from '@/lib/i18n'
-import { TabBar, libraryTabOf } from '@/next/TabBar'
+import { TabBar } from '@/next/TabBar'
 import { MobileWhispersList, MobileWhisperRoom } from './MobileWhispers'
 import { MobileConvene } from './MobileConvene'
-import { MobileLibrary } from './MobileLibrary'
 import { initPushNotifications } from '@/lib/push'
 import { useSwipeBackProps } from './useSwipeBack'
 import { ViewBoundary } from './ViewBoundary'
@@ -16,6 +15,7 @@ import { ChatView } from '@/next/chat/ChatView'
 import { AgentsSection } from '@/next/sections/agents'
 import { BoardsSection } from '@/next/sections/boards'
 import { CalendarSection } from '@/next/sections/calendar'
+import { LibrarySection } from '@/next/sections/library'
 import { MeSection } from '@/next/sections/me'
 import { PanelSheet } from '@/next/panel/PanelSheet'
 
@@ -213,7 +213,7 @@ export function MobileApp() {
             <motion.div key="library" className="absolute inset-0"
               initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
               transition={fadeTransition}>
-              <ViewBoundary name="Library"><MobileLibrary tab={libraryTabOf(route)} onTab={(tab) => navigate(href({ section: 'library', params: { tab } }), { replace: true })} /></ViewBoundary>
+              <ViewBoundary name="Library"><LibrarySection /></ViewBoundary>
             </motion.div>
           )}
 
