@@ -103,7 +103,7 @@ Ship (`src/next/sections/shipping/`) lists features beside the open one (`/shipp
 
 - A feature opens at the part its status is about: squares while verifying, releases while ready, releasing or watching, learning once learned, the contract otherwise. A due readback in the list opens its feature at its releases. A strip under the header jumps between the five parts.
 - Contract rows edit in place with Cancel and Save, as an event's detail does; priority, risk, kinds, methods and verifiers are pop-up buttons (bottom sheets on touch), never `<select>`. Each part ends in a "+" row that opens its form in place.
-- Every status, risk, kind, method, environment and action shows in the reader's language, with a dot in its tone. The move button follows the classic order and hides in ready, releasing, paused and archived.
+- Every status, risk, kind, method, environment and action shows in the reader's language, with a dot in its tone. The move button keeps the order of the statuses and hides in ready, releasing, paused and archived.
 - A control that waits shows a spinner; a failed save shows the server's message under the header and keeps what was typed.
 
 ## Observability

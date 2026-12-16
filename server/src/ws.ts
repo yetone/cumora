@@ -1440,6 +1440,7 @@ export function attachWebSocket(httpServer: Server) {
     const current = previous.catch(() => {}).then(async () => {
       const recipients = await resolveWsEventRecipientUserIds(event)
       for (const c of clients) if (recipients.has(c.userId)) sendFanoutFrame(c, payload)
+      if (recipients.size > 0) return
       const whisper = await resolveWhisperFrame(event)
       if (!whisper) return
       const frame = JSON.stringify(whisper.frame)

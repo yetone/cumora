@@ -295,24 +295,23 @@ export function Traces({ route, params, phone, agents }: { route: Route; params:
   const t = useT()
   const runs = useLoad(`${params.agent ?? ''}|${params.status}`, () => api.getAgentRuns({ agentId: params.agent, status: params.status, limit: 80 }))
   const list = runs.data ?? []
-  const listed = list.some((r) => r.id === params.run)
   const first = list[0]?.id ?? null
-  const selectedId = phone || listed ? params.run : first
+  const selectedId = phone || params.run ? params.run : first
   const events = useLoad(selectedId, () => api.getAgentRunEvents(selectedId as string))
   useAutoRefresh(params.autoRefresh, runs.reload, events.reload)
   const selected = list.find((r) => r.id === selectedId) ?? null
   const here = useRoute().section === 'observability'
   useEffect(() => {
-    if (!phone && here && first && !listed) go({ run: first })
-  }, [phone, here, first, listed])
+    if (!phone && here && first && !params.run) go({ run: first })
+  }, [phone, here, first, params.run])
 
   const tools = (
     <>
-      <AgentPop agents={agents} value={params.agent} onChange={(agent) => go({ agent })} />
+      <AgentPop agents={agents} value={params.agent} onChange={(agent) => go({ agent, run: null })} />
       <PopButton<RunStatusFilter>
         label={t('obs.statusFilter')}
         value={params.status}
-        onChange={(status) => go({ status })}
+        onChange={(status) => go({ status, run: null })}
         items={RUN_STATUS_FILTERS.map((s) => ({ key: s, label: s === 'all' ? t('obs.allStatuses') : t(runStatus(s)?.key ?? 'obs.allStatuses') }))}
       />
       <span className="nx-obs__auto">

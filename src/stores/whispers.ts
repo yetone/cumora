@@ -31,11 +31,20 @@ function ownsWorkspace({ companies, activeCompanyId } = useAuth.getState()): boo
   return companies.find((c) => c.id === activeCompanyId)?.role === 'owner'
 }
 
+function mergeList(fetched: ApiWhisper[], live: ApiWhisper[]): ApiWhisper[] {
+  const byId = new Map(fetched.map((w) => [w.id, w]))
+  for (const w of live) {
+    const old = byId.get(w.id)
+    if (!old || w.updatedAt > old.updatedAt) byId.set(w.id, w)
+  }
+  return [...byId.values()].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))
+}
+
 async function requestList(epoch: number): Promise<void> {
   try {
     await commitIfContextCurrent(
       () => api.getWhispers(),
-      (list) => useWhispers.setState({ list, loaded: true, failed: false }),
+      (list) => useWhispers.setState((s) => ({ list: mergeList(list, s.list), loaded: true, failed: false })),
     )
   } catch {
     if (useAuth.getState().contextEpoch === epoch) useWhispers.setState({ failed: true })
@@ -43,6 +52,10 @@ async function requestList(epoch: number): Promise<void> {
 }
 
 let pending: { epoch: number; done: Promise<void> } | null = null
+
+/** Messages that arrived for a whisper whose first transcript load was in flight. */
+const early = new Map<string, ApiWhisperMessage[]>()
+const loading = new Set<string>()
 
 function fetchList(): Promise<void> {
   if (!ownsWorkspace()) return Promise.resolve()
@@ -64,6 +77,7 @@ export const useWhispers = create<WhispersState>((set) => ({
     // Reset on every call — a workspace switch must drop the previous
     // tenant's peek list + per-pair message cache before fetching fresh.
     set({ list: [], byId: {}, loaded: false, failed: false })
+    early.clear()
     await fetchList()
   },
 
@@ -72,23 +86,34 @@ export const useWhispers = create<WhispersState>((set) => ({
   },
 
   async loadMessages(id) {
+    loading.add(id)
     try {
       await commitIfContextCurrent(
         () => api.getWhisperMessages(id),
         (msgs) => set((s) => {
           const fetched = new Set(msgs.map((m) => m.id))
-          const arrived = (s.byId[id] ?? []).filter((m) => !fetched.has(m.id))
+          const seen = new Set<string>()
+          const arrived = [...(s.byId[id] ?? []), ...(early.get(id) ?? [])]
+            .filter((m) => !fetched.has(m.id) && !seen.has(m.id) && seen.add(m.id))
+          early.delete(id)
           return { byId: { ...s.byId, [id]: [...msgs, ...arrived].sort((a, b) => a.sequence - b.sequence) } }
         }),
       )
       return true
     } catch {
       return false
+    } finally {
+      loading.delete(id)
+      early.delete(id)
     }
   },
 }))
 
 function applyWhisperMessage(whisper: ApiWhisper, message: ApiWhisperMessage): void {
+  if (loading.has(whisper.id) && !useWhispers.getState().byId[whisper.id]) {
+    const held = early.get(whisper.id) ?? []
+    if (!held.some((m) => m.id === message.id)) early.set(whisper.id, [...held, message])
+  }
   useWhispers.setState((s) => {
     const loaded = s.byId[whisper.id]
     const byId = loaded && !loaded.some((m) => m.id === message.id)

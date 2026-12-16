@@ -90,7 +90,13 @@ function useLive(room: string): [Live, (fn: (s: Live) => Live) => void, () => vo
     let on = true
     setLive({ status: 'loading', session: null, entries: [] })
     fetchLive(room).then(
-      (r) => { if (on) setLive({ status: 'ready', ...r }) },
+      (r) => {
+        if (!on) return
+        setLive((s) => {
+          if (s.session && s.session.id !== r.session?.id) return { ...s, status: 'ready' }
+          return { status: 'ready', session: r.session, entries: merge(r.entries, s.entries) }
+        })
+      },
       () => { if (on) setLive({ status: 'failed', session: null, entries: [] }) },
     )
     return () => { on = false }
@@ -101,10 +107,12 @@ function useLive(room: string): [Live, (fn: (s: Live) => Live) => void, () => vo
     const off = ws.on((e) => {
       if (e.type === 'hello') {
         const held = ref.current.session
-        if (!held || held.state !== 'live') return
         void fetchLive(room).then((r) => {
           if (!on) return
           setLive((s) => {
+            if (!held || held.state !== 'live') {
+              return r.session && r.session.state === 'live' && s.session?.id !== r.session.id ? { status: 'ready', ...r } : s
+            }
             if (s.session?.id !== held.id) return s
             if (r.session?.id === held.id) return { ...s, entries: merge(s.entries, r.entries) }
             return { ...s, session: { ...held, state: 'ended' } }
