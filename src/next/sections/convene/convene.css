@@ -7,7 +7,7 @@
 .nx-convene__top b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-title); font-weight: 600; }
 .nx-convene__sub { font-size: var(--text-caption); color: var(--muted-foreground); }
 .nx-convene__sub > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nx-convene__live { color: color-mix(in oklch, var(--live) 75%, var(--foreground)); }
+.nx-chip.nx-convene__live { color: color-mix(in oklch, var(--live) 75%, var(--foreground)); }
 .nx-convene__live i { width: 8px; height: 8px; border-radius: 999px; background: var(--live); animation: nx-breathe 1.6s ease-in-out infinite; }
 .nx-convene__fill { flex: 1; min-height: 160px; }
 .nx-convene__error { margin: 0; font-size: var(--text-caption); color: var(--destructive); }
@@ -60,7 +60,7 @@
 .nx-convene__decision p { margin: 0; }
 .nx-convene__decision time,
 .nx-convene__muted { font-size: var(--text-caption); color: var(--muted-foreground); }
-.nx-convene__chip { color: var(--primary); box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--primary) 40%, transparent); }
+.nx-chip.nx-convene__chip { color: var(--primary); box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--primary) 40%, transparent); }
 .nx-convene__end { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px; border-radius: var(--radius); background: var(--card); box-shadow: 0 0 0 1px var(--border), var(--shadow-card); }
 .nx-convene__grow { flex: 1; }
 .nx-convene__end .nx-convene__error { flex-basis: 100%; }
