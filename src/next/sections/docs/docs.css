@@ -137,7 +137,7 @@
 @media (pointer: coarse) {
   .nx-doc__head { height: 52px; }
   .nx-doc__title { font-size: 16px; }
-  .nx-doc__bar { height: auto; min-height: 52px; padding: 0 8px var(--safe-bottom); border-top: 1px solid var(--border); border-bottom: 0; }
+  .nx-doc__bar { height: auto; min-height: 52px; margin-top: auto; padding: 0 8px var(--safe-bottom); border-top: 1px solid var(--border); border-bottom: 0; }
   .nx-icon-btn.nx-doc__tool { min-width: 44px; font-size: var(--text-title); }
   .nx-doc__body { font-size: 16px; }
   .nx-doc__body h2 { font-size: 16px; }
