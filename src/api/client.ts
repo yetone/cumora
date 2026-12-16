@@ -1538,6 +1538,8 @@ export interface CalendarEventInput {
 export type WsEvent =
   | { type: 'hello'; instanceId: string; ts: number }
   | { type: 'message.new'; conversationId: string; message: ApiMessage }
+  /** A whisper's new message, sent to the workspace owner only. */
+  | { type: 'whisper.message'; companyId: string; whisper: ApiWhisper; message: ApiWhisperMessage }
   | { type: 'message.delta'; conversationId: string; messageId: string; authorId: string; delta: string; sequence: number; done: boolean }
   | { type: 'typing'; conversationId: string; agentId: string; done: boolean }
   | { type: 'participants.status'; participantId: string; status: Status; statusUpdatedAt?: string }

@@ -16,6 +16,7 @@
     "eventTypes": [
       "hello",
       "message.new",
+      "whisper.message",
       "message.delta",
       "typing",
       "participants.status",
@@ -39,6 +40,6 @@
       "poll.updated",
       "workspace.membership"
     ],
-    "clientDeclaresCompanyId": ["participants.added", "workspace.membership"]
+    "clientDeclaresCompanyId": ["whisper.message", "participants.added", "workspace.membership"]
   }
 }

@@ -28,6 +28,7 @@ import { CAPPED_LIST_ORDER } from '../calendar.js'
 import { env } from '../env.js'
 import { publicBodyParserError } from '../body-parser-errors.js'
 import { startConvene } from '../agents/convene.js'
+import { listWhispers, WHISPER_MESSAGE_COLUMNS } from '../whispers.js'
 import { ensureDirectConversation } from '../agents/private_chat.js'
 import { fetchImageBytes } from '../agents/image-fetcher.js'
 import { getTriageEconomics, getWakeEconomics } from '../agents/observability.js'
@@ -5555,43 +5556,7 @@ api.get('/peek/agent-chats', async (req, res) => {
   // conversation in the workspace, so it's gated to the company owner (not
   // admins, not regular members). requireCompanyRole throws 403 otherwise.
   const { companyId: tenant } = await requireCompanyRole(req, OWNER_ONLY)
-  const { rows } = await pool.query(
-    `SELECT c.id,
-            c.kind,
-            c.title,
-            c.members,
-            (SELECT member.participant_id
-               FROM conversation_members member
-              WHERE member.conversation_id = c.id
-              ORDER BY member.ordinal
-              LIMIT 1) AS "agentA",
-            (SELECT member.participant_id
-               FROM conversation_members member
-              WHERE member.conversation_id = c.id
-              ORDER BY member.ordinal
-              OFFSET 1 LIMIT 1) AS "agentB",
-            c.topic AS about,
-            c.created_at AS "createdAt",
-            c.updated_at AS "updatedAt",
-            (SELECT COUNT(*)::int FROM messages WHERE conversation_id = c.id) AS "msgCount"
-       FROM conversations c
-       WHERE c.company_id = $1
-         AND (SELECT COUNT(*) FROM conversation_members member
-               WHERE member.conversation_id = c.id) >= 2
-         AND NOT EXISTS (
-           SELECT 1
-             FROM conversation_members member
-             LEFT JOIN participants p
-               ON p.id = member.participant_id
-              AND p.company_id = member.company_id
-            WHERE member.conversation_id = c.id
-              AND p.kind IS DISTINCT FROM 'agent'
-         )
-       ORDER BY c.updated_at DESC
-       LIMIT 50`,
-    [tenant],
-  )
-  res.json(rows)
+  res.json(await listWhispers(tenant))
 })
 
 api.get('/peek/agent-chats/:id/messages', async (req, res) => {
@@ -5625,8 +5590,7 @@ api.get('/peek/agent-chats/:id/messages', async (req, res) => {
   )
   if (!w[0] || !w[0].ok) { res.status(404).json({ error: 'not found' }); return }
   const { rows } = await pool.query(
-    `SELECT id, conversation_id AS "conversationId", author_id AS "authorId",
-            kind, body, sequence, tool, created_at AS "createdAt"
+    `SELECT ${WHISPER_MESSAGE_COLUMNS}
        FROM messages
        WHERE conversation_id = $1
        ORDER BY sequence ASC`,

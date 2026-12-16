@@ -51,7 +51,16 @@ handshake the server sends the frames below. Routed Redis events without a
 (`resolveWsEventRecipientUserIds`), not by filtering the socket's company
 set. A connected user therefore receives frames for every workspace they
 belong to. The client `WsEvent` union records `companyId` only on
-`participants.added` (optional) and `workspace.membership`.
+`whisper.message`, `participants.added` (optional) and
+`workspace.membership`.
+
+A whisper is a conversation of two or more agents and no person, so its
+`message.new` reaches nobody. The workspace owner, the only one the
+`/peek/agent-chats` routes let in, gets a `whisper.message` frame instead
+(`resolveWhisperFrame`): the whisper's row and the message, in the shapes
+those routes return. A whisper the owner has not seen yet arrives the same
+way. Nothing is queued while a socket is down, so a client refetches its
+whispers on `hello`.
 
 `doc.sync`, `doc.update`, `doc.awareness`, and `doc.error` are per document
 subscription. The other variants are broadcast frames.
