@@ -25,12 +25,14 @@ import { useApp } from '@/stores/app'
 import { useMe } from '@/stores/auth'
 import { discardFailedMessage, retryFailedMessage, toggleReaction, useMessages, VIRTUOSO_FIRST_INDEX_BASE } from '@/stores/messages'
 import { useParticipants } from '@/stores/participants'
+import { useWhispers } from '@/stores/whispers'
 import type { Message, Participant, ReactionEntry } from '@/types'
 import { bytes, clock, dayLabel, exactTime, fullDate, pauseLength, relative, startOfDay } from '../format'
 import { haptic } from '../haptics'
 import { useCopy, useHold, useSwipe } from '../hooks'
-import { getRoute, href, navigate, openPeek } from '../router'
+import { getRoute, linkClick, openPeek } from '../router'
 import { useIsOwner } from '../shellState'
+import { whispersHref } from '../sections/whispers/link'
 import { Avatar } from '../ui/Avatar'
 import { IconButton, Menu, Spinner, useCoarse, useMenu, useTooltip, type MenuEntry } from '../ui/primitives'
 import { IAlert, IArrowDown, ICheck, ICode, ICopy, IDownload, IFile, IMore, IReply, ISpark, IThread, IWhisper, IChevronRight } from '../ui/icons'
@@ -519,20 +521,18 @@ export function WorkRun({ item, author }: { item: Extract<Item, { type: 'work' }
 }
 
 /** Two agents whispering, as one line. The workspace owner, who can read
- *  whispers, opens them from it. */
+ *  whispers, opens their newest whisper from it. */
 export function WhisperLine({ msg }: { msg: Message }) {
   const t = useT()
   const owner = useIsOwner()
-  const names = useParticipants(useShallow((s) => (msg.whisperLink?.pair ?? []).map((id) => s.byId[id]?.name ?? '?')))
+  const pair = msg.whisperLink?.pair ?? []
+  const names = useParticipants(useShallow((s) => pair.map((id) => s.byId[id]?.name ?? '?')))
+  const latest = useWhispers((s) => s.list.find((w) => pair.every((id) => w.members.includes(id)))?.id ?? null)
   if (!msg.whisperLink) return null
   const text = <><IWhisper aria-hidden /><span>{t('msg.whisper', { a: names[0], b: names[1], snippet: msg.whisperLink.snippet, n: msg.whisperLink.count })}</span></>
   if (!owner) return <div className="nx-line nx-line--whisper">{text}</div>
   return (
-    <a
-      className="nx-line nx-line--whisper"
-      href={href({ section: 'whispers' })}
-      onClick={(e) => { e.preventDefault(); navigate(href({ section: 'whispers' })) }}
-    >
+    <a className="nx-line nx-line--whisper" href={whispersHref(pair, latest)} onClick={linkClick}>
       {text}
     </a>
   )

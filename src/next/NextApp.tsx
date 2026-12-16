@@ -14,6 +14,7 @@ import { AgentsSection } from './sections/agents'
 import { BoardsSection } from './sections/boards'
 import { CalendarSection } from './sections/calendar'
 import { DocsSection } from './sections/docs'
+import { WhispersSection } from './sections/whispers'
 import { SettingsDialog } from './sections/me'
 import { PhoneShell } from './PhoneShell'
 import { initPushNotifications } from '@/lib/push'
@@ -154,7 +155,7 @@ function DesktopScreen({ section }: { section: Section }) {
     case 'boards': return <BoardsSection stack={false} />
     case 'calendar': return <CalendarSection stack={false} />
     case 'docs': return <DocsSection />
-    case 'whispers':
+    case 'whispers': return <WhispersSection stack={false} />
     case 'convene':
     case 'shipping':
     case 'observability':

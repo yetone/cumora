@@ -7,7 +7,7 @@ import { useMessages, bootMessagesStream } from '@/stores/messages'
 import { bootParticipants, useParticipants } from '@/stores/participants'
 import { bootConversations, useConversations } from '@/stores/conversations'
 import { isMuted } from '@/lib/conversationRow'
-import { bootWhispers, useWhispers } from '@/stores/whispers'
+import { bootWhispers } from '@/stores/whispers'
 import { bootComputers, useComputers } from '@/stores/computers'
 import { Onboarding } from '@/desktop/Onboarding'
 import { usePrefs } from '@/stores/preferences'
@@ -165,11 +165,6 @@ function AuthedApp() {
     useConversations.getState().markLocallyRead(convoId)
     void api.markRead(convoId).catch(() => { /* swallow */ })
   }, [convoId, selectedConvoExists, watching])
-
-  // Lazy-refresh whisper list when entering whispers view
-  useEffect(() => {
-    if (view === 'whispers') useWhispers.getState().loadList()
-  }, [view])
 
   // Cross-component "open updater" channel — Settings' "Check for
   // updates" button posts this event to ask AuthedApp to open the

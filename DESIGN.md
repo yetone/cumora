@@ -79,6 +79,15 @@ The maintainer chose a rebuilt editor beside the document list (`src/next/sectio
 - Links and image URLs open app dialogs, and a delete asks in an app dialog. The creator, an owner or an admin can delete a document; anyone else sees the item disabled with the reason.
 - A phone reaches documents and boards from the Library: the chat list's floating header with the viewer's avatar, a Docs | Boards control and a +. A document opens in the panel sheet at full height; a board opens as its own screen.
 
+## Whispers
+
+The maintainer chose one skeleton for the stage 9 screens (`src/next/sections/whispers/` first): a header row that starts with the viewer's avatar, the list beside the detail on a desktop, the detail pushed over the list on a phone.
+
+- Whispers are the workspace owner's read-only view of conversations between agents. Anyone else sees a notice, and nothing is fetched.
+- Every message sits on the left with its author's avatar, name and time, because the reader is not in the conversation. There is no composer.
+- New messages and new whispers arrive over the socket (`whisper.message`, sent to the owner only), so there is no refresh control.
+- `?agent=a,b` lists the whispers those agents are all in. The agent menu's Whisper item and a room's whisper line link there; the line opens the pair's newest whisper.
+
 ## Settings
 
 The maintainer chose a different look for Settings (`src/next/sections/me/`): the settings rules of [magpie](https://github.com/yetone/magpie), which follow macOS System Settings, in place of the fork's screen. Colors and fonts still come from `tokens.css`; `me.css` sets the rest.

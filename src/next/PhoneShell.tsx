@@ -16,6 +16,7 @@ import { BoardsSection } from './sections/boards'
 import { CalendarSection } from './sections/calendar'
 import { LibrarySection } from './sections/library'
 import { MeSection } from './sections/me'
+import { WhispersSection } from './sections/whispers'
 
 const FADE = { duration: 0.14, ease: [0.4, 0, 0.2, 1] } as const
 
@@ -84,7 +85,7 @@ function Screen({ section }: { section: Section }) {
     case 'boards': return <BoardsSection stack />
     case 'agents': return <AgentsSection stack />
     case 'me': return <MeSection />
-    case 'whispers':
+    case 'whispers': return <WhispersSection stack />
     case 'convene':
     case 'shipping':
       return <MobileApp section={section} />

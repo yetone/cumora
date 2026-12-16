@@ -17,9 +17,6 @@ export interface WhispersState {
   list: ApiWhisper[]
   /** message arrays keyed by conversation id (the "whisper id" in this UI). */
   byId: Record<string, ApiWhisperMessage[]>
-  /** Reserved for future inline streaming; kept for backward compat with
-   *  `whisperMessages` helper. Currently always empty. */
-  streaming: Record<string, { body: string; whisperId: string; authorId: string }>
   loaded: boolean
   failed: boolean
   /** Hard load — clears state first. Used at boot / workspace switch. */
@@ -27,20 +24,15 @@ export interface WhispersState {
   /** Quiet refetch — keeps the per-conversation message cache so the
    *  conversation a user is currently reading doesn't flash empty. */
   refreshList: () => Promise<void>
-  /** Resolves false when the transcript could not be loaded. */
   loadMessages: (id: string) => Promise<boolean>
 }
-
-export type WhispersStateLike = Pick<WhispersState, 'byId' | 'streaming'>
 
 function ownsWorkspace(): boolean {
   const { companies, activeCompanyId } = useAuth.getState()
   return companies.find((c) => c.id === activeCompanyId)?.role === 'owner'
 }
 
-async function fetchList(): Promise<void> {
-  if (!ownsWorkspace()) return
-  const epoch = useAuth.getState().contextEpoch
+async function requestList(epoch: number): Promise<void> {
   try {
     await commitIfContextCurrent(
       () => api.getWhispers(),
@@ -51,17 +43,28 @@ async function fetchList(): Promise<void> {
   }
 }
 
+let pending: { epoch: number; done: Promise<void> } | null = null
+
+function fetchList(): Promise<void> {
+  if (!ownsWorkspace()) return Promise.resolve()
+  const epoch = useAuth.getState().contextEpoch
+  if (pending?.epoch === epoch) return pending.done
+  const entry = { epoch, done: requestList(epoch) }
+  pending = entry
+  void entry.done.finally(() => { if (pending === entry) pending = null })
+  return entry.done
+}
+
 export const useWhispers = create<WhispersState>((set) => ({
   list: [],
   byId: {},
-  streaming: {},
   loaded: false,
   failed: false,
 
   async loadList() {
     // Reset on every call — a workspace switch must drop the previous
     // tenant's peek list + per-pair message cache before fetching fresh.
-    set({ list: [], byId: {}, streaming: {}, loaded: false, failed: false })
+    set({ list: [], byId: {}, loaded: false, failed: false })
     await fetchList()
   },
 
@@ -110,10 +113,4 @@ export function bootWhispers() {
     // One socket carries every workspace the user belongs to.
     if (e.type === 'whisper.message' && e.companyId === getActiveCompanyId()) applyWhisperMessage(e.whisper, e.message)
   })
-}
-
-export function whisperMessages(s: WhispersStateLike, whisperId: string): ApiWhisperMessage[] {
-  // streaming was used by the old per-token whisper LLM loop; the unified
-  // message path is atomic so this returns the base list verbatim.
-  return s.byId[whisperId] ?? []
 }

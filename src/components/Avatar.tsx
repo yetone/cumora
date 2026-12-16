@@ -80,59 +80,6 @@ export function Avatar({ p, size = 44, showStatus = true, statusOverride, ringCo
   )
 }
 
-function AvatarMini({ p, size = 28, ringColor = 'var(--cloud)' }: { p: Participant; size?: number; ringColor?: string }) {
-  const cachedSrc = useCachedAvatarSrc(p.id, p.avatarUrl)
-  const { showImg, imgKey, onError } = useAvatarImg(cachedSrc)
-  return (
-    <div
-      className="rounded-full grid place-items-center font-display font-medium text-white relative"
-      style={{
-        width: size,
-        height: size,
-        background: showImg ? 'transparent' : p.avatarBg,
-        border: `2.5px solid ${ringColor}`,
-        fontSize: Math.round(size * 0.4),
-      }}
-    >
-      {showImg
-        ? <img
-            key={imgKey}
-            src={cachedSrc ?? ''}
-            alt={p.name}
-            className="absolute inset-0 w-full h-full object-cover rounded-full"
-            loading={AVATAR_IMG_LOADING}
-            onError={onError}
-          />
-        : p.initial}
-    </div>
-  )
-}
-
-export function AvatarStack({ ps, size = 28, max = 4 }: { ps: Participant[]; size?: number; max?: number }) {
-  const visible = ps.slice(0, max)
-  const overflow = ps.length - visible.length
-  return (
-    <div className="flex">
-      {visible.map((p, i) => (
-        <div key={p.id} style={{ marginLeft: i === 0 ? 0 : -10 }}>
-          <AvatarMini p={p} size={size} />
-        </div>
-      ))}
-      {overflow > 0 && (
-        <div
-          className="rounded-full grid place-items-center text-ink-500 text-[10px] font-bold"
-          style={{
-            width: size, height: size,
-            background: 'var(--ink-100)',
-            border: '2.5px solid var(--cloud)',
-            marginLeft: -10,
-          }}
-        >+{overflow}</div>
-      )}
-    </div>
-  )
-}
-
 export function CloudLogo({ size = 22 }: { size?: number }) {
   return (
     <img

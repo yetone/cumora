@@ -8,6 +8,8 @@ import type { Participant } from '@/types'
 import { useHold } from '../../hooks'
 import { MeAvatar } from '../../MeAvatar'
 import { linkClick, navigate, type Route } from '../../router'
+import { useIsOwner } from '../../shellState'
+import { whispersHref } from '../whispers/link'
 import { Avatar } from '../../ui/Avatar'
 import { IconButton, Menu, Spinner, T_FAST, type MenuAnchor, type MenuEntry } from '../../ui/primitives'
 import { ICompose, IExit, IPencil, IPlus, IRepeat, IWhisper } from '../../ui/icons'
@@ -89,6 +91,7 @@ function AgentMenu({ open, route, actions, onClose }: {
   onClose: () => void
 }) {
   const t = useT()
+  const owner = useIsOwner()
   const p = useParticipants((s) => (open ? s.byId[open.id] : undefined))
   const entries: MenuEntry[] = !p ? [] : p.departedAt
     ? [
@@ -99,7 +102,7 @@ function AgentMenu({ open, route, actions, onClose }: {
         { label: p.name },
         { key: 'message', label: t('agents.message'), icon: <ICompose />, onSelect: () => actions.message(p.id) },
         { key: 'edit', label: t('agents.edit'), icon: <IPencil />, onSelect: () => navigate(dialogHref(route, 'edit', p.id)) },
-        { key: 'whisper', label: t('agents.whisper'), icon: <IWhisper />, disabled: true },
+        ...(owner ? [{ key: 'whisper', label: t('agents.whisper'), icon: <IWhisper />, onSelect: () => navigate(whispersHref([p.id])) }] : []),
         'sep',
         { key: 'offboard', label: t('agents.offboard', { name: p.name }), icon: <IExit />, danger: true, onSelect: () => navigate(dialogHref(route, 'offboard', p.id)) },
       ]
