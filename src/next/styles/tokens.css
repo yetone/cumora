@@ -212,6 +212,205 @@ html.nx.dark :is([data-mention], [data-mention-id]) {
   --coral-deep: rgb(var(--coral-deep-rgb));
 }
 
+:where(html.nx),
+:where(html.nx) *,
+:where(html.nx) ::before,
+:where(html.nx) ::after {
+  box-sizing: border-box;
+  border-width: 0;
+  border-style: solid;
+  border-color: var(--border);
+}
+:where(html.nx) {
+  line-height: 1.5;
+  /* iOS enlarges text after a rotation without it. */
+  -webkit-text-size-adjust: 100%;
+  tab-size: 4;
+  -webkit-tap-highlight-color: transparent;
+}
+:where(html.nx) body {
+  font-feature-settings: "ss01", "cv11";
+}
+:where(html.nx) hr {
+  height: 0;
+  color: inherit;
+  border-top-width: 1px;
+}
+:where(html.nx) abbr:where([title]) {
+  text-decoration: underline dotted;
+}
+:where(html.nx) :is(h1, h2, h3, h4, h5, h6) {
+  font-size: inherit;
+  font-weight: inherit;
+}
+:where(html.nx) a {
+  color: inherit;
+  text-decoration: inherit;
+}
+:where(html.nx) :is(b, strong) {
+  font-weight: bolder;
+}
+:where(html.nx) :is(code, kbd, samp, pre) {
+  font-family: var(--font-mono);
+  font-feature-settings: normal;
+  font-variation-settings: normal;
+  font-size: 1em;
+}
+:where(html.nx) small {
+  font-size: 80%;
+}
+:where(html.nx) :is(sub, sup) {
+  font-size: 75%;
+  line-height: 0;
+  position: relative;
+  vertical-align: baseline;
+}
+:where(html.nx) sub {
+  bottom: -0.25em;
+}
+:where(html.nx) sup {
+  top: -0.5em;
+}
+:where(html.nx) table {
+  text-indent: 0;
+  border-color: inherit;
+  border-collapse: collapse;
+}
+:where(html.nx) :is(button, input, optgroup, select, textarea) {
+  font: inherit;
+  font-feature-settings: inherit;
+  font-variation-settings: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  margin: 0;
+  padding: 0;
+}
+:where(html.nx) :is(button, select) {
+  text-transform: none;
+}
+:where(html.nx) :is(button, input:where([type="button"], [type="reset"], [type="submit"])) {
+  -webkit-appearance: button;
+  background-color: transparent;
+  background-image: none;
+}
+:where(html.nx) progress {
+  vertical-align: baseline;
+}
+:where(html.nx) ::-webkit-inner-spin-button,
+:where(html.nx) ::-webkit-outer-spin-button {
+  height: auto;
+}
+:where(html.nx) [type="search"] {
+  -webkit-appearance: textfield;
+  outline-offset: -2px;
+}
+:where(html.nx) ::-webkit-search-decoration {
+  -webkit-appearance: none;
+}
+:where(html.nx) ::-webkit-file-upload-button {
+  -webkit-appearance: button;
+  font: inherit;
+}
+:where(html.nx) summary {
+  display: list-item;
+}
+:where(html.nx) :is(blockquote, dl, dd, h1, h2, h3, h4, h5, h6, hr, figure, p, pre, fieldset) {
+  margin: 0;
+}
+:where(html.nx) :is(fieldset, legend, dialog) {
+  padding: 0;
+}
+:where(html.nx) :is(ol, ul, menu) {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+:where(html.nx) textarea {
+  resize: vertical;
+}
+/* Firefox dims placeholders unless their opacity is set. */
+:where(html.nx) :is(input, textarea)::placeholder {
+  opacity: 1;
+  color: #9ca3af;
+}
+:where(html.nx) button,
+:where(html.nx) [role="button"] {
+  cursor: pointer;
+}
+:where(html.nx) :disabled {
+  cursor: default;
+}
+:where(html.nx) :is(img, svg, video, canvas, audio, iframe, embed, object) {
+  display: block;
+  vertical-align: middle;
+}
+:where(html.nx) :is(img, video) {
+  max-width: 100%;
+  height: auto;
+}
+:where(html.nx) [hidden]:where(:not([hidden="until-found"])) {
+  display: none;
+}
+:where(html.nx) :is(input, textarea, button):focus {
+  outline: none;
+}
+:where(html.nx) ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+:where(html.nx) ::-webkit-scrollbar-track {
+  background: transparent;
+}
+:where(html.nx) ::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background: var(--border);
+}
+:where(html.nx.dark) ::-webkit-scrollbar-thumb {
+  background: var(--input);
+}
+:where(html.nx) ::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in oklch, var(--foreground) 18%, transparent);
+}
+
+/* Native app: no page-wide text selection, and no iOS callout on a long press
+   (it opens a row's menu), except in messages and text fields. */
+:where(html.nx) body.native {
+  -webkit-text-size-adjust: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+:where(html.nx) body.native [id^="m-"],
+:where(html.nx) body.native [id^="m-"] * {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+:where(html.nx) body.native input,
+:where(html.nx) body.native textarea,
+:where(html.nx) body.native [contenteditable] {
+  -webkit-user-select: text;
+  user-select: text;
+}
+:where(html.nx) body.native button,
+:where(html.nx) body.native [role="button"],
+:where(html.nx) body.native nav,
+:where(html.nx) body.native header {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+:where(html.nx) body.native,
+:where(html.nx) body.native input,
+:where(html.nx) body.native textarea,
+:where(html.nx) body.native button,
+:where(html.nx) body.native [contenteditable] {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  font-feature-settings: normal;
+  font-kerning: normal;
+}
+
 /* Classic components set Manrope through Tailwind's font utilities. */
 html.nx body,
 html.nx .font-display,
