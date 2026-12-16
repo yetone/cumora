@@ -13,6 +13,7 @@ The rules below are the fork's own design rules, from its `src/next/AGENTS.md`. 
 
 ## Look
 
+- Text is in the system font on desktop, web and phone: `--font-sans` in `tokens.css` (SF on Apple, Segoe UI on Windows, Roboto on Android), with Hangul and Han in their standard faces. Load no web font for it. Monospace stays `--font-mono`.
 - Use the type-scale tokens only. The one exception is 16px for editable text on touch, because iOS zooms into smaller text.
 - Space in steps of 4, 8, 12 and 16px, with no padding above 16px. A box has the same padding on every side; only buttons and chips differ.
 - Cards use the one elevation, `var(--shadow-card)` (none in dark mode). Floating layers use `var(--shadow-float)`.

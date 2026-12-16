@@ -240,7 +240,7 @@ const AUTH_DONE_HTML = `<!doctype html>
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; height: 100%; }
   body {
-    font-family: -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif;
+    font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
     background: linear-gradient(180deg, #F8FBFD 0%, #EDF4F9 100%);
     display: grid; place-items: center; color: #1A2733;
   }

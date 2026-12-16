@@ -5,10 +5,12 @@
  * use the `nx-` prefix.
  */
 
-/* Hangul in the system's Korean face: Apple SD Gothic Neo, Malgun Gothic or
-   Noto Sans CJK KR. These faces also carry Han ideographs, so this family
-   covers only the Hangul ranges, and Chinese text falls through to the
-   Chinese faces after it in --font-sans, whatever the interface language. */
+/* Hangul in the system's Korean face (Apple SD Gothic Neo, Malgun Gothic or
+   Noto Sans CJK KR) and Han in its Chinese face (PingFang SC, Microsoft YaHei
+   or Noto Sans CJK SC), whatever the interface language. Each family covers
+   only its script's ranges and comes before the system face in --font-sans:
+   WebKit's -apple-system claims every character and never passes Han or
+   Hangul to a later family (the iOS 26 simulator draws them as boxes). */
 @font-face {
   font-family: "Cumora Hangul";
   font-weight: 400;
@@ -32,6 +34,30 @@
   font-weight: 700;
   src: local("AppleSDGothicNeo-Bold"), local("Apple SD Gothic Neo Bold"), local("Malgun Gothic Bold"), local("MalgunGothicBold"), local("NotoSansCJKkr-Bold"), local("Noto Sans CJK KR Bold"), local("NotoSansKR-Bold");
   unicode-range: U+1100-11FF, U+3130-318F, U+A960-A97F, U+AC00-D7AF, U+D7B0-D7FF;
+}
+@font-face {
+  font-family: "Cumora Han";
+  font-weight: 400;
+  src: local("PingFangSC-Regular"), local("PingFang SC Regular"), local("Microsoft YaHei"), local("MicrosoftYaHei"), local("NotoSansCJKsc-Regular"), local("Noto Sans CJK SC Regular"), local("NotoSansSC-Regular");
+  unicode-range: U+2E80-2FDF, U+3000-303F, U+3190-319F, U+31C0-31EF, U+3200-33FF, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF, U+20000-2FA1F;
+}
+@font-face {
+  font-family: "Cumora Han";
+  font-weight: 500;
+  src: local("PingFangSC-Medium"), local("PingFang SC Medium"), local("Microsoft YaHei"), local("MicrosoftYaHei"), local("NotoSansCJKsc-Medium"), local("Noto Sans CJK SC Medium"), local("NotoSansSC-Medium");
+  unicode-range: U+2E80-2FDF, U+3000-303F, U+3190-319F, U+31C0-31EF, U+3200-33FF, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF, U+20000-2FA1F;
+}
+@font-face {
+  font-family: "Cumora Han";
+  font-weight: 600;
+  src: local("PingFangSC-Semibold"), local("PingFang SC Semibold"), local("Microsoft YaHei Bold"), local("MicrosoftYaHei-Bold"), local("NotoSansCJKsc-Bold"), local("Noto Sans CJK SC Bold"), local("NotoSansSC-SemiBold");
+  unicode-range: U+2E80-2FDF, U+3000-303F, U+3190-319F, U+31C0-31EF, U+3200-33FF, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF, U+20000-2FA1F;
+}
+@font-face {
+  font-family: "Cumora Han";
+  font-weight: 700;
+  src: local("PingFangSC-Semibold"), local("PingFang SC Semibold"), local("Microsoft YaHei Bold"), local("MicrosoftYaHei-Bold"), local("NotoSansCJKsc-Bold"), local("Noto Sans CJK SC Bold"), local("NotoSansSC-Bold");
+  unicode-range: U+2E80-2FDF, U+3000-303F, U+3190-319F, U+31C0-31EF, U+3200-33FF, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF, U+20000-2FA1F;
 }
 
 html.nx {
@@ -63,12 +89,14 @@ html.nx {
      hairline; the design system allows no heavier shadow. */
   --shadow-float: 0 0 0 1px var(--border), var(--shadow-card);
 
-  /* Latin, then Hangul, then Han, each in its standard face. The Korean names
-     after the Chinese ones catch Hangul where "Cumora Hangul" finds no face. */
-  --font-sans: Inter, "Cumora Hangul", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
-  /* Letters a mono face lacks (Hangul, Han) take the sans stack, so a time
-     like "오후 12:31" matches the text beside it. */
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, var(--font-sans);
+  /* Hangul and Han first (they cover only their own ranges), then Latin in the
+     system face: SF, Segoe UI, Roboto, Noto Sans on Linux. The named CJK faces
+     after it catch what "Cumora Hangul" and "Cumora Han" find no face for. */
+  --font-sans: "Cumora Hangul", "Cumora Han", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  /* Hangul and Han in a mono run take the sans faces, so a time like
+     "오후 12:31" matches the text beside it; they come before ui-monospace,
+     which WebKit lets claim every character. */
+  --font-mono: "JetBrains Mono", "Cumora Hangul", "Cumora Han", ui-monospace, SFMono-Regular, var(--font-sans);
   --text-kpi: 24px;
   --text-title: 14px;
   --text-body: 13px;
@@ -227,9 +255,6 @@ html.nx.dark :is([data-mention], [data-mention-id]) {
   -webkit-text-size-adjust: 100%;
   tab-size: 4;
   -webkit-tap-highlight-color: transparent;
-}
-:where(html.nx) body {
-  font-feature-settings: "ss01", "cv11";
 }
 :where(html.nx) hr {
   height: 0;
@@ -401,15 +426,6 @@ html.nx.dark :is([data-mention], [data-mention-id]) {
   user-select: none;
   -webkit-touch-callout: none;
 }
-:where(html.nx) body.native,
-:where(html.nx) body.native input,
-:where(html.nx) body.native textarea,
-:where(html.nx) body.native button,
-:where(html.nx) body.native [contenteditable] {
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
-  font-feature-settings: normal;
-  font-kerning: normal;
-}
 
 /* Classic components set Manrope through Tailwind's font utilities. */
 html.nx body,
@@ -424,6 +440,7 @@ html.nx body {
   color: var(--foreground);
   font-size: var(--text-body);
   line-height: 1.45;
+  font-feature-settings: normal;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;

@@ -1,13 +1,11 @@
 /**
- * Page-level setup for the app shell: the `html.nx` token scope, fonts,
- * viewport and the browser/OS chrome colors.
+ * Page-level setup for the app shell: the `html.nx` token scope, viewport
+ * and the browser/OS chrome colors.
  */
 import { useEffect } from 'react'
 import { isNativePlatform, nativePlatform } from '@/lib/native'
 import './styles/tokens.css'
 import './styles/ui.css'
-
-const FONT_HREF = 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap'
 
 export function useNextDocument(): void {
   useEffect(() => {
@@ -20,12 +18,6 @@ export function useNextDocument(): void {
     const original = viewport?.content
     if (viewport && original && !original.includes('interactive-widget')) {
       viewport.content = `${original}, interactive-widget=resizes-content`
-    }
-    if (!document.querySelector(`link[href="${FONT_HREF}"]`)) {
-      const link = document.createElement('link')
-      link.rel = 'stylesheet'
-      link.href = FONT_HREF
-      document.head.appendChild(link)
     }
     return () => {
       root.classList.remove('nx')
