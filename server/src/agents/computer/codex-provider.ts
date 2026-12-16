@@ -1,11 +1,17 @@
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { closeSync, existsSync, fstatSync, openSync, readSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 import { CODEX_RUNTIME_CONFIG_ARGS, codexRuntimeEnv, codexRuntimeHome } from './codex-runtime.js'
 import { readCodexRpc } from './codex-rpc.js'
 import { modelIdOrNull } from './model-id.js'
 import type { ProviderCatalogConnection } from './provider-models.js'
+
+/** Codex appends a `[projects."<dir>"]` table to `config.toml` for every folder
+ *  opened, so long-lived personal configs routinely pass 1 MiB. */
+export const MAX_CODEX_CONFIG_BYTES = 32 * 1024 * 1024
+const MAX_CODEX_CONFIG_RPC_BYTES = 160 * 1024 * 1024
+const CONFIG_HASH_CHUNK_BYTES = 64 * 1024
 
 export interface CodexProvider {
   args: string[]
@@ -16,6 +22,12 @@ export interface CodexProvider {
   fingerprint: string
   identity: string
   ignoresOpenAIBaseEnv: boolean
+}
+
+interface CodexConfigSnapshot {
+  present: boolean
+  size: number
+  digest: string
 }
 
 const cache = new Map<string, Promise<CodexProvider>>()
@@ -30,18 +42,45 @@ function sourceHome(env: NodeJS.ProcessEnv): string {
   return home
 }
 
-function configText(home: string): string {
+function readConfigSnapshot(home: string): CodexConfigSnapshot {
   const file = join(home, 'config.toml')
-  if (!existsSync(file)) return ''
-  if (statSync(file).size > 1024 * 1024) throw new Error('Codex provider configuration is too large')
-  return readFileSync(file, 'utf8')
+  let fd: number
+  try { fd = openSync(file, 'r') }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { present: false, size: 0, digest: '' }
+    throw error
+  }
+  try {
+    const info = fstatSync(fd)
+    if (!info.isFile()) throw new Error('Codex provider configuration must be a regular file')
+    if (info.size > MAX_CODEX_CONFIG_BYTES) throw new Error('Codex provider configuration is too large')
+    if (info.size === 0) return { present: false, size: 0, digest: '' }
+    const hash = createHash('sha256')
+    const chunk = Buffer.allocUnsafe(Math.min(CONFIG_HASH_CHUNK_BYTES, info.size))
+    let total = 0
+    for (;;) {
+      const bytesRead = readSync(fd, chunk, 0, chunk.length, null)
+      if (bytesRead === 0) break
+      total += bytesRead
+      if (total > MAX_CODEX_CONFIG_BYTES) throw new Error('Codex provider configuration is too large')
+      hash.update(chunk.subarray(0, bytesRead))
+    }
+    if (total === 0) return { present: false, size: 0, digest: '' }
+    return { present: true, size: total, digest: hash.digest('hex') }
+  } finally {
+    closeSync(fd)
+  }
+}
+
+function fingerprintFor(home: string, config: CodexConfigSnapshot, env: NodeJS.ProcessEnv): string {
+  return createHash('sha256').update(home).update('\0').update(config.digest).update('\0')
+    .update(JSON.stringify(Object.entries(env).sort(([a], [b]) => a.localeCompare(b)))).digest('hex')
 }
 
 /** Local hash only: changing credentials/config invalidates caches without publishing them. */
 export function codexProviderFingerprint(env: NodeJS.ProcessEnv): string {
   const home = sourceHome(env)
-  return createHash('sha256').update(home).update(configText(home))
-    .update(JSON.stringify(Object.entries(env).sort(([a], [b]) => a.localeCompare(b)))).digest('hex')
+  return fingerprintFor(home, readConfigSnapshot(home), env)
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -128,17 +167,26 @@ export function projectCodexProvider(config: Record<string, unknown>, env: NodeJ
     ignoresOpenAIBaseEnv: !!raw.base_url || typeof config.openai_base_url === 'string' || providerId !== 'openai' }
 }
 
-async function readEffectiveCodexConfig(command: string, env: NodeJS.ProcessEnv, home: string): Promise<Record<string, unknown>> {
+async function readEffectiveCodexConfig(
+  command: string,
+  env: NodeJS.ProcessEnv,
+  home: string,
+  config: CodexConfigSnapshot,
+): Promise<Record<string, unknown>> {
   const keyEnv = Object.entries(env).filter(([key]) => !agentRuntimeEnv.has(key)).sort(([a], [b]) => a.localeCompare(b))
-  const key = createHash('sha256').update(command).update(home).update(configText(home)).update(JSON.stringify(keyEnv)).digest('hex')
+  const key = createHash('sha256').update(command).update('\0').update(home).update('\0').update(config.digest).update('\0').update(JSON.stringify(keyEnv)).digest('hex')
   let pending = configReads.get(key)
   if (!pending) {
+    // `config/read` emits both `config` and per-key `origins`, which is ~3-4x
+    // the TOML size when `[projects."..."]` tables accumulate in config.toml.
+    const maxBytes = Math.min(MAX_CODEX_CONFIG_RPC_BYTES, Math.max(8 * 1024 * 1024, config.size * 8))
+    const timeoutMs = config.size > 1024 * 1024 ? 20_000 : 10_000
     // Share only the effective-config read; provider projection still uses each agent's environment.
     pending = readCodexRpc(command, [
       ...CODEX_RUNTIME_CONFIG_ARGS,
       '-c', 'features.hooks=false', '-c', 'features.apps=false',
       '-c', 'features.remote_plugin=false', '-c', 'mcp_servers={}',
-    ], { ...env, CODEX_HOME: home }, 'config/read', { includeLayers: false })
+    ], { ...env, CODEX_HOME: home }, 'config/read', { includeLayers: false }, { maxBytes, timeoutMs })
     configReads.set(key, pending)
     void pending.then(() => {
       if (configReads.get(key) === pending) configReads.delete(key)
@@ -154,24 +202,26 @@ async function readEffectiveCodexConfig(command: string, env: NodeJS.ProcessEnv,
 }
 
 export function cachedCodexProvider(env: NodeJS.ProcessEnv): CodexProvider | undefined {
-  const fingerprint = codexProviderFingerprint(env)
+  const home = sourceHome(env)
+  const config = readConfigSnapshot(home)
+  const fingerprint = fingerprintFor(home, config, env)
   const cached = ready.get(fingerprint)
   if (cached) return cached
-  const home = sourceHome(env)
-  return configText(home) ? undefined : projectCodexProvider({}, env, home, fingerprint)
+  return config.present ? undefined : projectCodexProvider({}, env, home, fingerprint)
 }
 
 export async function prepareCodexProvider(command: string, env: NodeJS.ProcessEnv): Promise<CodexProvider> {
-  const fingerprint = codexProviderFingerprint(env)
+  const home = sourceHome(env)
+  const snapshot = readConfigSnapshot(home)
+  const fingerprint = fingerprintFor(home, snapshot, env)
   const key = `${command}\0${fingerprint}`
   const existing = cache.get(key)
   if (existing) return existing
   const pending = (async () => {
-    const home = sourceHome(env)
     let config: Record<string, unknown> = {}
-    if (configText(home)) {
+    if (snapshot.present) {
       // Resolve TOML/profiles using the installed engine, with startup integrations disabled.
-      config = await readEffectiveCodexConfig(command, env, home)
+      config = await readEffectiveCodexConfig(command, env, home, snapshot)
     }
     const projected = projectCodexProvider(config, env, home, fingerprint)
     ready.set(fingerprint, projected)

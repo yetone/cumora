@@ -2,7 +2,6 @@ import { execFile, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { basename, delimiter, dirname, join } from 'node:path'
 import { createRequire } from 'node:module'
-import { StringDecoder } from 'node:string_decoder'
 import { versionCommandInvocation } from './cli-version.js'
 
 /** Resolve npm/pnpm entry points so structured TOML never passes through cmd.exe. */
@@ -55,12 +54,12 @@ export function readCodexRpc(
     } catch { resolve(null); return }
     let done = false
     let closed = false
-    let buffer = ''
+    let lineChunks: Buffer[] = []
     let bytes = 0
-    const decoder = new StringDecoder('utf8')
     const finish = (value: Record<string, unknown> | null) => {
       if (done) return
       done = true
+      lineChunks = []
       clearTimeout(timer)
       if (closed) { resolve(value); return }
       const cleanupDeadline = setTimeout(() => {
@@ -90,15 +89,23 @@ export function readCodexRpc(
     child.stdin?.on('error', () => finish(null))
     child.once('error', () => finish(null))
     child.once('close', () => { closed = true; finish(null) })
-    child.stdout?.on('data', (chunk: Buffer) => {
-      bytes += chunk.length
+    child.stdout?.on('data', (chunk: Buffer | string) => {
+      const buf = typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : chunk
+      bytes += buf.length
       if (bytes > (limits.maxBytes ?? 2 * 1024 * 1024)) { finish(null); return }
-      buffer += decoder.write(chunk)
-      for (;;) {
-        const newline = buffer.indexOf('\n')
-        if (newline < 0 || done) break
-        const line = buffer.slice(0, newline)
-        buffer = buffer.slice(newline + 1)
+      let start = 0
+      while (!done) {
+        const newline = buf.indexOf(0x0a, start)
+        if (newline < 0) {
+          if (start < buf.length) lineChunks.push(start === 0 ? buf : buf.subarray(start))
+          break
+        }
+        const piece = buf.subarray(start, newline)
+        const line = lineChunks.length === 0
+          ? piece.toString('utf8')
+          : (piece.length ? Buffer.concat([...lineChunks, piece]) : Buffer.concat(lineChunks)).toString('utf8')
+        lineChunks = []
+        start = newline + 1
         let message: { id?: number; result?: Record<string, unknown>; error?: unknown }
         try { message = JSON.parse(line) } catch { continue }
         if (message.id === 1) {
