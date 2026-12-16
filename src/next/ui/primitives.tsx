@@ -315,6 +315,10 @@ export function Menu({ open, anchor, entries, onClose, header }: {
     return () => window.removeEventListener('keydown', onKey)
   }, [open, onClose, items, hi, page])
 
+  const back = useRef(onClose)
+  back.current = () => { if (page) { setPage(null); setHi(-1) } else onClose() }
+  useEffect(() => (open ? claimHardwareBack(() => { back.current(); return true }) : undefined), [open])
+
   const body = shown.map((e, i) => {
     if (e === 'sep') return <div key={`sep-${i}`} className="nx-menu__sep" aria-hidden />
     if (!('key' in e)) return <div key={`label-${i}`} className="nx-menu__label">{e.label}</div>
