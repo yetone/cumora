@@ -69,6 +69,16 @@ The maintainer chose a different board from the fork's (`src/next/sections/board
 - On a desktop a card moves by pointer drag, by Alt+arrow keys (up and down within its column, left and right to the end of the next column) and from its menu. A drag draws a drop line on the target list and never moves the other cards; positions are measured once, when the card lifts.
 - A phone lists boards in the Library and opens one as its own screen, one column at a time under column tabs. A long press on a card opens its move sheet; there is no touch drag. A card opens as a pushed screen with the comment field at the bottom.
 
+## Docs and Library
+
+The maintainer chose a rebuilt editor beside the document list (`src/next/sections/docs/`) in place of the fork's Docs, which still mounts the classic editor, and the chat list's header for the phone's Library (`src/next/sections/library/`) in place of the fork's titled tab screen.
+
+- `/docs` shows the document list beside the editor. The list resizes (220-480px), searches titles and sorts by Recently edited or Title; the search and the sort stay in the URL (`?q=`, `?sort=title`). With no document in the URL, the newest opens.
+- One editor (`DocEditor` in `Editor.tsx`) serves `/docs`, the room panel's document and the phone's sheet. On `/docs` its header renames the title in place, shows up to six collaborators' avatars and the sync state in words, and holds the document menu; the panel and the sheet name the document in their own header, so there the editor starts with the presence row. The toolbar sits under the header on a pointer screen and at the bottom on touch, above the keyboard. Collaborators' carets are drawn in their avatar's color.
+- The editor never waits without saying why: before the first sync it is read-only and says whether it waits for the connection or is taking longer than usual (with Try again); offline after a sync it keeps editing and says the edits wait.
+- Links and image URLs open app dialogs, and a delete asks in an app dialog. The creator, an owner or an admin can delete a document; anyone else sees the item disabled with the reason.
+- A phone reaches documents and boards from the Library: the chat list's floating header with the viewer's avatar, a Docs | Boards control and a +. A document opens in the panel sheet at full height; a board opens as its own screen.
+
 ## Settings
 
 The maintainer chose a different look for Settings (`src/next/sections/me/`): the settings rules of [magpie](https://github.com/yetone/magpie), which follow macOS System Settings, in place of the fork's screen. Colors and fonts still come from `tokens.css`; `me.css` sets the rest.
