@@ -72,3 +72,10 @@ export const IPoll = (p: P) => <svg {...base} {...p}><path d="M5 20V11M12 20V4M1
 export const IPlug = (p: P) => <svg {...base} {...p}><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0V8ZM12 17v4" /></svg>
 export const ILock = (p: P) => <svg {...base} {...p}><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>
 export const ICookie = (p: P) => <svg {...base} {...p}><path d="M12 3a9 9 0 1 0 9 9 3.5 3.5 0 0 1-4.5-4.5A3.5 3.5 0 0 1 12 3Z" /><path d="M8.5 9h.01M15 15.5h.01M11.5 13h.01M10.5 17h.01M7.5 13.5h.01" /></svg>
+export const IUpload = (p: P) => <svg {...base} {...p}><path d="M12 16V5M7 10l5-5 5 5M5 20h14" /></svg>
+export const IBulletList = (p: P) => <svg {...base} {...p}><path d="M9 6h11M9 12h11M9 18h11" /><circle cx="4.5" cy="6" r="1" /><circle cx="4.5" cy="12" r="1" /><circle cx="4.5" cy="18" r="1" /></svg>
+export const IOrderedList = (p: P) => <svg {...base} {...p}><path d="M10 6h10M10 12h10M10 18h10M4 5v3M3 5h2M4 11h2c0 1-2 1.5-2 2.5V14h2M3 17h2v1H4v1h1v1H3" /></svg>
+export const IQuote = (p: P) => <svg {...base} {...p}><path d="M7 7c-2 1-3 3-3 5v5h5v-5H5M17 7c-2 1-3 3-3 5v5h5v-5h-4" /></svg>
+export const ICodeBlock = (p: P) => <svg {...base} {...p}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="m9 9-2 3 2 3M15 9l2 3-2 3M13 8l-2 8" /></svg>
+export const IUndo = (p: P) => <svg {...base} {...p}><path d="M9 14 4 9l5-5" /><path d="M4 9h11a5 5 0 0 1 0 10h-4" /></svg>
+export const IRedo = (p: P) => <svg {...base} {...p}><path d="m15 14 5-5-5-5" /><path d="M20 9H9a5 5 0 0 0 0 10h4" /></svg>

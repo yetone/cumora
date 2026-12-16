@@ -4,8 +4,7 @@
  * the top item itself. PanelStack.tsx (desktop) and PanelSheet.tsx (phone)
  * frame them.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import { DocumentEditor } from '@/components/DocumentEditor'
+import { useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from 'react'
 import { useT, type MessageKey } from '@/lib/i18n'
 import { useResolvedCalendarId } from '@/lib/useArtifactId'
 import { useMe } from '@/stores/auth'
@@ -15,12 +14,12 @@ import { useConversations } from '@/stores/conversations'
 import { useDocuments } from '@/stores/documents'
 import { useMessages } from '@/stores/messages'
 import { useParticipants } from '@/stores/participants'
-import { haptic } from '../haptics'
 import { openSettings } from '../MeAvatar'
 import { closePanel, encodePeek, fullHref, href, jumpPanel, navigate, parseRoute, popPeek, type Peek, type Route, type Section } from '../router'
 import { AgentProfile } from '../sections/agents/Profile'
 import { refreshRoster, useAgentActions, useRoster } from '../sections/agents/shared'
 import { EventDetail } from '../sections/calendar/EventDetail'
+import { DocEditor, DocTitle } from '../sections/docs/Editor'
 import { Avatar } from '../ui/Avatar'
 import { IconButton, dialogOpen, menuOpen } from '../ui/primitives'
 import { IAt, IBoard, ICalendar, IChevronLeft, IDoc, IExternal, IThread, IX } from '../ui/icons'
@@ -99,7 +98,7 @@ function Title({ p, convoId }: { p: Peek; convoId: string | null }) {
   const root = useMessages(threadRoot(convoId, p.kind === 'thread' ? p.id : ''))
   const author = useParticipants((s) => (root ? s.byId[root.authorId] : undefined))
   const line = useParticipants((s) => (root ? plainLine(root.body, s.byId) : ''))
-  if (p.kind === 'doc') return <DocTitle id={p.id} />
+  if (p.kind === 'doc') return <DocTitle id={p.id} className="nx-stack__title-input" />
   if (p.kind === 'thread' && root && author) {
     return <b>{author.name}{line && <span> · {line}</span>}</b>
   }
@@ -112,43 +111,6 @@ function Lead({ p, convoId }: { p: Peek; convoId: string | null }) {
   if (person && (p.kind === 'agent' || p.kind === 'thread')) return <Avatar p={person} size={24} presence={person.kind === 'agent'} />
   const Icon = { thread: IThread, agent: IAt, doc: IDoc, board: IBoard, event: ICalendar }[p.kind]
   return <span className="nx-stack__kind" aria-hidden><Icon /></span>
-}
-
-/** A document's title, renamed in place: Enter or leaving the field saves, Escape puts it back. */
-function DocTitle({ id }: { id: string }) {
-  const t = useT()
-  const title = useDocuments((s) => s.list.find((d) => d.id === id)?.title)
-  const [draft, setDraft] = useState<string | null>(null)
-  const undo = useRef(false)
-  if (title === undefined) return <b>{t('panel.doc')}</b>
-  const commit = () => {
-    const next = draft?.trim()
-    setDraft(null)
-    if (undo.current) {
-      undo.current = false
-      return
-    }
-    if (next && next !== title) void useDocuments.getState().rename(id, next).catch(() => haptic('error'))
-  }
-  return (
-    <input
-      className="nx-stack__title-input"
-      value={draft ?? title}
-      placeholder={t('docEdit.untitledPh')}
-      aria-label={t('docEdit.titleAria')}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') e.currentTarget.blur()
-        if (e.key === 'Escape') {
-          e.preventDefault()
-          e.stopPropagation()
-          undo.current = true
-          e.currentTarget.blur()
-        }
-      }}
-    />
-  )
 }
 
 /** Where the stack started, then each level under the top item; a crumb steps back to its level. */
@@ -233,13 +195,13 @@ function ProfilePeek({ id, phone }: { id: string; phone: boolean }) {
 function DocPeek({ id }: { id: string }) {
   const t = useT()
   const loaded = useDocuments((s) => s.loaded)
-  const known = useDocuments((s) => s.list.some((d) => d.id === id))
+  const doc = useDocuments((s) => s.list.find((d) => d.id === id))
   useEffect(() => {
     if (!useDocuments.getState().loaded) void useDocuments.getState().load()
   }, [])
   if (!loaded) return <Waiting label={t('panel.openingDoc')} />
-  if (!known) return <Gone title={t('panel.docGone')} />
-  return <div className="nx-stack__doc"><DocumentEditor documentId={id} variant="panel" /></div>
+  if (!doc) return <Gone title={t('panel.docGone')} />
+  return <div className="nx-stack__doc"><DocEditor key={doc.id} doc={doc} panel onDeleted={popPeek} /></div>
 }
 
 export function PeekBody({ p, convoId, phone }: { p: Peek; convoId: string | null; phone: boolean }) {
