@@ -44,7 +44,7 @@ export function CardLink({ id: rawId }: { id: string }) {
         void loadCard(id)
           .then(open)
           .catch(() => {
-            if (view !== 'conversations') navigate(href({ section: 'boards' }))
+            if (view !== 'conversations' && view !== 'boards') navigate(href({ section: 'boards' }))
           })
       }}
       className="inline-flex max-w-[260px] items-center gap-1.5 rounded-full border border-sky2-100 bg-sky2-50 px-2 py-0.5 text-[13px] font-semibold text-skype-deep no-underline transition hover:border-sky2-200 hover:bg-sky2-100"
