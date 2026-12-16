@@ -580,7 +580,7 @@ export const en = {
   'docEdit.loadingDoc': 'Loading the document',
   'docEdit.slow': 'The document is taking longer than usual',
   'docEdit.slowBody': 'The connection is open, but the document has not arrived yet.',
-  'docEdit.retry': 'Try again',
+  'docEdit.refused': 'The document could not be opened',
   'docEdit.dismiss': 'Dismiss',
   'docEdit.mentions': 'Mention someone',
   'docEdit.mentionNone': 'No matching people.',

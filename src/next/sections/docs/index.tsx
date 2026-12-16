@@ -6,7 +6,7 @@ import { useResizableWidth } from '@/lib/useResizableWidth'
 import { useDocuments } from '@/stores/documents'
 import { useListLoad, type ListLoad } from '../../hooks'
 import { MeAvatar } from '../../MeAvatar'
-import { getRoute, linkClick, navigate, useRoute, withRoute, type Route } from '../../router'
+import { getRoute, navigate, useRoute, withRoute, type Route } from '../../router'
 import { IconButton, Menu, Spinner, useMenu } from '../../ui/primitives'
 import { ICheck, IDoc, IListFilter, IPlus, ISearch } from '../../ui/icons'
 import { errorText } from '../me/parts'
@@ -26,7 +26,7 @@ function useCreateDoc(): { creating: boolean; error: string; create: () => void 
     setCreating(true)
     setError('')
     useDocuments.getState().create({ title: t('docs.untitled') }).then(
-      (d) => navigate(withRoute(getRoute(), { id: d.id })),
+      (d) => { if (getRoute().section === 'docs') navigate(withRoute(getRoute(), { id: d.id })) },
       (e) => setError(t('docs.createFailed', { msg: errorText(e) })),
     ).finally(() => setCreating(false))
   }
@@ -34,14 +34,14 @@ function useCreateDoc(): { creating: boolean; error: string; create: () => void 
 }
 
 /** The document the URL names; with none, the newest. A document deleted while open gives way to the newest. */
-function useDefaultDoc(route: Route, load: ListLoad, here: boolean): void {
+function useDefaultDoc(route: Route, here: boolean): void {
   const list = useDocuments((s) => s.list)
   const loaded = useDocuments((s) => s.loaded)
   const docId = route.id
   const known = list.some((d) => d.id === docId)
   const lastShown = useRef<string | null>(null)
   useEffect(() => {
-    if (!here || !loaded || load.status === 'error') return
+    if (!here || !loaded) return
     if (known) {
       lastShown.current = docId
       return
@@ -50,7 +50,7 @@ function useDefaultDoc(route: Route, load: ListLoad, here: boolean): void {
     if (neverListed) return
     const newest = list.reduce<typeof list[number] | null>((a, d) => (!a || d.updatedAt > a.updatedAt ? d : a), null)
     navigate(withRoute(route, { id: newest?.id ?? null }), { replace: true })
-  }, [here, loaded, load.status, known, docId, list, route])
+  }, [here, loaded, known, docId, list, route])
 }
 
 function SortButton({ sort, onSort }: { sort: Sort; onSort: (s: Sort) => void }) {
@@ -141,7 +141,6 @@ function DocList({ route, load, width, onResizeStart, creator }: {
             doc={d}
             to={withRoute(route, { id: d.id })}
             active={d.id === route.id}
-            onOpen={(e) => linkClick(e, { replace: d.id === route.id })}
           />
         )}
       />
@@ -237,7 +236,7 @@ export function DocsSection() {
   const load = useListLoad(loadDocs)
   const creator = useCreateDoc()
   const { width, onResizeStart } = useResizableWidth('sidebar:docs', 280, { min: 220, max: 480 })
-  useDefaultDoc(route, load, live.section === 'docs')
+  useDefaultDoc(route, live.section === 'docs')
   return (
     <div className="nx-docs">
       <DocList route={route} load={load} width={width} onResizeStart={onResizeStart} creator={creator} />

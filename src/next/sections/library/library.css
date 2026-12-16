@@ -1,6 +1,6 @@
 /* The phone's Library (sections/library): the chat list's floating header over documents or boards. */
 .nx-library .nx-sidebar__head { justify-content: space-between; }
-.nx-library .nx-seg__tab { height: 38px; padding: 0 16px; font-size: var(--text-title); }
+.nx-library .nx-seg__tab { height: 44px; padding: 0 16px; font-size: var(--text-title); }
 .nx-library__rows { flex: 1; min-height: 0; }
 .nx-library__item { padding: 0 8px 2px; }
 .nx-library__foot { height: 12px; }

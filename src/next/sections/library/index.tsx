@@ -9,7 +9,7 @@ import { useBoards } from '@/stores/boards'
 import { useDocuments } from '@/stores/documents'
 import { useListLoad, type ListLoad } from '../../hooks'
 import { MeAvatar } from '../../MeAvatar'
-import { href, linkClick, navigate, useRoute } from '../../router'
+import { href, navigate, useRoute } from '../../router'
 import { libraryTabOf, type LibraryTab } from '../../TabBar'
 import { IconButton, Segmented, Spinner } from '../../ui/primitives'
 import { IBoard, IDoc, IPlus } from '../../ui/icons'
@@ -123,7 +123,7 @@ function Docs({ load, error, onCreate }: TabProps) {
         context={{ load, error, failed: 'docs.loadFailed' }}
         components={LIST_PARTS}
         computeItemKey={(_, d) => d.id}
-        itemContent={(_, d) => <DocRow doc={d} to={docHref(d.id)} active={false} onOpen={linkClick} />}
+        itemContent={(_, d) => <DocRow doc={d} to={docHref(d.id)} active={false} />}
       />
     </Gate>
   )

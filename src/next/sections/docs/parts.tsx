@@ -7,6 +7,7 @@ import { useParticipants } from '@/stores/participants'
 import { ConfirmDialog } from '../../chat/RoomDialogs'
 import { listStamp } from '../../format'
 import { useHold } from '../../hooks'
+import { linkClick } from '../../router'
 import { IconButton, Menu, useMenu, type MenuEntry } from '../../ui/primitives'
 import { IDoc, IMore, ITrash } from '../../ui/icons'
 import './docs.css'
@@ -61,12 +62,7 @@ export function DeleteDocDialog({ doc, open, onClose, onDeleted }: {
 }
 
 /** A row in the document list and the phone's Library. Right-click, a long press or its ⋯ button opens its menu. */
-export const DocRow = memo(function DocRow({ doc, to, active, onOpen }: {
-  doc: ApiDocument
-  to: string
-  active: boolean
-  onOpen: (e: React.MouseEvent<HTMLAnchorElement>) => void
-}) {
+export const DocRow = memo(function DocRow({ doc, to, active }: { doc: ApiDocument; to: string; active: boolean }) {
   const t = useT()
   const locale = useLocale()
   const author = useAuthorName(doc.createdBy)
@@ -77,7 +73,7 @@ export const DocRow = memo(function DocRow({ doc, to, active, onOpen }: {
   return (
     <>
       <div className="nx-docs-row">
-        <a href={to} onClick={onOpen} className="nx-room" aria-current={active ? 'page' : undefined} {...hold}>
+        <a href={to} onClick={(e) => linkClick(e, { replace: active })} className="nx-room" aria-current={active ? 'page' : undefined} {...hold}>
           <span className="nx-room-glyph"><IDoc /></span>
           <span className="nx-room__main">
             <span className="nx-room__top">

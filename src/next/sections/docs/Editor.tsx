@@ -48,9 +48,16 @@ function colorForId(id: string): string {
   return palette[h % palette.length]
 }
 
+/** An avatar background is a color or a gradient; a caret needs one color, so a gradient gives its first. */
+function solidColor(bg: string | undefined): string | null {
+  if (!bg) return null
+  if (!bg.includes('gradient(')) return bg
+  return bg.match(/#[0-9a-f]{3,8}\b|(?:rgb|hsl|oklch|oklab|lab|lch)a?\([^)]*\)/i)?.[0] ?? null
+}
+
 /** A collaborator is drawn in their avatar's color; one the roster does not know keeps the color they sent. */
 function peerColor(user: { id?: string; color: string }): string {
-  return (user.id && useParticipants.getState().byId[user.id]?.avatarBg) || user.color
+  return (user.id && solidColor(useParticipants.getState().byId[user.id]?.avatarBg)) || user.color
 }
 
 function caret(user: { id?: string; name: string; color: string }): HTMLElement {
@@ -257,8 +264,16 @@ export function DocEditor({ doc, panel = false, onDeleted }: { doc: ApiDocument;
   const [session, setSession] = useState<YDocSession | null>(null)
   const [synced, setSynced] = useState(false)
   const [syncError, setSyncError] = useState(false)
+  const [refused, setRefused] = useState<string | null>(null)
   const online = useSocketOpen()
-  const slow = useSlow(!synced && !syncError && online, session)
+  const slow = useSlow(!synced && !syncError && refused === null && online, session)
+
+  useEffect(() => {
+    setRefused(null)
+    return ws.on((e) => {
+      if (e.type === 'doc.error' && e.documentId === doc.id) setRefused(e.error)
+    })
+  }, [doc.id, attempt])
 
   useEffect(() => {
     if (!user) return
@@ -283,7 +298,7 @@ export function DocEditor({ doc, panel = false, onDeleted }: { doc: ApiDocument;
   }, [doc.id, user, attempt])
 
   if (!user || !session) return <Waiting label={t('docEdit.loadingDoc')} />
-  const presence = <Presence session={session} synced={synced} online={online} failed={syncError} />
+  const presence = <Presence session={session} synced={synced} online={online} failed={syncError || refused !== null} />
   return (
     <section className="nx-doc" data-panel={panel || undefined}>
       {panel ? (
@@ -303,6 +318,7 @@ export function DocEditor({ doc, panel = false, onDeleted }: { doc: ApiDocument;
         syncError={syncError}
         online={online}
         slow={slow}
+        refused={refused}
         onRetry={() => setAttempt((n) => n + 1)}
       />
     </section>
@@ -488,7 +504,7 @@ function ImageUrlDialog({ open, initialSrc, initialAlt, onClose, onInsert }: {
   )
 }
 
-function Body({ session, documentId, user, synced, syncError, online, slow, onRetry }: {
+function Body({ session, documentId, user, synced, syncError, online, slow, refused, onRetry }: {
   session: YDocSession
   documentId: string
   user: { id: string; name: string; color: string }
@@ -496,6 +512,7 @@ function Body({ session, documentId, user, synced, syncError, online, slow, onRe
   syncError: boolean
   online: boolean
   slow: boolean
+  refused: string | null
   onRetry: () => void
 }) {
   const t = useT()
@@ -667,8 +684,14 @@ function Body({ session, documentId, user, synced, syncError, online, slow, onRe
         </p>
       ))}
       {waiting && (
-        <div className="nx-doc__wait" aria-busy={online || undefined}>
-          {!online ? (
+        <div className="nx-doc__wait" aria-busy={(online && refused === null) || undefined} role={refused !== null ? 'alert' : undefined}>
+          {refused !== null ? (
+            <>
+              <b>{t('docEdit.refused')}</b>
+              {refused}
+              <button type="button" className="nx-btn nx-btn--outline nx-btn--sm" onClick={onRetry}>{t('common.tryAgain')}</button>
+            </>
+          ) : !online ? (
             <>
               <b>{t('docEdit.waiting')}</b>
               {t('docEdit.waitingBody')}
@@ -677,7 +700,7 @@ function Body({ session, documentId, user, synced, syncError, online, slow, onRe
             <>
               <b>{t('docEdit.slow')}</b>
               {t('docEdit.slowBody')}
-              <button type="button" className="nx-btn nx-btn--outline nx-btn--sm" onClick={onRetry}>{t('docEdit.retry')}</button>
+              <button type="button" className="nx-btn nx-btn--outline nx-btn--sm" onClick={onRetry}>{t('common.tryAgain')}</button>
             </>
           ) : (
             <>

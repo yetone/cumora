@@ -379,7 +379,7 @@ export const zhCN: Partial<Record<keyof typeof en, string>> = {
   'docEdit.loadingDoc': '正在载入文档',
   'docEdit.slow': '载入文档比平时久',
   'docEdit.slowBody': '已经连接，但文档还没有送达。',
-  'docEdit.retry': '重试',
+  'docEdit.refused': '无法打开这份文档',
   'docEdit.dismiss': '关闭',
   'docEdit.mentions': '提及成员',
   'docEdit.mentionNone': '没有匹配的人。',

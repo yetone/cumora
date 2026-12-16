@@ -260,7 +260,7 @@ export const ko: Partial<Record<keyof typeof en, string>> = {
   'docEdit.loadingDoc': '문서를 불러오는 중',
   'docEdit.slow': '문서를 받는 데 평소보다 오래 걸리고 있어요',
   'docEdit.slowBody': '연결은 됐지만 문서가 아직 오지 않았어요.',
-  'docEdit.retry': '다시 시도',
+  'docEdit.refused': '문서를 열 수 없어요',
   'docEdit.dismiss': '닫기',
   'docEdit.mentions': '멘션할 사람',
   'docEdit.mentionNone': '일치하는 사람이 없어요.',
