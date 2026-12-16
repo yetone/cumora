@@ -8,7 +8,7 @@ import { ConfirmDialog } from '../../chat/RoomDialogs'
 import { listStamp } from '../../format'
 import { useHold, type ListLoad } from '../../hooks'
 import { MeAvatar } from '../../MeAvatar'
-import { href, linkClick, navigate } from '../../router'
+import { getRoute, href, linkClick, navigate } from '../../router'
 import { IconButton, Menu, Spinner, useMenu } from '../../ui/primitives'
 import { IBoard, IPanelLeft, IPencil, IPlus, ITrash } from '../../ui/icons'
 import { InlineEdit } from './parts'
@@ -144,7 +144,10 @@ export function BoardList({ activeId, load, creating, setCreating, onResizeStart
             className="nx-boards-list__edit"
             label={t('boards.new')}
             placeholder={t('boards.namePlaceholder')}
-            onSave={async (title) => navigate(href({ section: 'boards', id: await useBoards.getState().createBoard(title) }))}
+            onSave={async (title) => {
+              const id = await useBoards.getState().createBoard(title)
+              if (getRoute().section === 'boards') navigate(href({ section: 'boards', id }))
+            }}
             onDone={() => setCreating(false)}
           />
         )}

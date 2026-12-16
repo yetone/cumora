@@ -28,8 +28,7 @@ if (typeof window !== 'undefined') window.addEventListener(HARDWARE_BACK, onBack
  * Lets something on top of the screen answer Back before the shell does.
  * `handle` returns true when it used the press; the event is then marked
  * handled and goes no further, and false leaves it to the claim under it.
- * Returns the cleanup. The classic image viewer imports this too, so it
- * stays free of React.
+ * Returns the cleanup.
  */
 export function claimHardwareBack(handle: () => boolean): () => void {
   claims.push(handle)

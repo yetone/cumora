@@ -8,8 +8,7 @@ import { cn } from '@/lib/utils'
  * you type. Use this (not <Select>) when the option list is long enough that
  * scrolling is painful (e.g. hundreds of tenants).
  *
- * Styling mirrors the app's <Select> (and the inline assignee picker in
- * BoardsView this was generalized from) so the two read as the same family.
+ * Styling mirrors the app's <Select> so the two read as the same family.
  *
  * Each option has a `label` (the searchable text, truncates if long) and an
  * optional right-aligned `hint` (a secondary value — e.g. a per-row amount —

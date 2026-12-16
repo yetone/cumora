@@ -9,7 +9,7 @@ import { useBoards } from '@/stores/boards'
 import { useDocuments } from '@/stores/documents'
 import { useListLoad, type ListLoad } from '../../hooks'
 import { MeAvatar } from '../../MeAvatar'
-import { href, navigate, useRoute } from '../../router'
+import { getRoute, href, navigate, useRoute } from '../../router'
 import { libraryTabOf, type LibraryTab } from '../../TabBar'
 import { IconButton, Segmented, Spinner } from '../../ui/primitives'
 import { IBoard, IDoc, IPlus } from '../../ui/icons'
@@ -198,8 +198,8 @@ function useCreate(tab: LibraryTab) {
     setCreating(true)
     setError('')
     const made = tab === 'documents'
-      ? useDocuments.getState().create({ title: t('docs.untitled') }).then((d) => navigate(docHref(d.id)))
-      : useBoards.getState().createBoard(t('boards.untitled')).then((id) => navigate(href({ section: 'boards', id })))
+      ? useDocuments.getState().create({ title: t('docs.untitled') }).then((d) => { if (getRoute().section === 'library') navigate(docHref(d.id)) })
+      : useBoards.getState().createBoard(t('boards.untitled')).then((id) => { if (getRoute().section === 'library') navigate(href({ section: 'boards', id })) })
     made.catch((e) => setError(t('library.createFailed', { msg: errorText(e) }))).finally(() => setCreating(false))
   }
   return { creating, error, create }

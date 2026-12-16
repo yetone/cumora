@@ -11,7 +11,8 @@ import type { BoardCard, BoardColumn } from '@/types'
 import { ConfirmDialog } from '../../chat/RoomDialogs'
 import { useHold } from '../../hooks'
 import { MeAvatar } from '../../MeAvatar'
-import { getRoute, goBack, href, navigate, withRoute } from '../../router'
+import { getRoute, goBack, href, navigate } from '../../router'
+import { closeCard, openCard } from './cardRoute'
 import { IconButton, Menu, Portal, Spinner, anchorFrom, useCoarse, type MenuAnchor, type MenuEntry } from '../../ui/primitives'
 import {
   IArrowDown, IArrowLeft, IArrowRight, IArrowUp, ICheck, IChevronLeft, IMore, IPanelLeft, IPanelRight, IPencil, IPlus, ITrash, IX,
@@ -26,25 +27,6 @@ export const LIBRARY = href({ section: 'library', params: { tab: 'boards' } })
 
 const seen = new Set<string>()
 const primed = new Set<string>()
-
-let pushedCard: string | null = null
-
-export function openCard(id: string): void {
-  const r = getRoute()
-  const open = r.search.get('card')
-  if (open === id) return
-  if (open === null || pushedCard === open) pushedCard = id
-  navigate(withRoute(r, { params: { card: id } }), { replace: open !== null })
-}
-
-export function closeCard(): void {
-  const r = getRoute()
-  const open = r.search.get('card')
-  const pushed = open !== null && pushedCard === open
-  pushedCard = null
-  if (pushed) history.back()
-  else navigate(withRoute(r, { params: { card: null } }), { replace: true })
-}
 
 const MOVES: Record<string, [number, number]> = {
   ArrowUp: [0, -1],

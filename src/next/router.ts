@@ -186,11 +186,16 @@ let cachedRoute: Route = parseRoute('/', '')
  *  before this one, and, while the panel is open, the depth of the entry the
  *  panel's own entries started from. History state survives a reload, which
  *  module state would not. */
-interface NavState { nxDepth: number; nxFrom?: number }
+interface NavState { nxDepth: number; nxFrom?: number; nxMark?: string }
 
 function navState(): NavState {
   const s = history.state as Partial<NavState> | null
-  return { nxDepth: s?.nxDepth ?? 0, nxFrom: s?.nxFrom }
+  return { nxDepth: s?.nxDepth ?? 0, nxFrom: s?.nxFrom, nxMark: s?.nxMark }
+}
+
+/** The mark a screen left on the current history entry with `navigate(…, { mark })`. */
+export function historyMark(): string | undefined {
+  return navState().nxMark
 }
 
 function snapshot(): Route {
@@ -219,13 +224,15 @@ export function useRoute(): Route {
   return useSyncExternalStore(subscribe, snapshot, snapshot)
 }
 
-export function navigate(to: string, opts: { replace?: boolean } = {}): void {
+export function navigate(to: string, opts: { replace?: boolean; mark?: string } = {}): void {
   if (to === location.pathname + location.search) return
   const cur = navState()
   const nxDepth = opts.replace ? cur.nxDepth : cur.nxDepth + 1
   const panelled = new URLSearchParams(to.split('?')[1] ?? '').has('peek')
   const nxFrom = !panelled ? undefined : getRoute().stack.length > 0 ? (cur.nxFrom ?? cur.nxDepth) : cur.nxDepth
-  const state: NavState = nxFrom === undefined ? { nxDepth } : { nxDepth, nxFrom }
+  const state: NavState = { nxDepth }
+  if (nxFrom !== undefined) state.nxFrom = nxFrom
+  if (opts.mark !== undefined) state.nxMark = opts.mark
   if (opts.replace) history.replaceState(state, '', to)
   else history.pushState(state, '', to)
   window.dispatchEvent(new Event(NAV_EVENT))

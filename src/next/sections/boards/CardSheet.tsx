@@ -43,6 +43,7 @@ function TitleField({ boardId, card }: { boardId: string; card: BoardCard }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const focused = useRef(false)
+  const cancelled = useRef(false)
   const unsaved = useRef<string | null>(null)
   const saved = useRef(card.title)
   saved.current = card.title
@@ -62,7 +63,7 @@ function TitleField({ boardId, card }: { boardId: string; card: BoardCard }) {
       await useBoards.getState().patchCard(boardId, card.id, { title: next })
     } catch (e) {
       setError(errorText(e))
-      setDraft(card.title)
+      unsaved.current = next
     } finally {
       setBusy(false)
     }
@@ -80,8 +81,16 @@ function TitleField({ boardId, card }: { boardId: string; card: BoardCard }) {
         placeholder={t('boards.titleLabel')}
         onFocus={() => { focused.current = true }}
         onSubmit={(el) => el.blur()}
+        onCancel={(el) => {
+          cancelled.current = true
+          unsaved.current = null
+          setDraft(card.title)
+          setError(null)
+          el.blur()
+        }}
         onBlur={() => {
           focused.current = false
+          if (cancelled.current) { cancelled.current = false; return }
           void save()
         }}
       />
@@ -321,6 +330,7 @@ function Description({ boardId, card }: { boardId: string; card: BoardCard }) {
   const save = async () => {
     const next = draft.trim()
     if (next === (card.description ?? '').trim()) { stop(); return }
+    unsaved.current = null
     setBusy(true)
     setError(null)
     try {
@@ -330,6 +340,7 @@ function Description({ boardId, card }: { boardId: string; card: BoardCard }) {
     } catch (e) {
       haptic('error')
       setError(errorText(e))
+      unsaved.current = next
     } finally {
       setBusy(false)
     }

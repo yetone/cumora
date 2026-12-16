@@ -9,7 +9,8 @@ import { goBack, href, navigate, useRoute, type Route } from '../../router'
 import { INERT, IconButton, SPRING_SHEET, Spinner, useMedia } from '../../ui/primitives'
 import { IBoard, IChevronLeft, IPlus } from '../../ui/icons'
 import { BoardList } from './BoardList'
-import { BoardView, LIBRARY, closeCard } from './BoardView'
+import { BoardView, LIBRARY } from './BoardView'
+import { closeCard } from './cardRoute'
 import { CardSheet } from './CardSheet'
 import { MentionProvider } from './parts'
 
@@ -24,21 +25,29 @@ function useLastBoardsRoute(): Route {
   return last.current
 }
 
-function useDefaultBoard(stack: boolean): void {
+function useDefaultBoard(stack: boolean, load: ListLoad): void {
   const route = useRoute()
   const first = useBoards((s) => s.list[0]?.id ?? null)
+  const listed = useBoards((s) => route.id !== null && s.list.some((b) => b.id === route.id))
+  const lastShown = useRef<string | null>(null)
   const here = route.section === 'boards'
   useEffect(() => {
     if (!here) return
     if (route.id) {
-      localStorage.setItem(LAST_BOARD_KEY, route.id)
+      if (listed) {
+        lastShown.current = route.id
+        localStorage.setItem(LAST_BOARD_KEY, route.id)
+      } else if (!stack && load.status === 'ready' && lastShown.current === route.id) {
+        lastShown.current = null
+        navigate(href({ section: 'boards' }), { replace: true })
+      }
       return
     }
     if (stack || !first) return
     const last = localStorage.getItem(LAST_BOARD_KEY)
     const id = useBoards.getState().list.some((b) => b.id === last) ? last : first
     navigate(href({ section: 'boards', id }), { replace: true })
-  }, [here, route.id, stack, first])
+  }, [here, route.id, listed, stack, first, load.status])
 }
 
 function useWidth(): number {
@@ -183,7 +192,7 @@ function Stack({ route, load }: { route: Route; load: ListLoad }) {
 export function BoardsSection({ stack }: { stack: boolean }) {
   const route = useLastBoardsRoute()
   const load = useListLoad(loadBoards)
-  useDefaultBoard(stack)
+  useDefaultBoard(stack, load)
   return (
     <MentionProvider>
       {stack ? <Stack route={route} load={load} /> : <Wide route={route} load={load} />}

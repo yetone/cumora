@@ -15,7 +15,8 @@ import type { BoardCard, BoardColumn, Participant } from '@/types'
 import { dateFormatter } from '../../format'
 import { haptic } from '../../haptics'
 import { InPanel } from '../../panel/state'
-import { fullHref, linkClick, navigate, openPeek, type Peek } from '../../router'
+import { fullHref, getRoute, linkClick, navigate, openPeek, type Peek } from '../../router'
+import { openCard } from './cardRoute'
 import { Avatar } from '../../ui/Avatar'
 import { Portal, Spinner } from '../../ui/primitives'
 import { IAt, IBoard, ICalendar, IChat, IDoc } from '../../ui/icons'
@@ -206,9 +207,15 @@ function Chip({ peek, onOpen, icon, label, title, quiet }: {
   const body = <>{icon}<span>{label}</span></>
   const follow = (e: MouseEvent<HTMLAnchorElement>) => {
     e.stopPropagation()
-    if (!inPanel || !peek) { linkClick(e); return }
-    e.preventDefault()
-    openPeek(peek)
+    if (inPanel && peek) { e.preventDefault(); openPeek(peek); return }
+    const r = getRoute()
+    const plain = e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey
+    if (plain && peek?.kind === 'board' && peek.cardId && r.section === 'boards' && r.id === peek.id) {
+      e.preventDefault()
+      openCard(peek.cardId)
+      return
+    }
+    linkClick(e)
   }
   const to = peek ? fullHref(peek) : null
   return to
