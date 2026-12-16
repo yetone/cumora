@@ -1,25 +1,48 @@
-/**
- * With nothing selected, the Shipping detail pane must offer "pick one", not
- * sit on the "Opening contract…" placeholder forever.
- *
- * The store starts with `selectedId` and `loadingFeatureId` both null, so a
- * bare `loadingFeatureId === selectedId` is true until the user clicks a
- * feature. A workspace with no features never gets that click, and the pane
- * stayed on the loading state. The loading branch has to require a selection.
- *
- * There is no React harness in this repo, so the source is what can be
- * checked.
- */
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
-import { it } from 'node:test'
+import { describe, it } from 'node:test'
+import type { ShippingRelease } from '../src/api/client'
+import { actionInput, detailState, nextStatus, releaseActions, sectionFor } from '../src/next/sections/shipping/model'
 
-it('the opening-contract placeholder needs a selected feature', async () => {
-  const source = await readFile(new URL('../src/components/ShippingWorkspace.tsx', import.meta.url), 'utf8')
-  const at = source.indexOf("t('ship.openingContract')")
-  assert.notEqual(at, -1, 'the opening-contract placeholder moved; this guard needs updating')
-  // The condition is the ternary test on the same line, before the placeholder.
-  const condition = source.slice(source.lastIndexOf('\n', at) + 1, at)
-  assert.match(condition, /loadingFeatureId === selectedId/, 'the loading condition changed shape; this guard needs updating')
-  assert.match(condition, /\{\s*selectedId\b[^?]*&&\s*loadingFeatureId === selectedId/, 'with nothing selected, null === null shows "Opening contract…" forever')
+describe('Ship detail', () => {
+  it('asks to pick a feature when none is selected, even while nothing loads', () => {
+    assert.equal(detailState({ id: null, loaded: false, loadingId: null, error: null }), 'pick')
+    assert.equal(detailState({ id: null, loaded: false, loadingId: null, error: 'boom' }), 'pick')
+  })
+
+  it('opens, fails and shows the selected feature', () => {
+    assert.equal(detailState({ id: 'f1', loaded: false, loadingId: null, error: null }), 'opening')
+    assert.equal(detailState({ id: 'f1', loaded: false, loadingId: 'f1', error: null }), 'opening')
+    assert.equal(detailState({ id: 'f1', loaded: false, loadingId: null, error: 'not found' }), 'failed')
+    assert.equal(detailState({ id: 'f1', loaded: true, loadingId: 'f1', error: 'stale' }), 'feature')
+  })
+
+  it('opens a feature at the section its status is about', () => {
+    assert.equal(sectionFor('verifying'), 'squares')
+    for (const s of ['ready', 'releasing', 'watching'] as const) assert.equal(sectionFor(s), 'releases')
+    assert.equal(sectionFor('learned'), 'learn')
+    assert.equal(sectionFor('draft'), 'contract')
+  })
+
+  it('hides the move button where release actions or a pause own the status, and loops learned back to building', () => {
+    for (const s of ['ready', 'releasing', 'paused', 'archived'] as const) assert.equal(nextStatus(s), null)
+    assert.equal(nextStatus('learned'), 'building')
+    assert.equal(nextStatus('watching'), 'learned')
+  })
+})
+
+describe('Ship releases', () => {
+  const release = (patch: Partial<ShippingRelease>) => ({ environment: 'staging', status: 'planned', readbackStatus: 'pending', ...patch }) as ShippingRelease
+
+  it('offers readbacks only on a succeeded production release still waiting for one', () => {
+    assert.deepEqual(releaseActions(release({ environment: 'production', status: 'succeeded', readbackStatus: 'overdue' })), ['readback_pass', 'readback_fail', 'rollback'])
+    assert.deepEqual(releaseActions(release({ environment: 'production', status: 'succeeded', readbackStatus: 'passed' })), ['rollback'])
+    assert.deepEqual(releaseActions(release({ status: 'succeeded' })), ['rollback'])
+    assert.deepEqual(releaseActions(release({ status: 'rolled_back' })), [])
+  })
+
+  it('sends evidence with outcomes and a reason with a rollback', () => {
+    assert.deepEqual(actionInput('approve', 'ignored'), { action: 'approve' })
+    assert.equal(actionInput('readback_fail', 'p95 doubled').evidence?.[0].note, 'p95 doubled')
+    assert.deepEqual(actionInput('rollback', 'errors spiked'), { action: 'rollback', reason: 'errors spiked' })
+  })
 })

@@ -180,8 +180,6 @@ html.nx {
   --email-backdrop: var(--scrim);
   --unread-fresh: var(--primary);
   --unread-fresh-fg: var(--primary-foreground);
-  --ship-canvas: var(--background);
-  --ship-face: var(--card);
 }
 
 html.nx.dark {

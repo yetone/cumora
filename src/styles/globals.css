@@ -120,11 +120,6 @@
   --error-icon-bg: rgba(255, 122, 107, 0.12);
   --unread-fresh: rgb(var(--gold-rgb));
   --unread-fresh-fg: rgb(var(--ink-900-rgb));
-  /* Shipping workspace canvas + nested cards. Light keeps the original
-   * hex; dark collapses onto paper / cloud so the contract pane doesn't
-   * stay a frozen white sheet. */
-  --ship-canvas: #F7FAFC;
-  --ship-face: #FAFCFD;
 
   --safe-top: env(safe-area-inset-top);
   --safe-bottom: env(safe-area-inset-bottom);
@@ -201,8 +196,6 @@ html.dark {
   --error-icon-bg: rgba(224, 108, 117, 0.18);
   --unread-fresh: rgb(var(--gold-deep-rgb));
   --unread-fresh-fg: #21252b;
-  --ship-canvas: rgb(var(--paper-rgb));
-  --ship-face: rgb(var(--cloud-rgb));
 }
 
 /* Native-shell tweaks (iOS / Android Capacitor builds). main.tsx adds
@@ -437,26 +430,6 @@ html.dark body:not(.electron)::after {
 
 button { font: inherit; }
 input, textarea { font: inherit; }
-
-/* Shipping contract pane. Native inputs/selects follow Chromium's
- * `field` system color (tied to Electron nativeTheme), which can stay
- * white even when html.dark has remapped --cloud. Pin them to tokens
- * so the draft form matches the rest of the workspace. Light cloud is
- * still #fff, so light mode stays the same. */
-.ship-workspace :is(input, textarea, select):not([type='checkbox']):not([type='radio']) {
-  background-color: rgb(var(--cloud-rgb));
-  color: rgb(var(--ink-900-rgb));
-}
-.ship-workspace :is(input, textarea, select)::placeholder {
-  color: rgb(var(--ink-300-rgb));
-}
-html.dark .ship-workspace {
-  color-scheme: dark;
-}
-html.dark .ship-workspace option {
-  background-color: rgb(var(--cloud-rgb));
-  color: rgb(var(--ink-900-rgb));
-}
 
 /* Skype emoticon CSS sprite animation. Each instance is a span sized
  * to `size` × `size`; the sprite is a vertical strip of N frames at

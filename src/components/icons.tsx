@@ -41,9 +41,6 @@ export const ISettings = (p: IconProps) => (
 export const ISearch = (p: IconProps) => (
   <svg {...base} {...p}><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
 )
-export const IBack = (p: IconProps) => (
-  <svg {...base} {...p}><path d="M15 18l-6-6 6-6"/></svg>
-)
 export const IPlus = (p: IconProps) => (
   <svg {...base} {...p}><path d="M12 5v14M5 12h14"/></svg>
 )

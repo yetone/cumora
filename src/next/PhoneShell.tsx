@@ -1,11 +1,11 @@
+import { lazy, Suspense } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useT, type MessageKey } from '@/lib/i18n'
-import { MobileApp } from '@/mobile/MobileApp'
 import { useSwipeBackProps } from '@/mobile/useSwipeBack'
 import { ViewBoundary } from '@/mobile/ViewBoundary'
-import { goBack, href, useRoute, type Route, type Section } from './router'
+import { goBack, href, SHIP_NEW, useRoute, type Route, type Section } from './router'
 import { useParallax } from './hooks'
-import { SPRING_PUSH } from './ui/primitives'
+import { Spinner, SPRING_PUSH } from './ui/primitives'
 import { TabBar } from './TabBar'
 import { PanelSheet } from './panel/PanelSheet'
 import { ChatView } from './chat/ChatView'
@@ -18,6 +18,8 @@ import { ConveneSection } from './sections/convene'
 import { LibrarySection } from './sections/library'
 import { MeSection } from './sections/me'
 import { WhispersSection } from './sections/whispers'
+
+const ShippingSection = lazy(() => import('./sections/shipping').then((m) => ({ default: m.ShippingSection })))
 
 const FADE = { duration: 0.14, ease: [0.4, 0, 0.2, 1] } as const
 
@@ -39,6 +41,8 @@ function tabBarShown(route: Route): boolean {
     case 'whispers':
     case 'agents':
       return route.id === null
+    case 'shipping':
+      return route.id === null && !route.search.has(SHIP_NEW)
     case 'calendar':
       return !route.search.has('event') && !route.search.has('job')
     case 'boards':
@@ -89,7 +93,7 @@ function Screen({ section }: { section: Section }) {
     case 'me': return <MeSection />
     case 'whispers': return <WhispersSection stack />
     case 'convene': return <ConveneSection stack />
-    case 'shipping': return <MobileApp />
+    case 'shipping': return <Suspense fallback={<div className="nx-center" aria-busy="true"><Spinner large /></div>}><ShippingSection stack /></Suspense>
     default: return null
   }
 }

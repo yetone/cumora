@@ -4,7 +4,7 @@
  * strip and the section rail around the screens; on a phone, PhoneShell.tsx
  * draws the screens under the tab bar (TabBar.tsx).
  */
-import { useEffect, useLayoutEffect, useState, type MouseEvent as ReactMouseEvent } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { DesktopApp } from '@/desktop/DesktopApp'
 // The screens load before ./document: the cascade follows import order, and
 // their stylesheets have always come before ui.css, which wins the ties.
@@ -30,7 +30,7 @@ import { useDevtools } from '@/stores/devtools'
 import { useNativeChrome, useNextDocument } from './document'
 import { href, layoutHref, linkClick, ME_SHEET, navigate, useRoute, useRouteBridge, type Section } from './router'
 import { unreadBadge, useIsOwner, useUnreadTotal } from './shellState'
-import { Menu, TooltipLayer, useMenu, useTooltip } from './ui/primitives'
+import { Menu, Spinner, TooltipLayer, useMenu, useTooltip } from './ui/primitives'
 import { Palette } from './chat/Palette'
 import { openSettings } from './MeAvatar'
 import { CreateWorkspaceDialog, InviteDialog } from './sections/me/workspace'
@@ -149,6 +149,8 @@ function useRecentVisits(): void {
 /** The title strip exists where the desktop app draws its own window frame. */
 const ownTitleBar = isElectron && (isMac || isWindows)
 
+const ShippingSection = lazy(() => import('./sections/shipping').then((m) => ({ default: m.ShippingSection })))
+
 function DesktopScreen({ section }: { section: Section }) {
   switch (section) {
     case 'chats': return <ChatsLayout />
@@ -158,9 +160,8 @@ function DesktopScreen({ section }: { section: Section }) {
     case 'docs': return <DocsSection />
     case 'whispers': return <WhispersSection stack={false} />
     case 'convene': return <ConveneSection stack={false} />
-    case 'shipping':
-    case 'observability':
-      return <DesktopApp section={section} />
+    case 'shipping': return <Suspense fallback={<div className="nx-center" aria-busy="true"><Spinner large /></div>}><ShippingSection stack={false} /></Suspense>
+    case 'observability': return <DesktopApp />
     default: return null
   }
 }

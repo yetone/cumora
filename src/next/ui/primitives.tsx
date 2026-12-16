@@ -7,7 +7,7 @@ import { AnimatePresence, motion, PresenceContext } from 'framer-motion'
 import { isMac } from '@/lib/runtime'
 import { claimHardwareBack } from '../hardwareBack'
 import { useT } from '@/lib/i18n'
-import { IChevronLeft, IChevronRight, IX } from './icons'
+import { ICheck, IChevronDown, IChevronLeft, IChevronRight, IX } from './icons'
 import { shortcutItem } from './menuKeys'
 
 /* ── Motion presets (transitions-dev tokens in seconds) ─────────────── */
@@ -411,6 +411,48 @@ export function useMenu() {
     openAt: setAnchor,
     toggleFrom: (el: Element, align: 'start' | 'end' = 'start') => setAnchor((a) => (a ? null : anchorFrom(el, align))),
   }
+}
+
+/* ── Pop-up button: one value out of a list ─────────────────────────── */
+export function PopButton<K extends string>({ value, items, onChange, label, disabled, busy }: {
+  value: K
+  items: Array<{ key: K; label: string; detail?: string }>
+  onChange: (k: K) => void
+  label: string
+  disabled?: boolean
+  busy?: boolean
+}) {
+  const menu = useMenu()
+  const current = items.find((it) => it.key === value)
+  return (
+    <>
+      <button
+        type="button"
+        className="nx-popbtn"
+        aria-label={label}
+        aria-haspopup="menu"
+        aria-expanded={menu.open}
+        aria-busy={busy || undefined}
+        disabled={disabled}
+        onClick={(e) => menu.toggleFrom(e.currentTarget)}
+      >
+        <span className="nx-popbtn__value">{current?.label ?? ''}</span>
+        {busy ? <Spinner /> : <IChevronDown />}
+      </button>
+      <Menu
+        open={menu.open}
+        anchor={menu.anchor}
+        onClose={menu.close}
+        entries={items.map((it) => ({
+          key: it.key,
+          label: it.label,
+          detail: it.detail,
+          icon: it.key === value ? <ICheck /> : <span className="nx-popbtn__blank" />,
+          onSelect: () => { if (it.key !== value) onChange(it.key) },
+        }))}
+      />
+    </>
+  )
 }
 
 /* ── Modal sheet (dialogs: forms, editors) ─────────────────────────── */

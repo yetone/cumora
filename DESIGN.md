@@ -97,6 +97,15 @@ A live session (`src/next/sections/convene/`) starts from a room's settings, and
 - The transcript renders Markdown, dims thoughts, shows a tool as one small line and a decision as a card. It follows new entries only while the reader is at the end. The side column (the List tab on a phone) lists every entry with its time, decisions included.
 - There is no stop button: a session ends by itself after each agent's turn. An ended session keeps its transcript with "Start again"; after a reload only "No live session" remains, because the server returns live sessions only.
 
+## Ship
+
+Ship (`src/next/sections/shipping/`) lists features beside the open one (`/shipping/<id>`) on a desktop and pushes the feature over the list on a phone; the new-feature form is a dialog at `?new=1`.
+
+- A feature opens at the part its status is about: squares while verifying, releases while ready, releasing or watching, learning once learned, the contract otherwise. A due readback in the list opens its feature at its releases. A strip under the header jumps between the five parts.
+- Contract rows edit in place with Cancel and Save, as an event's detail does; priority, risk, kinds, methods and verifiers are pop-up buttons (bottom sheets on touch), never `<select>`. Each part ends in a "+" row that opens its form in place.
+- Every status, risk, kind, method, environment and action shows in the reader's language, with a dot in its tone. The move button follows the classic order and hides in ready, releasing, paused and archived.
+- A control that waits shows a spinner; a failed save shows the server's message under the header and keeps what was typed.
+
 ## Settings
 
 The maintainer chose a different look for Settings (`src/next/sections/me/`): the settings rules of [magpie](https://github.com/yetone/magpie), which follow macOS System Settings, in place of the fork's screen. Colors and fonts still come from `tokens.css`; `me.css` sets the rest.
