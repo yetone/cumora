@@ -50,7 +50,7 @@ export function Avatar({ p, size = 44, showStatus = true, statusOverride, ringCo
   }
 
   return (
-    <div className={cn('relative inline-grid place-items-center rounded-full font-display font-medium text-white tracking-tight shrink-0', className)} style={style}>
+    <span className={cn('relative inline-grid place-items-center rounded-full font-display font-medium text-white tracking-tight shrink-0', className)} style={style}>
       {showImg ? (
         <img
           key={imgKey}
@@ -76,7 +76,7 @@ export function Avatar({ p, size = 44, showStatus = true, statusOverride, ringCo
           }}
         />
       )}
-    </div>
+    </span>
   )
 }
 

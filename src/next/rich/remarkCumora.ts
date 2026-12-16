@@ -13,7 +13,7 @@
  * It runs `parseBody` (the single source of truth for Cumora tokenization) on
  * every remaining text node and splits matches into custom mdast nodes carrying
  * a `data.hName` so mdast→hast emits a custom element that react-markdown maps
- * to the matching component (see `cumoraMarkdownComponents` in Message.tsx).
+ * to the matching component (see `cumoraMarkdownComponents` in RichBody.tsx).
  *
  * Text nodes only reach here AFTER remark has consumed the standard markers
  * (bold/italic/code/links), so in practice parseBody only finds the four custom
@@ -21,8 +21,8 @@
  */
 import type { Link, Parents, Root, RootContent, Text } from 'mdast'
 import { SKIP, visit } from 'unist-util-visit'
-import { splitHttpUrlCandidate } from './markdownUrls'
-import { parseBody, type RichToken } from './utils'
+import { splitHttpUrlCandidate } from '@/lib/markdownUrls'
+import { parseBody, type RichToken } from '@/lib/utils'
 
 /** A custom mdast node that mdast-util-to-hast renders as `<hName …>` because of
  *  `data.hName` / `data.hProperties`. react-markdown then routes it to our

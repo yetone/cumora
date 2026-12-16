@@ -12,7 +12,7 @@ import {
 import { Checkbox } from '@/components/Checkbox'
 import { Select } from '@/components/Select'
 import { ResizeHandle } from '@/components/ResizeHandle'
-import { RichBody, CodeBlock } from '@/components/Message'
+import { RichBody, CodeBlock } from '@/next/rich/RichBody'
 import { useParticipants } from '@/stores/participants'
 import { useResizableWidth } from '@/lib/useResizableWidth'
 import { MeAvatar } from '@/next/MeAvatar'

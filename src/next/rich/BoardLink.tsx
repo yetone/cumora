@@ -1,9 +1,9 @@
 import { useEffect, useRef } from 'react'
 import { useApp } from '@/stores/app'
 import { useBoards } from '@/stores/boards'
-import { href, navigate } from '@/next/router'
+import { href, navigate } from '../router'
 import { useResolvedBoardId } from '@/lib/useArtifactId'
-import { IBoard } from './icons'
+import { IBoard } from '@/components/icons'
 
 export function BoardLink({ id: rawId }: { id: string }) {
   // Resolve a git-style short id (e.g. `board-ab12`) to the full board id.

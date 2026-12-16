@@ -2,8 +2,8 @@ import { useEffect, useRef } from 'react'
 import { useApp } from '@/stores/app'
 import { useCalendar } from '@/stores/calendar'
 import { useResolvedCalendarId } from '@/lib/useArtifactId'
-import { href, navigate } from '@/next/router'
-import { ICalendar } from './icons'
+import { href, navigate } from '../router'
+import { ICalendar } from '@/components/icons'
 
 export function CalendarLink({ id: rawId }: { id: string }) {
   // Resolve a git-style short id (e.g. `ce-d53fa1f5`) to the full event id.

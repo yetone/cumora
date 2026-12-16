@@ -14,7 +14,7 @@ import { useShallow } from 'zustand/react/shallow'
 import {
   RichBody, SystemRow, artifactKey, artifactRefsForMessage,
   DocumentArtifactCard, BoardArtifactCard, CardArtifactCard, CalendarArtifactCard,
-} from '@/components/Message'
+} from '../rich/RichBody'
 import { ImageViewer } from '@/components/ImageViewer'
 import { LinkPreview, firstUrlInBody } from '@/components/LinkPreview'
 import { PollBubble } from '@/components/PollBubble'

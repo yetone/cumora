@@ -206,7 +206,7 @@ html.nx.dark {
   --whisper-200-rgb: 46 49 80;
   --coral-soft-rgb: 60 22 22;
 }
-/* @mention chips (Message.tsx MentionChip, RichInput's chips) write a name in
+/* @mention chips (rich/RichBody.tsx MentionChip, RichInput's chips) write a name in
    the deep accent on its dark wash. The deep accents keep their light values
    in dark mode because buttons fill with them under white text, so on the
    chips alone they turn light: oklch(0.74 0.12 275) and oklch(0.74 0.13 22),

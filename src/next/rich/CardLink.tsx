@@ -1,9 +1,9 @@
 import { useEffect, useRef } from 'react'
 import { useApp } from '@/stores/app'
 import { useBoards } from '@/stores/boards'
-import { href, navigate } from '@/next/router'
+import { href, navigate } from '../router'
 import { useResolvedCardId } from '@/lib/useArtifactId'
-import { IBoard } from './icons'
+import { IBoard } from '@/components/icons'
 import type { BoardCardLookup } from '@/types'
 
 export function CardLink({ id: rawId }: { id: string }) {

@@ -7,7 +7,7 @@
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api } from '@/api/client'
-import { SystemRow } from '@/components/Message'
+import { SystemRow } from '../rich/RichBody'
 import { useT } from '@/lib/i18n'
 import { useMe } from '@/stores/auth'
 import { fromApi, useMessages } from '@/stores/messages'

@@ -1,17 +1,17 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import hljs from 'highlight.js/lib/common'
-import Markdown, { type Components } from 'react-markdown'
+import Markdown, { type Components, type Options } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkBreaks from 'remark-breaks'
-import { remarkCumora } from '@/lib/remarkCumora'
+import { remarkCumora } from './remarkCumora'
 import type { Message, Participant } from '@/types'
-import { Avatar } from './Avatar'
+import { Avatar } from '@/components/Avatar'
 import { MermaidBlock } from './MermaidBlock'
-import { SkypeEmoji } from './SkypeEmoji'
-import { TwEmoji } from './TwEmoji'
+import { SkypeEmoji } from '@/components/SkypeEmoji'
+import { TwEmoji } from '@/components/TwEmoji'
 import { cn, parseBody, parseBlocks } from '@/lib/utils'
-import { IBoard, ICalendar, IFile } from './icons'
+import { IBoard, ICalendar, IFile } from '@/components/icons'
 import { useParticipants } from '@/stores/participants'
 import { useApp } from '@/stores/app'
 import { useMe } from '@/stores/auth'
@@ -25,7 +25,8 @@ import { useDocuments } from '@/stores/documents'
 import { useBoards } from '@/stores/boards'
 import { useCalendar } from '@/stores/calendar'
 import { useLocale, useT, type Locale } from '@/lib/i18n'
-import { relative } from '@/next/format'
+import { relative } from '../format'
+import './code.css'
 
 function MentionChip({ id }: { id: string }) {
   const t = useT()
@@ -504,7 +505,7 @@ const cumoraMarkdownComponents = {
 } as Components
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
-const REMARK_PLUGINS = [remarkGfm, remarkBreaks, remarkCumora]
+const REMARK_PLUGINS: Options['remarkPlugins'] = [[remarkGfm, { singleTilde: false }], remarkBreaks, remarkCumora]
 
 /** Renders a message body as Markdown — full CommonMark + GFM via react-markdown,
  *  plus Cumora's own tokens (mentions / artifacts / emoji) — all styled to the
