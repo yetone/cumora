@@ -23,7 +23,11 @@ export interface Focus { id: string; section: SectionKey; n: number }
 type Act = (key: string, op: () => Promise<unknown>, done?: () => void) => void
 
 export function track(name: string, properties?: Record<string, unknown>): void {
-  posthog.capture(name, properties)
+  try {
+    posthog.capture(name, properties)
+  } catch (e) {
+    console.warn('[ship] analytics', e)
+  }
 }
 
 function useAct(): [string | null, Act] {

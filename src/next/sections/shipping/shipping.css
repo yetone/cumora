@@ -1,5 +1,5 @@
 .nx-ship { position: relative; display: grid; grid-template-columns: 320px minmax(0, 1fr); height: 100%; min-height: 0; overflow: hidden; background: var(--background); }
-.nx-ship__wait { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--background); }
+.nx-ship__wait { display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; background: var(--background); }
 .nx-ship__wait[data-phone] .nx-sidebar__head { height: calc(56px + var(--safe-top)); padding-top: var(--safe-top); padding-left: 12px; }
 .nx-ship__fill { flex: 1; min-height: 160px; }
 .nx-ship__muted { color: var(--muted-foreground); }

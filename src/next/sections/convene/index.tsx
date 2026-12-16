@@ -11,7 +11,8 @@ import { haptic } from '../../haptics'
 import { claimHardwareBack } from '../../hardwareBack'
 import { MeAvatar } from '../../MeAvatar'
 import { RichBody } from '../../rich/RichBody'
-import { CONVENE_ROOM, getRoute, goBack, href, useRoute, type Route } from '../../router'
+import { PanelStack } from '../../panel/PanelStack'
+import { CONVENE_ROOM, getRoute, goBack, href, navigate, useRoute, type Route } from '../../router'
 import { Avatar } from '../../ui/Avatar'
 import { IChevronLeft, ICode, IConvene } from '../../ui/icons'
 import { dialogOpen, IconButton, menuOpen, Segmented, Spinner } from '../../ui/primitives'
@@ -64,10 +65,14 @@ function useBack(to: string, phone: boolean): void {
   useEffect(() => {
     if (!phone) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented && !dialogOpen() && !menuOpen()) goBack(to)
+      if (e.key === 'Escape' && !e.defaultPrevented && !dialogOpen() && !menuOpen() && getRoute().stack.length === 0) goBack(to)
     }
     window.addEventListener('keydown', onKey)
-    const release = claimHardwareBack(() => { goBack(to); return true })
+    const release = claimHardwareBack(() => {
+      if (getRoute().stack.length > 0) return false
+      goBack(to)
+      return true
+    })
     return () => {
       window.removeEventListener('keydown', onKey)
       release()
@@ -277,6 +282,8 @@ function Room({ room, phone }: { room: string; phone: boolean }) {
   useEffect(() => () => { mounted.current = false }, [])
   const roomHref = href({ section: 'chats', id: room })
   useBack(roomHref, phone)
+  const route = useRoute()
+  const peek = route.section === 'convene' ? route.stack[route.stack.length - 1] : undefined
 
   if (!c) return null
   const here = () => mounted.current && getRoute().section === 'convene'
@@ -374,13 +381,19 @@ function Room({ room, phone }: { room: string; phone: boolean }) {
           <People people={people} speaker={speaker} />
           <div className="nx-convene__pane"><Transcript entries={shown} byId={byId} room={room} tail={tail} /></div>
         </div>
-        <aside className="nx-convene__side" aria-label={t('convene.transcriptTitle')}>
-          <header className="nx-convene__sidehead">
-            <b>{t('convene.transcriptTitle')}</b>
-            <span>{t(shown.length === 1 ? 'convene.entryOne' : 'convene.entries', { count: shown.length })}</span>
-          </header>
-          <div className="nx-convene__pane"><Briefs entries={shown} byId={byId} /></div>
-        </aside>
+        {peek ? (
+          <div className="nx-convene__panel" style={{ width: peek.kind === 'doc' || peek.kind === 'board' ? 'clamp(420px, 42vw, 640px)' : 'max(320px, min(360px, 35vw))' }}>
+            <PanelStack />
+          </div>
+        ) : (
+          <aside className="nx-convene__side" aria-label={t('convene.transcriptTitle')}>
+            <header className="nx-convene__sidehead">
+              <b>{t('convene.transcriptTitle')}</b>
+              <span>{t(shown.length === 1 ? 'convene.entryOne' : 'convene.entries', { count: shown.length })}</span>
+            </header>
+            <div className="nx-convene__pane"><Briefs entries={shown} byId={byId} /></div>
+          </aside>
+        )}
       </div>
     )
   }
@@ -393,7 +406,7 @@ function Room({ room, phone }: { room: string; phone: boolean }) {
           : <MeAvatar phone={false} />}
         {title}
         {!phone && (
-          <button type="button" className="nx-btn nx-btn--outline nx-btn--sm" onClick={() => goBack(roomHref)}>
+          <button type="button" className="nx-btn nx-btn--outline nx-btn--sm" onClick={() => (peek ? navigate(roomHref) : goBack(roomHref))}>
             <IChevronLeft />{t('convene.backToRoom')}
           </button>
         )}

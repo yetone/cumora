@@ -167,7 +167,9 @@ function Create({ route, phone }: { route: Route; phone: boolean }) {
     haptic('success')
     track('shipping_feature_created', { builder_count: form.builderIds.length })
     const r = getRoute()
-    if (r.section === 'shipping' && r.search.has(SHIP_NEW)) navigate(withRoute(r, { id: useShipping.getState().selectedId, params: { [SHIP_NEW]: null } }), { replace: true })
+    if (r.section !== 'shipping') return
+    if (r.search.has(SHIP_NEW)) navigate(withRoute(r, { id: useShipping.getState().selectedId, params: { [SHIP_NEW]: null } }), { replace: true })
+    else void useShipping.getState().select(r.id)
   }
   const area = (key: 'problem' | 'desiredOutcome' | 'contractSummary', label: string, placeholder: string) => (
     <label className="nx-field">
@@ -249,12 +251,13 @@ export function ShippingSection({ stack }: { stack: boolean }) {
   const error = useShipping((s) => s.error)
   const failed = useShipping((s) => !s.overview && !s.loadingOverview && s.error !== null)
   const first = overview?.features[0]?.id ?? null
+  const ready = overview !== null
   const [focus, setFocus] = useState<Focus | null>(null)
 
   useEffect(() => { void useShipping.getState().load() }, [])
   useEffect(() => {
     if (here && route.id !== useShipping.getState().selectedId) void useShipping.getState().select(route.id)
-  }, [here, route.id])
+  }, [here, route.id, ready])
   useEffect(() => {
     if (here && !stack && !route.id && first) navigate(withRoute(getRoute(), { id: first }), { replace: true })
   }, [here, stack, route.id, first])
