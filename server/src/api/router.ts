@@ -3570,7 +3570,7 @@ api.get('/conversations', async (req, res) => {
       -- Mentions are counted over the rows the unread count already visits.
       -- System rows are JSON payloads, never shown as text with mentions.
       -- strpos lets a body without an @ skip the regex, which measured about
-      -- 3x faster over 74,000 unread rows.
+      -- 2x faster over 74,000 unread rows, a third of them TOASTed.
       LEFT JOIN LATERAL (
         SELECT COUNT(*)::int AS n,
                COUNT(*) FILTER (
