@@ -24,6 +24,7 @@ import { enqueueBroadcast, nudgeRealtimeOutbox, withOutboxTransaction } from '..
 import { enqueueWorkspaceCleanup, nudgeWorkspaceCleanupWorker } from '../workspace-cleanup.js'
 import { collectDocumentStorageKeys, evictDocumentRoom } from '../documents/rooms.js'
 import { createPoll, castVote, closePoll, PollError } from '../polls.js'
+import { answerAsk, dismissAsk } from '../asks.js'
 import {
   HttpError, afterTextMessageCommitted, announceTextMessage, insertTextMessage, lockAuthorAndRoom,
   type InsertedTextMessage, type TextMessageDraft,
@@ -4474,6 +4475,16 @@ api.post('/polls/:messageId/close', async (req, res) => {
     })
     res.json({ closed: !!event, poll: event?.poll ?? null })
   } catch (e) { pollHttpError(res, e) }
+})
+
+api.post('/asks/:messageId/answer', async (req, res) => {
+  const { userId, companyId } = await requireCompany(req)
+  res.json(await answerAsk({ messageId: req.params.messageId, companyId, personId: userId, input: req.body }))
+})
+
+api.post('/asks/:messageId/dismiss', async (req, res) => {
+  const { userId, companyId } = await requireCompany(req)
+  res.json(await dismissAsk({ messageId: req.params.messageId, companyId, personId: userId }))
 })
 
 /* ============== Email send / reply (human → external & in-tenant) ============

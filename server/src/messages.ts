@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import type { AttachmentDescriptor } from '../../shared/attachments.js'
-import { CH_MESSAGE_NEW } from './redis.js'
+import { CH_MESSAGE_NEW, type MessageNewEvent } from './redis.js'
 import { enqueueBroadcast } from './realtime-outbox.js'
 import { dispatchMessagePush } from './push.js'
 
@@ -137,6 +137,7 @@ export async function announceTextMessage(
   client: PoolClient,
   { conversationId: id, companyId: tenant, authorId: me, body, attachments, clientId }: TextMessageDraft,
   { persisted, resolvedQuotedId, quotedSummary }: InsertedTextMessage,
+  answersAsk?: MessageNewEvent['message']['answersAsk'],
 ): Promise<void> {
   const attachment = attachments[0] ?? null
   await client.query(
@@ -154,6 +155,7 @@ export async function announceTextMessage(
       attachments,
       quotedMessageId: resolvedQuotedId ?? undefined,
       quoted: quotedSummary ?? undefined,
+      answersAsk,
       clientId: clientId ?? undefined,
     },
   })

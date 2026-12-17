@@ -1,4 +1,5 @@
 import IORedis from 'ioredis'
+import type { AskKind, OpenAskCounts, PublicAsk } from './asks.js'
 import { env } from './env.js'
 
 // When the agent runtime is in http mode (pod talking to a remote
@@ -38,6 +39,7 @@ export const CH_TYPING = 'cumora:typing'
 export const CH_STATUS = 'cumora:status'
 export const CH_REACTIONS = 'cumora:reactions'
 export const CH_POLLS = 'cumora:polls'
+export const CH_ASKS = 'cumora:asks'
 export const CH_GROUP_PULLED = 'cumora:group.pulled'
 export const CH_CONVO_UPDATED = 'cumora:convo.updated'
 export const CH_CONVENE = 'cumora:convene'
@@ -117,6 +119,7 @@ export interface MessageNewEvent extends TenantTagged {
       body: string
       sequence: number
     }
+    answersAsk?: { questionId: string; kind: AskKind }
     /** Set when kind === 'email'. Mirrors the EmailFields shape on the
      *  renderer side so a freshly arriving email bubble renders correctly
      *  without waiting for a full /messages refetch. */
@@ -436,12 +439,21 @@ export interface PollUpdatedEvent extends TenantTagged {
   actorId: string | null
 }
 
+export interface AskUpdatedEvent extends TenantTagged {
+  type: 'ask.updated'
+  conversationId: string
+  messageId: string
+  ask: PublicAsk
+  open: OpenAskCounts
+}
+
 export type BroadcastEvent = MessageNewEvent | MessageDeltaEvent | TypingEvent
   | StatusEvent | AvatarEvent | ParticipantAddedEvent | ParticipantRosterChangedEvent | ReactionsEvent
   | GroupPulledEvent | ConversationUpdatedEvent | ConveneEvent
   | BoardEvent | DocIndexEvent | DocUpdateEvent | DocAwarenessEvent | DocMentionEvent | CalendarReminderEvent
   | CalendarEventChangedEvent
   | PollUpdatedEvent
+  | AskUpdatedEvent
   | ComputerStatusEvent
   | WorkspaceMembershipEvent
 

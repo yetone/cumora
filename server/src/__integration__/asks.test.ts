@@ -1,0 +1,339 @@
+import { after, before, beforeEach, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { createServer, type Server } from 'node:http'
+import { pool } from '../db/pool.js'
+import { runCli } from '../agents/cli.js'
+import { shouldDeliverToMutedAgent } from '../agents/scheduler.js'
+import { openCounts, PUBLIC_ASK, type PublicAsk } from '../asks.js'
+import { buildApiTestApp, ensureSchemaOnce, resetAllTables, seedUserMembership, teardownAll } from './_helpers.js'
+
+const run = randomUUID().slice(0, 8)
+const ME = `u-asks-me-${run}`
+const PEER = `u-asks-peer-${run}`
+const OUTSIDER = `u-asks-outsider-${run}`
+const FOREIGN = `u-asks-foreign-${run}`
+const COMPANY = `c-asks-${run}`
+const OTHER = `c-asks-other-${run}`
+const AGENT = `a-asker-${run}`
+const AGENT_PEER = `a-peer-${run}`
+const OTHER_AGENT = `a-other-${run}`
+const ROOM = `g-asks-${run}`
+const OTHER_ROOM = `g-asks-other-${run}`
+
+const servers: Server[] = []
+const base: Record<string, string> = {}
+
+before(async () => {
+  await ensureSchemaOnce()
+  for (const userId of [ME, PEER, OUTSIDER, FOREIGN]) {
+    const app = await buildApiTestApp(userId)
+    await new Promise<void>((resolve) => {
+      const server = createServer(app).listen(0, () => {
+        const address = server.address()
+        assert.ok(address && typeof address === 'object')
+        base[userId] = `http://127.0.0.1:${address.port}`
+        servers.push(server)
+        resolve()
+      })
+    })
+  }
+})
+
+beforeEach(async () => {
+  await resetAllTables()
+  for (const companyId of [COMPANY, OTHER]) {
+    await pool.query(
+      `INSERT INTO companies (id, name, slug, owner_user_id) VALUES ($1, $1, $1, $2)`,
+      [companyId, ME],
+    )
+  }
+  for (const userId of [ME, PEER, OUTSIDER]) await seedUserMembership(userId, COMPANY)
+  await seedUserMembership(FOREIGN, OTHER)
+  for (const [agentId, companyId] of [[AGENT, COMPANY], [AGENT_PEER, COMPANY], [OTHER_AGENT, OTHER]]) {
+    await addAgent(agentId, companyId)
+  }
+  await addRoom(ROOM, COMPANY, [ME, PEER, AGENT, AGENT_PEER])
+  await addRoom(OTHER_ROOM, OTHER, [FOREIGN, OTHER_AGENT])
+})
+
+after(async () => {
+  await Promise.all(servers.map((server) => new Promise<void>((resolve) => server.close(() => resolve()))))
+  await teardownAll()
+})
+
+async function addAgent(agentId: string, companyId: string): Promise<void> {
+  await pool.query(
+    `INSERT INTO participants (id, company_id, kind, name, role, initial, avatar_bg, status, system_prompt)
+     VALUES ($1, $2, 'agent', $1, 'ops', 'A', '#abcdef', 'avail', 'test')`,
+    [agentId, companyId],
+  )
+}
+
+async function addRoom(roomId: string, companyId: string, members: string[]): Promise<void> {
+  await pool.query(
+    `INSERT INTO conversations (id, kind, title, members, tag, company_id)
+     VALUES ($1, 'group', $1, $2::jsonb, 'group', $3)`,
+    [roomId, JSON.stringify(members), companyId],
+  )
+}
+
+async function addMessage(messageId: string, roomId: string, companyId: string, authorId: string, body: string): Promise<void> {
+  const { rows } = await pool.query<{ seq: number }>(
+    `INSERT INTO conversation_counters (conversation_id, next_sequence) VALUES ($1, 2)
+     ON CONFLICT (conversation_id) DO UPDATE SET next_sequence = conversation_counters.next_sequence + 1
+     RETURNING next_sequence - 1 AS seq`,
+    [roomId],
+  )
+  await pool.query(
+    `INSERT INTO messages (id, conversation_id, author_id, kind, body, sequence, company_id)
+     VALUES ($1, $2, $3, 'text', $4, $5, $6)`,
+    [messageId, roomId, authorId, body, rows[0].seq, companyId],
+  )
+}
+
+async function ask(opts: {
+  kind?: 'choice' | 'secret' | 'agent'
+  options?: string[]
+  roomId?: string
+  companyId?: string
+  agentId?: string
+  withMessage?: boolean
+} = {}): Promise<string> {
+  const {
+    kind = 'choice', options = ['Deploy', 'Wait'], roomId = ROOM, companyId = COMPANY, agentId = AGENT, withMessage = true,
+  } = opts
+  const messageId = `m-ask-${randomUUID()}`
+  if (withMessage) await addMessage(messageId, roomId, companyId, agentId, 'Ship it today?')
+  await pool.query(
+    `INSERT INTO message_asks (message_id, company_id, conversation_id, agent_id, kind, question, options, change_request)
+     VALUES ($1, $2, $3, $4, $5, 'Ship it today?', $6::jsonb, $7::jsonb)`,
+    [messageId, companyId, roomId, agentId, kind, JSON.stringify(kind === 'choice' ? options : []),
+      kind === 'agent' ? JSON.stringify({ action: 'create', after: { name: 'Builder' } }) : null],
+  )
+  return messageId
+}
+
+function hasChangeRequest(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(hasChangeRequest)
+  if (!value || typeof value !== 'object') return false
+  return Object.entries(value).some(([key, inner]) => /^change_?request$/i.test(key) || hasChangeRequest(inner))
+}
+
+type Body = any
+
+async function post(as: string, path: string, body: unknown, companyId = COMPANY): Promise<{ status: number; body: Body }> {
+  const res = await fetch(`${base[as]}/api${path}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-company-id': companyId },
+    body: JSON.stringify(body),
+  })
+  const json = await res.json().catch(() => null)
+  assert.equal(hasChangeRequest(json), false, `${path} answered with a change_request key`)
+  return { status: res.status, body: json }
+}
+
+const answer = (as: string, messageId: string, body: unknown, companyId = COMPANY) =>
+  post(as, `/asks/${messageId}/answer`, body, companyId)
+const dismiss = (as: string, messageId: string, companyId = COMPANY) =>
+  post(as, `/asks/${messageId}/dismiss`, {}, companyId)
+
+async function replies(questionId: string) {
+  const { rows } = await pool.query<{ id: string; author_id: string; kind: string; body: string }>(
+    `SELECT id, author_id, kind, body FROM messages WHERE quoted_message_id = $1`, [questionId],
+  )
+  return rows
+}
+
+async function card(messageId: string) {
+  const { rows } = await pool.query<{ answered_by: string | null; dismissed_by: string | null; rev: number }>(
+    `SELECT answered_by, dismissed_by, rev FROM message_asks WHERE message_id = $1`, [messageId],
+  )
+  return rows[0]
+}
+
+async function outbox(channel: string, where: string, id: string) {
+  const { rows } = await pool.query<{ payload: Body; created_at: Date }>(
+    `SELECT payload, created_at FROM realtime_outbox WHERE channel = $1 AND ${where} = $2`, [channel, id],
+  )
+  return rows
+}
+const askEvents = (messageId: string) => outbox('cumora:asks', `payload->>'messageId'`, messageId)
+const messageEvents = (messageId: string) => outbox('cumora:msg.new', `payload->'message'->>'id'`, messageId)
+
+test('[integration] an answer posts one reply by the person quoting the question, with ask.updated and message.new from its transaction', async () => {
+  const questionId = await ask()
+  await ask()
+
+  const picked = await answer(ME, questionId, { option: 1 })
+  assert.equal(picked.status, 200, JSON.stringify(picked.body))
+  const { ask: answered, replyId } = picked.body as { ask: PublicAsk; replyId: string }
+  assert.deepEqual(
+    { by: answered.answer?.by, option: answered.answer?.option, text: answered.answer?.text, messageId: answered.answer?.messageId, rev: answered.rev },
+    { by: ME, option: 1, text: null, messageId: replyId, rev: 1 },
+  )
+  assert.deepEqual(await replies(questionId), [{ id: replyId, author_id: ME, kind: 'text', body: 'Wait' }])
+
+  const [askEvent, ...extraAsk] = await askEvents(questionId)
+  const [messageEvent, ...extraMessage] = await messageEvents(replyId)
+  assert.ok(askEvent && messageEvent && extraAsk.length === 0 && extraMessage.length === 0, 'one event of each')
+  assert.deepEqual(askEvent.payload.ask, answered)
+  assert.deepEqual(askEvent.payload.open, { members: 1, deciders: 1 }, 'the other question is still open')
+  assert.equal(askEvent.payload.conversationId, ROOM)
+  assert.deepEqual(messageEvent.payload.message.answersAsk, { questionId, kind: 'choice' })
+  assert.equal(messageEvent.payload.message.quotedMessageId, questionId)
+  assert.equal(messageEvent.payload.message.authorId, ME)
+  assert.equal(askEvent.created_at.getTime(), messageEvent.created_at.getTime(), 'both rows carry one transaction time')
+
+  const ownWordsId = await ask()
+  const words = await answer(PEER, ownWordsId, { text: '  after the release notes \n' })
+  assert.equal(words.status, 200, JSON.stringify(words.body))
+  assert.deepEqual([words.body.ask.answer.option, words.body.ask.answer.text], [null, 'after the release notes'])
+  assert.deepEqual((await replies(ownWordsId)).map((r) => [r.author_id, r.body]), [[PEER, 'after the release notes']])
+})
+
+test('[integration] two people answer at once: one wins, the other gets 409, and one reply is posted', async () => {
+  const questionId = await ask()
+  const [mine, theirs] = await Promise.all([
+    answer(ME, questionId, { option: 0 }),
+    answer(PEER, questionId, { option: 1 }),
+  ])
+  assert.deepEqual([mine.status, theirs.status].sort(), [200, 409])
+  const winner = mine.status === 200 ? ME : PEER
+  const loser = mine.status === 200 ? theirs : mine
+  assert.equal(loser.body.error, 'someone answered first')
+  assert.equal((await card(questionId)).answered_by, winner)
+  const posted = await replies(questionId)
+  assert.deepEqual(posted.map((r) => r.author_id), [winner])
+})
+
+test('[integration] the asking agent gets an answer the way it gets a typed quoting reply, in a muted room too', async () => {
+  const muted = await runCli(['--as', AGENT, 'mute', ROOM, '--for', '1h'])
+  assert.equal(muted.ok, true, muted.text)
+  const questionId = await ask()
+  await addMessage(`m-chatter-${randomUUID()}`, ROOM, COMPANY, PEER, 'ordinary chatter')
+
+  const answered = await answer(ME, questionId, { text: 'after the release notes' })
+  assert.equal(answered.status, 200, JSON.stringify(answered.body))
+  const [answerEvent] = await messageEvents(answered.body.replyId)
+  const typed = await post(PEER, `/conversations/${ROOM}/messages`, { body: 'typed reply', quotedMessageId: questionId })
+  assert.equal(typed.status, 202, JSON.stringify(typed.body))
+  const [typedEvent] = await messageEvents(typed.body.id)
+
+  assert.equal(answerEvent.payload.message.quoted.authorId, AGENT)
+  assert.deepEqual(answerEvent.payload.message.quoted, typedEvent.payload.message.quoted, 'the same quote as a typed reply')
+  assert.equal(shouldDeliverToMutedAgent({
+    agentId: AGENT,
+    conversationKind: 'group',
+    body: answerEvent.payload.message.body,
+    quotedAuthorId: answerEvent.payload.message.quoted.authorId,
+  }), true)
+
+  const inbox = await runCli(['--as', AGENT, 'inbox'])
+  assert.equal(inbox.ok, true, inbox.text)
+  assert.match(inbox.text, /after the release notes/)
+  assert.match(inbox.text, /typed reply/)
+  assert.doesNotMatch(inbox.text, /ordinary chatter/, 'the mute holds back messages that quote nothing')
+})
+
+test('[integration] a person dismisses an open question once, nothing is posted, and it still takes an answer', async () => {
+  const questionId = await ask()
+  await ask()
+  const before = (await pool.query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM messages`)).rows[0].n
+
+  const first = await dismiss(ME, questionId)
+  assert.equal(first.status, 200, JSON.stringify(first.body))
+  assert.deepEqual([first.body.ask.dismissed?.by, first.body.ask.answer, first.body.ask.rev], [ME, null, 1])
+  const [event, ...extra] = await askEvents(questionId)
+  assert.ok(event && extra.length === 0)
+  assert.deepEqual(event.payload.ask, first.body.ask)
+  assert.deepEqual(event.payload.open, { members: 1, deciders: 1 })
+
+  const again = await dismiss(PEER, questionId)
+  assert.equal(again.status, 409)
+  assert.equal((await pool.query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM messages`)).rows[0].n, before, 'nothing posted')
+
+  const late = await answer(PEER, questionId, { option: 0 })
+  assert.equal(late.status, 200, JSON.stringify(late.body))
+  assert.deepEqual([late.body.ask.answer.by, late.body.ask.dismissed.by, late.body.ask.rev], [PEER, ME, 2])
+  assert.deepEqual((await replies(questionId)).map((r) => r.author_id), [PEER])
+  assert.equal((await dismiss(ME, questionId)).status, 409, 'an answered card cannot be dismissed')
+})
+
+test('[integration] a missing ask, a person outside the room and a caller from another workspace all get the same 404', async () => {
+  const questionId = await ask()
+  const calls = [
+    await answer(ME, `m-missing-${run}`, { option: 0 }),
+    await dismiss(ME, `m-missing-${run}`),
+    await answer(OUTSIDER, questionId, { option: 0 }),
+    await dismiss(OUTSIDER, questionId),
+    await answer(FOREIGN, questionId, { option: 0 }, OTHER),
+    await dismiss(FOREIGN, questionId, OTHER),
+  ]
+  for (const call of calls) assert.deepEqual(call, { status: 404, body: { error: 'not found' } })
+  assert.deepEqual(await card(questionId), { answered_by: null, dismissed_by: null, rev: 0 })
+  assert.deepEqual(await replies(questionId), [])
+})
+
+test('[integration] /answer and /dismiss refuse secret and agent cards with 400 and change nothing', async () => {
+  const secretId = await ask({ kind: 'secret' })
+  const requestId = await ask({ kind: 'agent' })
+  for (const [id, kind] of [[secretId, 'secret'], [requestId, 'agent']]) {
+    for (const body of [{ text: 'sk-live-123' }, { option: 0 }]) {
+      assert.deepEqual(await answer(ME, id, body), { status: 400, body: { error: `${kind} cards do not take an answer` } })
+    }
+    assert.deepEqual(await dismiss(ME, id), { status: 400, body: { error: `${kind} cards cannot be dismissed` } })
+    assert.deepEqual(await card(id), { answered_by: null, dismissed_by: null, rev: 0 })
+    assert.deepEqual(await replies(id), [])
+  }
+  const leaked = await pool.query(`SELECT 1 FROM messages WHERE body LIKE '%sk-live-123%'`)
+  assert.equal(leaked.rowCount, 0)
+  assert.equal((await pool.query(`SELECT 1 FROM realtime_outbox WHERE channel = 'cumora:asks'`)).rowCount, 0)
+
+  const { rows } = await pool.query<{ ask: PublicAsk }>(
+    `SELECT ${PUBLIC_ASK} AS ask FROM message_asks a WHERE a.message_id = $1`, [requestId],
+  )
+  assert.equal(rows[0].ask.kind, 'agent')
+  assert.equal(hasChangeRequest(rows[0].ask), false)
+  assert.doesNotMatch(JSON.stringify(rows[0].ask), /Builder/, 'the public projection leaves the request out')
+})
+
+test('[integration] an answer that cannot quote its question rolls back with 500', async () => {
+  const questionId = await ask({ withMessage: false })
+  const res = await answer(ME, questionId, { option: 0 })
+  assert.equal(res.status, 500)
+  assert.deepEqual(await card(questionId), { answered_by: null, dismissed_by: null, rev: 0 })
+  assert.equal((await pool.query(`SELECT 1 FROM messages WHERE conversation_id = $1`, [ROOM])).rowCount, 0)
+  assert.equal((await pool.query(`SELECT 1 FROM realtime_outbox`)).rowCount, 0)
+})
+
+test('[integration] open counts take cards that are neither answered nor dismissed and whose agent is still in the room', async () => {
+  const leftAgent = `a-left-${run}`
+  const departedAgent = `a-departed-${run}`
+  await addAgent(leftAgent, COMPANY)
+  await addAgent(departedAgent, COMPANY)
+  await pool.query(
+    `INSERT INTO conversation_members (conversation_id, company_id, participant_id, ordinal)
+     VALUES ($1, $2, $3, 10), ($1, $2, $4, 11)`,
+    [ROOM, COMPANY, leftAgent, departedAgent],
+  )
+
+  await ask()
+  await ask({ kind: 'secret' })
+  await ask({ kind: 'agent' })
+  const answeredId = await ask()
+  const dismissedId = await ask()
+  await pool.query(`UPDATE message_asks SET answered_by = $2, answered_at = NOW() WHERE message_id = $1`, [answeredId, ME])
+  await pool.query(`UPDATE message_asks SET dismissed_by = $2, dismissed_at = NOW() WHERE message_id = $1`, [dismissedId, ME])
+  await ask({ agentId: leftAgent })
+  await ask({ agentId: departedAgent })
+  await ask({ roomId: OTHER_ROOM, companyId: OTHER, agentId: OTHER_AGENT })
+
+  assert.deepEqual(await openCounts(pool, ROOM), { members: 4, deciders: 5 }, 'precondition: every agent is in the room')
+  await pool.query(`DELETE FROM conversation_members WHERE conversation_id = $1 AND participant_id = $2`, [ROOM, leftAgent])
+  await pool.query(`UPDATE participants SET departed_at = NOW() WHERE id = $1`, [departedAgent])
+
+  assert.deepEqual(await openCounts(pool, ROOM), { members: 2, deciders: 3 })
+  assert.deepEqual(await openCounts(pool, OTHER_ROOM), { members: 1, deciders: 1 })
+  assert.deepEqual(await openCounts(pool, `g-empty-${run}`), { members: 0, deciders: 0 })
+})
