@@ -164,6 +164,6 @@ describe('a question card on its row', () => {
     assert.deepEqual(askOf('m-2'), card(), 'the gap fill brought the answer, not the question\'s page')
     const shown = cardOf(room[1], answerReplies(room))
     assert.deepEqual(shown?.answer, { by: 'maya', at: answer.createdAt, option: 0, text: null, messageId: 'm-90' })
-    assert.equal(waitingQuestion(room, roomTalk(room, (id) => id !== 'bot')), undefined)
+    assert.equal(waitingQuestion(room, roomTalk(room, (id) => id !== 'bot'), () => true), undefined)
   })
 })

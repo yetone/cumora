@@ -54,11 +54,11 @@ export function unsentAnswer(answeredBy: string, me: string | null, lost: string
   return lost ?? (draft.trim() || null)
 }
 
-export function waitingQuestion(messages: readonly Message[], talk: RoomTalk): PublicAsk | undefined {
+export function waitingQuestion(messages: readonly Message[], talk: RoomTalk, present: (agentId: string) => boolean): PublicAsk | undefined {
   const latest = new Map<string, { ask: PublicAsk; at: number }>()
   for (const m of messages) {
     const ask = m.ask
-    if (ask?.kind !== 'choice') continue
+    if (ask?.kind !== 'choice' || !present(ask.agentId)) continue
     const at = createdAt(m).getTime()
     const seen = latest.get(ask.agentId)
     if (!seen || at >= seen.at) latest.set(ask.agentId, { ask, at })

@@ -26,6 +26,7 @@ const answerTo = (id: string, q: Message, body: string): Message => msg(id, 'u1'
 })
 const answered = { by: 'u1', at: minute(9), option: 0, text: null, messageId: 'm-a9' }
 const talk = (...quoted: string[]): RoomTalk => ({ quoted: new Set(quoted), heard: new Map() })
+const here = () => true
 
 test('the reply that answered a card is known by its answersAsk, and the index stays while nothing changes', () => {
   const q1 = question('m-q1')
@@ -93,34 +94,42 @@ test('a quote of the question or of its reply finds the question, never a secret
 test('the room waits on its newest open question, not on a secret or a question answered by a quoting reply', () => {
   const older = question('m-q1')
   const newer = question('m-q2')
-  assert.equal(waitingQuestion([older, newer, question('m-s3', { kind: 'secret', options: [] })], talk()), newer.ask)
+  assert.equal(waitingQuestion([older, newer, question('m-s3', { kind: 'secret', options: [] })], talk(), here), newer.ask)
   const theirs = question('m-q5', { agentId: 'other' })
-  assert.equal(waitingQuestion([newer, theirs], talk()), theirs.ask, 'of two agents waiting, the newer question holds the pill')
-  assert.equal(waitingQuestion([theirs, newer], talk()), theirs.ask, 'by time, not by place in the list')
-  assert.equal(waitingQuestion([newer], talk('m-q2')), undefined, 'a person quoted it')
-  assert.equal(waitingQuestion([older, question('m-q2', { answer: answered })], talk('m-q1')), undefined)
+  assert.equal(waitingQuestion([newer, theirs], talk(), here), theirs.ask, 'of two agents waiting, the newer question holds the pill')
+  assert.equal(waitingQuestion([theirs, newer], talk(), here), theirs.ask, 'by time, not by place in the list')
+  assert.equal(waitingQuestion([newer], talk('m-q2'), here), undefined, 'a person quoted it')
+  assert.equal(waitingQuestion([older, question('m-q2', { answer: answered })], talk('m-q1'), here), undefined)
   const room = [newer, answerTo('m-a3', newer, 'A')]
-  assert.equal(waitingQuestion(room, roomTalk(room, (id) => id === 'u1')), undefined, 'its answer is loaded while its own copy is open')
+  assert.equal(waitingQuestion(room, roomTalk(room, (id) => id === 'u1'), here), undefined, 'its answer is loaded while its own copy is open')
 })
 
 test('a dismissed question gets no pill, and its agent\'s older open question does not get it back', () => {
   const dismissed = question('m-q2', { dismissed: { by: 'u1', at: minute(9), reason: null } })
-  assert.equal(waitingQuestion([question('m-q1'), dismissed], talk()), undefined)
+  assert.equal(waitingQuestion([question('m-q1'), dismissed], talk(), here), undefined)
   const theirs = question('m-q1', { agentId: 'other' })
-  assert.equal(waitingQuestion([theirs, dismissed], talk()), theirs.ask, 'another agent\'s open question keeps its pill')
+  assert.equal(waitingQuestion([theirs, dismissed], talk(), here), theirs.ask, 'another agent\'s open question keeps its pill')
+})
+
+test('an agent that left the room or departed holds no pill, and its questions do not hide another agent\'s', () => {
+  const gone = question('m-q3', { agentId: 'gone' })
+  const stays = question('m-q1')
+  const present = (agentId: string) => agentId !== 'gone'
+  assert.equal(waitingQuestion([gone], talk(), present), undefined)
+  assert.equal(waitingQuestion([stays, gone], talk(), present), stays.ask, 'the newer question is the gone agent\'s')
 })
 
 test('an agent that asked again is past its older open question, which another agent asking does not change', () => {
   const skipped = question('m-q1')
-  assert.equal(waitingQuestion([skipped, question('m-q2', { answer: answered })], talk()), undefined, 'the room talked past m-q1')
-  assert.equal(waitingQuestion([skipped, question('m-q2')], talk('m-q2')), undefined, 'a person quoted the newer one')
-  assert.equal(waitingQuestion([skipped, question('m-q2', { answer: answered, agentId: 'other' })], talk()), skipped.ask, 'another agent asked m-q2')
+  assert.equal(waitingQuestion([skipped, question('m-q2', { answer: answered })], talk(), here), undefined, 'the room talked past m-q1')
+  assert.equal(waitingQuestion([skipped, question('m-q2')], talk('m-q2'), here), undefined, 'a person quoted the newer one')
+  assert.equal(waitingQuestion([skipped, question('m-q2', { answer: answered, agentId: 'other' })], talk(), here), skipped.ask, 'another agent asked m-q2')
 })
 
 test('an agent that spoke after a person wrote past its question no longer waits on it', () => {
   const asked = question('m-q2')
   const said = (authorId: string, n: number, over: Partial<Message> = {}) => msg(`m-${authorId}-${n}`, authorId, n, over)
-  const waits = (...room: Message[]) => waitingQuestion(room, roomTalk(room, (id) => id === 'u1'))
+  const waits = (...room: Message[]) => waitingQuestion(room, roomTalk(room, (id) => id === 'u1'), here)
   assert.equal(waits(said('u1', 1), asked, said('u1', 3), said('bot', 4)), undefined, 'answered in their own words, and the bot went on')
   assert.equal(waits(asked, said('u1', 3, { quotedMessageId: 'm-q2' })), undefined, 'a person quoted it')
   assert.equal(waits(said('u1', 1), asked, said('u1', 3)), asked.ask, 'the bot has not spoken since')
