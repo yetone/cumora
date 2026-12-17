@@ -17,8 +17,6 @@
 !vite.config.ts
 !tsconfig.json
 !tsconfig.node.json
-!postcss.config.js
-!tailwind.config.ts
 # Don't bake source maps / built assets / huge logs into the layer.
 server/**/*.log
 server/**/dist

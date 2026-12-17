@@ -71,9 +71,9 @@ const config: CapacitorConfig = {
       // 'none' = the WebView is NOT resized by the OS when the keyboard shows
       // (which on iOS lands late/un-animated and makes the composer snap up
       // after the keyboard is already in place). Instead we lift the composer
-      // ourselves via `--kb-height` + a transition matched to the keyboard
-      // curve (see `.kb-aware` in globals.css), driven by `keyboardWillShow`
-      // which fires as the keyboard animation begins — so they ride up in sync.
+      // ourselves via `--kb-height` (read as `--nx-kb` in
+      // src/next/styles/tokens.css), set by `keyboardWillShow` as the keyboard
+      // animation begins — so they ride up in sync.
       resize: 'none',
     },
   },

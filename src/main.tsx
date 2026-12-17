@@ -6,7 +6,6 @@ import { PostHogAppTracker } from './components/PostHogAppTracker'
 import { initObservability } from './lib/observability'
 import { isElectron } from './lib/runtime'
 import { bootNative, isNativePlatform } from './lib/native'
-import './styles/globals.css'
 import '@/lib/theme'
 
 if (isElectron) document.body.classList.add('electron')

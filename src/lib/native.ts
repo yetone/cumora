@@ -136,11 +136,8 @@ export async function bootNative(): Promise<void> {
   try {
     Keyboard.addListener('keyboardWillShow', (info) => {
       // --kb-height on <html> (inherited everywhere); the `keyboard-open` class
-      // MUST go on <body> because the CSS selector is `body.keyboard-open`
-      // (and `.native` already lives on <body>). It was previously added to
-      // <html>, so `body.keyboard-open .kb-aware` never matched and the
-      // composer only moved via the native webview resize — which is why it
-      // stopped moving at all once we switched to `resize: 'none'`.
+      // MUST go on <body>, where `.native` lives, because the CSS selectors
+      // are `body.keyboard-open` (tokens.css turns the height into --nx-kb).
       document.documentElement.style.setProperty('--kb-height', `${info.keyboardHeight}px`)
       document.body.classList.add('keyboard-open')
     })

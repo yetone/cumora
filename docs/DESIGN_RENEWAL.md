@@ -24,8 +24,6 @@ Paths in the right column are under opgginc/cumora's `src/next/`.
 
 Each stage also moves onto the new tokens, or rebuilds, the classic components from `src/components/` that its screens render, and deletes the `src/mobile/` helpers that nothing uses after it. Stage 10 takes what is left.
 
-Some renewed screens still render classic markup. The conversation in `src/next/chat/`, whispers, the live session and observability's workspace files use `RichBody`, `CodeBlock`, `SystemRow`, the artifact cards and the artifact link chips in `src/next/rich/`, which keep their classic look, and the conversation also uses the classic `PollComposer`, `PollBubble`, `LinkPreview`, `ImageViewer`, `RichInput` and `TwEmoji`. Stage 10 restyles them.
-
 The marketing site in `website/` is not part of the renewal.
 
 ## Later

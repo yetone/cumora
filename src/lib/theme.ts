@@ -2,10 +2,9 @@
  * Appearance (light / dark / system) — per-device, like locale and the
  * sound toggle.
  *
- * Dark mode is a CSS-variable remap (see globals.css): components keep
- * talking in `ink` / `paper` / `cloud` / `sky2`, and `html.dark` swaps
- * those tokens onto a One Dark Pro palette. No `dark:` variants, no
- * per-component theme branches.
+ * Dark mode is the `dark` class on <html>: src/next/styles/tokens.css
+ * redefines the tokens under `html.nx.dark`, so components need no
+ * per-theme branches.
  *
  * Kept in localStorage rather than server preferences for the same
  * reason locale is: a laptop at a bright desk and a phone in a dark

@@ -512,7 +512,7 @@ html.nx .nx-room:focus-visible { outline-offset: -2px; }
 .nx-room[data-unread] .nx-room__preview { color: var(--foreground); }
 .nx-room--skel { pointer-events: none; }
 .nx-room--skel .nx-room__main { gap: 6px; }
-.nx-badge--fresh { background: var(--unread-fresh); color: var(--unread-fresh-fg); }
+.nx-badge--fresh { background: var(--primary); color: var(--primary-foreground); }
 
 .nx-room-glyph {
   display: grid;
