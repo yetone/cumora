@@ -4,7 +4,7 @@
  * strip and the section rail around the screens; on a phone, PhoneShell.tsx
  * draws the screens under the tab bar (TabBar.tsx).
  */
-import { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect } from 'react'
 // The screens load before ./document: the cascade follows import order, and
 // their stylesheets have always come before ui.css, which wins the ties.
 import { EmailComposer } from '@/components/EmailComposer'
@@ -22,7 +22,6 @@ import { useIsMobile } from '@/lib/utils'
 import { useT, type MessageKey } from '@/lib/i18n'
 import { useAppearanceStore, type Appearance } from '@/lib/theme'
 import { useApp } from '@/stores/app'
-import { useAuth } from '@/stores/auth'
 import { useConversations } from '@/stores/conversations'
 import { useDevtools } from '@/stores/devtools'
 import './document'
@@ -31,7 +30,7 @@ import { unreadBadge, useIsOwner, useUnreadTotal } from './shellState'
 import { Menu, Spinner, TooltipLayer, useMenu, useTooltip } from './ui/primitives'
 import { Palette } from './chat/Palette'
 import { openSettings } from './MeAvatar'
-import { CreateWorkspaceDialog, InviteDialog } from './sections/me/workspace'
+import { useWorkspaceMenu } from './WorkspaceMenu'
 import { useRecentRooms, visitRoom } from './chat/recentStore'
 import { bindPressHaptics } from './haptics'
 import { ownTitleBar, TitleStrip } from './TitleStrip'
@@ -235,14 +234,8 @@ function RailLink({ item, active }: { item: NavItem; active: boolean }) {
 
 function WorkspaceButton() {
   const t = useT()
-  const companies = useAuth((s) => s.companies)
-  const activeId = useAuth((s) => s.activeCompanyId)
-  const setActive = useAuth((s) => s.setActiveCompany)
-  const active = companies.find((c) => c.id === activeId) ?? companies[0] ?? null
-  const menu = useMenu()
-  const tip = useTooltip(active?.name ?? t('nav.workspace'), 'below')
-  const [dialog, setDialog] = useState<'invite' | 'create' | null>(null)
-  const admin = active !== null && (active.role === 'owner' || active.role === 'admin')
+  const workspace = useWorkspaceMenu(() => openSettings('workspace'))
+  const tip = useTooltip(workspace.active?.name ?? t('nav.workspace'), 'below')
   return (
     <>
       <button
@@ -250,42 +243,12 @@ function WorkspaceButton() {
         className="nx-rail__ws"
         aria-label={t('nav.workspace')}
         aria-haspopup="menu"
-        onClick={(e) => menu.toggleFrom(e.currentTarget)}
+        onClick={(e) => workspace.toggleFrom(e.currentTarget)}
         {...tip}
       >
-        {(active?.name ?? '·').slice(0, 1).toUpperCase()}
+        {(workspace.active?.name ?? '·').slice(0, 1).toUpperCase()}
       </button>
-      <Menu
-        open={menu.open}
-        anchor={menu.anchor}
-        onClose={menu.close}
-        entries={[
-          { label: t('company.switchWorkspace') },
-          ...companies.map((c) => ({
-            key: c.id,
-            label: c.name,
-            detail: c.role,
-            icon: c.id === active?.id ? <ICheck /> : undefined,
-            onSelect: () => {
-              if (c.id === active?.id) return
-              navigate(href({ section: 'chats' }), { replace: true })
-              setActive(c.id)
-            },
-          })),
-          'sep',
-          ...(admin && active ? [
-            { key: 'settings', label: t('company.workspaceSettings'), onSelect: () => openSettings('workspace') },
-            { key: 'invite', label: t('company.invitePeople', { name: active.name }), onSelect: () => setDialog('invite') },
-          ] : []),
-          { key: 'create', label: t('company.createNew'), onSelect: () => setDialog('create') },
-        ]}
-      />
-      {active && <InviteDialog company={active} open={dialog === 'invite'} onClose={() => setDialog(null)} />}
-      <CreateWorkspaceDialog
-        open={dialog === 'create'}
-        onClose={() => setDialog(null)}
-        onCreated={() => navigate(href({ section: 'chats' }), { replace: true })}
-      />
+      {workspace.layer}
     </>
   )
 }

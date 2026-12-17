@@ -4,7 +4,7 @@
  * machine comes from that machine, never from a scan of the device showing
  * this page.
  */
-import { memo, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { api } from '@/api/client'
 import { catalogTrust, engineModelChoices } from '@/lib/engine-model-choices'
@@ -15,6 +15,7 @@ import { useComputers } from '@/stores/computers'
 import { usePairingCodes } from '@/stores/pairing-codes'
 import { useParticipants } from '@/stores/participants'
 import type { Computer, ComputerKind, DetectedEngine, EngineId, Participant } from '@/types'
+import { ConfirmDialog } from '../../chat/RoomDialogs'
 import { haptic } from '../../haptics'
 import { getRoute, type Route } from '../../router'
 import { Combobox } from '../../ui/Combobox'
@@ -356,12 +357,37 @@ function DaemonNotice({ list }: { list: Computer[] }) {
   )
 }
 
+/** The add-computer command for `code`, with the engine and service choices
+ *  that shape it; `waiting` stands in for the command until a code is there. */
+export function PairOptions({ code, waiting }: { code: string | null; waiting?: ReactNode }) {
+  const t = useT()
+  const [engine, setEngine] = useState<RunnableEngineId>('claude')
+  const [service, setService] = useState(true)
+  // Without a flag the daemon picks Claude; any other default has to be named,
+  // or auto-detection lets whichever engine is first on PATH win.
+  const flags = (engine === 'claude' ? '' : ` --engine ${engine}`) + (service ? ' --install-service' : '')
+  return (
+    <>
+      <List>
+        <Row label={t('me.pair.engine')} hint={t('me.pair.engineHint')}>
+          <PopUp
+            label={t('me.pair.engine')}
+            value={engine}
+            onChange={setEngine}
+            items={RUNNABLE_ENGINES.map((id) => ({ key: id, label: engineLabel(id) }))}
+          />
+        </Row>
+        <OffOnRow label={t('me.pair.service')} hint={t('me.pair.serviceHint')} on={service} onChange={setService} />
+      </List>
+      {code ? <CopyCode value={pairCommand(code, flags)} /> : waiting}
+    </>
+  )
+}
+
 function PairBody() {
   const t = useT()
   const companyId = useAuth((s) => s.activeCompanyId)
   const code = usePairingCodes((s) => (s.companyId === companyId ? s.code : null))
-  const [engine, setEngine] = useState<RunnableEngineId>('claude')
-  const [service, setService] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
@@ -381,26 +407,13 @@ function PairBody() {
       usePairingCodes.getState().clear()
     }
   }, [companyId, attempt])
-  // Without a flag the daemon picks Claude; any other default has to be named,
-  // or auto-detection lets whichever engine is first on PATH win.
-  const flags = (engine === 'claude' ? '' : ` --engine ${engine}`) + (service ? ' --install-service' : '')
   return (
     <div className="nx-form">
       <p className="nx-me-text">{t('me.pair.hint')}</p>
-      <List>
-        <Row label={t('me.pair.engine')} hint={t('me.pair.engineHint')}>
-          <PopUp
-            label={t('me.pair.engine')}
-            value={engine}
-            onChange={setEngine}
-            items={RUNNABLE_ENGINES.map((id) => ({ key: id, label: engineLabel(id) }))}
-          />
-        </Row>
-        <OffOnRow label={t('me.pair.service')} hint={t('me.pair.serviceHint')} on={service} onChange={setService} />
-      </List>
-      {error
-        ? <ErrorLine message={error} onRetry={() => setAttempt((n) => n + 1)} />
-        : code ? <CopyCode value={pairCommand(code, flags)} /> : <Pending>{t('me.generating')}</Pending>}
+      <PairOptions
+        code={error ? null : code}
+        waiting={error ? <ErrorLine message={error} onRetry={() => setAttempt((n) => n + 1)} /> : <Pending>{t('me.generating')}</Pending>}
+      />
       <p className="nx-me-note">{t('me.pair.codeNote')}</p>
       <div className="nx-form__actions">
         <button type="button" className="nx-btn nx-btn--primary" onClick={() => closeSheet('pair')}>{t('me.done')}</button>
@@ -516,39 +529,50 @@ function ModelsForm({ computer, engine }: { computer: Computer; engine: EngineId
 }
 
 /** Owners can look up the workspace code, or retire it: paired machines keep working. */
-function PairingCode() {
+export function PairingCode() {
   const t = useT()
   const [code, setCode] = useState<string | null>(null)
   const [busy, setBusy] = useState<'show' | 'rotate' | null>(null)
+  const [asking, setAsking] = useState(false)
   const [rotated, setRotated] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const alive = useRef(true)
+  // The new code goes to the shared store, where a command on screen picks it
+  // up; it leaves memory with this block.
+  useEffect(() => () => {
+    alive.current = false
+    usePairingCodes.getState().clear()
+  }, [])
   const show = async () => {
     setBusy('show')
     setError(null)
     try {
-      setCode((await api.requestPairingCode()).code)
+      const next = (await api.requestPairingCode()).code
+      if (alive.current) setCode(next)
     } catch (e) {
-      setError(errorText(e))
+      if (alive.current) setError(errorText(e))
     } finally {
-      setBusy(null)
+      if (alive.current) setBusy(null)
     }
   }
   const rotate = async () => {
-    if (!window.confirm(t('me.pairing.confirm'))) return
+    const companyId = useAuth.getState().activeCompanyId
+    if (!companyId) return
     setBusy('rotate')
     setError(null)
     setCode(null)
-    // A code another screen cached dies with the rotation.
-    usePairingCodes.getState().clear()
+    // Every command with the old code dies with the rotation, including one
+    // whose answer is lost: reading the code again never rotates it.
+    const version = usePairingCodes.getState().beginRequest(companyId, true)
     try {
-      setCode((await api.rotatePairingCode()).code)
-      haptic('success')
-      setRotated(true)
-    } catch (e) {
-      haptic('error')
-      setError(errorText(e))
+      const next = (await api.rotatePairingCode()).code
+      usePairingCodes.getState().setCodeIfCurrent(companyId, version, next)
+      if (alive.current) {
+        setCode(next)
+        setRotated(true)
+      }
     } finally {
-      setBusy(null)
+      if (alive.current) setBusy(null)
     }
   }
   return (
@@ -562,7 +586,7 @@ function PairingCode() {
                 {t('me.pairing.show')}
               </button>
             )}
-            <button type="button" className="nx-me-btn" disabled={busy !== null} onClick={() => void rotate()}>
+            <button type="button" className="nx-me-btn" disabled={busy !== null} onClick={() => setAsking(true)}>
               {busy === 'rotate' && <Spinner />}
               {t('me.pairing.rotate')}
             </button>
@@ -572,6 +596,15 @@ function PairingCode() {
       {code !== null && <CopyCode value={code} />}
       {rotated && <p className="nx-me-note" role="status">{t('me.pairing.rotated')}</p>}
       {error && <ErrorLine message={error} />}
+      <ConfirmDialog
+        open={asking}
+        title={t('me.pairing.confirmTitle')}
+        body={t('me.pairing.confirm')}
+        action={t('me.pairing.rotate')}
+        busyLabel={t('me.generating')}
+        onClose={() => setAsking(false)}
+        onConfirm={rotate}
+      />
     </Block>
   )
 }

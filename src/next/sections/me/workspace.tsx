@@ -11,7 +11,9 @@ import { useAuth, type AuthCompany } from '@/stores/auth'
 import { useParticipants } from '@/stores/participants'
 import type { Participant } from '@/types'
 import { relative } from '../../format'
+import { ConfirmDialog } from '../../chat/RoomDialogs'
 import { haptic } from '../../haptics'
+import { useLastPresent } from '../../hooks'
 import type { Route } from '../../router'
 import { Avatar } from '../../ui/Avatar'
 import { Dialog, IconButton, Menu, Spinner, useMenu } from '../../ui/primitives'
@@ -132,21 +134,18 @@ function Members({ company }: { company: AuthCompany }) {
     }
   }, [company.id])
 
-  const onRemove = useCallback(async (m: ApiWorkspaceMember) => {
-    if (!window.confirm(t('me.workspace.removeConfirm', { name: m.name }))) return
+  const [removing, setRemoving] = useState<ApiWorkspaceMember | null>(null)
+  const shownRemoving = useLastPresent(removing)
+  const remove = async (m: ApiWorkspaceMember) => {
     setBusyId(m.id)
     setActionError(null)
     try {
       await api.removeWorkspaceMember(company.id, m.id)
-      haptic('success')
       setMembers((cur) => cur && cur.filter((x) => x.id !== m.id))
-    } catch (e) {
-      haptic('error')
-      setActionError(errorText(e))
     } finally {
       setBusyId(null)
     }
-  }, [company.id, t])
+  }
 
   return (
     <Block title={t('me.workspace.members')} hint={t('me.workspace.membersHint')}>
@@ -157,10 +156,18 @@ function Members({ company }: { company: AuthCompany }) {
       ) : (
         <List>
           <LongList items={members} itemKey={(m) => m.id}>
-            {(m) => <MemberRow m={m} company={company} meId={meId} busy={busyId === m.id} onRole={onRole} onRemove={onRemove} />}
+            {(m) => <MemberRow m={m} company={company} meId={meId} busy={busyId === m.id} onRole={onRole} onRemove={setRemoving} />}
           </LongList>
         </List>
       )}
+      <ConfirmDialog
+        open={removing !== null}
+        title={t('me.workspace.removeTitle', { name: shownRemoving?.name ?? '' })}
+        body={t('me.workspace.removeConfirm')}
+        action={t('me.workspace.removeMember')}
+        onClose={() => setRemoving(null)}
+        onConfirm={() => (removing ? remove(removing) : undefined)}
+      />
     </Block>
   )
 }
@@ -305,7 +312,7 @@ function InviteForm({ company, onClose, onCreated }: { company: AuthCompany; onC
   }
 
   return (
-    <form className="nx-form" onSubmit={(e) => { e.preventDefault(); void submit() }}>
+    <form className="nx-form" noValidate onSubmit={(e) => { e.preventDefault(); void submit() }}>
       <p className="nx-me-text">{t('me.invite.intro')}</p>
       <Seg
         wide
@@ -373,7 +380,6 @@ function Invitations({ company, route }: { company: AuthCompany; route: Route })
   const t = useT()
   const [list, setList] = useState<ApiInvitation[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [actionError, setActionError] = useState<string | null>(null)
   const [showPast, setShowPast] = useState(false)
   const load = useCallback(async () => {
     setLoadError(null)
@@ -388,21 +394,16 @@ function Invitations({ company, route }: { company: AuthCompany; route: Route })
   const pending = useMemo(() => (list ?? []).filter((i) => i.status === 'active'), [list])
   const past = useMemo(() => (list ?? []).filter((i) => i.status !== 'active'), [list])
 
-  const revoke = useCallback(async (inv: ApiInvitation) => {
-    if (!window.confirm(t('me.invite.revokeConfirm', { name: inv.email ?? t('me.invite.shareable') }))) return
-    setActionError(null)
-    try {
-      await api.revokeInvitation(company.id, inv.id)
-      await load()
-    } catch (e) {
-      setActionError(errorText(e))
-    }
-  }, [company.id, load, t])
+  const [revoking, setRevoking] = useState<ApiInvitation | null>(null)
+  const shownRevoking = useLastPresent(revoking)
+  const revoke = async (inv: ApiInvitation) => {
+    await api.revokeInvitation(company.id, inv.id)
+    await load()
+  }
 
   return (
     <Block title={t('me.invite.pending')}>
       {loadError && <ErrorLine message={loadError} onRetry={() => void load()} />}
-      {actionError && <ErrorLine message={actionError} />}
       <List>
         <Row label={t('me.invite.open')} hint={t('me.invite.expiry')}>
           <button type="button" className="nx-me-btn nx-me-btn--primary" onClick={() => openSheet(route, 'invite')}>
@@ -414,7 +415,7 @@ function Invitations({ company, route }: { company: AuthCompany; route: Route })
           ? !loadError && <SkeletonRow />
           : pending.length === 0
             ? <p className="nx-me-empty">{t('me.invite.none')}</p>
-            : <LongList items={pending} itemKey={(i) => i.id}>{(inv) => <InviteRow inv={inv} onRevoke={revoke} />}</LongList>}
+            : <LongList items={pending} itemKey={(i) => i.id}>{(inv) => <InviteRow inv={inv} onRevoke={setRevoking} />}</LongList>}
         {past.length > 0 && (
           <DisclosureRow open={showPast} onToggle={() => setShowPast((v) => !v)} label={count(t, past.length, 'me.invite.pastOne', 'me.invite.past')}>
             <span className="nx-me-row__text"><span className="nx-me-row__label">{count(t, past.length, 'me.invite.pastOne', 'me.invite.past')}</span></span>
@@ -431,6 +432,14 @@ function Invitations({ company, route }: { company: AuthCompany; route: Route })
         open={route.search.get('sheet') === 'invite'}
         onClose={() => closeSheet('invite')}
         onCreated={() => void load()}
+      />
+      <ConfirmDialog
+        open={revoking !== null}
+        title={t('me.invite.revokeTitle', { name: shownRevoking?.email ?? t('me.invite.shareable') })}
+        body={t('me.invite.revokeConfirm')}
+        action={t('me.invite.revoke')}
+        onClose={() => setRevoking(null)}
+        onConfirm={() => (revoking ? revoke(revoking) : undefined)}
       />
     </Block>
   )

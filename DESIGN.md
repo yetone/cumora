@@ -54,6 +54,15 @@ The maintainer chose one frame for what a person meets before or outside the app
 - The session check signs out only when the server refuses the session (a 4xx other than 408 and 429). Offline, a server that does not answer and a rate limit each show a card that tries again by itself, 10 s per try with a growing pause, with Try again and Sign out.
 - `index.html` puts `nx` on `<html>` and paints the token background before any script runs.
 
+## First-run onboarding
+
+A free workspace with no paired computer opens on onboarding (`src/next/Onboarding.tsx`), which leaves by itself when a computer pairs. ⌘/Ctrl+Shift+O shows it for development, with no visible control.
+
+- The header row holds the viewer's avatar (workspace settings, sign out), the workspace button that opens the rail's workspace menu (`WorkspaceMenu.tsx`), and Invite people for owners and admins. The desktop app adds the title strip; no screen draws traffic lights.
+- The body is Settings' grouped rows in one 600px column: the intro, Add a computer, the owner's pairing code and an invite row while you wait. It reuses Settings' parts (`PairOptions`, `PairingCode`, `WorkspacePage`, `InviteDialog`, `CreateWorkspaceDialog`) and duplicates none of them.
+- The pairing code is fetched only on Add a computer. A rotation replaces the command in place; a lost answer leaves Add a computer, which reads the code without rotating it.
+- On a phone the command stays copyable, with a line that says to run it on the computer.
+
 ## Room panel
 
 The maintainer chose a panel that stacks what a message points at, in place of the fork's panel that shows one thing at a time (`src/next/panel/`: `PanelStack.tsx`, `PanelSheet.tsx`, `stack.tsx`).

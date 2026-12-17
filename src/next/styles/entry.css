@@ -178,8 +178,60 @@ html.nx.dark .nx-signin__provider[data-provider="apple"] { box-shadow: inset 0 0
   font-weight: 600;
 }
 
+/* ── First-run onboarding (src/next/Onboarding.tsx) ──────────────── */
+.nx-onboard__ws {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px 0 4px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--foreground);
+  font-weight: 600;
+}
+.nx-onboard__ws > svg { flex: none; width: 14px; height: 14px; color: var(--muted-foreground); }
+.nx-onboard__ws[aria-expanded="true"] { background: var(--accent); }
+@media (hover: hover) {
+  .nx-onboard__ws:hover { background: var(--accent); }
+}
+.nx-onboard__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-onboard__tile {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-sm);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: var(--text-caption);
+}
+.nx-onboard__grow { flex: 1; }
+.nx-onboard__scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; }
+.nx-onboard__col { display: flex; flex-direction: column; gap: 16px; width: min(600px, 100%); margin: 0 auto; }
+.nx-onboard__intro { display: flex; align-items: flex-start; gap: 16px; }
+.nx-onboard__intro h1 { margin: 0 0 4px; font-size: var(--text-title); font-weight: 600; }
+.nx-onboard__intro p { margin: 0; color: var(--muted-foreground); overflow-wrap: anywhere; }
+.nx-onboard__wait { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--muted-foreground); font-size: var(--text-caption); }
+.nx-onboard__pulse { flex: none; width: 8px; height: 8px; border-radius: 999px; background: var(--live); animation: nx-onboard-pulse 1.4s ease-in-out infinite; }
+@keyframes nx-onboard-pulse { 50% { opacity: 0.3; transform: scale(0.8); } }
+@media (prefers-reduced-motion: reduce) {
+  .nx-onboard__pulse { animation: none; }
+}
+.nx-onboard__settings { display: flex; flex-direction: column; gap: 16px; }
+@media (max-width: 767px) {
+  .nx-onboard__col .nx-me-row:has(> .nx-me-acts) { flex-wrap: wrap; }
+  .nx-onboard__col .nx-me-row:has(> .nx-me-acts) > .nx-me-row__text { flex-basis: 0; }
+  .nx-onboard__col .nx-me-row > .nx-me-acts { flex-basis: 100%; justify-content: flex-start; }
+  .nx-onboard__col .nx-me-copy { flex-direction: column; align-items: stretch; }
+}
+
 @media (pointer: coarse) {
   .nx-srv { height: 44px; }
   .nx-srv__panel { width: auto; }
   .nx-entry__acts > .nx-btn { height: 44px; font-size: var(--text-title); }
+  .nx-onboard__ws { height: 44px; }
 }

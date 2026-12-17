@@ -9,10 +9,11 @@ import { bootConversations, useConversations } from '@/stores/conversations'
 import { isMuted } from '@/lib/conversationRow'
 import { bootWhispers } from '@/stores/whispers'
 import { bootComputers, useComputers } from '@/stores/computers'
-import { Onboarding } from '@/desktop/Onboarding'
 import { usePrefs } from '@/stores/preferences'
 import { api } from '@/api/client'
 import { NextApp } from '@/next/NextApp'
+import { Onboarding } from '@/next/Onboarding'
+import { href, navigate } from '@/next/router'
 import { AuthGate } from '@/next/auth/AuthGate'
 import { InvitePage } from '@/next/auth/InvitePage'
 import { clearPendingInvite, consumeInviteFromUrl, getPendingInvite } from '@/next/auth/invites'
@@ -91,7 +92,7 @@ function AuthedApp() {
   useEffect(() => {
     if (forceOnboarding && ownComputerCount > baselineRef.current) {
       setForceOnboarding(false)
-      useApp.getState().setView('agents')
+      navigate(href({ section: 'agents' }), { replace: true })
     }
   }, [forceOnboarding, ownComputerCount])
   // When real onboarding completes (a computer connected → the gate flips
@@ -106,7 +107,7 @@ function AuthedApp() {
       // trickle in and leaving the user staring at an empty list.
       void useParticipants.getState().load()
       void useConversations.getState().reload()
-      useApp.getState().setView('agents')
+      navigate(href({ section: 'agents' }), { replace: true })
     }
     wasOnboarding.current = needsOnboarding
   }, [needsOnboarding])

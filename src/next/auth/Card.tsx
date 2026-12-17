@@ -11,7 +11,7 @@ import { useMeParticipant } from '../shellState'
 import { ownTitleBar, TitleStrip } from '../TitleStrip'
 import { Avatar } from '../ui/Avatar'
 import { ICloud, IExit } from '../ui/icons'
-import { Menu, Spinner, useMenu } from '../ui/primitives'
+import { Menu, Spinner, useMenu, type MenuItem } from '../ui/primitives'
 import '../styles/entry.css'
 
 export function EntryPage({ head, children, busy }: { head?: ReactNode; children: ReactNode; busy?: boolean }) {
@@ -67,8 +67,8 @@ export function signOutHere(): void {
 }
 
 /** The signed-in viewer's avatar at the left of the header row; it opens a
- *  menu (a sheet on touch) with Sign out. */
-export function EntryAvatar() {
+ *  menu (a sheet on touch) with `items`, then Sign out. */
+export function EntryAvatar({ items = [] }: { items?: MenuItem[] }) {
   const t = useT()
   const me = useMeParticipant()
   const menu = useMenu()
@@ -83,6 +83,8 @@ export function EntryAvatar() {
         onClose={menu.close}
         entries={[
           { label: me.name },
+          ...items,
+          ...(items.length > 0 ? ['sep' as const] : []),
           { key: 'signout', label: t('common.signOut'), icon: <IExit />, danger: true, onSelect: signOutHere },
         ]}
       />
