@@ -171,6 +171,7 @@ export const en = {
   'msg.whisper': '{a} and {b} are whispering: {snippet} · {n} messages',
   'msgview.copyCode': 'Copy',
   'msgview.codeCopied': 'Copied',
+  'msgview.diagramLoading': 'Drawing the diagram',
   'msgview.jumpToRef': 'Jump to message #{n}',
   'msgview.updated': 'Updated {when}',
   'msgview.columnCount': '{n} columns',

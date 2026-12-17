@@ -3,7 +3,7 @@ import { useApp } from '@/stores/app'
 import { useDocuments } from '@/stores/documents'
 import { href, navigate } from '../router'
 import { useResolvedDocumentId } from '@/lib/useArtifactId'
-import { IFile } from '@/components/icons'
+import { IFile } from '../ui/icons'
 
 export function DocumentLink({ id: rawId }: { id: string }) {
   // Resolve a git-style short id (e.g. `doc_ab12`) to the full document id.
@@ -28,13 +28,12 @@ export function DocumentLink({ id: rawId }: { id: string }) {
         if (view === 'conversations') openDocumentPeek(id)
         else navigate(href({ section: 'docs', id }))
       }}
-      className="inline-flex max-w-[260px] items-center gap-1.5 rounded-full border border-sky2-100 bg-sky2-50 px-2 py-0.5 text-[13px] font-semibold text-skype-deep no-underline transition hover:border-sky2-200 hover:bg-sky2-100"
-      style={{ verticalAlign: '-0.16em' }}
+      className="nx-artlink"
       title={`Open document ${id}`}
       aria-label={`Open document ${label}`}
     >
-      <IFile className="h-3.5 w-3.5 shrink-0" />
-      <span className="truncate">{label}</span>
+      <IFile aria-hidden />
+      <span>{label}</span>
     </a>
   )
 }

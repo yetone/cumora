@@ -28,7 +28,7 @@ function Row({ it, byId, coarse }: { it: Item; byId: Record<string, Participant>
   if (it.type === 'line') {
     return it.msg.kind === 'whisper-link'
       ? <WhisperLine msg={it.msg} />
-      : <div className="nx-line"><SystemRow msg={it.msg} animate={false} /></div>
+      : <div className="nx-line"><SystemRow msg={it.msg} /></div>
   }
   return (
     <Bubble

@@ -76,6 +76,10 @@ html.nx {
   --ring: oklch(0.567 0.159 275.206);
   --destructive: oklch(0.577 0.245 27.325);
   --destructive-foreground: oklch(1 0 0);
+  /* Text in the primary and destructive hues (links, mentions, code), dark
+     enough to read on the card, the page and a bubble. */
+  --primary-ink: oklch(0.5 0.17 275);
+  --destructive-ink: oklch(0.5 0.19 27);
   /* Status colors: live/streaming = emerald, attention = amber. */
   --live: oklch(0.696 0.17 162.48);
   --warn: oklch(0.769 0.188 70.08);
@@ -141,6 +145,8 @@ html.nx.dark {
   --muted: oklch(1 0 0 / 5%);
   --border: oklch(1 0 0 / 8%);
   --input: oklch(1 0 0 / 12%);
+  --primary-ink: oklch(0.74 0.12 275);
+  --destructive-ink: oklch(0.74 0.13 22);
   --selected: color-mix(in oklch, var(--primary) 14%, transparent);
   --bubble: oklch(1 0 0 / 7%);
   --scrim: oklch(0 0 0 / 55%);

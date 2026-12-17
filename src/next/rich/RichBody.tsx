@@ -6,12 +6,12 @@ import remarkGfm from 'remark-gfm'
 import remarkBreaks from 'remark-breaks'
 import { remarkCumora } from './remarkCumora'
 import type { Message, Participant } from '@/types'
-import { Avatar } from '@/components/Avatar'
 import { MermaidBlock } from './MermaidBlock'
 import { SkypeEmoji } from '@/components/SkypeEmoji'
 import { TwEmoji } from '@/components/TwEmoji'
-import { cn, parseBody, parseBlocks } from '@/lib/utils'
-import { IBoard, ICalendar, IFile } from '@/components/icons'
+import { parseBody, parseBlocks } from '@/lib/utils'
+import { Avatar } from '../ui/Avatar'
+import { IAlert, IBoard, ICalendar, IChevronRight, IFile } from '../ui/icons'
 import { useParticipants } from '@/stores/participants'
 import { useApp } from '@/stores/app'
 import { useMe } from '@/stores/auth'
@@ -26,7 +26,7 @@ import { useBoards } from '@/stores/boards'
 import { useCalendar } from '@/stores/calendar'
 import { useLocale, useT, type Locale } from '@/lib/i18n'
 import { relative } from '../format'
-import './code.css'
+import './rich.css'
 
 function MentionChip({ id }: { id: string }) {
   const t = useT()
@@ -36,29 +36,20 @@ function MentionChip({ id }: { id: string }) {
   const [hoverPos, setHoverPos] = useState<{ x: number; y: number } | null>(null)
   const ref = useRef<HTMLSpanElement | null>(null)
 
-  // `@all` is a broadcast token — no participant to resolve. Renders as a
-  // coral chip with the shared community portrait inline, so it visually
-  // matches participant mention chips (avatar + label) while still reading
-  // as "addressed to the whole room".
   if (id === 'all') {
     return (
-      <span
-        className="inline-flex items-center justify-center gap-1 px-1.5 py-0.5 rounded-full font-semibold text-coral-deep bg-coral-soft"
-        style={{ verticalAlign: '-0.15em' }}
-      >
-        <img src="/everyone.png" alt="" className="w-4 h-4 rounded-full object-cover" />
-        <span style={{ lineHeight: '16px' }}>{t('msgview.atAll')}</span>
+      <span className="nx-mention" data-mention="all">
+        <img src="/everyone.png" alt="" className="nx-mention__all" />
+        <span className="nx-mention__label">{t('msgview.atAll')}</span>
       </span>
     )
   }
 
   const p = byId[id]
-  // Unknown reference — render as plain `@id` without chip styling, so
-  // typos don't get fake-validated. Never resolves the id to a guessed name.
-  if (!p) return <span className="text-ink-500">@{id}</span>
+  // An unknown id stays plain text, so a typo never reads as a real person.
+  if (!p) return <span className="nx-md__muted">@{id}</span>
 
   const isMe = p.id === meId
-  const isAgent = p.kind === 'agent'
   const label = isMe ? 'you' : p.name
 
   const enter = () => {
@@ -67,9 +58,6 @@ function MentionChip({ id }: { id: string }) {
     setHoverPos({ x: r.left + r.width / 2, y: r.bottom + 6 })
   }
   const leave = () => setHoverPos(null)
-  // Open the profile for any participant — humans now have profile cards too
-  // (their auth email is the most useful new piece). Self-mentions still
-  // skip — clicking your own @you mention shouldn't open your own profile.
   const click = () => { if (!isMe) openAgentInfo(p.id) }
 
   return (
@@ -79,37 +67,13 @@ function MentionChip({ id }: { id: string }) {
         onMouseEnter={enter}
         onMouseLeave={leave}
         onClick={click}
-        className={cn(
-          // Symmetric horizontal padding (avatar + text feel balanced in the
-          // chip instead of the avatar grazing the left edge), 4px gap so
-          // the @ sign reads as paired with the avatar. The chip is taller
-          // than the 14px text line, so we pin its vertical-align with an em
-          // offset to center it on the surrounding CJK glyphs. -0.15em was
-          // measured against 14px/leading-1.55 CJK text (see RichInput, which
-          // uses the same value): `baseline`/`middle` ride high, -0.25em (the
-          // old value) sat visibly low. Keep this in sync with RichInput.
-          'inline-flex items-center justify-center gap-1 px-1.5 py-0.5 rounded-full font-semibold cursor-pointer transition',
-          isAgent ? 'text-skype-deep bg-sky2-50 hover:bg-sky2-100'
-                  : 'text-coral-deep bg-coral-soft hover:brightness-95',
-        )}
-        style={{ verticalAlign: '-0.15em' }}
+        className="nx-mention"
+        data-mention={p.kind === 'agent' ? 'agent' : 'human'}
+        data-mention-id={p.id}
+        data-self={isMe || undefined}
       >
-        <Avatar p={p} size={16} ringColor="var(--cloud)" showStatus={false} />
-        {/* Wrap the label in its own inline-flex box so the parent chip's
-         *  \`items-center\` aligns the avatar's geometric center with the
-         *  label's geometric center — not with the label's default line
-         *  box, which positions glyphs LOWER than its midpoint because of
-         *  the font's ascender/descender split. The inner flex re-centers
-         *  the glyphs vertically within a 16-px tall slot that matches
-         *  the avatar height. */}
-        <span
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            height: 16,
-            lineHeight: 1,
-          }}
-        >@{label}</span>
+        <Avatar p={p} size={16} />
+        <span className="nx-mention__label">@{label}</span>
       </span>
       {hoverPos && createPortal(
         <MentionCard p={p} x={hoverPos.x} y={hoverPos.y} />,
@@ -119,8 +83,7 @@ function MentionChip({ id }: { id: string }) {
   )
 }
 
-/** Elegant floating preview card shown on @mention hover. Renders via
- *  portal so it escapes scroll-container clipping. */
+/** The card a mention shows on hover, portalled so no scroller clips it. */
 function MentionCard({ p, x, y }: { p: Participant; x: number; y: number }) {
   const t = useT()
   const ref = useRef<HTMLDivElement | null>(null)
@@ -128,52 +91,32 @@ function MentionCard({ p, x, y }: { p: Participant; x: number; y: number }) {
   useLayoutEffect(() => {
     if (!ref.current) return
     const r = ref.current.getBoundingClientRect()
-    // Center horizontally on the anchor; flip up if it would clip the bottom
     let left = x - r.width / 2
     let top = y
     const margin = 8
     if (left < margin) left = margin
     if (left + r.width > window.innerWidth - margin) left = window.innerWidth - r.width - margin
-    if (top + r.height > window.innerHeight - margin) top = y - r.height - 18  // flip above the anchor
+    if (top + r.height > window.innerHeight - margin) top = y - r.height - 18
     setAdjusted({ left, top })
   }, [x, y])
   const role = p.role || (p.kind === 'human' ? t('mobchat.humanTeammate') : t('common.agent'))
   return (
     <div
       ref={ref}
-      className="fixed z-[60] animate-rise"
-      style={{
-        left: adjusted?.left ?? x,
-        top: adjusted?.top ?? y,
-        visibility: adjusted ? 'visible' : 'hidden',
-        pointerEvents: 'none',
-      }}
+      className="nx-hovercard nx-hovercard--person"
+      style={{ left: adjusted?.left ?? x, top: adjusted?.top ?? y, visibility: adjusted ? 'visible' : 'hidden' }}
     >
-      <div
-        className="bg-cloud rounded-[14px] py-3 px-3.5 flex items-start gap-3 min-w-[240px] max-w-[300px]"
-        style={{
-          border: '1px solid var(--ink-100)',
-          boxShadow: '0 12px 32px -10px rgba(10, 30, 60, 0.22), 0 6px 14px -6px rgba(10, 30, 60, 0.14)',
-        }}
-      >
-        <Avatar p={p} size={44} ringColor="var(--cloud)" showStatus={false} />
-        <div className="min-w-0 flex-1">
-          <div className="font-semibold text-[14px] text-ink-900 truncate">{p.name}</div>
-          <div className="text-[11.5px] font-display italic text-ink-500 truncate mb-1">{role}</div>
-          {p.bio && (
-            <div className="text-[11.5px] text-ink-500 leading-[1.45] line-clamp-3">{p.bio}</div>
-          )}
-        </div>
+      <Avatar p={p} size={40} />
+      <div className="nx-hovercard__text">
+        <b>{p.name}</b>
+        <span>{role}</span>
+        {p.bio && <p>{p.bio}</p>}
       </div>
     </div>
   )
 }
 
-/** Restrained, paper-toned code block matching Cumora's overall light
- *  palette. Token colors map onto the brand: keywords use --skype-deep,
- *  strings use --coral-deep, numbers --gold-deep, types --whisper-deep,
- *  comments italic --ink-300. Deliberately NOT a heavy dark card — sits
- *  inside the bubble as a calm inset instead. */
+/** A fenced code block: the language, a copy button and the highlighted code. */
 export function CodeBlock({ lang, code }: { lang: string; code: string }) {
   const t = useT()
   const [copied, setCopied] = useState(false)
@@ -181,11 +124,9 @@ export function CodeBlock({ lang, code }: { lang: string; code: string }) {
     void navigator.clipboard?.writeText(code).then(() => {
       setCopied(true)
       window.setTimeout(() => setCopied(false), 1400)
-    }).catch(() => { /* ignore — clipboard denied */ })
+    }).catch(() => { /* clipboard denied */ })
   }
-  // Tokenize with highlight.js. Common-lang build covers ts/js/py/go/rust/
-  // json/bash/sql/css/html/md/etc. Unknown lang → auto-detect rather than
-  // refuse, so unannotated fences still get color.
+  // An unknown language is auto-detected, so an unannotated fence still gets colour.
   const html = useMemo(() => {
     try {
       if (lang && hljs.getLanguage(lang)) {
@@ -193,7 +134,6 @@ export function CodeBlock({ lang, code }: { lang: string; code: string }) {
       }
       return hljs.highlightAuto(code).value
     } catch {
-      // hljs throws on certain malformed inputs — fall back to escaped raw.
       const div = document.createElement('div')
       div.textContent = code
       return div.innerHTML
@@ -201,38 +141,14 @@ export function CodeBlock({ lang, code }: { lang: string; code: string }) {
   }, [code, lang])
 
   return (
-    <div
-      className="my-1.5 rounded-[8px] overflow-hidden font-mono"
-      style={{
-        background: 'rgba(15, 30, 50, 0.035)',
-        border: '1px solid var(--ink-100)',
-        maxWidth: '100%',
-      }}
-    >
-      <div
-        className="flex items-center px-3 py-1 text-[10px] tracking-[0.14em] uppercase"
-        style={{
-          color: 'var(--ink-300)',
-          borderBottom: '1px solid var(--ink-100)',
-        }}
-      >
-        <span className="font-bold">{lang || 'text'}</span>
-        <button
-          type="button"
-          onClick={onCopy}
-          className="ml-auto text-[9.5px] font-bold py-0.5 px-1.5 rounded transition tracking-[0.12em]"
-          style={{
-            color: copied ? 'var(--avail)' : 'var(--ink-500)',
-            background: copied ? 'rgba(110, 197, 106, 0.10)' : 'transparent',
-          }}
-        >
+    <div className="nx-code">
+      <div className="nx-code__bar">
+        <span className="nx-mono">{lang || 'text'}</span>
+        <button type="button" onClick={onCopy} className="nx-code__copy" data-done={copied || undefined}>
           {copied ? t('msgview.codeCopied') : t('msgview.copyCode')}
         </button>
       </div>
-      <pre
-        className="cumora-code overflow-x-auto py-2.5 px-3.5 text-[12.5px] leading-[1.6]"
-        style={{ color: 'var(--ink-700)', margin: 0, whiteSpace: 'pre' }}
-      >
+      <pre className="nx-code__pre">
         {/* biome-ignore lint/security/noDangerouslySetInnerHtml: `html` is
             highlight.js output over the message's own code text — hljs
             HTML-escapes the source, and the catch fallback escapes via
@@ -263,8 +179,6 @@ function codeText(node: unknown, children: ReactNode): string {
   }
   return Array.isArray(children) ? children.join('') : String(children ?? '')
 }
-
-const TABLE_BORDER = '1px solid rgba(15, 30, 50, 0.1)'
 
 /** A backtick-wrapped value that is exactly an artifact id renders as the
  *  matching artifact link (which resolves git-style short ids) instead of a
@@ -309,7 +223,7 @@ function MessageRefChip({ n }: { n: number }) {
   const [hoverPos, setHoverPos] = useState<{ x: number; y: number } | null>(null)
   const ref = useRef<HTMLSpanElement | null>(null)
 
-  if (!target) return <span className="text-ink-400">#{n}</span>
+  if (!target) return <span className="nx-md__muted">#{n}</span>
 
   const author = byId[target.authorId] ?? null
   const onClick = () => jumpToMessage(target.id)
@@ -327,19 +241,12 @@ function MessageRefChip({ n }: { n: number }) {
         onClick={onClick}
         onMouseEnter={enter}
         onMouseLeave={leave}
-        className="inline-flex items-center px-1.5 py-0.5 rounded-full font-semibold cursor-pointer transition text-skype-deep bg-sky2-50 hover:bg-sky2-100"
-        // Measured against 14px / line-height 1.55 CJK text — -0.05em centers
-        // the chip on the CJK glyph center; -0.15em (the MentionChip value)
-        // visibly sits low here because there's no avatar to anchor it.
-        style={{ verticalAlign: '-0.05em' }}
+        className="nx-mention nx-mention--ref"
+        data-mention="ref"
         title={t('msgview.jumpToRef', { n })}
         role="link"
       >
-        {/* Cap the inner height + line-height so the chip is a stable 20px
-            tall — without this, it inherits the bubble's 1.55 leading and
-            grows taller than expected, which is what made the older offset
-            misalign. */}
-        <span style={{ display: 'inline-flex', alignItems: 'center', height: 16, lineHeight: 1 }}>#{n}</span>
+        <span className="nx-mention__label">#{n}</span>
       </span>
       {hoverPos && createPortal(
         <MessagePeekCard msg={target} author={author} x={hoverPos.x} y={hoverPos.y} />,
@@ -349,36 +256,25 @@ function MessageRefChip({ n }: { n: number }) {
   )
 }
 
-/** Floating preview card shown when the user hovers a `#N` chip — mirrors the
- *  MentionCard pattern (portalled, ink-tone palette). Shows author + a short
- *  body excerpt so users can read the referenced message without jumping. */
+/** The card a `#N` reference shows on hover: who wrote it and how it starts. */
 function MessagePeekCard(
   { msg, author, x, y }: { msg: Message; author: Participant | null; x: number; y: number },
 ) {
   const t = useT()
-  const ARROW = 8
   const W = 320
   const left = Math.max(8, Math.min(window.innerWidth - W - 8, x - W / 2))
-  const top = y + ARROW
+  const top = y + 8
   const bodyPreview = (msg.body ?? '').replace(/\n/g, ' ').slice(0, 220)
   return (
-    <div
-      role="tooltip"
-      className="fixed z-[80] animate-rise"
-      style={{ left, top, width: W, pointerEvents: 'none' }}
-    >
-      <div className="rounded-[12px] bg-cloud border border-ink-100 shadow-[0_22px_44px_-22px_rgba(0,80,140,0.35)] px-3.5 py-2.5">
-        <div className="flex items-center gap-2 mb-1.5">
-          {author ? <Avatar p={author} size={20} ringColor="var(--cloud)" showStatus={false} /> : null}
-          <div className="min-w-0 flex-1 flex items-baseline gap-2">
-            <span className="font-display font-semibold text-[12.5px] text-ink-900 truncate">{author?.name ?? msg.authorId}</span>
-            {author?.role ? <span className="text-[10px] text-ink-400 truncate uppercase tracking-[0.08em]">{author.role}</span> : null}
-          </div>
-        </div>
-        <div className="text-[12.5px] text-ink-700 leading-[1.55] line-clamp-5 break-words">
-          {bodyPreview || <span className="italic text-ink-400">{t('msgview.noText')}</span>}
-        </div>
+    <div role="tooltip" className="nx-hovercard nx-hovercard--peek" style={{ left, top, width: W }}>
+      <div className="nx-hovercard__who">
+        {author ? <Avatar p={author} size={20} /> : null}
+        <b>{author?.name ?? msg.authorId}</b>
+        {author?.role ? <span>{author.role}</span> : null}
       </div>
+      <p className="nx-hovercard__body">
+        {bodyPreview || <span className="nx-md__muted">{t('msgview.noText')}</span>}
+      </p>
     </div>
   )
 }
@@ -400,107 +296,52 @@ const cumoraMarkdownComponents = {
   cemoji: ({ node }: any) => <TwEmoji emoji={nodeProp(node, 'cchar')} size={18} />,
   cskype: ({ node }: any) => <SkypeEmoji name={nodeProp(node, 'cname')} size={20} />,
 
-  // ── Standard block grammar ──
-  p: ({ children }: any) => <p className="m-0 mt-2 first:mt-0 leading-[1.55]">{children}</p>,
-  // Headings use Cumora's display font + tracking-tight, matching how titles
-  // read everywhere else in the app (e.g. `font-display ... tracking-tight`).
-  h1: ({ children }: any) => <h1 className="font-display mt-3 first:mt-0 mb-1 text-[18px] font-semibold tracking-tight leading-snug text-ink-900">{children}</h1>,
-  h2: ({ children }: any) => <h2 className="font-display mt-3 first:mt-0 mb-1 text-[16px] font-semibold tracking-tight leading-snug text-ink-900">{children}</h2>,
-  h3: ({ children }: any) => <h3 className="font-display mt-2.5 first:mt-0 mb-0.5 text-[14.5px] font-semibold tracking-tight leading-snug text-ink-900">{children}</h3>,
-  h4: ({ children }: any) => <h4 className="font-display mt-2 first:mt-0 mb-0.5 text-[13.5px] font-semibold text-ink-800">{children}</h4>,
-  h5: ({ children }: any) => <h5 className="font-display mt-2 first:mt-0 text-[12px] font-semibold uppercase tracking-[0.08em] text-ink-500">{children}</h5>,
-  h6: ({ children }: any) => <h6 className="font-display mt-2 first:mt-0 text-[11.5px] font-semibold uppercase tracking-[0.1em] text-ink-400">{children}</h6>,
-  ul: ({ children }: any) => <ul className="my-1 first:mt-0 last:mb-0 pl-5 list-disc marker:text-ink-300 space-y-0.5">{children}</ul>,
-  ol: ({ children }: any) => <ol className="my-1 first:mt-0 last:mb-0 pl-5 list-decimal marker:text-ink-400 space-y-0.5">{children}</ol>,
-  li: ({ children }: any) => <li className="leading-[1.5] pl-0.5">{children}</li>,
-  // No italic — Cumora messages are CJK-heavy and synthetic-slanted CJK looks
-  // bad. A calm neutral rule + muted text reads as a quote without the slant.
-  blockquote: ({ children }: any) => (
-    <blockquote className="my-1.5 first:mt-0 last:mb-0 border-l-[3px] border-ink-200 pl-3 text-ink-500">{children}</blockquote>
-  ),
-  hr: () => <hr className="my-2.5 border-0 border-t border-ink-100" />,
-  a: ({ href, children }: any) => (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="break-all underline decoration-skype-200 decoration-1 underline-offset-2 hover:decoration-skype-deep transition-colors"
-      style={{ color: 'var(--skype-deep)' }}
-    >{children}</a>
-  ),
-  strong: ({ children }: any) => <strong className="font-semibold text-ink-900">{children}</strong>,
-  // Inline markdown images (`![alt](url)`) arrive with no intrinsic
-  // dimensions, so a bare <img> paints at 0×0 then snaps to natural size on
-  // load — pushing every row below it downward. Inside the virtualized mobile
-  // list that height change re-anchors the scroll and is one of the causes of
-  // the "message I'm reading gets replaced" jitter. Reserve a fixed box up
-  // front (same tactic as AttachmentCard) so the row height is stable from the
-  // first paint; the image letterboxes into it once it loads.
+  p: ({ children }: any) => <p>{children}</p>,
+  h1: ({ children }: any) => <h1>{children}</h1>,
+  h2: ({ children }: any) => <h2>{children}</h2>,
+  h3: ({ children }: any) => <h3>{children}</h3>,
+  h4: ({ children }: any) => <h4>{children}</h4>,
+  h5: ({ children }: any) => <h5>{children}</h5>,
+  h6: ({ children }: any) => <h6>{children}</h6>,
+  ul: ({ children }: any) => <ul>{children}</ul>,
+  ol: ({ children }: any) => <ol>{children}</ol>,
+  li: ({ children }: any) => <li>{children}</li>,
+  blockquote: ({ children }: any) => <blockquote>{children}</blockquote>,
+  hr: () => <hr />,
+  a: ({ href, children }: any) => <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>,
+  strong: ({ children }: any) => <strong>{children}</strong>,
+  // An image arrives without its size: a fixed box keeps the row's height
+  // stable from the first paint inside the virtualized list.
   img: ({ src, alt }: any) => (
     src ? (
-      <span
-        className="block my-1.5 first:mt-0 last:mb-0 rounded-[10px] border border-ink-100 bg-cloud overflow-hidden"
-        style={{ aspectRatio: '4 / 3', width: '100%', maxWidth: 420, maxHeight: 360 }}
-      >
-        <img
-          src={src}
-          alt={alt ?? ''}
-          className="w-full h-full object-contain"
-          loading="lazy"
-          decoding="async"
-          draggable={false}
-        />
+      <span className="nx-md__img">
+        <img src={src} alt={alt ?? ''} loading="lazy" decoding="async" draggable={false} />
       </span>
     ) : null
   ),
-  em: ({ children }: any) => <em className="italic">{children}</em>,
-  del: ({ children }: any) => <del className="line-through text-ink-400">{children}</del>,
-  input: ({ checked }: any) => (
-    <input type="checkbox" checked={!!checked} readOnly className="mr-1.5 align-[-0.1em] accent-skype" />
-  ),
+  em: ({ children }: any) => <em>{children}</em>,
+  del: ({ children }: any) => <del>{children}</del>,
+  input: ({ checked }: any) => <input type="checkbox" checked={!!checked} readOnly />,
 
-  // ── Tables (remark-gfm) ──
-  table: ({ children }: any) => (
-    <div className="my-1.5 first:mt-0 last:mb-0 overflow-x-auto">
-      <table className="border-collapse text-[13px] leading-[1.45]" style={{ border: TABLE_BORDER }}>{children}</table>
-    </div>
-  ),
-  th: ({ children, style }: any) => (
-    <th
-      className="px-2.5 py-1 font-semibold text-ink-900 whitespace-nowrap"
-      style={{ border: TABLE_BORDER, background: 'rgba(15, 30, 50, 0.045)', textAlign: style?.textAlign ?? 'left' }}
-    >{children}</th>
-  ),
-  td: ({ children, style }: any) => (
-    <td
-      className="px-2.5 py-1 text-ink-700 align-top"
-      style={{ border: TABLE_BORDER, textAlign: style?.textAlign ?? 'left' }}
-    >{children}</td>
-  ),
+  table: ({ children }: any) => <div className="nx-md__table"><table>{children}</table></div>,
+  th: ({ children, style }: any) => <th style={{ textAlign: style?.textAlign ?? 'left' }}>{children}</th>,
+  td: ({ children, style }: any) => <td style={{ textAlign: style?.textAlign ?? 'left' }}>{children}</td>,
 
-  // ── Code: fenced → CodeBlock (highlight.js); inline → paper chip ──
   pre: ({ children }: any) => <>{children}</>,
   code: ({ className, children, node }: any) => {
     const lang = /language-([\w-]+)/.exec(className || '')?.[1] ?? ''
     const raw = codeText(node, children)
     if (lang || raw.includes('\n')) {
       const code = raw.replace(/\n$/, '')
-      // ```mermaid fences become diagrams; unparseable ones fall back to the
-      // plain CodeBlock below so the source is never lost.
+      // An unparseable ```mermaid fence falls back to its source.
       if (lang === 'mermaid') {
         return <MermaidBlock code={code} fallback={<CodeBlock lang={lang} code={code} />} />
       }
       return <CodeBlock lang={lang} code={code} />
     }
-    // A backtick-wrapped artifact id becomes its clickable link (short-id aware).
     const artifact = artifactLinkForCode(raw)
     if (artifact) return artifact
-    return (
-      <code
-        className="font-mono text-[12.5px] py-px px-1.5 rounded-[5px] mx-px align-[0.05em]"
-        style={{ background: 'rgba(15, 30, 50, 0.06)', color: 'var(--ink-900)', border: '1px solid rgba(15, 30, 50, 0.08)' }}
-      >{children}</code>
-    )
+    return <code className="nx-md__code">{children}</code>
   },
 } as Components
 /* eslint-enable @typescript-eslint/no-explicit-any */
@@ -514,9 +355,11 @@ const REMARK_PLUGINS: Options['remarkPlugins'] = [[remarkGfm, { singleTilde: fal
 export function RichBody({ body, conversationId }: { body: string; conversationId?: string | null }) {
   return (
     <ConversationIdContext.Provider value={conversationId ?? null}>
-      <Markdown remarkPlugins={REMARK_PLUGINS} components={cumoraMarkdownComponents} skipHtml>
-        {body}
-      </Markdown>
+      <div className="nx-md">
+        <Markdown remarkPlugins={REMARK_PLUGINS} components={cumoraMarkdownComponents} skipHtml>
+          {body}
+        </Markdown>
+      </div>
     </ConversationIdContext.Provider>
   )
 }
@@ -574,6 +417,32 @@ function timeAgo(iso: string, locale: Locale): string {
   return Date.now() - then.getTime() < 86_400_000 ? relative(then, locale) : then.toLocaleDateString(locale)
 }
 
+/** The frame every artifact card shares: a glyph, the title, the kind and id,
+ *  the details, and the action. */
+function ArtifactCard({ label, onOpen, glyph, kind, id, title, meta, action }: {
+  label: string
+  onOpen: () => void
+  glyph: ReactNode
+  kind: string
+  id: string
+  title: string
+  meta: ReactNode[]
+  action: string
+}) {
+  const details = meta.filter(Boolean)
+  return (
+    <button type="button" onClick={onOpen} className="nx-artifact" aria-label={label}>
+      <span className="nx-artifact__glyph" aria-hidden>{glyph}</span>
+      <span className="nx-artifact__text">
+        <span className="nx-artifact__title">{title}</span>
+        <span className="nx-artifact__meta"><span>{kind}</span><span className="nx-mono">{id}</span></span>
+        {details.length > 0 && <span className="nx-artifact__meta">{details}</span>}
+      </span>
+      <span className="nx-artifact__go">{action}<IChevronRight aria-hidden /></span>
+    </button>
+  )
+}
+
 export function DocumentArtifactCard({ id: rawId, conversationId }: { id: string; conversationId: string }) {
   const t = useT()
   const locale = useLocale()
@@ -596,57 +465,20 @@ export function DocumentArtifactCard({ id: rawId, conversationId }: { id: string
   const open = () => openDocumentPeek(id)
 
   return (
-    <button
-      type="button"
-      onClick={open}
-      className="mt-2 group block w-full max-w-[min(100%,580px)] text-left rounded-[12px] border border-ink-100 bg-cloud overflow-hidden transition hover:border-sky2-200 hover:shadow-[0_16px_34px_-22px_rgba(0,80,140,0.42)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky2-300"
-      aria-label={t('msgview.openDocument', { title })}
-    >
-      <div className="grid grid-cols-[52px_minmax(0,1fr)_auto] gap-3 px-3 py-3 items-center">
-        <div
-          className="relative w-[52px] h-[64px] rounded-[9px] bg-white border border-sky2-100 shadow-[0_10px_24px_-20px_rgba(0,80,140,0.35)] overflow-hidden"
-          aria-hidden
-        >
-          <div className="h-2 bg-gradient-to-r from-skype via-sky2-200 to-coral-soft" />
-          <div className="px-2.5 py-2 space-y-1.5">
-            <span className="block h-1.5 rounded-full bg-ink-100 w-7" />
-            <span className="block h-1 rounded-full bg-sky2-100 w-8" />
-            <span className="block h-1 rounded-full bg-sky2-100 w-5" />
-            <span className="block h-1 rounded-full bg-coral-soft/70 w-7" />
-          </div>
-          <div className="absolute bottom-1.5 right-1.5 w-5 h-5 rounded-md grid place-items-center bg-skype text-white shadow-sm">
-            <IFile className="w-3 h-3" strokeWidth={1.8} />
-          </div>
-        </div>
-
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-skype-deep">{t('msgview.cardDocument')}</span>
-            <span className="w-1 h-1 rounded-full bg-ink-200 shrink-0" />
-            <span className="text-[10.5px] text-ink-400 truncate">{id}</span>
-          </div>
-          <div className="mt-1 text-[14px] font-semibold text-ink-900 truncate">{title}</div>
-          <div className="mt-1 flex items-center gap-1.5 min-w-0 text-[11.5px] text-ink-500">
-            {author && <span className="truncate">{author}</span>}
-            {author && updated && <span className="w-1 h-1 rounded-full bg-ink-200 shrink-0" />}
-            {updated && <span className="shrink-0">{t('msgview.updated', { when: updated })}</span>}
-            {isPinnedHere && (
-              <>
-                <span className="w-1 h-1 rounded-full bg-ink-200 shrink-0" />
-                <span className="shrink-0 text-gold-deep">{t('chat.inThisConversation')}</span>
-              </>
-            )}
-          </div>
-        </div>
-
-        <div className="ml-1 h-8 px-3 rounded-full bg-sky2-50 text-skype-deep text-[11.5px] font-semibold inline-flex items-center gap-1.5 transition group-hover:bg-skype group-hover:text-white">
-          {t('common.open')}
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5">
-            <path d="M9 18l6-6-6-6" />
-          </svg>
-        </div>
-      </div>
-    </button>
+    <ArtifactCard
+      label={t('msgview.openDocument', { title })}
+      onOpen={open}
+      glyph={<IFile />}
+      kind={t('msgview.cardDocument')}
+      id={id}
+      title={title}
+      meta={[
+        author && <span key="a">{author}</span>,
+        updated && <span key="u">{t('msgview.updated', { when: updated })}</span>,
+        isPinnedHere && <span key="h" className="nx-artifact__here">{t('chat.inThisConversation')}</span>,
+      ]}
+      action={t('common.open')}
+    />
   )
 }
 
@@ -688,53 +520,20 @@ export function BoardArtifactCard({ id: rawId }: { id: string }) {
   const open = () => openBoardPeek(id)
 
   return (
-    <button
-      type="button"
-      onClick={open}
-      className="mt-2 group block w-full max-w-[min(100%,580px)] text-left rounded-[12px] border border-ink-100 bg-cloud overflow-hidden transition hover:border-sky2-200 hover:shadow-[0_16px_34px_-24px_rgba(0,80,140,0.24)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky2-200"
-      aria-label={t('msgview.openBoard', { title })}
-    >
-      <div className="grid grid-cols-[52px_minmax(0,1fr)_auto] gap-3 px-3 py-3 items-center">
-        <div className="relative w-[52px] h-[64px] rounded-[9px] bg-white border border-sky2-100 shadow-[0_10px_24px_-22px_rgba(0,80,140,0.22)] overflow-hidden" aria-hidden>
-          <div className="h-2 bg-gradient-to-r from-sky2-200 via-sky2-100 to-sky2-100" />
-          <div className="grid grid-cols-3 gap-1 px-2 py-2 h-[46px]">
-            <span className="rounded bg-sky2-100" />
-            <span className="rounded bg-sky2-100" />
-            <span className="rounded bg-ink-100" />
-          </div>
-          <div className="absolute bottom-1.5 right-1.5 w-5 h-5 rounded-md grid place-items-center bg-skype-deep text-white shadow-sm">
-            <IBoard className="w-3 h-3" strokeWidth={1.8} />
-          </div>
-        </div>
-
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-skype-deep">{t('msgview.cardKanban')}</span>
-            <span className="w-1 h-1 rounded-full bg-ink-200 shrink-0" />
-            <span className="text-[10.5px] text-ink-400 truncate">{id}</span>
-          </div>
-          <div className="mt-1 text-[14px] font-semibold text-ink-900 truncate">{title}</div>
-          <div className="mt-1 flex items-center gap-1.5 min-w-0 text-[11.5px] text-ink-500">
-            {columns !== null && <span>{t('msgview.columnCount', { n: columns })}</span>}
-            {columns !== null && cards !== null && <span className="w-1 h-1 rounded-full bg-ink-200 shrink-0" />}
-            {cards !== null && <span>{t('msgview.cardCount', { n: cards })}</span>}
-            {updated && (
-              <>
-                <span className="w-1 h-1 rounded-full bg-ink-200 shrink-0" />
-                <span className="shrink-0">{t('msgview.updated', { when: timeAgo(updated, locale) })}</span>
-              </>
-            )}
-          </div>
-        </div>
-
-        <div className="ml-1 h-8 px-3 rounded-full bg-sky2-50 text-skype-deep text-[11.5px] font-semibold inline-flex items-center gap-1.5 transition group-hover:bg-skype-deep group-hover:text-white">
-          {t('common.open')}
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5">
-            <path d="M9 18l6-6-6-6" />
-          </svg>
-        </div>
-      </div>
-    </button>
+    <ArtifactCard
+      label={t('msgview.openBoard', { title })}
+      onOpen={open}
+      glyph={<IBoard />}
+      kind={t('msgview.cardKanban')}
+      id={id}
+      title={title}
+      meta={[
+        columns !== null && <span key="c">{t('msgview.columnCount', { n: columns })}</span>,
+        cards !== null && <span key="n">{t('msgview.cardCount', { n: cards })}</span>,
+        updated && <span key="u">{t('msgview.updated', { when: timeAgo(updated, locale) })}</span>,
+      ]}
+      action={t('common.open')}
+    />
   )
 }
 
@@ -773,57 +572,20 @@ export function CardArtifactCard({ id: rawId }: { id: string }) {
   }
 
   return (
-    <button
-      type="button"
-      onClick={open}
-      className="mt-2 group block w-full max-w-[min(100%,580px)] text-left rounded-[12px] border border-ink-100 bg-cloud overflow-hidden transition hover:border-sky2-200 hover:shadow-[0_16px_34px_-24px_rgba(0,80,140,0.24)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky2-200"
-      aria-label={t('msgview.openCard', { title })}
-    >
-      <div className="grid grid-cols-[52px_minmax(0,1fr)_auto] gap-3 px-3 py-3 items-center">
-        <div className="relative w-[52px] h-[64px] rounded-[9px] bg-white border border-sky2-100 shadow-[0_10px_24px_-22px_rgba(0,80,140,0.22)] overflow-hidden" aria-hidden>
-          <div className="h-2 bg-gradient-to-r from-sky2-200 via-sky2-100 to-cloud" />
-          <div className="px-2 py-2 space-y-1.5">
-            <span className="block h-1.5 rounded-full bg-ink-200 w-8" />
-            <span className="block h-1 rounded-full bg-sky2-100 w-7" />
-            <span className="block h-1 rounded-full bg-sky2-100 w-6" />
-          </div>
-          <div className="absolute bottom-1.5 right-1.5 w-5 h-5 rounded-md grid place-items-center bg-skype-deep text-white shadow-sm">
-            <IBoard className="w-3 h-3" strokeWidth={1.8} />
-          </div>
-        </div>
-
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-skype-deep">{t('msgview.cardKanbanCard')}</span>
-            <span className="w-1 h-1 rounded-full bg-ink-200 shrink-0" />
-            <span className="text-[10.5px] text-ink-400 truncate">{id}</span>
-          </div>
-          <div className="mt-1 text-[14px] font-semibold text-ink-900 truncate">{title}</div>
-          <div className="mt-1 flex items-center gap-1.5 min-w-0 text-[11.5px] text-ink-500">
-            <span className="truncate">{location}</span>
-            {assignee && (
-              <>
-                <span className="w-1 h-1 rounded-full bg-ink-200 shrink-0" />
-                <span className="truncate">{assignee}</span>
-              </>
-            )}
-            {updated && (
-              <>
-                <span className="w-1 h-1 rounded-full bg-ink-200 shrink-0" />
-                <span className="shrink-0">{t('msgview.updated', { when: updated })}</span>
-              </>
-            )}
-          </div>
-        </div>
-
-        <div className="ml-1 h-8 px-3 rounded-full bg-sky2-50 text-skype-deep text-[11.5px] font-semibold inline-flex items-center gap-1.5 transition group-hover:bg-skype-deep group-hover:text-white">
-          {t('common.peek')}
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5">
-            <path d="M9 18l6-6-6-6" />
-          </svg>
-        </div>
-      </div>
-    </button>
+    <ArtifactCard
+      label={t('msgview.openCard', { title })}
+      onOpen={open}
+      glyph={<IBoard />}
+      kind={t('msgview.cardKanbanCard')}
+      id={id}
+      title={title}
+      meta={[
+        <span key="l">{location}</span>,
+        assignee && <span key="a">{assignee}</span>,
+        updated && <span key="u">{t('msgview.updated', { when: updated })}</span>,
+      ]}
+      action={t('common.peek')}
+    />
   )
 }
 
@@ -853,79 +615,30 @@ export function CalendarArtifactCard({ id: rawId }: { id: string }) {
     : null
 
   return (
-    <button
-      type="button"
-      onClick={() => openCalendarEventPeek(id)}
-      className="mt-2 group block w-full max-w-[min(100%,580px)] text-left rounded-[12px] border border-ink-100 bg-cloud overflow-hidden transition hover:border-sky2-200 hover:shadow-[0_16px_34px_-24px_rgba(0,168,240,0.20)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky2-200"
-      aria-label={t('msgview.openEvent', { title })}
-    >
-      <div className="grid grid-cols-[52px_minmax(0,1fr)_auto] gap-3 px-3 py-3 items-center">
-        <div className="relative w-[52px] h-[64px] rounded-[9px] bg-white border border-sky2-100 shadow-[0_10px_24px_-22px_rgba(0,168,240,0.18)] overflow-hidden" aria-hidden>
-          <div className="h-2 bg-gradient-to-r from-sky2-200 via-sky2-100 to-cloud" />
-          <div className="px-2 py-2">
-            <span className="block text-[18px] leading-none font-semibold text-skype-deep">{start?.getDate() ?? '-'}</span>
-            <span className="mt-1 block h-1 rounded-full bg-sky2-100 w-8" />
-            <span className="mt-1.5 block h-1 rounded-full bg-ink-100 w-6" />
-          </div>
-          <div className="absolute bottom-1.5 right-1.5 w-5 h-5 rounded-md grid place-items-center bg-skype text-white shadow-sm">
-            <ICalendar className="w-3 h-3" strokeWidth={1.8} />
-          </div>
-        </div>
-
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-skype-deep">{t('msgview.cardCalendar')}</span>
-            <span className="w-1 h-1 rounded-full bg-ink-200 shrink-0" />
-            <span className="text-[10.5px] text-ink-400 truncate">{id}</span>
-          </div>
-          <div className="mt-1 text-[14px] font-semibold text-ink-900 truncate">{title}</div>
-          <div className="mt-1 flex items-center gap-1.5 min-w-0 text-[11.5px] text-ink-500">
-            {startLabel && <span className="truncate">{startLabel}</span>}
-            {event?.kind === 'agent_task' && assignee && (
-              <>
-                <span className="w-1 h-1 rounded-full bg-ink-200 shrink-0" />
-                <span className="truncate">{t('msgview.forAssignee', { name: assignee })}</span>
-              </>
-            )}
-            {event?.status && (
-              <>
-                <span className="w-1 h-1 rounded-full bg-ink-200 shrink-0" />
-                <span className="shrink-0 capitalize">{event.status}</span>
-              </>
-            )}
-          </div>
-        </div>
-
-        <div className="ml-1 h-8 px-3 rounded-full bg-sky2-50 text-skype-deep text-[11.5px] font-semibold inline-flex items-center gap-1.5 transition group-hover:bg-skype group-hover:text-white">
-          {t('common.open')}
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5">
-            <path d="M9 18l6-6-6-6" />
-          </svg>
-        </div>
-      </div>
-    </button>
+    <ArtifactCard
+      label={t('msgview.openEvent', { title })}
+      onOpen={() => openCalendarEventPeek(id)}
+      glyph={start && Number.isFinite(start.getTime()) ? <span className="nx-artifact__day">{start.getDate()}</span> : <ICalendar />}
+      kind={t('msgview.cardCalendar')}
+      id={id}
+      title={title}
+      meta={[
+        startLabel && <span key="s">{startLabel}</span>,
+        event?.kind === 'agent_task' && assignee && <span key="a">{t('msgview.forAssignee', { name: assignee })}</span>,
+        event?.status && <span key="st" className="nx-artifact__status">{event.status}</span>,
+      ]}
+      action={t('common.open')}
+    />
   )
 }
 
-/**
- * Centered "X joined" row for kind='system' messages. Body is a JSON payload
- * like {"kind":"joined","participantId":"atlas-9af2"}. The participant
- * name resolves from the live participants store, and clicking the chip
- * opens that person's profile in the room panel (for agents) or no-ops (for humans).
- *
- * Exported so the Whisper peek pane can reuse the same row instead of
- * dumping raw JSON into a bubble — only `body` is read, so any object
- * shaped `{ body: string }` works (covers both Message and
- * ApiWhisperMessage without a type adapter).
- */
-export function SystemRow({ msg, delay = 0, animate = true }: { msg: { body: string }; delay?: number; animate?: boolean }) {
+/** A centered system line (kind='system'): a provider notice, a calendar
+ *  event that fired, or who joined, left, was removed or updated the group.
+ *  Only `body` is read, so a whisper message fits too. */
+export function SystemRow({ msg }: { msg: { body: string } }) {
   const t = useT()
   const byId = useParticipants((s) => s.byId)
   const openAgentInfo = useApp((s) => s.openAgentInfo)
-  // Same animate-once contract as MessageRow: don't replay the rise-in fade on
-  // a Virtuoso remount (scroll / quote-jump).
-  const riseCls = animate ? 'animate-rise' : ''
-  const riseStyle = animate ? { animationDelay: `${delay}ms` } : undefined
   let payload: {
     kind?: string
     participantId?: string
@@ -936,22 +649,13 @@ export function SystemRow({ msg, delay = 0, animate = true }: { msg: { body: str
     eventId?: string
   } = {}
   try { payload = JSON.parse(msg.body) }
-  catch { /* malformed — skip rendering */ return null }
+  catch { return null }
 
-  // Provider-state notices (e.g. AI quota exhausted, model degraded) ship
-  // with `kind: 'notice'` + a free-text `text` body. No participant chip;
-  // rendered as a centered italic banner with a ⚠ glyph so it reads as
-  // "something stopped working" rather than "someone did something". The
-  // server inserts these via runtime.postSystemNotice with per-conversation
-  // Redis dedup so the same warning doesn't spam the room when multiple
-  // agents hit the condition.
   if (payload.kind === 'notice' && typeof payload.text === 'string') {
     return (
-      <div className={cn('flex justify-center my-3', riseCls)} style={riseStyle}>
-        <div className="max-w-[min(100%,540px)] flex items-start gap-2 px-3 py-1.5 rounded-md bg-coral-soft/60 border border-coral-soft text-coral-deep text-[11.5px] font-display">
-          <span className="leading-[1.4] shrink-0">⚠</span>
-          <span className="leading-[1.4] min-w-0 whitespace-pre-wrap" style={{ overflowWrap: 'anywhere' }}>{payload.text}</span>
-        </div>
+      <div className="nx-sys nx-sys--notice">
+        <IAlert aria-hidden />
+        <span>{payload.text}</span>
       </div>
     )
   }
@@ -959,12 +663,10 @@ export function SystemRow({ msg, delay = 0, animate = true }: { msg: { body: str
   if (payload.kind === 'calendar_event') {
     const title = typeof payload.title === 'string' && payload.title.trim() ? payload.title.trim() : t('msgview.calendarEvent')
     return (
-      <div className={cn('flex justify-center my-3', riseCls)} style={riseStyle}>
-        <div className="max-w-[min(100%,540px)] flex items-center gap-2 px-3 py-1.5 rounded-md bg-skype/10 border border-skype/20 text-skype text-[11.5px] font-display">
-          <span className="leading-[1.4] shrink-0">📅</span>
-          <span className="leading-[1.4]">{t('msgview.calendarFired', { title })}</span>
-          {typeof payload.eventId === 'string' && <CalendarLink id={payload.eventId} />}
-        </div>
+      <div className="nx-sys nx-sys--event">
+        <ICalendar aria-hidden />
+        <span>{t('msgview.calendarFired', { title })}</span>
+        {typeof payload.eventId === 'string' && <CalendarLink id={payload.eventId} />}
       </div>
     )
   }
@@ -972,51 +674,37 @@ export function SystemRow({ msg, delay = 0, animate = true }: { msg: { body: str
   const subjectId = payload.participantId
   if (!subjectId) return null
   const subject = byId[subjectId]
-  // If the participant record hasn't loaded yet, omit the system row
-  // entirely rather than leaking the raw id. The row will re-render once
-  // the participants store catches up.
+  // The row waits for the participant to load rather than show a raw id.
   if (!subject) return null
-  // Open InfoPane for whoever was clicked — works for humans too now.
   const onClick = () => openAgentInfo(subject.id)
-
-  // 'kicked' rows additionally name the actor (who did the kicking).
-  // Other kinds are subject-only.
   const actor = payload.kind === 'kicked' && payload.actorId ? byId[payload.actorId] : null
 
   return (
-    <div className={cn('flex justify-center my-3', riseCls)} style={riseStyle}>
-      <div className="text-[11.5px] text-ink-300 italic font-display flex items-center gap-1.5 flex-wrap justify-center">
-        {payload.kind === 'kicked' && actor ? (
-          <>
-            <SystemActor p={actor} onClick={() => openAgentInfo(actor.id)} />
-            <span>{t('msgview.removedActor')}</span>
-            <SystemActor p={subject} onClick={onClick} />
-            <span>{t('msgview.removedFromGroup')}</span>
-          </>
-        ) : (
-          <>
-            <SystemActor p={subject} onClick={onClick} />
-            <span>— {payload.kind === 'joined' ? t('msgview.joinedGroup')
-              : payload.kind === 'left' ? t('msgview.leftGroup')
-              : t('msgview.updatedGroup')}</span>
-          </>
-        )}
-      </div>
+    <div className="nx-sys">
+      {payload.kind === 'kicked' && actor ? (
+        <>
+          <SystemActor p={actor} onClick={() => openAgentInfo(actor.id)} />
+          <span>{t('msgview.removedActor')}</span>
+          <SystemActor p={subject} onClick={onClick} />
+          <span>{t('msgview.removedFromGroup')}</span>
+        </>
+      ) : (
+        <>
+          <SystemActor p={subject} onClick={onClick} />
+          <span>— {payload.kind === 'joined' ? t('msgview.joinedGroup')
+            : payload.kind === 'left' ? t('msgview.leftGroup')
+            : t('msgview.updatedGroup')}</span>
+        </>
+      )}
     </div>
   )
 }
 
-/** Small subject pill — avatar + name, clickable when it's an agent (opens
- *  the info pane). Centralized so SystemRow's variants stay readable. */
+/** A person in a system line; an agent opens its profile. */
 function SystemActor({ p, onClick }: { p: Participant; onClick: () => void }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={p.kind !== 'agent'}
-      className="inline-flex items-center gap-1.5 not-italic font-semibold text-ink-500 hover:text-skype-deep transition disabled:cursor-default disabled:hover:text-ink-500"
-    >
-      <Avatar p={p} size={16} ringColor="var(--paper)" showStatus={false} />
+    <button type="button" onClick={onClick} disabled={p.kind !== 'agent'} className="nx-sys__who">
+      <Avatar p={p} size={16} />
       {p.name}
     </button>
   )

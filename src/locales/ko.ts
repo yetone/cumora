@@ -832,6 +832,7 @@ export const ko: Partial<Record<keyof typeof en, string>> = {
   'msg.whisper': '{a}·{b} 귓속말: {snippet} · 메시지 {n}개',
   'msgview.copyCode': '복사',
   'msgview.codeCopied': '복사됨',
+  'msgview.diagramLoading': '다이어그램을 그리는 중',
   'msgview.jumpToRef': '#{n} 메시지로 이동',
   'msgview.updated': '{when} 수정',
   'msgview.columnCount': '열 {n}개',

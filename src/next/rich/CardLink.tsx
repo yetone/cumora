@@ -3,7 +3,7 @@ import { useApp } from '@/stores/app'
 import { useBoards } from '@/stores/boards'
 import { href, navigate } from '../router'
 import { useResolvedCardId } from '@/lib/useArtifactId'
-import { IBoard } from '@/components/icons'
+import { IBoard } from '../ui/icons'
 import type { BoardCardLookup } from '@/types'
 
 export function CardLink({ id: rawId }: { id: string }) {
@@ -47,13 +47,12 @@ export function CardLink({ id: rawId }: { id: string }) {
             if (view !== 'conversations' && view !== 'boards') navigate(href({ section: 'boards' }))
           })
       }}
-      className="inline-flex max-w-[260px] items-center gap-1.5 rounded-full border border-sky2-100 bg-sky2-50 px-2 py-0.5 text-[13px] font-semibold text-skype-deep no-underline transition hover:border-sky2-200 hover:bg-sky2-100"
-      style={{ verticalAlign: '-0.16em' }}
+      className="nx-artlink"
       title={`Open card ${id}`}
       aria-label={`Open card ${label}`}
     >
-      <IBoard className="h-3.5 w-3.5 shrink-0" />
-      <span className="truncate">{label}</span>
+      <IBoard aria-hidden />
+      <span>{label}</span>
     </a>
   )
 }

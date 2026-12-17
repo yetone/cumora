@@ -320,34 +320,6 @@
 .nx-line[data-source] { background: var(--selected); }
 
 .nx-bubble__subject { font-weight: 600; margin-bottom: 4px; }
-/* Markdown from RichBody: keep its block rhythm inside the bubble. */
-.nx-bubble__text p { margin: 0; }
-.nx-bubble__text p + p,
-.nx-bubble__text ul,
-.nx-bubble__text ol,
-.nx-bubble__text pre,
-.nx-bubble__text blockquote,
-.nx-bubble__text table { margin-top: 8px; }
-.nx-bubble__text ul,
-.nx-bubble__text ol { padding-left: 20px; }
-.nx-bubble__text a { text-decoration: underline; text-underline-offset: 2px; }
-/* RichBody colours links with an inline var(--skype-deep), which the remap makes
-   the same violet as my bubble, so my bubble points that variable at its text. */
-.nx-msg[data-mine] .nx-bubble__text { --skype-deep: var(--primary-foreground); }
-.nx-msg[data-mine] .nx-bubble__text a { text-decoration-color: currentColor; }
-.nx-bubble__text code { font-family: var(--font-mono); font-size: 0.92em; }
-.nx-bubble__text pre {
-  max-width: 100%;
-  overflow-x: auto;
-  padding: 8px 12px;
-  border-radius: var(--radius);
-  background: color-mix(in oklch, var(--foreground) 6%, transparent);
-  font-size: var(--text-caption);
-}
-.nx-msg[data-mine] .nx-bubble__text pre { background: color-mix(in oklch, black 14%, transparent); }
-.nx-bubble__text table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; font-size: var(--text-body); }
-.nx-bubble__text th,
-.nx-bubble__text td { padding: 4px 8px; border-bottom: 1px solid var(--border); text-align: left; }
 
 .nx-quote {
   display: flex;

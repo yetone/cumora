@@ -1099,6 +1099,7 @@ export const zhCN: Partial<Record<keyof typeof en, string>> = {
   'msg.whisper': '{a} 和 {b} 在私聊：{snippet} · {n} 条消息',
   'msgview.copyCode': '复制',
   'msgview.codeCopied': '已复制',
+  'msgview.diagramLoading': '正在绘制图表',
   'msgview.jumpToRef': '跳到第 #{n} 条消息',
   'msgview.updated': '{when}更新',
   'msgview.columnCount': '{n} 列',

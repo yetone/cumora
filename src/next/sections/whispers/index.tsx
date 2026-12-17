@@ -176,7 +176,7 @@ const TRANSCRIPT_EDGES: Components<ApiWhisperMessage, { opened: string; empty: s
 
 const Line = memo(function Line({ m, author }: { m: ApiWhisperMessage; author: Participant | undefined }) {
   const locale = useLocale()
-  if (m.kind === 'system') return <div className="nx-line"><SystemRow msg={m} animate={false} /></div>
+  if (m.kind === 'system') return <div className="nx-line"><SystemRow msg={m} /></div>
   if (!author) return null
   return (
     <div className="nx-msg" data-pos="single">

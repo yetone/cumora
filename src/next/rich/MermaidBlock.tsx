@@ -1,12 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-
-// Shared paper-inset chrome with CodeBlock — a diagram should sit in the
-// bubble with the same calm frame a code block does.
-const INSET: React.CSSProperties = {
-  background: 'rgba(15, 30, 50, 0.035)',
-  border: '1px solid var(--ink-100)',
-  maxWidth: '100%',
-}
+import { useT } from '@/lib/i18n'
+import { Spinner } from '../ui/primitives'
 
 // Mermaid parses and renders the diagram on a throwaway element; on a bad
 // diagram it throws after (best-effort) leaving nodes behind. Sweep them so
@@ -22,6 +16,7 @@ function sweepTemps(renderId: string) {
  *  element (the regular CodeBlock) so the source is never lost. The mermaid
  *  chunk is dynamically imported and only loads on the first diagram. */
 export function MermaidBlock({ code, fallback }: { code: string; fallback: ReactNode }) {
+  const t = useT()
   const [svg, setSvg] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
   // Mermaid interpolates the id into DOM nodes and CSS selectors — keep it
@@ -74,22 +69,17 @@ export function MermaidBlock({ code, fallback }: { code: string; fallback: React
   // Unparseable diagram → hand the raw source back to CodeBlock unchanged.
   if (failed) return <>{fallback}</>
 
-  // Chunk loading / parsing placeholder — same frame, quiet label.
   if (svg == null) {
     return (
-      <div
-        className="my-1.5 rounded-[8px] flex items-center justify-center font-mono text-[10px] tracking-[0.14em] uppercase"
-        style={{ ...INSET, color: 'var(--ink-300)', minHeight: 72 }}
-      >
-        diagram…
+      <div className="nx-mermaid" aria-busy="true">
+        <Spinner label={t('msgview.diagramLoading')} />
       </div>
     )
   }
 
   return (
     <div
-      className="my-1.5 rounded-[8px] overflow-hidden"
-      style={INSET}
+      className="nx-mermaid"
       // biome-ignore lint/security/noDangerouslySetInnerHtml: mermaid sanitizes its own SVG output through DOMPurify under securityLevel:'strict' — no script or event handlers survive into the bubble.
       dangerouslySetInnerHTML={{ __html: svg }}
     />

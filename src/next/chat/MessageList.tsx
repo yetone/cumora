@@ -1020,7 +1020,7 @@ export function MessageList({ convoId, bottomInset, find, phone, latest }: {
           {sep}
           {it.msg.kind === 'whisper-link'
             ? <WhisperLine msg={it.msg} />
-            : <div className="nx-line" id={`m-${it.msg.id}`} data-source={it.msg.id === source || undefined}><SystemRow msg={it.msg} animate={false} /></div>}
+            : <div className="nx-line" id={`m-${it.msg.id}`} data-source={it.msg.id === source || undefined}><SystemRow msg={it.msg} /></div>}
         </>
       )
     }
