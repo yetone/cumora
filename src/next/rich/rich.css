@@ -102,7 +102,7 @@
 .nx-artlink { gap: 6px; max-width: min(260px, 100%); padding: 2px 8px; font-size: var(--text-body); text-decoration: none; vertical-align: -0.16em; }
 .nx-artlink svg { flex: none; width: 14px; height: 14px; }
 .nx-artlink > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nx-msg[data-mine] :is(.nx-mention, .nx-artlink) { --chip-ink: var(--primary-foreground); --chip-wash: color-mix(in oklch, white 20%, transparent); }
+.nx-msg[data-mine] :is(.nx-mention, .nx-artlink) { --chip-ink: var(--primary-foreground); --chip-wash: color-mix(in oklch, black 16%, transparent); }
 
 /* The cards a mention or a `#N` reference shows on hover. */
 .nx-hovercard {
