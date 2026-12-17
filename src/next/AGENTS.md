@@ -17,12 +17,12 @@ The app must feel native. Every animation runs at the display's full frame rate,
 Design and check every layout and action on a phone, an unfolded foldable or tablet, and a PC.
 
 - The layout follows `useIsMobile()` (`lib/utils.ts`): the native apps and windows narrower than 768px get the phone shell (`PhoneShell.tsx`, `TabBar.tsx`), everything else the desktop shell with the rail.
-- Touch behavior follows `useCoarse()` (`(pointer: coarse)` in CSS), not the width. An unfolded foldable lands in the desktop layout with a coarse pointer, so it gets no hover-only or drag-only action and 44px targets there too.
+- Touch behavior follows `useCoarse()` (`(pointer: coarse)` in CSS), not the width. A browser on a tablet or an unfolded foldable 768px or wider lands in the desktop layout with a coarse pointer, so the desktop layout needs no hover-only or drag-only action and 44px targets on touch too.
 - An action on one screen needs a way to do it on the others: a mouse drag needs a long-press menu entry on touch, a hover reveal needs a tap path. The one exception is resizing a column (`components/ResizeHandle.tsx` with `lib/useResizableWidth.ts`): it is mouse-only, and touch screens keep the default widths.
 
 ## Haptics
 
-The native apps vibrate only where it tells the user something. Use `haptic(kind)` from `haptics.ts`, never `@capacitor/haptics` or `lib/native.ts` directly. It plays through `@capacitor/haptics` on iOS and Android and does nothing on the web and in the desktop app.
+The native apps vibrate only where it tells the user something. Use `haptic(kind)` from `haptics.ts`, never `@capacitor/haptics` or `lib/native.ts` directly. It plays through `@capacitor/haptics` on iOS and Android and does nothing on the web and in the desktop app. The chat list's pull to refresh and row swipe (`@/mobile/PullToRefresh`, `@/mobile/SwipeableRow`) still play `lib/native.ts`'s `selectionHaptic` and `tapHaptic`; move them to `haptic()` when you change them.
 
 | Kind | When |
 | --- | --- |
@@ -33,7 +33,7 @@ The native apps vibrate only where it tells the user something. Use `haptic(kind
 | `received` | Someone else's message arrives in the room on screen. |
 | `success` / `error` | An action the user waited on (its button shows busy) finished or failed. |
 
-- Touch haptics are opt-in. The touch layer (`bindPressHaptics`, bound once in `NextApp`) plays one `press` per tap on an element marked `data-haptic`. Mark only places the screen answers late or barely: a room, a section of the tab bar or the rail, a list row that opens its detail, a reaction chip. A click on every button was too much.
+- Touch haptics are opt-in. The touch layer (`bindPressHaptics`, bound once in `NextApp`) plays one `press` per tap on an element marked `data-haptic`. Mark only places the screen answers late or barely: a room, a section of the tab bar or the rail, the viewer's avatar, a list row that opens its detail, a reaction chip. A click on every button was too much.
 - A finger that lands inside a scroller may be starting a scroll, so its `press` waits for the tap's click. Moving more than 8px, a `pointercancel` or a `hold` ends the touch silently, and so does a lift without a click.
 - `received` is the only haptic without a touch. `useReceivedHaptic` in `chat/ChatView.tsx` plays it on the live `message.new` event for someone else's message in the room on screen, while the app is visible and the room is not muted, at most once every 2 seconds. Opening a room and the catch-up after a reconnect play nothing.
 - Fire `hold`, `threshold`, `sent`, `success` and `error` at the interaction, in the handler that changes the screen, never in a store or an effect. `useHold` fires `hold`, the row swipe (`useSwipe` in `hooks.ts`) fires `threshold`, and `ConfirmDialog` fires `success` or `error` for its action.

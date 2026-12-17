@@ -290,164 +290,164 @@ export function AgentEditor({ agent, onCancel, onSaved, guard }: {
 
   return (
     <>
-    <form className="nx-agents-editor" onSubmit={(e) => { e.preventDefault(); void submit() }}>
-      <div className="nx-agents-editor__body nx-scroll">
-        <div className="nx-agents-look">
-          <Avatar p={draft} size={56} />
-          <span className="nx-agents-look__text">
-            <b>{t('agent.aiPortraitLabel')}</b>
-            <span className="nx-agents-hint">
-              {painting
-                ? t('agent.composingPortrait', { name: name || t('agent.composingPortraitFallback') })
-                : editing ? t('agent.aiPortraitHintEdit') : t('agent.aiPortraitHintNew')}
-            </span>
-            {editing && (
-              <span className="nx-agents-look__acts">
-                <button type="button" className="nx-btn nx-btn--outline nx-btn--sm" disabled={painting} aria-busy={painting || undefined} onClick={() => void paint()}>
-                  {painting ? <Spinner /> : <ISpark />}
-                  {avatarUrl ? t('agent.regenerate') : t('agent.generateAi')}
-                </button>
-                {avatarUrl && !painting && (
-                  <button type="button" className="nx-btn nx-btn--sm" onClick={() => edit(setAvatarUrl)(null)}>{t('agent.clearPortrait')}</button>
-                )}
+      <form className="nx-agents-editor" onSubmit={(e) => { e.preventDefault(); void submit() }}>
+        <div className="nx-agents-editor__body nx-scroll">
+          <div className="nx-agents-look">
+            <Avatar p={draft} size={56} />
+            <span className="nx-agents-look__text">
+              <b>{t('agent.aiPortraitLabel')}</b>
+              <span className="nx-agents-hint">
+                {painting
+                  ? t('agent.composingPortrait', { name: name || t('agent.composingPortraitFallback') })
+                  : editing ? t('agent.aiPortraitHintEdit') : t('agent.aiPortraitHintNew')}
               </span>
-            )}
-            {paintErr && <span className="nx-agents-error" role="alert">{paintErr}</span>}
-          </span>
-        </div>
-        <Field label={t('agent.avatarColorLabel')} hint={t('agent.avatarColorHint')}>
-          <div className="nx-agents-swatches">
-            {PALETTE.map((c) => (
-              <button key={c} type="button" className="nx-agents-swatch" aria-label={c} aria-pressed={avatarBg === c} onClick={() => edit(setAvatarBg)(c)}>
-                <span style={{ background: c }} />
-              </button>
-            ))}
+              {editing && (
+                <span className="nx-agents-look__acts">
+                  <button type="button" className="nx-btn nx-btn--outline nx-btn--sm" disabled={painting} aria-busy={painting || undefined} onClick={() => void paint()}>
+                    {painting ? <Spinner /> : <ISpark />}
+                    {avatarUrl ? t('agent.regenerate') : t('agent.generateAi')}
+                  </button>
+                  {avatarUrl && !painting && (
+                    <button type="button" className="nx-btn nx-btn--sm" onClick={() => edit(setAvatarUrl)(null)}>{t('agent.clearPortrait')}</button>
+                  )}
+                </span>
+              )}
+              {paintErr && <span className="nx-agents-error" role="alert">{paintErr}</span>}
+            </span>
           </div>
-        </Field>
-        <div className="nx-agents-two">
-          <Field label={t('agent.nameLabel')} hint={t('agent.nameHint')}>
-            <input className="nx-input" aria-label={t('agent.nameLabel')} value={name} placeholder={t('agent.namePh')} onChange={(e) => edit(setName)(e.target.value)} />
+          <Field label={t('agent.avatarColorLabel')} hint={t('agent.avatarColorHint')}>
+            <div className="nx-agents-swatches">
+              {PALETTE.map((c) => (
+                <button key={c} type="button" className="nx-agents-swatch" aria-label={c} aria-pressed={avatarBg === c} onClick={() => edit(setAvatarBg)(c)}>
+                  <span style={{ background: c }} />
+                </button>
+              ))}
+            </div>
           </Field>
-          <Field label={t('agent.roleLabel')} hint={t('agent.roleHint')}>
-            <input className="nx-input" aria-label={t('agent.roleLabel')} value={role} placeholder={t('agent.rolePh')} onChange={(e) => edit(setRole)(e.target.value)} />
+          <div className="nx-agents-two">
+            <Field label={t('agent.nameLabel')} hint={t('agent.nameHint')}>
+              <input className="nx-input" aria-label={t('agent.nameLabel')} value={name} placeholder={t('agent.namePh')} onChange={(e) => edit(setName)(e.target.value)} />
+            </Field>
+            <Field label={t('agent.roleLabel')} hint={t('agent.roleHint')}>
+              <input className="nx-input" aria-label={t('agent.roleLabel')} value={role} placeholder={t('agent.rolePh')} onChange={(e) => edit(setRole)(e.target.value)} />
+            </Field>
+          </div>
+          <Field label={t('agent.styleLabel')} hint={t('agent.styleHint')}>
+            <textarea className="nx-input nx-agents-style" aria-label={t('agent.styleLabel')} rows={5} value={systemPrompt} placeholder={t('agent.stylePh')} onChange={(e) => edit(setSystemPrompt)(e.target.value)} />
           </Field>
-        </div>
-        <Field label={t('agent.styleLabel')} hint={t('agent.styleHint')}>
-          <textarea className="nx-input nx-agents-style" aria-label={t('agent.styleLabel')} rows={5} value={systemPrompt} placeholder={t('agent.stylePh')} onChange={(e) => edit(setSystemPrompt)(e.target.value)} />
-        </Field>
-        <Field label={t('agent.bioLabel')} hint={t('agent.bioHint')}>
-          <textarea className="nx-input" aria-label={t('agent.bioLabel')} rows={2} value={bio} placeholder={t('agent.bioPh')} onChange={(e) => edit(setBio)(e.target.value)} />
-        </Field>
-        <div className="nx-agents-two">
-          <Field label={t('agent.runsOnLabel')} hint={t('agent.runsOnHint')}>
-            <Pick label={t('agent.runsOnLabel')} value={computerId} choices={computerChoices} onChange={changeComputer} />
+          <Field label={t('agent.bioLabel')} hint={t('agent.bioHint')}>
+            <textarea className="nx-input" aria-label={t('agent.bioLabel')} rows={2} value={bio} placeholder={t('agent.bioPh')} onChange={(e) => edit(setBio)(e.target.value)} />
           </Field>
-          {selected && selected.kind !== 'cloud' && (
-            <Field label={t('agent.engineLabel')} hint={t('agent.engineHint')}>
+          <div className="nx-agents-two">
+            <Field label={t('agent.runsOnLabel')} hint={t('agent.runsOnHint')}>
+              <Pick label={t('agent.runsOnLabel')} value={computerId} choices={computerChoices} onChange={changeComputer} />
+            </Field>
+            {selected && selected.kind !== 'cloud' && (
+              <Field label={t('agent.engineLabel')} hint={t('agent.engineHint')}>
+                <Pick
+                  label={t('agent.engineLabel')}
+                  value={engineChoice}
+                  onChange={changeEngine}
+                  choices={[
+                    { key: INHERIT_ENGINE, label: t('agent.engineInherit', { engine: engineLabel(advertised[0]) }) },
+                    ...advertised.map((id) => ({ key: id, label: engineLabel(id) })),
+                  ]}
+                />
+              </Field>
+            )}
+          </div>
+          {offline && (
+            <div className="nx-agents-repair">
+              <span>{t('agent.computerOfflineMsg', { name: selected.name })}</span>
+              {repair.error
+                ? <ErrorLine message={repair.error} />
+                : repair.code ? <CopyCode value={pairCommand(repair.code)} /> : <Pending>{t('me.generating')}</Pending>}
+            </div>
+          )}
+          {isByoa && engineId === 'claude' && (profiles.length > 0 || providerProfile) && (
+            <Field label={t('agent.providerLabel')} hint={t('agent.providerHint')}>
               <Pick
-                label={t('agent.engineLabel')}
-                value={engineChoice}
-                onChange={changeEngine}
+                label={t('agent.providerLabel')}
+                value={providerProfile}
+                onChange={changeProvider}
                 choices={[
-                  { key: INHERIT_ENGINE, label: t('agent.engineInherit', { engine: engineLabel(advertised[0]) }) },
-                  ...advertised.map((id) => ({ key: id, label: engineLabel(id) })),
+                  { key: '', label: t('agent.providerDefault') },
+                  ...profiles.map((p) => ({ key: p.id, label: p.label })),
+                  ...(providerProfile && !profile ? [{ key: providerProfile, label: t('agent.providerMissing', { id: providerProfile }), disabled: true }] : []),
                 ]}
               />
             </Field>
           )}
-        </div>
-        {offline && (
-          <div className="nx-agents-repair">
-            <span>{t('agent.computerOfflineMsg', { name: selected.name })}</span>
-            {repair.error
-              ? <ErrorLine message={repair.error} />
-              : repair.code ? <CopyCode value={pairCommand(repair.code)} /> : <Pending>{t('me.generating')}</Pending>}
-          </div>
-        )}
-        {isByoa && engineId === 'claude' && (profiles.length > 0 || providerProfile) && (
-          <Field label={t('agent.providerLabel')} hint={t('agent.providerHint')}>
-            <Pick
-              label={t('agent.providerLabel')}
-              value={providerProfile}
-              onChange={changeProvider}
-              choices={[
-                { key: '', label: t('agent.providerDefault') },
-                ...profiles.map((p) => ({ key: p.id, label: p.label })),
-                ...(providerProfile && !profile ? [{ key: providerProfile, label: t('agent.providerMissing', { id: providerProfile }), disabled: true }] : []),
-              ]}
-            />
+          <Field
+            label={isByoa ? t('agent.modelLabelByoa') : t('agent.modelLabel')}
+            hint={isByoa ? [t('agent.modelHintByoaCatalog'), catalogNotice].filter(Boolean).join(' ') : t('agent.modelHintCloud')}
+          >
+            {isByoa ? (
+              <Combobox
+                label={t('agent.modelLabelByoa')}
+                value={model}
+                onChange={edit(setModel)}
+                options={choices('big')}
+                searchPlaceholder={t('agent.searchModels')}
+                allowCustom={custom}
+                customLabel={(m) => t('agent.useCustomModel', { model: m })}
+              />
+            ) : (
+              <input className="nx-input nx-mono" aria-label={t('agent.modelLabel')} value={model} placeholder={t('agent.defaultPh')} spellCheck={false} onChange={(e) => edit(setModel)(e.target.value)} />
+            )}
           </Field>
-        )}
-        <Field
-          label={isByoa ? t('agent.modelLabelByoa') : t('agent.modelLabel')}
-          hint={isByoa ? [t('agent.modelHintByoaCatalog'), catalogNotice].filter(Boolean).join(' ') : t('agent.modelHintCloud')}
-        >
-          {isByoa ? (
-            <Combobox
-              label={t('agent.modelLabelByoa')}
-              value={model}
-              onChange={edit(setModel)}
-              options={choices('big')}
-              searchPlaceholder={t('agent.searchModels')}
-              allowCustom={custom}
-              customLabel={(m) => t('agent.useCustomModel', { model: m })}
-            />
-          ) : (
-            <input className="nx-input nx-mono" aria-label={t('agent.modelLabel')} value={model} placeholder={t('agent.defaultPh')} spellCheck={false} onChange={(e) => edit(setModel)(e.target.value)} />
-          )}
-        </Field>
-        {showFastMode && (
-          <label className="nx-agents-check">
-            <input
-              type="checkbox"
-              checked={fastModeSupported && nativeFastMode}
-              disabled={!fastModeSupported}
-              onChange={(e) => edit(setNativeFastMode)(e.target.checked)}
-            />
-            <span className="nx-agents-check__text">
-              <span>{t('agent.nativeFastModeLabel')}</span>
-              <span className="nx-agents-hint">
-                {fastModeSupported
-                  ? t(engineId === 'claude' ? 'agent.nativeFastModeClaudeHint' : 'agent.nativeFastModeCodexHint')
-                  : t(engineId === 'claude' ? 'agent.nativeFastModeClaudeUnsupported' : 'agent.nativeFastModeUnsupported')}
+          {showFastMode && (
+            <label className="nx-agents-check">
+              <input
+                type="checkbox"
+                checked={fastModeSupported && nativeFastMode}
+                disabled={!fastModeSupported}
+                onChange={(e) => edit(setNativeFastMode)(e.target.checked)}
+              />
+              <span className="nx-agents-check__text">
+                <span>{t('agent.nativeFastModeLabel')}</span>
+                <span className="nx-agents-hint">
+                  {fastModeSupported
+                    ? t(engineId === 'claude' ? 'agent.nativeFastModeClaudeHint' : 'agent.nativeFastModeCodexHint')
+                    : t(engineId === 'claude' ? 'agent.nativeFastModeClaudeUnsupported' : 'agent.nativeFastModeUnsupported')}
+                </span>
               </span>
-            </span>
-          </label>
-        )}
-        {isByoa && (!catalog || catalog.fastModelScope === 'agent') && (
-          <Field label={t('agent.fastLabelByoa')} hint={[t('agent.fastHintByoaCatalog'), catalogNotice].filter(Boolean).join(' ')}>
-            <Combobox
-              label={t('agent.fastLabelByoa')}
-              value={fastModel}
-              onChange={edit(setFastModel)}
-              options={choices('small')}
-              searchPlaceholder={t('agent.searchModels')}
-              allowCustom={custom}
-              customLabel={(m) => t('agent.useCustomModel', { model: m })}
-            />
-          </Field>
-        )}
-        {err && <p className="nx-agents-error" role="alert">{err}</p>}
-      </div>
-      <div className="nx-agents-editor__foot">
-        <button type="button" className="nx-btn nx-btn--outline" onClick={onCancel}>{t('common.cancel')}</button>
-        <button type="submit" className="nx-btn nx-btn--primary" disabled={busy || !name.trim() || !systemPrompt.trim()} aria-busy={busy || undefined}>
-          {busy && <Spinner />}
-          {editing ? t('agent.saveChanges') : t('agent.createAgent')}
-        </button>
-      </div>
-    </form>
-    <ConfirmDialog
-      open={discarding}
-      title={t('agents.discardTitle')}
-      body={t('agents.discard')}
-      action={t('agents.discardAction')}
-      onClose={() => setDiscarding(false)}
-      onConfirm={() => {
-        edited.current = false
-        onCancel()
-      }}
-    />
+            </label>
+          )}
+          {isByoa && (!catalog || catalog.fastModelScope === 'agent') && (
+            <Field label={t('agent.fastLabelByoa')} hint={[t('agent.fastHintByoaCatalog'), catalogNotice].filter(Boolean).join(' ')}>
+              <Combobox
+                label={t('agent.fastLabelByoa')}
+                value={fastModel}
+                onChange={edit(setFastModel)}
+                options={choices('small')}
+                searchPlaceholder={t('agent.searchModels')}
+                allowCustom={custom}
+                customLabel={(m) => t('agent.useCustomModel', { model: m })}
+              />
+            </Field>
+          )}
+          {err && <p className="nx-agents-error" role="alert">{err}</p>}
+        </div>
+        <div className="nx-agents-editor__foot">
+          <button type="button" className="nx-btn nx-btn--outline" onClick={onCancel}>{t('common.cancel')}</button>
+          <button type="submit" className="nx-btn nx-btn--primary" disabled={busy || !name.trim() || !systemPrompt.trim()} aria-busy={busy || undefined}>
+            {busy && <Spinner />}
+            {editing ? t('agent.saveChanges') : t('agent.createAgent')}
+          </button>
+        </div>
+      </form>
+      <ConfirmDialog
+        open={discarding}
+        title={t('agents.discardTitle')}
+        body={t('agents.discard')}
+        action={t('agents.discardAction')}
+        onClose={() => setDiscarding(false)}
+        onConfirm={() => {
+          edited.current = false
+          onCancel()
+        }}
+      />
     </>
   )
 }
