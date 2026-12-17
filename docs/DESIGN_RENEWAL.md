@@ -8,10 +8,9 @@ The marketing site in `website/` is not part of the renewal.
 
 ## Later
 
-The maintainer asked for these after the stages that replaced the classic UI. Take each on its own branch from `design-renewal`. Ask the maintainer before you change the server for either. A commit that keeps fork code ends with the trailer `Ported-from: opgginc/cumora@<sha>`.
+The maintainer asked for this after the stages that replaced the classic UI. Take it on its own branch from `design-renewal`. Ask the maintainer before you change the server for it. A commit that keeps fork code ends with the trailer `Ported-from: opgginc/cumora@<sha>`.
 
-- **Mention counts.** The chat list shows a room's unread messages that mention the person by name as a red count in place of its unread dot (`unreadMentions` on `Conversation` in `src/types.ts`). The server does not count them yet: add the count to the conversation list next to `unreadCount`, map it in `fromApi` in `src/stores/conversations.ts`, and raise it in `applyIncomingMessage` when a message that mentions the person arrives.
-- **Question cards.** Port opgginc/cumora's cards under agents' messages, which ask a question, request a secret or ask an owner to approve an agent change (`src/next/chat/AskCard.tsx`, `cards.ts`, `cardAnswers.ts`; `server/src/fork/cards.ts`, `cardsPrompt.ts`, `askAgain.ts`, `agentChanges.ts`), onto this repo's API. Add them to the fork-only exceptions in AGENTS.md, and add a room's unanswered cards to its red count.
+- **Question cards.** Port opgginc/cumora's cards under agents' messages, which ask a question, request a secret or ask an owner to approve an agent change (`src/next/chat/AskCard.tsx`, `cards.ts`, `cardAnswers.ts`; `server/src/fork/cards.ts`, `cardsPrompt.ts`, `askAgain.ts`, `agentChanges.ts`), onto this repo's API. Add them to the fork-only exceptions in AGENTS.md, and add a room's unanswered cards to the red count its chat-list row shows for mentions (`unreadMentions`).
 
 ## Done when
 
