@@ -123,12 +123,19 @@ async function membersOf(roomId: string) {
 
 test('[integration] an open question older than 6 h wakes its agent once in its 1:1 room with the owner', async () => {
   const question = `Secret launch date ${run}?`
-  await seedAsk(AGENT, 7 * HOUR, question)
+  const due = await seedAsk(AGENT, 7 * HOUR, question)
+  const young = await seedAsk(AGENT, 5 * HOUR)
   await seedAsk(SECOND, 5 * HOUR)
 
   const woke = await bringUpQuestions()
   assert.equal(woke?.agentId, AGENT)
   assert.equal(await bringUpQuestions(), null)
+
+  const gap = await redis.pttl(`cumora:ask-again:a:${COMPANY}:${AGENT}`)
+  const mark = await redis.pttl(`cumora:ask-again:q:${due}`)
+  assert.ok(gap > 3 * HOUR - 60_000 && gap <= 3 * HOUR, `gap ${gap} ms`)
+  assert.ok(mark > DAY - 60_000 && mark <= DAY, `mark ${mark} ms`)
+  assert.equal(await redis.exists(`cumora:ask-again:q:${young}`), 0)
 
   const [wake, ...extra] = await wakes()
   assert.deepEqual(extra, [])
