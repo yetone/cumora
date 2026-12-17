@@ -1,7 +1,7 @@
 import { create } from 'zustand'
-import type { Message, ReactionEntry } from '@/types'
+import type { AskPick, Message, PublicAsk, ReactionEntry } from '@/types'
 import { applyReplyCountDelta } from '@/lib/replyCount'
-import { api, ApiError, ws, type ApiAttachment, type WsEvent, type ApiMessage } from '@/api/client'
+import { api, ApiError, ws, type ApiAttachment, type AskOutcome, type WsEvent, type ApiMessage } from '@/api/client'
 import { attachmentsFromMessage, apiAttachmentsFromMessage } from '@/lib/messageAttachments'
 import { dropRoom, selectedRoom } from '@/next/router'
 import { getMeId } from '@/stores/auth'
@@ -257,6 +257,8 @@ export function fromApi(m: ApiMessage): Message {
     email?: Message['email'] | null
     poll?: Message['poll'] | null
     pollTallies?: Message['pollTallies'] | null
+    ask?: PublicAsk | null
+    answersAsk?: Message['answersAsk'] | null
     clientId?: string | null
   }
   const out: Message = {
@@ -277,10 +279,33 @@ export function fromApi(m: ApiMessage): Message {
     email: raw.email ?? undefined,
     poll: raw.poll ?? undefined,
     pollTallies: raw.pollTallies ?? undefined,
+    ask: raw.ask ?? undefined,
+    answersAsk: raw.answersAsk ?? undefined,
     clientId: raw.clientId ?? undefined,
   }
   ;(out as Message & { sequence?: number }).sequence = m.sequence
   return out
+}
+
+/** The newer of two copies of a row's card, by `rev`. A missing copy never
+ *  replaces a held one. Every write of a row's card goes through this: pages,
+ *  `message.new`, `ask.updated` and the answer and dismiss responses arrive
+ *  in any order. */
+export function newerAsk(held: PublicAsk | undefined, incoming: PublicAsk | undefined): PublicAsk | undefined {
+  return incoming && (!held || incoming.rev > held.rev) ? incoming : held
+}
+
+/** Puts a card on its question's row, if that row is loaded: a row loaded
+ *  later brings its own card. */
+function withAsk(s: MessagesState, ask: PublicAsk): Partial<MessagesState> {
+  const list = s.byConvo[ask.conversationId] ?? []
+  const at = list.findIndex((m) => m.id === ask.messageId)
+  if (at < 0) return {}
+  const kept = newerAsk(list[at].ask, ask)
+  if (kept === list[at].ask) return {}
+  const next = [...list]
+  next[at] = { ...list[at], ask: kept }
+  return { byConvo: { ...s.byConvo, [ask.conversationId]: next } }
 }
 
 function sequenceOf(m: Message): number | null {
@@ -312,7 +337,9 @@ function mergeFetchedMessages(current: Message[] | undefined, incoming: Message[
     const prev = currentById.get(m.id)
     // Keep the local optimistic key stable after a fetch returns the same
     // persisted row. Older servers may omit clientId from the snapshot.
-    return prev?.clientId && !m.clientId ? { ...m, clientId: prev.clientId } : m
+    const row = prev?.clientId && !m.clientId ? { ...m, clientId: prev.clientId } : m
+    const ask = newerAsk(prev?.ask, m.ask)
+    return ask === row.ask ? row : { ...row, ask }
   })
 
   for (const m of current) {
@@ -537,7 +564,9 @@ export const useMessages = create<MessagesState>((set, get) => ({
         // Carry the optimistic clientId onto the server echo so the React
         // list key (m.clientId ?? m.id) stays stable across the replacement
         // — otherwise the row remounts and re-animates.
-        const merged: Message = prior?.clientId ? { ...m, clientId: prior.clientId } : m
+        let merged: Message = prior?.clientId ? { ...m, clientId: prior.clientId } : m
+        const ask = newerAsk(prior?.ask, m.ask)
+        if (ask !== merged.ask) merged = { ...merged, ask }
         if (prior?.clientId) {
           console.info('[message-delivery]', {
             phase: 'client.confirmed', via: 'ws', status: 'sent',
@@ -634,6 +663,8 @@ export const useMessages = create<MessagesState>((set, get) => ({
         )
         return { byConvo: { ...s.byConvo, [e.conversationId]: next } }
       })
+    } else if (e.type === 'ask.updated') {
+      set((s) => withAsk(s, e.ask))
     }
   },
 }))
@@ -817,6 +848,22 @@ export async function toggleReaction(messageId: string, emoji: string): Promise<
     restoreMessageReactions(messageId, previous)
     console.warn('[reactions] toggle failed', err)
   }
+}
+
+function applyOutcome(outcome: AskOutcome): AskOutcome {
+  useMessages.setState((s) => withAsk(s, outcome.ask))
+  return outcome
+}
+
+/** Answers a question card. The card comes back on its row whether this
+ *  answer won or someone else's did first (`lost`). */
+export async function answerAsk(messageId: string, pick: AskPick): Promise<AskOutcome> {
+  return applyOutcome(await api.answerAsk(messageId, pick))
+}
+
+/** Dismisses a question card, with the same outcome as answerAsk. */
+export async function dismissAsk(messageId: string): Promise<AskOutcome> {
+  return applyOutcome(await api.dismissAsk(messageId))
 }
 
 // Bound once; workspace switches reset the per-conversation message
