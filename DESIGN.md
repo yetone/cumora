@@ -2,7 +2,7 @@
 
 The app UI follows what the redesign of [opgginc/cumora](https://github.com/opgginc/cumora) actually ships in `src/next/` as of commit `7ad3acd`: its screens, its components and the CSS in `src/next/styles/`. Read the same screen there before you design one here. Where the fork's shipped screen and a rule below disagree, follow the screen, unless that drops a feature or breaks a rule in AGENTS.md.
 
-The rules below are the fork's own design rules, from its `src/next/AGENTS.md`. Port later changes to them into this file.
+The rules below are the fork's own design rules, from its `src/next/AGENTS.md`. Port later changes to them into this file; the code-level rules from the same file (smoothness details, haptics, native shells, building blocks) live in [src/next/AGENTS.md](src/next/AGENTS.md).
 
 ## Building blocks
 
