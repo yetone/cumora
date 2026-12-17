@@ -24,7 +24,7 @@ import { enqueueBroadcast, nudgeRealtimeOutbox, withOutboxTransaction } from '..
 import { enqueueWorkspaceCleanup, nudgeWorkspaceCleanupWorker } from '../workspace-cleanup.js'
 import { collectDocumentStorageKeys, evictDocumentRoom } from '../documents/rooms.js'
 import { createPoll, castVote, closePoll, PollError } from '../polls.js'
-import { answerAsk, dismissAsk } from '../asks.js'
+import { AskConflict, answerAsk, dismissAsk } from '../asks.js'
 import {
   HttpError, afterTextMessageCommitted, announceTextMessage, insertTextMessage, lockAuthorAndRoom,
   type InsertedTextMessage, type TextMessageDraft,
@@ -4477,14 +4477,23 @@ api.post('/polls/:messageId/close', async (req, res) => {
   } catch (e) { pollHttpError(res, e) }
 })
 
+async function sendAskResult(res: Response, result: Promise<unknown>): Promise<void> {
+  try {
+    res.json(await result)
+  } catch (e) {
+    if (!(e instanceof AskConflict)) throw e
+    res.status(e.status).json({ error: e.message, ask: e.ask })
+  }
+}
+
 api.post('/asks/:messageId/answer', async (req, res) => {
   const { userId, companyId } = await requireCompany(req)
-  res.json(await answerAsk({ messageId: req.params.messageId, companyId, personId: userId, input: req.body }))
+  await sendAskResult(res, answerAsk({ messageId: req.params.messageId, companyId, personId: userId, input: req.body }))
 })
 
 api.post('/asks/:messageId/dismiss', async (req, res) => {
   const { userId, companyId } = await requireCompany(req)
-  res.json(await dismissAsk({ messageId: req.params.messageId, companyId, personId: userId }))
+  await sendAskResult(res, dismissAsk({ messageId: req.params.messageId, companyId, personId: userId }))
 })
 
 /* ============== Email send / reply (human → external & in-tenant) ============

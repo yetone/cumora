@@ -95,6 +95,10 @@ interface AskAction {
   personId: string
 }
 
+export class AskConflict extends HttpError {
+  constructor(message: string, public ask: PublicAsk) { super(409, message) }
+}
+
 const notFound = () => new HttpError(404, 'not found')
 
 async function findAsk({ messageId, companyId, personId }: AskAction) {
@@ -115,7 +119,7 @@ async function findAsk({ messageId, companyId, personId }: AskAction) {
 async function inAskTransaction<T>(
   { messageId, companyId, personId }: AskAction,
   conversationId: string,
-  write: (client: PoolClient, locked: { answered: boolean; dismissed: boolean }) => Promise<T>,
+  write: (client: PoolClient, locked: PublicAsk) => Promise<T>,
 ): Promise<T> {
   const client = await pool.connect()
   try {
@@ -123,15 +127,15 @@ async function inAskTransaction<T>(
     await lockAuthorAndRoom(client, { conversationId, companyId, authorId: personId }).catch((e: unknown) => {
       throw e instanceof HttpError && e.status === 403 ? notFound() : e
     })
-    const { rows } = await client.query<{ answered: boolean; dismissed: boolean }>(
-      `SELECT answered_at IS NOT NULL AS answered, dismissed_at IS NOT NULL AS dismissed
-         FROM message_asks
-        WHERE message_id = $1 AND company_id = $2 AND conversation_id = $3
+    const { rows } = await client.query<{ ask: PublicAsk }>(
+      `SELECT ${PUBLIC_ASK} AS ask
+         FROM message_asks a
+        WHERE a.message_id = $1 AND a.company_id = $2 AND a.conversation_id = $3
         FOR UPDATE`,
       [messageId, companyId, conversationId],
     )
     if (!rows[0]) throw notFound()
-    const result = await write(client, rows[0])
+    const result = await write(client, rows[0].ask)
     await client.query('COMMIT')
     nudgeRealtimeOutbox()
     return result
@@ -170,7 +174,7 @@ export async function answerAsk(
     clientId: null,
   }
   const answered = await inAskTransaction(action, target.conversation_id, async (client, locked) => {
-    if (locked.answered) throw new HttpError(409, 'someone answered first')
+    if (locked.answer) throw new AskConflict('someone answered first', locked)
     const written = await insertTextMessage(client, draft)
     if (written.resolvedQuotedId !== action.messageId) {
       throw new Error(`the answer to ${action.messageId} did not quote it`)
@@ -196,7 +200,7 @@ export async function dismissAsk(action: AskAction): Promise<{ ask: PublicAsk }>
   const target = await findAsk(action)
   if (target.kind !== 'choice') throw new HttpError(400, `${target.kind} cards cannot be dismissed`)
   return inAskTransaction(action, target.conversation_id, async (client, locked) => {
-    if (locked.answered || locked.dismissed) throw new HttpError(409, 'it was answered or dismissed first')
+    if (locked.answer || locked.dismissed) throw new AskConflict('it was answered or dismissed first', locked)
     const { rows } = await client.query<{ ask: PublicAsk }>(
       `UPDATE message_asks a
           SET dismissed_by = $2, dismissed_at = NOW(), rev = a.rev + 1

@@ -6,6 +6,7 @@ import { pool } from '../db/pool.js'
 import { runCli } from '../agents/cli.js'
 import { shouldDeliverToMutedAgent } from '../agents/scheduler.js'
 import { openCounts, PUBLIC_ASK, type PublicAsk } from '../asks.js'
+import { resolveWhisperFrame, resolveWsEventRecipientUserIds } from '../ws.js'
 import { buildApiTestApp, ensureSchemaOnce, resetAllTables, seedUserMembership, teardownAll } from './_helpers.js'
 
 const run = randomUUID().slice(0, 8)
@@ -202,9 +203,43 @@ test('[integration] two people answer at once: one wins, the other gets 409, and
   const winner = mine.status === 200 ? ME : PEER
   const loser = mine.status === 200 ? theirs : mine
   assert.equal(loser.body.error, 'someone answered first')
+  assert.equal(loser.body.ask.answer.by, winner, 'the 409 carries the winning answer')
   assert.equal((await card(questionId)).answered_by, winner)
   const posted = await replies(questionId)
   assert.deepEqual(posted.map((r) => r.author_id), [winner])
+})
+
+test('[integration] a 409 from /answer or /dismiss carries the current card, so a retry sees its own answer', async () => {
+  const questionId = await ask()
+  const first = await answer(ME, questionId, { option: 0 })
+  assert.equal(first.status, 200, JSON.stringify(first.body))
+  const retry = await answer(ME, questionId, { option: 0 })
+  assert.deepEqual(retry, { status: 409, body: { error: 'someone answered first', ask: first.body.ask } })
+  assert.equal(retry.body.ask.answer.by, ME)
+  assert.deepEqual(await dismiss(PEER, questionId), {
+    status: 409, body: { error: 'it was answered or dismissed first', ask: first.body.ask },
+  })
+
+  const dismissedId = await ask()
+  const dismissed = await dismiss(PEER, dismissedId)
+  assert.equal(dismissed.status, 200, JSON.stringify(dismissed.body))
+  assert.deepEqual(await dismiss(ME, dismissedId), {
+    status: 409, body: { error: 'it was answered or dismissed first', ask: dismissed.body.ask },
+  })
+
+  assert.equal((await askEvents(questionId)).length, 1, 'a 409 announces nothing')
+  assert.equal((await askEvents(dismissedId)).length, 1, 'a 409 announces nothing')
+  assert.equal((await replies(questionId)).length, 1)
+})
+
+test('[integration] ask.updated is routed to the room\'s people only', async () => {
+  const questionId = await ask()
+  assert.equal((await answer(ME, questionId, { option: 0 })).status, 200)
+  const [event] = await askEvents(questionId)
+  const recipients = await resolveWsEventRecipientUserIds(event.payload)
+  assert.deepEqual([...recipients].sort(), [ME, PEER].sort())
+  assert.equal(recipients.has(OUTSIDER), false, 'a workspace member outside the room')
+  assert.equal(await resolveWhisperFrame(event.payload), null, 'no owner peek fallback')
 })
 
 test('[integration] the asking agent gets an answer the way it gets a typed quoting reply, in a muted room too', async () => {
