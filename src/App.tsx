@@ -13,21 +13,18 @@ import { Onboarding } from '@/desktop/Onboarding'
 import { usePrefs } from '@/stores/preferences'
 import { api } from '@/api/client'
 import { NextApp } from '@/next/NextApp'
-import { AuthGate } from '@/components/AuthGate'
+import { AuthGate } from '@/next/auth/AuthGate'
+import { InvitePage } from '@/next/auth/InvitePage'
+import { clearPendingInvite, consumeInviteFromUrl, getPendingInvite } from '@/next/auth/invites'
+import { NoWorkspace } from '@/next/auth/NoWorkspace'
+import { consumeSuspendedFragment, consumeWaitlistFragment, SuspendedScreen, WaitlistScreen } from '@/next/auth/Verdicts'
+import { WebShell } from '@/next/auth/WebShell'
 import { NotificationToasts } from '@/components/NotificationToasts'
 import { NotificationWindow } from '@/components/NotificationWindow'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { isNotificationWindow, isWebAppHost } from '@/lib/runtime'
-import { WebShell } from '@/web/WebShell'
-import {
-  InviteAcceptScreen, consumeInviteFromUrl,
-  getPendingInvite, clearPendingInvite,
-} from '@/components/InviteAcceptScreen'
 import { UpdateBanner, UpdaterDialog } from '@/components/UpdaterDialog'
 import { AdminApp } from '@/admin/AdminApp'
-import { WaitlistConfirmedScreen, consumeWaitlistFragment } from '@/admin/WaitlistConfirmedScreen'
-import { SuspendedScreen, consumeSuspendedFragment } from '@/admin/SuspendedScreen'
-import { NoWorkspaceScreen } from '@/components/NoWorkspaceScreen'
 import { WorkspaceSessionBridge } from '@/components/WorkspaceSessionBridge'
 import '@/admin/admin.css'
 
@@ -242,7 +239,7 @@ function MainApp() {
   })
 
   if (waitlist) {
-    return <WaitlistConfirmedScreen email={waitlist.email} />
+    return <WaitlistScreen email={waitlist.email} />
   }
 
   if (suspended) {
@@ -264,7 +261,7 @@ function MainApp() {
 
   if (inviteToken) {
     const screen = (
-      <InviteAcceptScreen
+      <InvitePage
         token={inviteToken}
         onDone={() => { clearPendingInvite(); setInviteToken(null) }}
       />
@@ -293,7 +290,7 @@ function MainApp() {
       <ErrorBoundary>
         <WorkspaceSessionBridge />
         {userId && !companyId
-          ? <NoWorkspaceScreen />
+          ? <NoWorkspace />
           : <AuthedApp key={`${userId ?? 'anon'}::${companyId ?? 'none'}`} />}
       </ErrorBoundary>
     </AuthGate>

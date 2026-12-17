@@ -1,8 +1,7 @@
 /*
- * Design tokens and base rules. Every rule is gated on `html.nx`, which the
- * app shell adds on mount (document.ts), so the sign-in, onboarding and admin
- * screens that run outside the shell keep their own look. Component classes
- * use the `nx-` prefix.
+ * Design tokens and base rules. Every rule is gated on `html.nx`, which
+ * index.html sets before the first paint on every page. Component classes use
+ * the `nx-` prefix.
  */
 
 /* Hangul in the system's Korean face (Apple SD Gothic Neo, Malgun Gothic or

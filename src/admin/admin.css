@@ -325,28 +325,6 @@
 }
 .admin-switch.is-on .admin-switch-thumb { transform: translateX(20px); }
 
-/* ===== Waitlist confirm screen (renderer-side, not panel) ===== */
-.cumora-waitlist-screen {
-  min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background: var(--paper);
-}
-.cumora-waitlist-card {
-  max-width: 460px;
-  text-align: center;
-  background: var(--cloud);
-  padding: 40px 32px;
-  border-radius: 16px;
-  border: 1px solid var(--ink-100);
-}
-.cumora-waitlist-emoji  { font-size: 48px; margin-bottom: 16px; }
-.cumora-waitlist-title  { font-size: 22px; font-weight: 700; margin-bottom: 8px; }
-.cumora-waitlist-sub    { font-size: 14px; color: var(--ink-500); line-height: 1.6; }
-.cumora-waitlist-email  { font-weight: 600; color: var(--ink-900); }
-
 /* ===== Mobile topbar (hidden on desktop) ===== */
 .admin-topbar { display: none; }
 .admin-nav-scrim { display: none; }
@@ -508,31 +486,6 @@
 @media (max-width: 480px) {
   .admin-main { padding: 12px 10px; }
   .admin-detail-grid { grid-template-columns: 1fr; }
-}
-
-/* ===== Suspended screen — admin-supplied reason callout ===== */
-.cumora-suspended-reason {
-  text-align: left;
-  background: var(--paper);
-  border: 1px solid var(--ink-100);
-  border-radius: 10px;
-  padding: 12px 14px;
-  margin: 4px 0 0;
-}
-.cumora-suspended-reason-label {
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--ink-500);
-  margin-bottom: 4px;
-}
-.cumora-suspended-reason-body {
-  font-size: 14px;
-  color: var(--ink-900);
-  line-height: 1.5;
-  white-space: pre-wrap;
-  word-break: break-word;
 }
 
 /* =====================================================================

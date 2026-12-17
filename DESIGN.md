@@ -44,6 +44,16 @@ The maintainer chose a different shell header from the fork's: no top-level scre
 - Every top-level screen, its loading and failure states included, shows the viewer's own avatar (`src/next/MeAvatar.tsx`) at the left of its header row, with the screen's buttons on the right. On a phone it opens Settings; on a desktop it opens a menu with Settings and Sign out.
 - A landmark with no visible heading is named with its section's `nav.*` label.
 
+## Before the app
+
+The maintainer chose one frame for what a person meets before or outside the app (`src/next/auth/`): sign-in, an invite link, no workspace, the waitlist and suspended notices, the public web host and the session check.
+
+- One card, 340px wide, in the middle of the window: a 56px mark (the app's cloud, a workspace's initial or a state's icon), a title, a line, then buttons. The sign-in, invite and web headings take the 24px step, as in the fork's sign-in; every other title is 14px. A signed-in screen adds a header row with the viewer's avatar, whose menu signs out.
+- An invite link's page is its sign-in: who invited you, the workspace and the note above the provider buttons. One sign-in joins and lands in the chat list. In a browser, the chat list offers the desktop app (open it, download it) until the person closes the offer.
+- The API server switch is a line at the bottom of the sign-in card that opens a popover (a sheet on touch).
+- The session check signs out only when the server refuses the session (a 4xx other than 408 and 429). Offline, a server that does not answer and a rate limit each show a card that tries again by itself, 10 s per try with a growing pause, with Try again and Sign out.
+- `index.html` puts `nx` on `<html>` and paints the token background before any script runs.
+
 ## Room panel
 
 The maintainer chose a panel that stacks what a message points at, in place of the fork's panel that shows one thing at a time (`src/next/panel/`: `PanelStack.tsx`, `PanelSheet.tsx`, `stack.tsx`).

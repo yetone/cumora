@@ -348,7 +348,7 @@ const AUTH_DONE_HTML = `<!doctype html>
   // Waitlist gate is on and this email isn't an admin: server enqueued
   // them instead of minting a session. No token to deep-link, so we
   // surface the confirmation here in the browser tab the user is already
-  // looking at — same shape as the renderer's WaitlistConfirmedScreen.
+  // looking at — same shape as the renderer's waitlist screen.
   if (params.get('waitlist') === '1') {
     const email = params.get('email');
     h1.textContent = "You're on the waitlist";

@@ -80,7 +80,7 @@ export function timeColumns(locale: Locale, value: string): Array<{ part: TimePa
   return order.filter((p): p is TimePart => p in columns).map((part) => ({ part, options: columns[part] }))
 }
 
-function PickerLayer({ id, at, label, onClose, children }: {
+export function PickerLayer({ id, at, label, onClose, children }: {
   id: string
   at: DOMRect | null
   label: string

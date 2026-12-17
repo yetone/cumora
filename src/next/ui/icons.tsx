@@ -79,3 +79,9 @@ export const IQuote = (p: P) => <svg {...base} {...p}><path d="M7 7c-2 1-3 3-3 5
 export const ICodeBlock = (p: P) => <svg {...base} {...p}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="m9 9-2 3 2 3M15 9l2 3-2 3M13 8l-2 8" /></svg>
 export const IUndo = (p: P) => <svg {...base} {...p}><path d="M9 14 4 9l5-5" /><path d="M4 9h11a5 5 0 0 1 0 10h-4" /></svg>
 export const IRedo = (p: P) => <svg {...base} {...p}><path d="m15 14 5-5-5-5" /><path d="M20 9H9a5 5 0 0 0 0 10h4" /></svg>
+export const IWifiOff = (p: P) => <svg {...base} {...p}><path d="M2 8.8a15 15 0 0 1 4.2-2.6M9.4 5.2A15 15 0 0 1 22 8.8M5 12.5a10 10 0 0 1 3.5-2M13.3 10.1A10 10 0 0 1 19 12.5M8.5 16a5 5 0 0 1 7 0M12 20h.01M3 3l18 18" /></svg>
+export const IServer = (p: P) => <svg {...base} {...p}><rect x="3" y="4" width="18" height="7" rx="2" /><rect x="3" y="13" width="18" height="7" rx="2" /><path d="M7 7.5h.01M7 16.5h.01" /></svg>
+export const IRefresh = (p: P) => <svg {...base} {...p}><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" /></svg>
+export const ILinkOff = (p: P) => <svg {...base} {...p}><path d="m9.5 6.5 1-1a4.2 4.2 0 0 1 6 6l-1 1M14.5 17.5l-1 1a4.2 4.2 0 0 1-6-6l1-1M3 3l18 18" /></svg>
+export const IUser = (p: P) => <svg {...base} {...p}><circle cx="12" cy="8.5" r="3.5" /><path d="M5 20a7 7 0 0 1 14 0" /></svg>
+export const ICloud = (p: P) => <svg viewBox="0 0 24 24" aria-hidden {...p}><path fill="currentColor" d="M7 18.5h10.2a4.3 4.3 0 0 0 .5-8.6A6 6 0 0 0 6.1 9.6 4.5 4.5 0 0 0 7 18.5z" /></svg>

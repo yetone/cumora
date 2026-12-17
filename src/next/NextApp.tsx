@@ -26,7 +26,7 @@ import { useApp } from '@/stores/app'
 import { useAuth } from '@/stores/auth'
 import { useConversations } from '@/stores/conversations'
 import { useDevtools } from '@/stores/devtools'
-import { useNativeChrome, useNextDocument } from './document'
+import './document'
 import { href, layoutHref, linkClick, ME_SHEET, navigate, useRoute, useRouteBridge, type Section } from './router'
 import { unreadBadge, useIsOwner, useUnreadTotal } from './shellState'
 import { Menu, Spinner, TooltipLayer, useMenu, useTooltip } from './ui/primitives'
@@ -44,8 +44,6 @@ import './styles/chat.css'
 import './styles/panel.css'
 
 export function NextApp() {
-  useNextDocument()
-  useNativeChrome()
   const phone = useIsMobile()
   const bound = useRouteBridge(phone)
   useSettingsUrl(phone)

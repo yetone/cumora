@@ -480,6 +480,20 @@ html.nx .nx-input.nx-pick:focus-visible { outline: none; }
   animation: nx-pop var(--duration-quick) var(--ease-smooth-out) both;
 }
 
+/* ── Text link ───────────────────────────────────────────────────── */
+.nx-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--primary);
+  font: inherit;
+  font-weight: 500;
+  text-decoration: none;
+}
+@media (hover: hover) {
+  .nx-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+}
+
 /* ── Empty / loading states ────────────────────────────────────────── */
 .nx-empty {
   display: flex;

@@ -17,6 +17,15 @@ const DEV_API_TARGET = import.meta.env.DEV
   ? (import.meta.env.VITE_CUMORA_DEV_API_TARGET as string | undefined)?.replace(/\/+$/, '')
   : undefined
 
+/** The build's own server: the origin in use when no override is set. */
+export const BUILD_SERVER_ORIGIN = ((import.meta.env.VITE_CUMORA_API_BASE as string | undefined) ?? '').replace(/\/+$/, '')
+
+/** The runtime override from the sign-in screen's server switch, if any. */
+export function getServerOverride(): string | null {
+  if (typeof localStorage === 'undefined') return null
+  return localStorage.getItem(SERVER_URL_KEY)?.replace(/\/+$/, '') || null
+}
+
 /** Resolve the API base. Three layers, highest priority first:
  *    1. localStorage['cumora.serverUrl'] — runtime override, settable
  *       from the dev console: `localStorage.setItem('cumora.serverUrl',
@@ -31,19 +40,13 @@ const DEV_API_TARGET = import.meta.env.DEV
  *  `/api` suffix — the suffix is added on use, so `http(...)` and the
  *  WS / ws-ticket paths stay consistent. */
 function resolveServerOrigin(): string {
-  if (typeof localStorage !== 'undefined') {
-    const override = localStorage.getItem(SERVER_URL_KEY)
-    if (override) return override.replace(/\/+$/, '')
-  }
-  const baked = import.meta.env.VITE_CUMORA_API_BASE as string | undefined
-  if (baked) return baked.replace(/\/+$/, '')
-  return ''
+  return getServerOverride() ?? BUILD_SERVER_ORIGIN
 }
 
 const SERVER_ORIGIN = resolveServerOrigin()
 const API = `${SERVER_ORIGIN}/api`
 
-/** Public getter for UI surfaces (AuthScreen, Settings). Returns the
+/** Public getter for UI surfaces (the sign-in screen, Settings). Returns the
  *  origin actually in use this session — same value `http()` and the WS
  *  client are built against. Empty string means "relative URLs, going
  *  through the Vite proxy or same-origin." */
@@ -70,7 +73,7 @@ export function setServerOrigin(origin: string | null): void {
   } else {
     localStorage.setItem(SERVER_URL_KEY, origin.trim().replace(/\/+$/, ''))
   }
-  // Auth token is server-scoped — DELETE here so a reload lands on AuthScreen
+  // Auth token is server-scoped — DELETE here so a reload lands on the sign-in screen
   // instead of probing /auth/me against the new origin with a stale token.
   useAuth.getState().clear()
 }

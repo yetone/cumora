@@ -100,7 +100,7 @@ async function applyNativeAppearance(resolved: 'light' | 'dark'): Promise<void> 
   if (!isNativePlatform()) return
   await StatusBar.setStyle({ style: resolved === 'dark' ? Style.Dark : Style.Light })
   if (nativePlatform() === 'android') {
-    await StatusBar.setBackgroundColor({ color: resolved === 'dark' ? '#21252b' : '#FAFCFE' })
+    await StatusBar.setBackgroundColor({ color: resolved === 'dark' ? '#0a0a0b' : '#fafafa' })
   }
 }
 

@@ -77,14 +77,14 @@ describe('invite auto-accept', () => {
 
   it('the component guards on the attempt, not only on success', async () => {
     // The model above is only worth anything if the component matches it.
-    const source = await readFile(new URL('../src/components/InviteAcceptScreen.tsx', import.meta.url), 'utf8')
-    const effect = source.slice(source.indexOf('// Auto-accept the moment'))
-    const body = effect.slice(0, effect.indexOf('}, [tokenStr'))
+    const source = await readFile(new URL('../src/next/auth/InvitePage.tsx', import.meta.url), 'utf8')
+    const effect = source.slice(source.indexOf('const autoAcceptedFor = useRef'))
+    const body = effect.slice(0, effect.indexOf('}, [session'))
 
     assert.match(
-      body, /autoAcceptedFor\.current === tokenStr/,
+      body, /autoAcceptedFor\.current === session/,
       'the auto-accept guards only on success again — any refusal will re-POST forever',
     )
-    assert.match(body, /autoAcceptedFor\.current = tokenStr/, 'the attempt is never recorded, so the guard can never trip')
+    assert.match(body, /autoAcceptedFor\.current = session/, 'the attempt is never recorded, so the guard can never trip')
   })
 })
