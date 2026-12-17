@@ -179,10 +179,6 @@ export const useAuth = create<AuthState>((set) => ({
       serverCapabilities: null,
       contextEpoch: s.contextEpoch + 1,
     }))
-    // Stale object-URLs from the previous user's avatars would otherwise
-    // linger; clear them so the next sign-in doesn't briefly render a
-    // dead URL.createObjectURL pointing at a freed blob.
-    void import('@/lib/avatarCache').then(({ clearAvatarCache }) => clearAvatarCache())
     void import('@/api/client').then(({ ws }) => ws.close())
     // Composer drafts outlive a session by design (they're mirrored to
     // localStorage so a restart can't lose one), which means signing out has

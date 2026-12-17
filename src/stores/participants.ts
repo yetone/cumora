@@ -3,7 +3,6 @@ import { isForActiveWorkspace } from '@/lib/tenant-events'
 import { useAuth } from '@/stores/auth'
 import { api, ws, type ApiParticipant } from '@/api/client'
 import type { Participant, Status } from '@/types'
-import { invalidateAvatar, clearAvatarCache } from '@/lib/avatarCache'
 import { commitIfContextCurrent } from '@/stores/auth'
 
 interface ParticipantsState {
@@ -86,11 +85,8 @@ export const useParticipants = create<ParticipantsState>((set) => ({
   loaded: false,
   async load() {
     // Reset before re-loading so a workspace switch never shows the
-    // previous tenant's roster during the loading window. Same trigger
-    // also drops the local avatar cache — we never want a portrait
-    // from the previous workspace to flash on a same-id participant.
+    // previous tenant's roster during the loading window.
     set({ byId: {}, loaded: false })
-    clearAvatarCache()
     await fetchInto(set)
   },
   async refresh() {
@@ -155,11 +151,6 @@ export function bootParticipants() {
     } else if (e.type === 'participants.status') {
       useParticipants.getState().applyStatus(e.participantId, e.status, e.statusUpdatedAt)
     } else if (e.type === 'participants.avatar') {
-      // Drop the local image cache entry for this participant so the
-      // next render fetches the new portrait bytes — beats waiting for
-      // the URL-keyed browser cache to expire when the URL hasn't
-      // changed (e.g., overwritten-in-place Gravatar).
-      invalidateAvatar(e.participantId)
       // Patch the participant row's avatarUrl in place so the new
       // remote URL flows down without a full refetch.
       useParticipants.setState((s) => {
