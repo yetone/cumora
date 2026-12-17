@@ -118,6 +118,7 @@ export interface MessageNewEvent extends TenantTagged {
       kind: string
       body: string
       sequence: number
+      question: string | null
     }
     answersAsk?: { questionId: string; kind: AskKind }
     /** Set when kind === 'email'. Mirrors the EmailFields shape on the

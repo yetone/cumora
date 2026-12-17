@@ -24,10 +24,10 @@ import { enqueueBroadcast, nudgeRealtimeOutbox, withOutboxTransaction } from '..
 import { enqueueWorkspaceCleanup, nudgeWorkspaceCleanupWorker } from '../workspace-cleanup.js'
 import { collectDocumentStorageKeys, evictDocumentRoom } from '../documents/rooms.js'
 import { createPoll, castVote, closePoll, PollError } from '../polls.js'
-import { AskConflict, answerAsk, dismissAsk } from '../asks.js'
+import { ASK_ROW_COLUMNS, ASK_ROW_JOINS, AskConflict, answerAsk, dismissAsk } from '../asks.js'
 import {
   HttpError, afterTextMessageCommitted, announceTextMessage, insertTextMessage, lockAuthorAndRoom,
-  type InsertedTextMessage, type TextMessageDraft,
+  questionAskedOrAnsweredBy, type InsertedTextMessage, type TextMessageDraft,
 } from '../messages.js'
 import { CAPPED_LIST_ORDER } from '../calendar.js'
 import { env } from '../env.js'
@@ -4158,7 +4158,8 @@ api.get('/conversations/:id/messages', async (req, res) => {
               'authorName', COALESCE(qp.name, qu.display_name, qm.author_id),
               'kind', qm.kind,
               'body', LEFT(qm.body, 240),
-              'sequence', qm.sequence
+              'sequence', qm.sequence,
+              'question', ${questionAskedOrAnsweredBy('qm.id')}
             )
               FROM messages qm
               LEFT JOIN participants qp ON qp.id = qm.author_id AND qp.company_id = $2
@@ -4166,6 +4167,7 @@ api.get('/conversations/:id/messages', async (req, res) => {
              WHERE qm.id = m.quoted_message_id
                AND qm.conversation_id = m.conversation_id
           ) AS "quoted",
+          ${ASK_ROW_COLUMNS},
           -- Reply count — number of OTHER messages quoting this one. Lets
           -- the bubble render a "N 条回复" affordance to open the thread
           -- drawer without a separate request per message.
@@ -4175,6 +4177,7 @@ api.get('/conversations/:id/messages', async (req, res) => {
              WHERE rm.quoted_message_id = m.id
           ) AS "replyCount"
         FROM messages m
+        ${ASK_ROW_JOINS}
         WHERE m.conversation_id = $1${beforeClause}
         ORDER BY m.sequence DESC
         LIMIT ${limitParam}`,
@@ -5000,14 +5003,17 @@ api.get('/conversations/:id/messages/:rootId/replies', async (req, res) => {
               'authorName', COALESCE(qp.name, qm.author_id),
               'kind', qm.kind,
               'body', LEFT(qm.body, 240),
-              'sequence', qm.sequence
+              'sequence', qm.sequence,
+              'question', ${questionAskedOrAnsweredBy('qm.id')}
             )
               FROM messages qm
               LEFT JOIN participants qp ON qp.id = qm.author_id AND qp.company_id = $3
              WHERE qm.id = m.quoted_message_id
                AND qm.conversation_id = m.conversation_id
-          ) AS "quoted"
+          ) AS "quoted",
+          ${ASK_ROW_COLUMNS}
         FROM messages m
+        ${ASK_ROW_JOINS}
         WHERE m.conversation_id = $1
           AND m.quoted_message_id = $2
         ORDER BY m.sequence ASC`,

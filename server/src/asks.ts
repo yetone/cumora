@@ -47,6 +47,13 @@ export const PUBLIC_ASK = `jsonb_build_object(
   'rev', a.rev
 )`
 
+export const ASK_ROW_COLUMNS = `CASE WHEN a.message_id IS NULL THEN NULL ELSE ${PUBLIC_ASK} END AS "ask",
+  CASE WHEN q.message_id IS NULL THEN NULL
+       ELSE jsonb_build_object('questionId', q.message_id, 'kind', q.kind) END AS "answersAsk"`
+
+export const ASK_ROW_JOINS = `LEFT JOIN message_asks a ON a.message_id = m.id
+  LEFT JOIN message_asks q ON q.answer_message_id = m.id`
+
 export const OPEN_ASK_COUNTS_SQL = `
 SELECT a.conversation_id AS "conversationId",
        (COUNT(*) FILTER (WHERE a.kind IN ('choice', 'secret')))::int AS members,

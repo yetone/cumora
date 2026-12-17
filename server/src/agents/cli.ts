@@ -19,6 +19,7 @@ import type { CliAttachmentRead, CliResult, CliSideEffect } from './cli-result.j
 import { fetchImageBytes } from './image-fetcher.js'
 import { stripLoneSurrogates } from './text-safety.js'
 import { dispatchMessagePush } from '../push.js'
+import { questionAskedOrAnsweredBy } from '../messages.js'
 import {
   asMemorySource,
   memoryVisibleInScope,
@@ -2225,7 +2226,9 @@ async function cmdReply(parsed: ParsedArgs): Promise<CliResult> {
   // delete race), the agent should know its quote pointer is bad so it can
   // fix the call rather than ship a silently-quoteless reply.
   let resolvedQuotedId: string | null = null
-  let quotedSummary: { id: string; authorId: string; authorName: string; body: string; sequence: number } | null = null
+  let quotedSummary: {
+    id: string; authorId: string; authorName: string; body: string; sequence: number; question: string | null
+  } | null = null
   if (quotedMessageId) {
     // Resolve the quoted author's DISPLAY NAME, not just the id. The author can
     // be an agent/human in `participants` OR a human keyed in `users` (their
@@ -2233,9 +2236,11 @@ async function cmdReply(parsed: ParsedArgs): Promise<CliResult> {
     // raw id like `u-f92aa4ac-...` instead of the person's name.
     const { rows: qr } = await pool.query<{
       id: string; author_id: string; author_name: string | null; body: string; sequence: number
+      question: string | null
     }>(
       `SELECT m.id, m.author_id, m.body, m.sequence,
-              COALESCE(p.name, u.display_name) AS author_name
+              COALESCE(p.name, u.display_name) AS author_name,
+              ${questionAskedOrAnsweredBy('m.id')} AS question
          FROM messages m
          LEFT JOIN participants p ON p.id = m.author_id
          LEFT JOIN users u ON u.id = m.author_id
@@ -2252,6 +2257,7 @@ async function cmdReply(parsed: ParsedArgs): Promise<CliResult> {
       authorName: qr[0].author_name || qr[0].author_id,
       body: qr[0].body.slice(0, 240),
       sequence: qr[0].sequence,
+      question: qr[0].question,
     }
   }
 
@@ -2453,6 +2459,7 @@ async function cmdReply(parsed: ParsedArgs): Promise<CliResult> {
               kind: 'text',
               body: quotedSummary.body,
               sequence: quotedSummary.sequence,
+              question: quotedSummary.question,
             }
           : undefined,
       },

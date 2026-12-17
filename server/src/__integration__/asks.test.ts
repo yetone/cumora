@@ -134,6 +134,25 @@ async function post(as: string, path: string, body: unknown, companyId = COMPANY
   return { status: res.status, body: json }
 }
 
+async function get(as: string, path: string): Promise<{ status: number; body: Body }> {
+  const res = await fetch(`${base[as]}/api${path}`, { headers: { 'x-company-id': COMPANY } })
+  const json = await res.json().catch(() => null)
+  assert.equal(hasChangeRequest(json), false, `${path} answered with a change_request key`)
+  return { status: res.status, body: json }
+}
+
+const page = async (query = '') => {
+  const res = await get(ME, `/conversations/${ROOM}/messages${query}`)
+  assert.equal(res.status, 200, JSON.stringify(res.body))
+  return res.body as Body[]
+}
+const thread = async (rootId: string) => {
+  const res = await get(ME, `/conversations/${ROOM}/messages/${rootId}/replies`)
+  assert.equal(res.status, 200, JSON.stringify(res.body))
+  return res.body as Body[]
+}
+const row = (rows: Body[], id: string) => rows.find((m) => m.id === id)
+
 const answer = (as: string, messageId: string, body: unknown, companyId = COMPANY) =>
   post(as, `/asks/${messageId}/answer`, body, companyId)
 const dismiss = (as: string, messageId: string, companyId = COMPANY) =>
@@ -371,4 +390,84 @@ test('[integration] open counts take cards that are neither answered nor dismiss
   assert.deepEqual(await openCounts(pool, ROOM), { members: 2, deciders: 3 })
   assert.deepEqual(await openCounts(pool, OTHER_ROOM), { members: 1, deciders: 1 })
   assert.deepEqual(await openCounts(pool, `g-empty-${run}`), { members: 0, deciders: 0 })
+})
+
+test('[integration] a page of messages carries the card on the question and answersAsk on the reply', async () => {
+  const plainId = `m-plain-${randomUUID()}`
+  await addMessage(plainId, ROOM, COMPANY, PEER, 'plain')
+  const questionId = await ask()
+  const answered = await answer(ME, questionId, { option: 1 })
+  assert.equal(answered.status, 200, JSON.stringify(answered.body))
+  const { replyId } = answered.body
+
+  const rows = await page()
+  assert.deepEqual([row(rows, plainId).ask, row(rows, plainId).answersAsk], [null, null])
+  assert.deepEqual(row(rows, questionId).ask, answered.body.ask)
+  assert.equal(row(rows, questionId).answersAsk, null)
+  assert.equal(row(rows, replyId).ask, null)
+  assert.deepEqual(row(rows, replyId).answersAsk, { questionId, kind: 'choice' })
+  assert.equal(row(rows, replyId).quoted.question, 'Ship it today?')
+
+  const newest = await page('?limit=1')
+  assert.deepEqual(
+    newest.map((m) => [m.id, m.answersAsk, m.quoted.question]),
+    [[replyId, { questionId, kind: 'choice' }, 'Ship it today?']],
+    'a page that holds the reply but not the question',
+  )
+})
+
+test('[integration] a page with an agent card carries its public card and no change_request', async () => {
+  const requestId = await ask({ kind: 'agent' })
+  const rows = await page()
+  assert.equal(row(rows, requestId).ask.kind, 'agent')
+  assert.doesNotMatch(JSON.stringify(rows), /Builder/, 'the request stays on the server')
+})
+
+test('[integration] a thread carries the card on a question and answersAsk on its answer', async () => {
+  const rootId = `m-root-${randomUUID()}`
+  await addMessage(rootId, ROOM, COMPANY, ME, 'can we ship?')
+  const questionId = await ask()
+  await pool.query(`UPDATE messages SET quoted_message_id = $2 WHERE id = $1`, [questionId, rootId])
+  const answered = await answer(PEER, questionId, { option: 0 })
+  assert.equal(answered.status, 200, JSON.stringify(answered.body))
+
+  const [question] = await thread(rootId)
+  assert.deepEqual([question.id, question.ask, question.answersAsk, question.quoted.question],
+    [questionId, answered.body.ask, null, null])
+  const [reply] = await thread(questionId)
+  assert.deepEqual([reply.id, reply.ask, reply.answersAsk, reply.quoted.question],
+    [answered.body.replyId, null, { questionId, kind: 'choice' }, 'Ship it today?'])
+})
+
+test('[integration] a message quoting a question or its answer carries the question in quoted, from the route and from cumora reply', async () => {
+  const questionId = await ask()
+  const answered = await answer(ME, questionId, { option: 0 })
+  assert.equal(answered.status, 200, JSON.stringify(answered.body))
+  const { replyId } = answered.body
+
+  const posted: string[] = []
+  for (const quotedMessageId of [questionId, replyId]) {
+    const typed = await post(PEER, `/conversations/${ROOM}/messages`, { body: `re ${quotedMessageId}`, quotedMessageId })
+    assert.equal(typed.status, 202, JSON.stringify(typed.body))
+    assert.equal(typed.body.quoted.question, 'Ship it today?')
+    const [event] = await messageEvents(typed.body.id)
+    assert.equal(event.payload.message.quoted.question, 'Ship it today?')
+    posted.push(typed.body.id)
+  }
+  for (const [agentId, quotedMessageId] of [[AGENT_PEER, questionId], [AGENT, replyId]]) {
+    const sent = await runCli(['--as', agentId, 'reply', ROOM, `noted ${quotedMessageId}`, '--quote', quotedMessageId])
+    assert.equal(sent.ok, true, sent.text)
+    const id = sent.text.match(/sent \((m-[^,]+),/)?.[1]
+    assert.ok(id, sent.text)
+    const [event] = await messageEvents(id)
+    assert.equal(event.payload.message.quoted.question, 'Ship it today?')
+    posted.push(id)
+  }
+
+  const plain = await post(PEER, `/conversations/${ROOM}/messages`, { body: 'plain quote', quotedMessageId: posted[0] })
+  assert.equal(plain.body.quoted.question, null, 'a quote of a message that is neither')
+
+  const rows = await page()
+  for (const id of posted) assert.equal(row(rows, id).quoted.question, 'Ship it today?')
+  assert.equal(row(rows, plain.body.id).quoted.question, null)
 })

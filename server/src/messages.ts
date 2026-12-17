@@ -9,6 +9,10 @@ export class HttpError extends Error {
   constructor(public status: number, message: string) { super(message) }
 }
 
+export const questionAskedOrAnsweredBy = (messageId: string) => `COALESCE(
+  (SELECT qa.question FROM message_asks qa WHERE qa.message_id = ${messageId}),
+  (SELECT qa.question FROM message_asks qa WHERE qa.answer_message_id = ${messageId}))`
+
 export interface TextMessageDraft {
   conversationId: string
   companyId: string
@@ -60,7 +64,7 @@ export async function insertTextMessage(
   const attachment = attachments[0] ?? null
   let quotedSummary: {
     id: string; authorId: string; authorName: string; kind: string;
-    body: string; sequence: number
+    body: string; sequence: number; question: string | null
   } | null = null
   let resolvedQuotedId: string | null = null
   const proposedMessageId = `m-${randomUUID()}`
@@ -70,11 +74,11 @@ export async function insertTextMessage(
   if (quotedMessageId) {
     const { rows: qr } = await client.query<{
       id: string; author_id: string; author_name: string; kind: string;
-      body: string; sequence: number
+      body: string; sequence: number; question: string | null
     }>(
       `SELECT m.id, m.author_id,
               COALESCE(p.name, u.display_name, m.author_id) AS author_name,
-              m.kind, m.body, m.sequence
+              m.kind, m.body, m.sequence, ${questionAskedOrAnsweredBy('m.id')} AS question
          FROM messages m
          LEFT JOIN participants p ON p.id = m.author_id AND p.company_id = $3
          LEFT JOIN users u ON u.id = m.author_id
@@ -90,6 +94,7 @@ export async function insertTextMessage(
         kind: qr[0].kind,
         body: qr[0].body.slice(0, 240),
         sequence: qr[0].sequence,
+        question: qr[0].question,
       }
     }
   }
