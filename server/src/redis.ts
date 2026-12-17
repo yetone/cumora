@@ -120,6 +120,7 @@ export interface MessageNewEvent extends TenantTagged {
       sequence: number
       question: string | null
     }
+    ask?: PublicAsk
     answersAsk?: { questionId: string; kind: AskKind }
     /** Set when kind === 'email'. Mirrors the EmailFields shape on the
      *  renderer side so a freshly arriving email bubble renders correctly

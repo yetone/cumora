@@ -6,6 +6,7 @@ import {
 } from './messages.js'
 import { CH_ASKS } from './redis.js'
 import { enqueueBroadcast, nudgeRealtimeOutbox, type Queryable } from './realtime-outbox.js'
+import { redact } from './redact.js'
 
 export type AskKind = 'choice' | 'secret' | 'agent'
 
@@ -28,7 +29,19 @@ export interface OpenAskCounts {
   deciders: number
 }
 
+export interface OpenQuestion {
+  messageId: string
+  conversationId: string
+  createdAt: Date
+  question: string
+  options: string[]
+}
+
 export const MAX_ANSWER = 4000
+export const MAX_QUESTION = 280
+export const MAX_OPTION = 120
+export const MAX_OPTIONS = 8
+export const MAX_REASON = 200
 
 export const PUBLIC_ASK = `jsonb_build_object(
   'messageId', a.message_id,
@@ -76,6 +89,26 @@ SELECT a.conversation_id AS "conversationId",
 export async function openCounts(db: Queryable, conversationId: string): Promise<OpenAskCounts> {
   const { rows } = await db.query<OpenAskCounts>(OPEN_ASK_COUNTS_SQL, [[conversationId]])
   return { members: rows[0]?.members ?? 0, deciders: rows[0]?.deciders ?? 0 }
+}
+
+export async function openQuestions(
+  db: Queryable, companyId: string, agentId: string, conversationId: string | null,
+): Promise<OpenQuestion[]> {
+  const { rows } = await db.query<OpenQuestion>(
+    `SELECT a.message_id AS "messageId", a.conversation_id AS "conversationId",
+            a.created_at AS "createdAt", a.question, a.options
+       FROM message_asks a
+       JOIN conversation_members cm
+         ON cm.conversation_id = a.conversation_id
+        AND cm.company_id = a.company_id
+        AND cm.participant_id = a.agent_id
+      WHERE a.company_id = $1 AND a.agent_id = $2
+        AND a.kind = 'choice' AND a.answered_at IS NULL AND a.dismissed_at IS NULL
+        AND ($3::text IS NULL OR a.conversation_id = $3)
+      ORDER BY a.created_at, a.message_id`,
+    [companyId, agentId, conversationId],
+  )
+  return rows
 }
 
 export function parseAnswer(
@@ -165,6 +198,23 @@ async function announceAsk(client: PoolClient, companyId: string, ask: PublicAsk
   })
 }
 
+export async function createAsk(
+  client: PoolClient,
+  { messageId, companyId, conversationId, agentId, question, options }: {
+    messageId: string; companyId: string; conversationId: string; agentId: string; question: string; options: string[]
+  },
+): Promise<PublicAsk> {
+  const { rows } = await client.query<{ ask: PublicAsk }>(
+    `INSERT INTO message_asks AS a (message_id, company_id, conversation_id, agent_id, kind, question, options)
+     VALUES ($1, $2, $3, $4, 'choice', $5, $6::jsonb)
+     RETURNING ${PUBLIC_ASK} AS ask`,
+    [messageId, companyId, conversationId, agentId, question, JSON.stringify(options)],
+  )
+  const { ask } = rows[0]
+  await announceAsk(client, companyId, ask)
+  return ask
+}
+
 export async function answerAsk(
   action: AskAction & { input: unknown },
 ): Promise<{ ask: PublicAsk; replyId: string }> {
@@ -208,15 +258,31 @@ export async function dismissAsk(action: AskAction): Promise<{ ask: PublicAsk }>
   if (target.kind !== 'choice') throw new HttpError(400, `${target.kind} cards cannot be dismissed`)
   return inAskTransaction(action, target.conversation_id, async (client, locked) => {
     if (locked.answer || locked.dismissed) throw new AskConflict('it was answered or dismissed first', locked)
-    const { rows } = await client.query<{ ask: PublicAsk }>(
-      `UPDATE message_asks a
-          SET dismissed_by = $2, dismissed_at = NOW(), rev = a.rev + 1
-        WHERE a.message_id = $1
-        RETURNING ${PUBLIC_ASK} AS ask`,
-      [action.messageId, action.personId],
-    )
-    const { ask } = rows[0]
-    await announceAsk(client, action.companyId, ask)
-    return { ask }
+    return { ask: await markDismissed(client, action, null) }
   })
+}
+
+export async function closeAsk(
+  { messageId, companyId, agentId, reason }: { messageId: string; companyId: string; agentId: string; reason: string | null },
+): Promise<{ ask: PublicAsk; closed: boolean }> {
+  const action = { messageId, companyId, personId: agentId }
+  const target = await findAsk(action)
+  return inAskTransaction(action, target.conversation_id, async (client, locked) => {
+    if (locked.kind !== 'choice' || locked.agentId !== agentId) throw notFound()
+    if (locked.answer || locked.dismissed) return { ask: locked, closed: false }
+    return { ask: await markDismissed(client, action, reason === null ? null : redact(reason)), closed: true }
+  })
+}
+
+async function markDismissed(client: PoolClient, action: AskAction, reason: string | null): Promise<PublicAsk> {
+  const { rows } = await client.query<{ ask: PublicAsk }>(
+    `UPDATE message_asks a
+        SET dismissed_by = $2, dismissed_at = NOW(), dismissed_reason = $3, rev = a.rev + 1
+      WHERE a.message_id = $1
+      RETURNING ${PUBLIC_ASK} AS ask`,
+    [action.messageId, action.personId, reason],
+  )
+  const { ask } = rows[0]
+  await announceAsk(client, action.companyId, ask)
+  return ask
 }
