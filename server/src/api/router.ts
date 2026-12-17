@@ -19,11 +19,15 @@ import {
   resolveMessageAttachments, validateChatUpload,
 } from '../storage.js'
 import { healthPool, pool } from '../db/pool.js'
-import { CH_MESSAGE_NEW, CH_REACTIONS, CH_CONVO_UPDATED, CH_DOCS, CH_TYPING, CH_CALENDAR_EVENTS, CH_BOARDS, CH_STATUS, CH_WORKSPACES, publish } from '../redis.js'
+import { CH_REACTIONS, CH_CONVO_UPDATED, CH_DOCS, CH_TYPING, CH_CALENDAR_EVENTS, CH_BOARDS, CH_STATUS, CH_WORKSPACES, publish } from '../redis.js'
 import { enqueueBroadcast, nudgeRealtimeOutbox, withOutboxTransaction } from '../realtime-outbox.js'
 import { enqueueWorkspaceCleanup, nudgeWorkspaceCleanupWorker } from '../workspace-cleanup.js'
 import { collectDocumentStorageKeys, evictDocumentRoom } from '../documents/rooms.js'
 import { createPoll, castVote, closePoll, PollError } from '../polls.js'
+import {
+  HttpError, announceTextMessage, insertTextMessage, lockAuthorAndRoom,
+  type InsertedTextMessage, type TextMessageDraft,
+} from '../messages.js'
 import { CAPPED_LIST_ORDER } from '../calendar.js'
 import { env } from '../env.js'
 import { publicBodyParserError } from '../body-parser-errors.js'
@@ -112,10 +116,6 @@ api.use((req, res, next) => {
   }
   defaultJsonParser(req, res, next)
 })
-
-class HttpError extends Error {
-  constructor(public status: number, message: string) { super(message) }
-}
 
 function createRequestId(value: unknown): string | null {
   try {
@@ -4244,7 +4244,6 @@ api.post('/conversations/:id/messages', async (req, res) => {
     return
   }
   const attachments = resolved.attachments
-  const attachment = attachments[0] ?? null
   // Allow an empty body when at least one attachment is present.
   if (!body && attachments.length === 0) {
     res.status(400).json({ error: 'empty message' })
@@ -4344,138 +4343,26 @@ api.post('/conversations/:id/messages', async (req, res) => {
     }
   }
 
-  let quotedSummary: {
-    id: string; authorId: string; authorName: string; kind: string;
-    body: string; sequence: number
-  } | null = null
-  let resolvedQuotedId: string | null = null
-  const proposedMessageId = `m-${randomUUID()}`
-  let persisted: { id: string; sequence: number } | undefined
-  let insertedNew = false
+  const draft: TextMessageDraft = {
+    conversationId: id, companyId: tenant, authorId: me,
+    body, attachments, quotedMessageId, clientId,
+  }
+  let written: InsertedTextMessage | undefined
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
-    // Final write authorization is transactional. Locking the actor before
-    // the conversation matches membership mutation lock order, so a kick,
-    // offboard, or tenant move either happens before this write (and rejects
-    // it) or after the committed message — never between check and INSERT.
-    const actor = await client.query(
-      `SELECT id FROM participants
-        WHERE id = $1 AND company_id = $2
-          AND kind IN ('agent', 'human') AND departed_at IS NULL
-        FOR SHARE`,
-      [me, tenant],
-    )
-    if (!actor.rowCount) throw new HttpError(403, 'participant is no longer active in this workspace')
-    const currentConversation = await client.query<{ kind: string }>(
-      `SELECT c.kind FROM conversations c
-        WHERE c.id = $1 AND c.company_id = $2
-        FOR UPDATE OF c`,
-      [id, tenant],
-    )
-    if (!currentConversation.rowCount) throw new HttpError(403, 'not a member of this conversation')
-    const currentMembership = await client.query(
-      `SELECT 1 FROM conversation_members
-        WHERE conversation_id = $1 AND company_id = $2 AND participant_id = $3`,
-      [id, tenant, me],
-    )
-    if (!currentMembership.rowCount) throw new HttpError(403, 'not a member of this conversation')
-    if (currentConversation.rows[0].kind === 'email') {
-      throw new HttpError(409, 'conversation changed; retry the email reply')
-    }
-
-    // Prove a quoted target belongs to this same authorized conversation.
-    // Unknown/deleted ids are dropped so the body can still be delivered.
-    if (quotedMessageId) {
-      const { rows: qr } = await client.query<{
-        id: string; author_id: string; author_name: string; kind: string;
-        body: string; sequence: number
-      }>(
-        `SELECT m.id, m.author_id,
-                COALESCE(p.name, u.display_name, m.author_id) AS author_name,
-                m.kind, m.body, m.sequence
-           FROM messages m
-           LEFT JOIN participants p ON p.id = m.author_id AND p.company_id = $3
-           LEFT JOIN users u ON u.id = m.author_id
-          WHERE m.id = $1 AND m.conversation_id = $2`,
-        [quotedMessageId, id, tenant],
-      )
-      if (qr[0]) {
-        resolvedQuotedId = qr[0].id
-        quotedSummary = {
-          id: qr[0].id,
-          authorId: qr[0].author_id,
-          authorName: qr[0].author_name,
-          kind: qr[0].kind,
-          body: qr[0].body.slice(0, 240),
-          sequence: qr[0].sequence,
-        }
-      }
-    }
-
-    // Retrying a message, or sending it twice at the same time, can leave a
-    // sequence gap. Gaps are safe because sequence is ordering-only.
-    const seqResult = await client.query<{ seq: number }>(
-      `INSERT INTO conversation_counters (conversation_id, next_sequence)
-       VALUES ($1, 2)
-       ON CONFLICT (conversation_id) DO UPDATE SET next_sequence = conversation_counters.next_sequence + 1
-       RETURNING next_sequence - 1 AS seq`,
-      [id],
-    )
-    const sequence = seqResult.rows[0]?.seq ?? 1
-    const inserted = await client.query<{ id: string; sequence: number }>(
-      `INSERT INTO messages
-         (id, conversation_id, author_id, kind, body, sequence, attachment, attachments,
-          quoted_message_id, company_id, client_id)
-       VALUES ($1,$2,$3,'text',$4,$5,$6::jsonb,$7::jsonb,$8,$9,$10)
-       ON CONFLICT (conversation_id, author_id, client_id) WHERE client_id IS NOT NULL
-       DO NOTHING
-       RETURNING id, sequence`,
-      [
-        proposedMessageId, id, me, body, sequence,
-        attachment ? JSON.stringify(attachment) : null,
-        JSON.stringify(attachments),
-        resolvedQuotedId, tenant, clientId,
-      ],
-    )
-    persisted = inserted.rows[0] ?? (clientId
-      ? (await client.query<{ id: string; sequence: number }>(
-          `SELECT id, sequence FROM messages
-            WHERE conversation_id = $1 AND author_id = $2 AND client_id = $3`,
-          [id, me, clientId],
-        )).rows[0]
-      : undefined)
-    if (!persisted) throw new Error('message insert returned no row')
-    insertedNew = Boolean(inserted.rows[0])
-    if (insertedNew) {
-      await client.query(
-        `UPDATE conversations SET updated_at = NOW() WHERE id = $1 AND company_id = $2`,
-        [id, tenant],
-      )
-      await enqueueBroadcast(client, CH_MESSAGE_NEW, {
-        type: 'message.new',
-        conversationId: id,
-        companyId: tenant,
-        message: {
-          id: persisted.id, conversationId: id, authorId: me,
-          kind: 'text', body, sequence: persisted.sequence, at: new Date().toISOString(),
-          attachment: attachment ?? undefined,
-          attachments,
-          quotedMessageId: resolvedQuotedId ?? undefined,
-          quoted: quotedSummary ?? undefined,
-          clientId: clientId ?? undefined,
-        },
-      })
-    }
+    await lockAuthorAndRoom(client, draft)
+    written = await insertTextMessage(client, draft)
+    if (written.insertedNew) await announceTextMessage(client, draft, written)
     await client.query('COMMIT')
-    if (insertedNew) nudgeRealtimeOutbox()
+    if (written.insertedNew) nudgeRealtimeOutbox()
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {})
     throw error
   } finally {
     client.release()
   }
-  if (!persisted) throw new Error('message insert returned no row')
+  const { persisted, insertedNew, resolvedQuotedId, quotedSummary } = written
   const messageId = persisted.id
   const persistedSequence = persisted.sequence
   deliveryMessageId = messageId
