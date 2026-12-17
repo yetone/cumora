@@ -178,6 +178,17 @@ test('[integration] bad options, a long question, an email room and a room with 
   assert.match((await cli(AGENT, 'ask', '--help')).text, /^usage: ask <convo_id>[\s\S]*Nothing is posted/)
 })
 
+test('[integration] a person cannot ask, list or close questions', async () => {
+  const questionId = askedId((await cli(AGENT, 'ask', ROOM, 'Pick one?', 'Ship', 'Wait')).text)
+  for (const argv of [['ask', ROOM, 'Pick one?', 'Ship', 'Wait'], ['ask', 'list'], ['ask', 'close', questionId]]) {
+    const res = await cli(ME, ...argv)
+    assert.equal(res.ok, false, argv.join(' '))
+    assert.match(res.text, /^unknown agent /)
+  }
+  assert.equal(await count('message_asks'), 1)
+  assert.equal((await card(questionId))?.dismissed, null)
+})
+
 test('[integration] ask list shows only the caller\'s open questions in rooms it is still in', async () => {
   const inRoom = askedId((await cli(AGENT, 'ask', ROOM, 'Deploy main now?', 'Now', 'Later')).text)
   const inPair = askedId((await cli(AGENT, 'ask', PAIR, 'Roll back?', 'Yes', 'No')).text)
