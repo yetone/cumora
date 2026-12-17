@@ -12,9 +12,9 @@
  *     is what every other locale is checked against — a missing or
  *     misspelled key in a translation is a compile error, not a blank
  *     string at runtime.
- *   - Lookup falls back to English for anything a locale hasn't
- *     translated yet, so a partial locale renders a mixed UI rather than
- *     an empty one. Partial is the normal state of a translation.
+ *   - zh-CN and ko are typed complete. Lookup still falls back to
+ *     English, then to the key, so a new locale can start partial and a
+ *     key built at runtime that no catalogue has never renders empty.
  *   - The locale is a PER-DEVICE choice in localStorage, like the sound
  *     toggle (see stores/sound.ts). Syncing it through server
  *     preferences would push one language onto every device a user signs

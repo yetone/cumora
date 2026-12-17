@@ -1,8 +1,8 @@
 /**
  * 简体中文 (zh-CN) — the first translated locale.
  *
- * Typed against `en`, so every key here must exist there; anything left
- * out falls back to the English string rather than rendering empty.
+ * Typed complete against `en`: a key missing here, or one `en` does not
+ * have, fails the type check.
  *
  * 翻译原则：
  *   - 产品名保留：Cumora / Convene / Skype / Whisper 这类专有名字保留
@@ -16,7 +16,7 @@
  */
 import type { en } from './en'
 
-export const zhCN: Partial<Record<keyof typeof en, string>> = {
+export const zhCN: Record<keyof typeof en, string> = {
   // ─── 通用 ─────────────────────────────────────────────────────────
   'common.close': '关闭',
   'common.use': '使用',

@@ -1,10 +1,10 @@
 /**
- * Korean (ko). Typed against `en` like zh-CN. A key it lacks falls back to
- * English, as with any partial locale (see lib/i18n.ts).
+ * Korean (ko). Typed complete against `en`, like zh-CN: a key missing here,
+ * or one `en` does not have, fails the type check.
  */
 import type { en } from './en'
 
-export const ko: Partial<Record<keyof typeof en, string>> = {
+export const ko: Record<keyof typeof en, string> = {
   // ─── shared ───────────────────────────────────────────────────────
   'common.close': '닫기',
   'common.use': '적용',
