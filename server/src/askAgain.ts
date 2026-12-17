@@ -1,5 +1,5 @@
 import { ensureDirectConversation } from './agents/private_chat.js'
-import { openQuestions, type OpenQuestion } from './asks.js'
+import { OPEN_QUESTION_COLUMNS, OPEN_QUESTION_ROWS, type OpenQuestion } from './asks.js'
 import { postDispatchMessage } from './calendar.js'
 import { pool } from './db/pool.js'
 import { redis } from './redis.js'
@@ -43,27 +43,18 @@ const questionKey = (messageId: string) => `cumora:ask-again:q:${messageId}`
 const agentKey = (companyId: string, agentId: string) => `cumora:ask-again:a:${companyId}:${agentId}`
 
 async function waitingQuestions(now: Date): Promise<Waiting[]> {
-  const first = new Date(now.getTime() - FIRST_MS)
-  const last = new Date(now.getTime() - LAST_MS)
-  const { rows } = await pool.query<{ companyId: string; agentId: string }>(
-    `SELECT DISTINCT a.company_id AS "companyId", a.agent_id AS "agentId"
-       FROM message_asks a
-       JOIN participants p
-         ON p.id = a.agent_id AND p.company_id = a.company_id
-        AND p.kind = 'agent' AND p.departed_at IS NULL
-      WHERE a.kind = 'choice' AND a.answered_at IS NULL AND a.dismissed_at IS NULL
-        AND a.created_at <= $1 AND a.created_at > $2`,
-    [first, last],
+  const { rows } = await pool.query<OpenQuestion & { companyId: string; agentId: string }>(
+    `SELECT a.company_id AS "companyId", a.agent_id AS "agentId", ${OPEN_QUESTION_COLUMNS}
+       ${OPEN_QUESTION_ROWS}
+        AND a.created_at <= $1 AND a.created_at > $2
+        AND EXISTS (
+          SELECT 1 FROM participants p
+           WHERE p.id = a.agent_id AND p.company_id = a.company_id
+             AND p.kind = 'agent' AND p.departed_at IS NULL)
+      ORDER BY a.created_at, a.message_id`,
+    [new Date(now.getTime() - FIRST_MS), new Date(now.getTime() - LAST_MS)],
   )
-  const waiting: Waiting[] = []
-  for (const { companyId, agentId } of rows) {
-    for (const question of await openQuestions(pool, companyId, agentId, null)) {
-      if (question.createdAt <= first && question.createdAt > last) waiting.push({ companyId, agentId, question })
-    }
-  }
-  return waiting.sort((x, y) =>
-    x.question.createdAt.getTime() - y.question.createdAt.getTime()
-    || x.question.messageId.localeCompare(y.question.messageId))
+  return rows.map(({ companyId, agentId, ...question }) => ({ companyId, agentId, question }))
 }
 
 async function ownerRoom(companyId: string, agentId: string): Promise<string> {

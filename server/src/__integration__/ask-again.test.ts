@@ -186,6 +186,14 @@ test('[integration] the gap holds a new question back; after it, a question that
   assert.deepEqual(titles, ['1 open question', '2 open questions'])
 })
 
+test('[integration] an agent inside its gap does not hold back another agent', async () => {
+  await seedAsk(AGENT, 9 * HOUR)
+  await seedAsk(SECOND, 7 * HOUR)
+  await redis.set(`cumora:ask-again:a:${COMPANY}:${AGENT}`, '1', 'PX', 3 * HOUR)
+  assert.equal((await bringUpQuestions())?.agentId, SECOND)
+  assert.deepEqual((await wakes()).map((w) => (JSON.parse(w.body) as Wake).assigneeId), [SECOND])
+})
+
 test('[integration] two sweeps at once post one wake', async () => {
   await seedAsk(AGENT, 7 * HOUR)
   const results = await Promise.all([bringUpQuestions(), bringUpQuestions()])

@@ -91,19 +91,23 @@ export async function openCounts(db: Queryable, conversationId: string): Promise
   return { members: rows[0]?.members ?? 0, deciders: rows[0]?.deciders ?? 0 }
 }
 
+export const OPEN_QUESTION_COLUMNS = `a.message_id AS "messageId", a.conversation_id AS "conversationId",
+       a.created_at AS "createdAt", a.question, a.options`
+
+export const OPEN_QUESTION_ROWS = `FROM message_asks a
+  JOIN conversation_members cm
+    ON cm.conversation_id = a.conversation_id
+   AND cm.company_id = a.company_id
+   AND cm.participant_id = a.agent_id
+ WHERE a.kind = 'choice' AND a.answered_at IS NULL AND a.dismissed_at IS NULL`
+
 export async function openQuestions(
   db: Queryable, companyId: string, agentId: string, conversationId: string | null,
 ): Promise<OpenQuestion[]> {
   const { rows } = await db.query<OpenQuestion>(
-    `SELECT a.message_id AS "messageId", a.conversation_id AS "conversationId",
-            a.created_at AS "createdAt", a.question, a.options
-       FROM message_asks a
-       JOIN conversation_members cm
-         ON cm.conversation_id = a.conversation_id
-        AND cm.company_id = a.company_id
-        AND cm.participant_id = a.agent_id
-      WHERE a.company_id = $1 AND a.agent_id = $2
-        AND a.kind = 'choice' AND a.answered_at IS NULL AND a.dismissed_at IS NULL
+    `SELECT ${OPEN_QUESTION_COLUMNS}
+       ${OPEN_QUESTION_ROWS}
+        AND a.company_id = $1 AND a.agent_id = $2
         AND ($3::text IS NULL OR a.conversation_id = $3)
       ORDER BY a.created_at, a.message_id`,
     [companyId, agentId, conversationId],
