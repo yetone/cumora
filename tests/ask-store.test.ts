@@ -5,7 +5,8 @@
  * mistakes worth catching: a page read before an answer committed reopening
  * the card, an older copy replacing a newer one, an event for a row that is
  * not loaded creating one, and the two events of one answer leaving a
- * different room depending on which came first.
+ * different room depending on which came first, and a card on a page a
+ * reconnect did not refetch staying open while its answer is loaded.
  */
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -17,6 +18,7 @@ import type { ApiMessage, AskOutcome, WsEvent } from '../src/api/client'
 import { applyReplyCountDelta } from '../src/lib/replyCount'
 import { attachmentsFromMessage, apiAttachmentsFromMessage } from '../src/lib/messageAttachments'
 import type { AskPick, PublicAsk } from '../src/types'
+import { answerReplies, cardOf, roomTalk, waitingQuestion } from '../src/next/chat/cardAnswers'
 
 const source = readFileSync(new URL('../src/stores/messages.ts', import.meta.url), 'utf8')
 const { outputText } = ts.transpileModule(source, {
@@ -33,7 +35,7 @@ const answered = card({ rev: 1, answer: { by: 'maya', at: '2026-12-18T10:05:00.0
 function row(sequence: number, over: Partial<ApiMessage> = {}): ApiMessage {
   return {
     id: `m-${sequence}`, conversationId: 'chat', authorId: 'user', kind: 'text', body: String(sequence),
-    at: '12:00', createdAt: `2026-12-18T10:${String(sequence).padStart(2, '0')}:00.000Z`, sequence, ...over,
+    at: '12:00', createdAt: new Date(Date.UTC(2026, 11, 18, 10) + sequence * 60_000).toISOString(), sequence, ...over,
   }
 }
 const question = (ask: PublicAsk = card()) => row(2, { authorId: 'bot', body: 'Ship it?', ask })
@@ -50,7 +52,9 @@ const arrived = (message: ApiMessage): WsEvent => ({ type: 'message.new', conver
 function setup(server: ApiMessage[] = [], outcomes: { answer?: AskOutcome; dismiss?: AskOutcome } = {}) {
   const calls: Array<[string, string, AskPick?]> = []
   const api = {
-    async getMessages() { return server },
+    async getMessages(_id: string, options: { before?: number; limit?: number }) {
+      return server.filter((m) => options.before === undefined || m.sequence < options.before).slice(-(options.limit ?? 80))
+    },
     async answerAsk(id: string, pick: AskPick) { calls.push(['answer', id, pick]); return outcomes.answer },
     async dismissAsk(id: string) { calls.push(['dismiss', id]); return outcomes.dismiss },
   }
@@ -156,5 +160,20 @@ describe('a question card on its row', () => {
     store.getState().applyEvent(updated(later))
     await exports.answerAsk('m-2', { text: 'yes' })
     assert.deepEqual(askOf('m-2'), later)
+  })
+
+  it('closes a card on a page the reconnect did not refetch once its answer is loaded', async () => {
+    const answer = row(90, { ...reply, id: 'm-90', sequence: 90 })
+    const server = Array.from({ length: 100 }, (_, i) => i + 1)
+      .map((n) => n === 2 ? question(answered) : n === 90 ? answer : row(n))
+    const { store, hold, askOf } = setup(server)
+    hold(...server.slice(0, 80).map((m) => m.id === 'm-2' ? question() : m))
+    await store.getState().reloadConversation('chat')
+    const room = store.getState().byConvo.chat
+    assert.equal(room.length, 100)
+    assert.deepEqual(askOf('m-2'), card(), 'the gap fill brought the answer, not the question\'s page')
+    const shown = cardOf(room[1], answerReplies(room))
+    assert.deepEqual(shown?.answer, { by: 'maya', at: answer.createdAt, option: 0, text: null, messageId: 'm-90' })
+    assert.equal(waitingQuestion(room, roomTalk(room, (id) => id !== 'bot')), undefined)
   })
 })
