@@ -1067,6 +1067,8 @@ export const ko: Partial<Record<keyof typeof en, string>> = {
   'me.compat.offline': '저장했어요. 컴퓨터가 오프라인이니, 다시 연결되면 데몬을 다시 시작하세요.',
   'me.compat.restarting': '저장했어요. 적용하려고 데몬이 스스로 다시 시작해요.',
   'me.compat.title': '호환 모드',
+  'me.compat.turnOff': '끄기',
+  'me.compat.turnOn': '켜기',
   'me.compat.unconfirmed': '저장했지만 데몬이 아직 새 모드를 확인하지 않았어요. 그 컴퓨터와 데몬을 확인하세요.',
   'me.computers.actions': '{name} 메뉴',
   'me.computers.add': '컴퓨터 추가',

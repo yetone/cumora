@@ -1783,6 +1783,8 @@ export const en = {
   'me.compat.offline': 'Saved. The computer is offline; restart its daemon once it reconnects.',
   'me.compat.restarting': 'Saved. The daemon restarts by itself to apply it.',
   'me.compat.title': 'Compatibility mode',
+  'me.compat.turnOff': 'Turn off',
+  'me.compat.turnOn': 'Turn on',
   'me.compat.unconfirmed': 'Saved, but the daemon has not confirmed the new mode yet. Check that computer and its daemon.',
   'me.computers.actions': 'Actions for {name}',
   'me.computers.add': 'Add a computer',

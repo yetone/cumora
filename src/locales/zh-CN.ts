@@ -1788,6 +1788,8 @@ export const zhCN: Partial<Record<keyof typeof en, string>> = {
   'me.compat.offline': '已保存。这台计算机处于离线状态，重新连接后请重启它的守护进程。',
   'me.compat.restarting': '已保存。守护进程会自动重启来应用这项设置。',
   'me.compat.title': '兼容模式',
+  'me.compat.turnOff': '关闭',
+  'me.compat.turnOn': '开启',
   'me.compat.unconfirmed': '已保存，但守护进程还没有确认新模式。请检查那台计算机及其守护进程。',
   'me.computers.actions': '{name} 的操作',
   'me.computers.add': '添加计算机',

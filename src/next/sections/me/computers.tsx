@@ -17,6 +17,7 @@ import { useParticipants } from '@/stores/participants'
 import type { Computer, ComputerKind, DetectedEngine, EngineId, Participant } from '@/types'
 import { ConfirmDialog } from '../../chat/RoomDialogs'
 import { haptic } from '../../haptics'
+import { useLastPresent } from '../../hooks'
 import { getRoute, type Route } from '../../router'
 import { Combobox } from '../../ui/Combobox'
 import { Dialog, IconButton, Menu, Spinner, useMenu } from '../../ui/primitives'
@@ -147,9 +148,10 @@ function Compatibility({ c, onNotice }: { c: Computer; onNotice: (message: strin
   const t = useT()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [asking, setAsking] = useState<boolean | null>(null)
+  const shown = useLastPresent(asking)
   const mode = compatState(c)
   const toggle = async (enabled: boolean) => {
-    if (!window.confirm(t(enabled ? 'me.compat.confirmOn' : 'me.compat.confirmOff', { name: c.name }))) return
     setBusy(true)
     setError(null)
     try {
@@ -169,9 +171,17 @@ function Compatibility({ c, onNotice }: { c: Computer; onNotice: (message: strin
           on={mode.on}
           busy={busy}
           error={error}
-          onChange={(v) => void toggle(v)}
+          onChange={setAsking}
         />
       </List>
+      <ConfirmDialog
+        open={asking !== null}
+        title={t('me.compat.title')}
+        body={t(shown ? 'me.compat.confirmOn' : 'me.compat.confirmOff', { name: c.name })}
+        action={t(shown ? 'me.compat.turnOn' : 'me.compat.turnOff')}
+        onClose={() => setAsking(null)}
+        onConfirm={() => { if (asking !== null) void toggle(asking) }}
+      />
     </Advanced>
   )
 }
@@ -189,6 +199,7 @@ const ComputerRow = memo(function ComputerRow({ c, agents, open, onToggle, updat
   const menu = useMenu()
   const [detecting, setDetecting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [removing, setRemoving] = useState(false)
   const alive = useRef(true)
   useEffect(() => () => { alive.current = false }, [])
   const cloud = c.kind === 'cloud'
@@ -216,14 +227,9 @@ const ComputerRow = memo(function ComputerRow({ c, agents, open, onToggle, updat
   }
 
   const remove = async () => {
-    if (!window.confirm(t('me.computers.removeConfirm', { name: c.name }))) return
     setError(null)
-    try {
-      await api.deleteComputer(c.id)
-      await useComputers.getState().refresh()
-    } catch (e) {
-      if (alive.current) setError(errorText(e))
-    }
+    await api.deleteComputer(c.id)
+    await useComputers.getState().refresh()
   }
 
   const update = async (engine: string) => {
@@ -290,8 +296,16 @@ const ComputerRow = memo(function ComputerRow({ c, agents, open, onToggle, updat
                 { key: 'refresh', label: t('me.computers.refresh'), disabled: detecting, onSelect: () => void refreshEngines() },
                 { key: 'reconnect', label: t('me.computers.reconnect'), onSelect: () => openSheet(getRoute(), 'repair', { of: c.id }) },
                 'sep',
-                { key: 'remove', label: t('me.computers.remove'), icon: <ITrash />, danger: true, onSelect: () => void remove() },
+                { key: 'remove', label: t('me.computers.remove'), icon: <ITrash />, danger: true, onSelect: () => setRemoving(true) },
               ]}
+            />
+            <ConfirmDialog
+              open={removing}
+              title={t('me.computers.remove')}
+              body={t('me.computers.removeConfirm', { name: c.name })}
+              action={t('me.computers.remove')}
+              onClose={() => setRemoving(false)}
+              onConfirm={remove}
             />
           </>
         )}
