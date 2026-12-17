@@ -636,6 +636,7 @@ export const ko: Partial<Record<keyof typeof en, string>> = {
   'poll.addOption': '+ 선택지 추가',
   'poll.single': '하나만',
   'poll.multi': '여러 개',
+  'poll.modeLabel': '응답 방식',
   'poll.expires': '마감',
   'poll.expireNone': '없음',
   'poll.expire1h': '1시간',

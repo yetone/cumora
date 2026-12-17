@@ -1414,6 +1414,7 @@ export const zhCN: Partial<Record<keyof typeof en, string>> = {
         'poll.addOption': '+ 添加选项',
         'poll.single': '单选',
         'poll.multi': '多选',
+        'poll.modeLabel': '回答方式',
         'poll.expires': '截止',
         'poll.expireNone': '不限',
         'poll.expire1h': '1 小时',

@@ -22,6 +22,7 @@ import {
   type KeyboardEvent,
 } from 'react'
 import { findSkypeByKey, findSkypeByShortcode, SKYPE_SHORTCODE_RE, skypeEmojiUrl } from '@/lib/skypeEmojis'
+import '@/next/rich/rich.css'
 
 export interface MentionInfo {
   /** Display name shown after the `@` inside the chip. */
@@ -100,7 +101,7 @@ function makeSkypeNode(key: string): HTMLSpanElement {
   const size = SKYPE_IMG_SIZE
   const durationMs = Math.max(400, frames * 50)
   const span = document.createElement('span')
-  span.className = 'skype-emoji-anim'
+  span.className = 'nx-skype'
   span.dataset.skypeEmoji = key
   span.dataset.skypeFrames = String(frames)
   span.title = meta?.label ?? key
@@ -109,9 +110,6 @@ function makeSkypeNode(key: string): HTMLSpanElement {
   span.setAttribute('aria-label', meta?.shortcodes[0] ?? `(${key})`)
   span.style.width = `${size}px`
   span.style.height = `${size}px`
-  // URL flows through a var to the `.skype-emoji-anim::before` strip (see
-  // globals.css) — the strip animates via transform so steps() survives the
-  // composited chat-page layer.
   span.style.setProperty('--skype-url', `url(${skypeEmojiUrl(key)})`)
   span.style.marginBottom = '1px'
   span.style.setProperty('--skype-cycle-frames', String(frames))
@@ -120,73 +118,40 @@ function makeSkypeNode(key: string): HTMLSpanElement {
   return span
 }
 
-/** Build the DOM `<span>` chip for an @mention. Mirrors the message-
- *  card's MentionChip visually — small avatar circle + @name pill,
- *  colour-coded by participant kind. `contenteditable="false"` makes
- *  the chip atomic (caret skips it, Backspace deletes the whole span).
+/** Build the DOM `<span>` chip for an @mention: the message's MentionChip
+ *  (`.nx-mention`, next/rich/rich.css) built by hand. `contenteditable="false"`
+ *  makes the chip atomic (caret skips it, Backspace deletes the whole span).
  *  The marker for serialization is `data-mention-id`. */
 function makeMentionNode(id: string, info: MentionInfo): HTMLSpanElement {
   const chip = document.createElement('span')
+  chip.className = 'nx-mention'
+  chip.dataset.mention = id === 'all' ? 'all' : info.kind === 'human' ? 'human' : 'agent'
   chip.dataset.mentionId = id
   chip.contentEditable = 'false'
   chip.title = id === 'all' ? '@all' : `@${info.name}`
-  chip.style.display = 'inline-flex'
-  chip.style.alignItems = 'center'
-  chip.style.gap = '4px'
-  chip.style.padding = '0 7px'
-  chip.style.borderRadius = '999px'
-  chip.style.fontWeight = '600'
-  chip.style.verticalAlign = '-0.15em' // centers the chip on 14px CJK text; keep in sync with next/rich/RichBody.tsx MentionChip
-  chip.style.lineHeight = '1.4'
-  chip.style.userSelect = 'none'
-  if (id === 'all' || info.kind === 'human') {
-    chip.style.background = 'var(--coral-soft)'
-    chip.style.color = 'var(--coral-deep)'
-  } else {
-    chip.style.background = 'var(--sky-50)'
-    chip.style.color = 'var(--skype-deep)'
-  }
 
-  const avatar = document.createElement('span')
-  avatar.style.display = 'inline-grid'
-  avatar.style.placeItems = 'center'
-  avatar.style.width = '16px'
-  avatar.style.height = '16px'
-  avatar.style.borderRadius = '50%'
-  avatar.style.fontSize = '9px'
-  avatar.style.fontWeight = '700'
-  avatar.style.color = 'white'
-  avatar.style.lineHeight = '1'
-  avatar.style.overflow = 'hidden'
-  avatar.style.flexShrink = '0'
-  if (id === 'all') {
+  let face: HTMLElement
+  if (id === 'all' || info.avatarUrl) {
     const img = document.createElement('img')
-    img.src = '/everyone.png'
+    img.src = id === 'all' ? '/everyone.png' : info.avatarUrl ?? ''
     img.alt = ''
-    img.style.width = '100%'
-    img.style.height = '100%'
-    img.style.borderRadius = '50%'
-    img.style.objectFit = 'cover'
-    avatar.appendChild(img)
-  } else if (info.avatarUrl) {
-    const img = document.createElement('img')
-    img.src = info.avatarUrl
-    img.alt = ''
-    img.style.width = '100%'
-    img.style.height = '100%'
-    img.style.borderRadius = '50%'
-    img.style.objectFit = 'cover'
-    avatar.appendChild(img)
+    img.className = 'nx-mention__face'
+    face = img
   } else {
-    avatar.style.background = info.avatarBg || 'var(--ink-300)'
-    avatar.textContent = info.initial.charAt(0)
+    face = document.createElement('span')
+    face.className = 'nx-avatar'
+    face.style.width = '16px'
+    face.style.height = '16px'
+    face.style.fontSize = '11px'
+    face.style.background = info.avatarBg || 'var(--muted-foreground)'
+    face.textContent = info.initial.charAt(0)
   }
 
   const label = document.createElement('span')
+  label.className = 'nx-mention__label'
   label.textContent = `@${id === 'all' ? 'all' : info.name}`
-  label.style.lineHeight = '1'
 
-  chip.appendChild(avatar)
+  chip.appendChild(face)
   chip.appendChild(label)
   return chip
 }
@@ -325,7 +290,7 @@ function inflate(value: string, target: HTMLElement, resolveMention?: (id: strin
       const atIdx = m[0].lastIndexOf('@')
       const lead = m[0].slice(0, atIdx)
       const info = mentionId === 'all'
-        ? { name: 'all', initial: 'A', avatarBg: 'var(--coral-soft)', kind: 'human' as const }
+        ? { name: 'all', initial: 'A', avatarBg: '', kind: 'human' as const }
         : (resolveMention?.(mentionId) ?? null)
       if (info) {
         if (m.index + atIdx > last) appendText(target, value.slice(last, m.index) + lead)

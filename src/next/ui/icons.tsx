@@ -85,3 +85,5 @@ export const IRefresh = (p: P) => <svg {...base} {...p}><path d="M20 11a8 8 0 1 
 export const ILinkOff = (p: P) => <svg {...base} {...p}><path d="m9.5 6.5 1-1a4.2 4.2 0 0 1 6 6l-1 1M14.5 17.5l-1 1a4.2 4.2 0 0 1-6-6l1-1M3 3l18 18" /></svg>
 export const IUser = (p: P) => <svg {...base} {...p}><circle cx="12" cy="8.5" r="3.5" /><path d="M5 20a7 7 0 0 1 14 0" /></svg>
 export const ICloud = (p: P) => <svg viewBox="0 0 24 24" aria-hidden {...p}><path fill="currentColor" d="M7 18.5h10.2a4.3 4.3 0 0 0 .5-8.6A6 6 0 0 0 6.1 9.6 4.5 4.5 0 0 0 7 18.5z" /></svg>
+export const IZoomIn = (p: P) => <svg {...base} {...p}><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5M11 8v6M8 11h6" /></svg>
+export const IZoomOut = (p: P) => <svg {...base} {...p}><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5M8 11h6" /></svg>

@@ -1,16 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '@/api/client'
-import { cn } from '@/lib/utils'
 import { useT, type MessageKey } from '@/lib/i18n'
+import { claimHardwareBack } from '@/next/hardwareBack'
+import { IconButton, PopButton, Segmented, Spinner, menuOpen } from '@/next/ui/primitives'
+import { IPoll, IX } from '@/next/ui/icons'
 
 /**
- * Inline poll composer. Floats above the chat input when the user types
- * `/poll` and submits via the normal Enter / Send affordance.
- *
- * Visually echoes the email composer drawer + invitation chips: cloud-bg
- * card with ink-100 border, sky2 accents on the focused option, coral on
- * destructive actions. Stays small — five fields max — so it doesn't feel
- * like a modal you have to "exit" before getting back to chat.
+ * Inline poll composer over the chat input, opened by `/poll`. The frame
+ * comes from the composer (`.nx-composer__poll`). Escape and Android's Back
+ * cancel it.
  */
 
 interface Props {
@@ -55,18 +53,19 @@ export function PollComposer({ onSubmitted, onCancel, conversationId }: Props) {
     questionRef.current?.focus()
   }, [])
 
-  // Escape cancels; outside-click is not wired — the composer is small and
-  // anchored above the chat input, accidental dismissal would be worse than
-  // an explicit "cancel" affordance.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !menuOpen()) {
         e.stopPropagation()
         onCancel()
       }
     }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    const releaseBack = claimHardwareBack(() => { onCancel(); return true })
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      releaseBack()
+    }
   }, [onCancel])
 
   const setOptionAt = (i: number, value: string) => {
@@ -136,26 +135,11 @@ export function PollComposer({ onSubmitted, onCancel, conversationId }: Props) {
   }
 
   return (
-    <div
-      className="mb-2 rounded-[14px] border border-ink-100 bg-cloud p-3 animate-rise"
-      style={{ boxShadow: '0 18px 38px -22px rgba(10, 30, 60, 0.18), 0 2px 6px -2px rgba(10, 30, 60, 0.05)' }}
-      onMouseDown={(e) => e.stopPropagation()}
-    >
-      <div className="flex items-center gap-2 mb-2 text-[11.5px] text-ink-500">
-        <span aria-hidden className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-sky2-50 text-skype-deep">
-          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-            <rect x="3" y="11" width="4" height="9" rx="1" />
-            <rect x="10" y="6" width="4" height="14" rx="1" />
-            <rect x="17" y="14" width="4" height="6" rx="1" />
-          </svg>
-        </span>
-        <span className="font-semibold text-ink-700">{t('poll.title')}</span>
-        <button
-          type="button"
-          onClick={onCancel}
-          className="ml-auto px-2 py-0.5 text-ink-500 rounded-full hover:bg-ink-50 transition"
-          aria-label={t('poll.cancelAria')}
-        >×</button>
+    <div className="nx-pollc" onMouseDown={(e) => e.stopPropagation()}>
+      <div className="nx-pollc__head">
+        <IPoll aria-hidden />
+        <b>{t('poll.title')}</b>
+        <IconButton small label={t('poll.cancelAria')} onClick={onCancel}><IX /></IconButton>
       </div>
 
       <input
@@ -164,7 +148,7 @@ export function PollComposer({ onSubmitted, onCancel, conversationId }: Props) {
         onChange={(e) => setQuestion(e.target.value)}
         placeholder={t('poll.questionPh')}
         maxLength={280}
-        className="w-full px-2 py-2 text-[14px] font-semibold text-ink-900 placeholder-ink-300 bg-transparent border-b border-ink-50 focus:border-sky2-200 outline-none transition"
+        className="nx-pollc__question"
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault()
@@ -173,16 +157,10 @@ export function PollComposer({ onSubmitted, onCancel, conversationId }: Props) {
         }}
       />
 
-      <div className="mt-2 flex flex-col gap-1">
+      <div className="nx-pollc__options">
         {options.map((opt, i) => (
-          <div key={i} className="group flex items-center gap-2 px-2 py-1.5 rounded-[10px] hover:bg-sky2-50/40 transition">
-            <span
-              aria-hidden
-              className={cn(
-                'shrink-0 w-4 h-4 border border-ink-200',
-                mode === 'single' ? 'rounded-full' : 'rounded-[4px]',
-              )}
-            />
+          <div key={i} className="nx-pollc__option">
+            <span aria-hidden className="nx-poll__mark" data-mode={mode} />
             <input
               ref={(el) => { optionRefs.current[i] = el }}
               value={opt}
@@ -190,91 +168,40 @@ export function PollComposer({ onSubmitted, onCancel, conversationId }: Props) {
               onKeyDown={(e) => onOptionKey(e, i)}
               placeholder={t('poll.optionPh', { n: i + 1 })}
               maxLength={120}
-              className="flex-1 px-1 py-0.5 text-[13.5px] text-ink-800 placeholder-ink-300 bg-transparent outline-none"
             />
             {options.length > MIN_OPTIONS && (
-              <button
-                type="button"
-                onClick={() => removeOption(i)}
-                className="opacity-0 group-hover:opacity-100 transition w-5 h-5 rounded-full text-ink-400 hover:bg-ink-50 hover:text-coral-deep grid place-items-center"
-                aria-label={t('poll.removeOptAria')}
-              >×</button>
+              <IconButton small className="nx-pollc__remove" label={t('poll.removeOptAria')} onClick={() => removeOption(i)}><IX /></IconButton>
             )}
           </div>
         ))}
         {options.length < MAX_OPTIONS && (
-          <button
-            type="button"
-            onClick={addOption}
-            className="self-start ml-2 mt-0.5 text-[12px] text-skype-deep hover:underline tabular-nums"
-          >
-            {t('poll.addOption')}
-          </button>
+          <button type="button" onClick={addOption} className="nx-btn nx-btn--sm nx-pollc__add">{t('poll.addOption')}</button>
         )}
       </div>
 
-      {/* mode + expiration row */}
-      <div className="mt-3 flex flex-wrap items-center gap-2 text-[11.5px] text-ink-500">
-        <div className="inline-flex rounded-full bg-ink-100/70 p-[3px] ring-1 ring-inset ring-ink-100">
-          <button
-            type="button"
-            onClick={() => setMode('single')}
-            className={cn(
-              'px-3 py-0.5 rounded-full font-semibold transition',
-              mode === 'single'
-                ? 'bg-cloud text-ink-900 shadow-[0_1px_3px_rgba(15,23,42,0.10),0_0_0_1px_rgba(15,23,42,0.05)]'
-                : 'text-ink-400 hover:text-ink-700',
-            )}
-          >{t('poll.single')}</button>
-          <button
-            type="button"
-            onClick={() => setMode('multi')}
-            className={cn(
-              'px-3 py-0.5 rounded-full font-semibold transition',
-              mode === 'multi'
-                ? 'bg-cloud text-ink-900 shadow-[0_1px_3px_rgba(15,23,42,0.10),0_0_0_1px_rgba(15,23,42,0.05)]'
-                : 'text-ink-400 hover:text-ink-700',
-            )}
-          >{t('poll.multi')}</button>
-        </div>
-
-        <span className="text-ink-300">·</span>
-        <span>{t('poll.expires')}</span>
-        <div className="inline-flex flex-wrap gap-1">
-          {(['none', '1h', '6h', '1d', '3d'] as ExpireChoice[]).map((c) => (
-            <button
-              key={c}
-              type="button"
-              onClick={() => setExpire(c)}
-              className={cn(
-                'px-2 py-0.5 rounded-full font-semibold transition',
-                expire === c
-                  ? 'bg-sky2-100 text-skype-deep'
-                  : 'bg-ink-50 text-ink-500 hover:bg-ink-100',
-              )}
-            >{t(EXPIRE_LABELS[c])}</button>
-          ))}
-        </div>
-
-        <div className="ml-auto flex items-center gap-1.5">
-          {error && <span className="text-coral-deep">{error}</span>}
-          <button
-            type="button"
-            onClick={onCancel}
-            className="px-2.5 py-1 rounded-full text-ink-500 hover:bg-ink-50 transition"
-          >{t('common.cancel')}</button>
-          <button
-            type="button"
-            onClick={submit}
-            disabled={!canSubmit}
-            className={cn(
-              'px-3 py-1 rounded-full font-semibold text-cloud transition',
-              canSubmit ? 'bg-skype-deep hover:brightness-105' : 'bg-ink-200 cursor-not-allowed',
-            )}
-          >
-            {submitting ? t('poll.posting') : t('poll.submit')}
+      <div className="nx-pollc__foot">
+        <Segmented
+          label={t('poll.modeLabel')}
+          value={mode}
+          onChange={setMode}
+          items={[{ key: 'single', label: t('poll.single') }, { key: 'multi', label: t('poll.multi') }]}
+        />
+        <span className="nx-pollc__expires">
+          {t('poll.expires')}
+          <PopButton
+            label={t('poll.expires')}
+            value={expire}
+            onChange={setExpire}
+            items={(['none', '1h', '6h', '1d', '3d'] as ExpireChoice[]).map((c) => ({ key: c, label: t(EXPIRE_LABELS[c]) }))}
+          />
+        </span>
+        <span className="nx-pollc__actions">
+          {error && <span className="nx-pollc__error" role="alert">{error}</span>}
+          <button type="button" className="nx-btn" onClick={onCancel}>{t('common.cancel')}</button>
+          <button type="button" className="nx-btn nx-btn--primary" onClick={submit} disabled={!canSubmit} aria-busy={submitting || undefined}>
+            {submitting && <Spinner />}{submitting ? t('poll.posting') : t('poll.submit')}
           </button>
-        </div>
+        </span>
       </div>
     </div>
   )

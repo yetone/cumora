@@ -1412,6 +1412,7 @@ export const en = {
         'poll.addOption': '+ Add option',
         'poll.single': 'One answer',
         'poll.multi': 'Several answers',
+        'poll.modeLabel': 'Answers',
         'poll.expires': 'Closes in',
         'poll.expireNone': 'Never',
         'poll.expire1h': '1 hour',

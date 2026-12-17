@@ -310,7 +310,7 @@
 .nx-msg[data-mine][data-pos="first"] .nx-bubble { border-bottom-right-radius: 6px; }
 .nx-msg[data-mine][data-pos="middle"] .nx-bubble { border-top-right-radius: 6px; border-bottom-right-radius: 6px; }
 .nx-msg[data-mine][data-pos="last"] .nx-bubble { border-top-right-radius: 6px; }
-/* The poll card (components/PollBubble.tsx) brings its own frame and top margin. */
+/* The poll card (.nx-poll) brings its own frame and top margin. */
 .nx-bubble[data-kind="poll"],
 .nx-msg[data-mine] .nx-bubble[data-kind="poll"] { padding: 0; background: none; color: var(--foreground); }
 .nx-bubble[data-kind="poll"] > :first-child { margin-top: 0; }
@@ -1032,6 +1032,243 @@ html.nx .nx-composer__input:focus-visible { outline: none; }
   background: var(--popover);
   box-shadow: var(--shadow-float);
   overflow: hidden;
+}
+
+/* The poll form over the input (components/PollComposer.tsx). */
+.nx-pollc { display: flex; flex-direction: column; gap: 8px; padding: 12px; }
+.nx-pollc__head { display: flex; align-items: center; gap: 8px; color: var(--muted-foreground); }
+.nx-pollc__head > svg { width: 16px; height: 16px; }
+.nx-pollc__head b { flex: 1; font-size: var(--text-body); font-weight: 600; color: var(--foreground); }
+.nx-pollc__question {
+  width: 100%;
+  height: 36px;
+  padding: 0 4px;
+  border-bottom: 1px solid var(--border);
+  background: none;
+  font-size: var(--text-title);
+  font-weight: 600;
+  transition: border-color var(--duration-quick);
+}
+.nx-pollc__question:focus { border-bottom-color: var(--ring); }
+.nx-pollc__options { display: flex; flex-direction: column; gap: 2px; }
+.nx-pollc__option { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 4px; border-radius: var(--radius-sm); }
+.nx-pollc__option input { flex: 1; min-width: 0; height: 28px; background: none; font-size: var(--text-body); }
+@media (hover: hover) {
+  .nx-pollc__option:hover { background: var(--accent); }
+  .nx-pollc__remove { opacity: 0; }
+  .nx-pollc__option:is(:hover, :focus-within) .nx-pollc__remove { opacity: 1; }
+}
+.nx-pollc__add { align-self: flex-start; color: var(--primary-ink); }
+.nx-pollc__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: var(--text-caption); color: var(--muted-foreground); }
+.nx-pollc__expires { display: inline-flex; align-items: center; gap: 8px; }
+.nx-pollc__actions { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
+.nx-pollc__error { color: var(--destructive); }
+@media (pointer: coarse) {
+  .nx-pollc__question,
+  .nx-pollc__option input { height: 44px; font-size: 16px; }
+}
+
+/* A poll message (components/PollBubble.tsx). */
+.nx-poll {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  max-width: min(100%, 580px);
+  margin-top: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+  color: var(--foreground);
+}
+.nx-poll__head { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--text-caption); color: var(--muted-foreground); }
+.nx-poll__head > svg { flex: none; width: 14px; height: 14px; }
+.nx-poll__head b { font-weight: 600; color: var(--foreground); }
+.nx-poll__head .nx-badge { padding: 0 6px; font-size: var(--text-micro); }
+.nx-poll__state { margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.nx-poll__question { font-size: var(--text-title); font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.nx-poll__options { display: flex; flex-direction: column; gap: 4px; }
+.nx-poll__opt {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  text-align: left;
+  transition: background-color var(--duration-quick), box-shadow var(--duration-quick);
+}
+.nx-poll__opt[aria-pressed="true"] { background: var(--selected); }
+.nx-poll__opt[data-winner] { box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--primary) 40%, transparent); }
+.nx-poll__opt:disabled { cursor: default; }
+@media (hover: hover) {
+  .nx-poll__opt:not(:disabled):hover { background: var(--accent); }
+  .nx-poll__opt[aria-pressed="true"]:not(:disabled):hover { background: var(--selected); }
+}
+.nx-poll__bar { position: absolute; left: 4px; right: 4px; bottom: 2px; height: 3px; overflow: hidden; border-radius: 999px; background: var(--muted); pointer-events: none; }
+.nx-poll__bar > span {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: color-mix(in oklch, var(--primary) 45%, transparent);
+  transform-origin: left;
+  transition: transform var(--duration-medium) var(--ease-smooth-out);
+}
+.nx-poll__opt[aria-pressed="true"] .nx-poll__bar > span { background: var(--primary); }
+.nx-poll__mark {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--input);
+  background: var(--card);
+  color: var(--primary-foreground);
+}
+.nx-poll__mark[data-mode="multi"] { border-radius: 4px; }
+.nx-poll__mark svg { width: 12px; height: 12px; stroke-width: 2.5; }
+.nx-poll__opt[aria-pressed="true"] .nx-poll__mark { box-shadow: none; background: var(--primary); }
+.nx-poll__opt[aria-pressed="true"] .nx-poll__mark[data-mode="single"]::after { content: ""; width: 6px; height: 6px; border-radius: 999px; background: var(--primary-foreground); }
+.nx-poll__text { flex: 1; min-width: 0; overflow: hidden; font-size: var(--text-body); text-overflow: ellipsis; white-space: nowrap; }
+.nx-poll__star { margin-left: 6px; font-size: var(--text-micro); color: var(--primary-ink); }
+.nx-poll__count { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-caption); color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.nx-poll__count b { font-weight: 600; color: var(--foreground); }
+.nx-poll__voters { --nx-avatar-ring: var(--card); }
+.nx-poll__voters > * + * { margin-left: -4px; }
+.nx-poll__voter {
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 2px;
+  border-radius: 999px;
+  background: var(--muted);
+  box-shadow: 0 0 0 2px var(--card);
+  font-size: var(--text-micro);
+  font-weight: 600;
+  color: var(--muted-foreground);
+}
+.nx-poll__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 28px; font-size: var(--text-caption); color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.nx-poll__error { color: var(--destructive); }
+.nx-poll__actions { display: inline-flex; gap: 4px; margin-left: auto; }
+.nx-poll[data-closed] .nx-poll__options { opacity: 0.85; }
+
+/* The link preview under a message (components/LinkPreview.tsx): one height
+   whether it is loading, a card or the host alone. */
+.nx-linkcard {
+  display: flex;
+  width: 360px;
+  max-width: 100%;
+  height: 80px;
+  margin-top: 6px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+.nx-linkcard__link { display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; padding: 0 12px 0 10px; color: var(--foreground); text-decoration: none; transition: background-color var(--duration-quick); }
+@media (hover: hover) {
+  .nx-linkcard__link:hover { background: var(--accent); }
+}
+.nx-linkcard__thumb { flex: none; width: 60px; height: 60px; overflow: hidden; border-radius: var(--radius-sm); background: var(--muted); }
+.nx-linkcard__thumb[data-empty] { background: none; }
+.nx-linkcard__thumb img { width: 100%; height: 100%; object-fit: cover; }
+.nx-linkcard__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.nx-linkcard__text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-linkcard__text b { font-size: var(--text-body); font-weight: 600; line-height: 1.35; }
+.nx-linkcard__text > span:not(.nx-linkcard__host) { font-size: var(--text-caption); color: var(--muted-foreground); }
+.nx-linkcard__host { overflow: hidden; font-size: var(--text-micro); color: var(--muted-foreground); text-overflow: ellipsis; white-space: nowrap; }
+
+/* The full-screen image viewer (components/ImageViewer.tsx). It stays dark in
+   both themes, like a photo viewer. */
+.nx-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: oklch(0.13 0.01 260 / 92%);
+  -webkit-user-select: none;
+  user-select: none;
+  animation: nx-fade var(--duration-quick) ease-out;
+}
+.nx-viewer__name {
+  position: absolute;
+  max-width: min(50vw, 520px);
+  padding: 4px 0;
+  overflow: hidden;
+  font-size: var(--text-caption);
+  color: oklch(1 0 0 / 90%);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nx-viewer__bar {
+  position: absolute;
+  right: 20px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 6px;
+  border-radius: 999px;
+  background: oklch(0.2 0.01 260 / 85%);
+  color: oklch(1 0 0);
+}
+.nx-viewer__btn { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 999px; transition: background-color var(--duration-quick); }
+.nx-viewer__btn svg { width: 16px; height: 16px; }
+@media (hover: hover) {
+  .nx-viewer__btn:hover { background: oklch(1 0 0 / 12%); }
+}
+@media (pointer: coarse) {
+  .nx-viewer__btn { width: 44px; height: 44px; }
+}
+.nx-viewer__scale { width: 48px; font-size: var(--text-micro); text-align: center; }
+.nx-viewer__sep { width: 1px; height: 20px; margin: 0 4px; background: oklch(1 0 0 / 15%); }
+.nx-viewer__toast {
+  position: absolute;
+  bottom: 40px;
+  left: 50%;
+  translate: -50% 0;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: oklch(0.2 0.01 260 / 92%);
+  color: oklch(1 0 0);
+  font-size: var(--text-caption);
+}
+
+/* An animated Skype emoticon (components/SkypeEmoji.tsx, the composer's
+   emoji nodes). The frame strip moves by transform, not background-position:
+   in iOS WKWebView a stepped background-position animation turns into a
+   smooth scroll under a composited ancestor (the pushed chat page). */
+@keyframes nx-skype-cycle {
+  to { transform: translateY(var(--skype-cycle-y)); }
+}
+.nx-skype {
+  position: relative;
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: text-bottom;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.nx-skype::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: calc(100% * var(--skype-cycle-frames, 1));
+  background-image: var(--skype-url);
+  background-size: 100% auto;
+  background-repeat: no-repeat;
+  animation: nx-skype-cycle var(--skype-cycle-dur, 2s) steps(var(--skype-cycle-frames, 1)) infinite;
+  will-change: transform;
 }
 
 /* Emoji picker. Emoji glyphs are drawn at icon sizes, not text sizes. */

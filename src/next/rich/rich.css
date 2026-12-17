@@ -97,7 +97,8 @@
   .nx-artlink:hover { --chip-wash: color-mix(in oklch, var(--chip-ink) 18%, transparent); }
 }
 .nx-mention__label { display: inline-flex; align-items: center; height: 16px; line-height: 1; }
-.nx-mention__all { width: 16px; height: 16px; border-radius: 999px; object-fit: cover; }
+.nx-mention__face { flex: none; width: 16px; height: 16px; border-radius: 999px; object-fit: cover; }
+.nx-mention[contenteditable="false"] { -webkit-user-select: none; user-select: none; }
 .nx-artlink { gap: 6px; max-width: min(260px, 100%); padding: 2px 8px; font-size: var(--text-body); text-decoration: none; vertical-align: -0.16em; }
 .nx-artlink svg { flex: none; width: 14px; height: 14px; }
 .nx-artlink > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -39,7 +39,7 @@ function MentionChip({ id }: { id: string }) {
   if (id === 'all') {
     return (
       <span className="nx-mention" data-mention="all">
-        <img src="/everyone.png" alt="" className="nx-mention__all" />
+        <img src="/everyone.png" alt="" className="nx-mention__face" />
         <span className="nx-mention__label">{t('msgview.atAll')}</span>
       </span>
     )

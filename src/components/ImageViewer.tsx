@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from 're
 import { createPortal } from 'react-dom'
 import { isElectron, isMac, trafficLightInset } from '@/lib/runtime'
 import { useT } from '@/lib/i18n'
+import { claimHardwareBack } from '@/next/hardwareBack'
+import { ICopy, IDownload, IRefresh, IX, IZoomIn, IZoomOut } from '@/next/ui/icons'
 
 // Electron's hidden titlebar (mac) is 44px tall and marked as a drag region.
 // The portal renders on top of it, but the OS still treats those pixels as
@@ -57,10 +59,12 @@ export function ImageViewer({ src, name, onClose }: ImageViewerProps) {
       else if (e.key === '0') reset()
     }
     window.addEventListener('keydown', onKey)
+    const releaseBack = claimHardwareBack(() => { onClose(); return true })
     const prevOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     return () => {
       window.removeEventListener('keydown', onKey)
+      releaseBack()
       document.body.style.overflow = prevOverflow
     }
   }, [onClose, zoomBy, reset])
@@ -137,11 +141,7 @@ export function ImageViewer({ src, name, onClose }: ImageViewerProps) {
   }
 
   const node = (
-    <div
-      className="fixed inset-0 z-[1000] flex items-center justify-center select-none"
-      style={{ background: 'rgba(8, 14, 24, 0.92)', backdropFilter: 'blur(4px)', ...noDrag }}
-      onClick={onClose}
-    >
+    <div className="nx-viewer" style={noDrag} onClick={onClose}>
       <img
         ref={imgRef}
         src={src}
@@ -181,28 +181,13 @@ export function ImageViewer({ src, name, onClose }: ImageViewerProps) {
       />
 
       {name && (
-        // No pill background — the chip's bg + internal padding made the
-        // text read as centered. Bare text on the dark backdrop reads
-        // unambiguously left-aligned and removes the visual "indent".
-        <div
-          className="absolute max-w-[min(50vw,520px)] text-cloud/90 text-[12.5px] font-mono truncate py-1"
-          style={{
-            top: TOP_OFFSET,
-            left: LEFT_OFFSET,
-            textShadow: '0 1px 2px rgba(0,0,0,0.6)',
-            ...noDrag,
-          }}
-          onClick={(e) => e.stopPropagation()}
-        >
+        <div className="nx-viewer__name nx-mono" style={{ top: TOP_OFFSET, left: LEFT_OFFSET, ...noDrag }} onClick={(e) => e.stopPropagation()}>
           {name}
         </div>
       )}
 
       {toast && (
-        <div
-          className="absolute bottom-10 left-1/2 -translate-x-1/2 bg-ink-900/90 text-cloud text-[12.5px] px-3.5 py-1.5 rounded-full shadow-pop"
-          onClick={(e) => e.stopPropagation()}
-        >
+        <div className="nx-viewer__toast" role="status" onClick={(e) => e.stopPropagation()}>
           {toast}
         </div>
       )}
@@ -225,46 +210,16 @@ function Toolbar({
 }) {
   const t = useT()
   return (
-    <div
-      className="absolute flex items-center gap-0.5 bg-ink-900/80 backdrop-blur-md rounded-full px-1.5 py-1 shadow-pop"
-      style={{ top: TOP_OFFSET, right: 20, ...noDrag }}
-      onClick={(e) => e.stopPropagation()}
-    >
-      <ToolBtn title={t('imageView.zoomOut')} onClick={onZoomOut}>
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <circle cx="11" cy="11" r="7" /><line x1="21" y1="21" x2="16.65" y2="16.65" /><line x1="8" y1="11" x2="14" y2="11" />
-        </svg>
-      </ToolBtn>
-      <span className="text-cloud text-[11px] font-mono tabular-nums w-12 text-center select-none">
-        {Math.round(scale * 100)}%
-      </span>
-      <ToolBtn title={t('imageView.zoomIn')} onClick={onZoomIn}>
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <circle cx="11" cy="11" r="7" /><line x1="21" y1="21" x2="16.65" y2="16.65" /><line x1="11" y1="8" x2="11" y2="14" /><line x1="8" y1="11" x2="14" y2="11" />
-        </svg>
-      </ToolBtn>
-      <ToolBtn title={t('imageView.reset')} onClick={onReset}>
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" />
-        </svg>
-      </ToolBtn>
-      <Sep />
-      <ToolBtn title={t('imageView.copyImage')} onClick={onCopy}>
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-        </svg>
-      </ToolBtn>
-      <ToolBtn title={t('imageView.download')} onClick={onDownload}>
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" />
-        </svg>
-      </ToolBtn>
-      <Sep />
-      <ToolBtn title={t('imageView.close')} onClick={onClose}>
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-        </svg>
-      </ToolBtn>
+    <div className="nx-viewer__bar" style={{ top: TOP_OFFSET, ...noDrag }} onClick={(e) => e.stopPropagation()}>
+      <ToolBtn title={t('imageView.zoomOut')} onClick={onZoomOut}><IZoomOut /></ToolBtn>
+      <span className="nx-viewer__scale nx-mono">{Math.round(scale * 100)}%</span>
+      <ToolBtn title={t('imageView.zoomIn')} onClick={onZoomIn}><IZoomIn /></ToolBtn>
+      <ToolBtn title={t('imageView.reset')} onClick={onReset}><IRefresh /></ToolBtn>
+      <span className="nx-viewer__sep" aria-hidden="true" />
+      <ToolBtn title={t('imageView.copyImage')} onClick={onCopy}><ICopy /></ToolBtn>
+      <ToolBtn title={t('imageView.download')} onClick={onDownload}><IDownload /></ToolBtn>
+      <span className="nx-viewer__sep" aria-hidden="true" />
+      <ToolBtn title={t('imageView.close')} onClick={onClose}><IX /></ToolBtn>
     </div>
   )
 }
@@ -275,20 +230,10 @@ function ToolBtn({ children, title, onClick }: {
   onClick: () => void
 }) {
   return (
-    <button
-      type="button"
-      title={title}
-      aria-label={title}
-      onClick={onClick}
-      className="w-8 h-8 rounded-full grid place-items-center text-cloud hover:bg-white/12 transition"
-    >
+    <button type="button" title={title} aria-label={title} onClick={onClick} className="nx-viewer__btn">
       {children}
     </button>
   )
-}
-
-function Sep() {
-  return <span className="w-px h-5 bg-white/15 mx-1" aria-hidden="true" />
 }
 
 async function toPng(blob: Blob): Promise<Blob> {
