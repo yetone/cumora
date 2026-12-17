@@ -165,6 +165,8 @@ export interface ApiConversation {
   createdAt: string
   updatedAt: string
   unreadCount: number
+  /** The unread messages that @-mention the viewer (`shared/mentions.ts`). */
+  unreadMentions: number
   lastMessage: {
     id: string
     authorId: string

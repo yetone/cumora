@@ -7,6 +7,7 @@ import { useMessages } from '@/stores/messages'
 import { useParticipants } from '@/stores/participants'
 import { isWindowAttentive } from '@/lib/windowAttention'
 import { dropRoom, roomInView, selectedRoom } from '@/next/router'
+import { mentions } from '../../shared/mentions'
 
 interface ConversationsState {
   list: Conversation[]
@@ -160,6 +161,7 @@ function fromApi(c: ApiConversation): Conversation {
     muted: c.muted,
     mutedUntil: c.mutedUntil,
     unread: c.unreadCount > 0 ? c.unreadCount : undefined,
+    unreadMentions: c.unreadMentions > 0 ? c.unreadMentions : undefined,
     lastMessageId: last?.id ?? null,
     lastAtIso: last?.createdAt ?? c.updatedAt,
     preview: previewOf(last),
@@ -243,19 +245,24 @@ export const useConversations = create<ConversationsState>((set, get) => ({
     // Mirror the author half here: a message this user sent from the CLI or
     // another device echoes back over WS, and counting it would show a badge
     // that the next reconcile silently takes away again.
-    const mine = message.authorId === useAuth.getState().user?.id
+    const me = useAuth.getState().user?.id
+    const mine = message.authorId === me
     const unread = opts.read
       ? undefined                                    // the user is looking at it
       : mine
         ? existing.unread                            // own message: no change
         : (existing.unread ?? 0) + 1
+    // The server's mention count skips system rows, which are JSON payloads.
+    const mentionsMe = !mine && !!me && message.kind !== 'system' && mentions(message.body, me)
     const next: Conversation = {
       ...existing,
       lastMessageId: last.id,
       lastAtIso: last.createdAt,
       preview: previewOf(last),
       unread,
-      unreadMentions: opts.read ? undefined : existing.unreadMentions,
+      unreadMentions: opts.read
+        ? undefined
+        : mentionsMe ? (existing.unreadMentions ?? 0) + 1 : existing.unreadMentions,
     }
     const list = get().list.map((c) => (c.id === conversationId ? next : c)).sort(bySidebarOrder)
     set({ list })
