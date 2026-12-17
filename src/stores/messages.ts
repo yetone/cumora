@@ -287,16 +287,10 @@ export function fromApi(m: ApiMessage): Message {
   return out
 }
 
-/** The newer of two copies of a row's card, by `rev`. A missing copy never
- *  replaces a held one. Every write of a row's card goes through this: pages,
- *  `message.new`, `ask.updated` and the answer and dismiss responses arrive
- *  in any order. */
 export function newerAsk(held: PublicAsk | undefined, incoming: PublicAsk | undefined): PublicAsk | undefined {
   return incoming && (!held || incoming.rev > held.rev) ? incoming : held
 }
 
-/** Puts a card on its question's row, if that row is loaded: a row loaded
- *  later brings its own card. */
 function withAsk(s: MessagesState, ask: PublicAsk): Partial<MessagesState> {
   const list = s.byConvo[ask.conversationId] ?? []
   const at = list.findIndex((m) => m.id === ask.messageId)
@@ -855,13 +849,10 @@ function applyOutcome(outcome: AskOutcome): AskOutcome {
   return outcome
 }
 
-/** Answers a question card. The card comes back on its row whether this
- *  answer won or someone else's did first (`lost`). */
 export async function answerAsk(messageId: string, pick: AskPick): Promise<AskOutcome> {
   return applyOutcome(await api.answerAsk(messageId, pick))
 }
 
-/** Dismisses a question card, with the same outcome as answerAsk. */
 export async function dismissAsk(messageId: string): Promise<AskOutcome> {
   return applyOutcome(await api.dismissAsk(messageId))
 }

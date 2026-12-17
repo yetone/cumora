@@ -36,7 +36,6 @@ export type Item =
   /** One agent's engine-failure notices in a row (chat/failures.ts), drawn as one line. */
   | { type: 'fail'; key: string; authorId: string; msgs: Message[]; day: Date | null; pause: number | null; at: Date }
   | { type: 'line'; key: string; msg: Message; day: Date | null; pause: number | null; at: Date }
-/** A reply that answered a question card (chat/cardAnswers.ts), drawn as one line. */
 export type AnswerItem = { type: 'answer'; key: string; msg: Message; day: Date | null; pause: number | null; at: Date }
 type AnyItem = Item | AnswerItem
 
@@ -64,8 +63,6 @@ function sameDay(a: Date, b: Date): boolean {
  * line or anything that is not a message ends it). Its first message shows its
  * time on the name row; later ones show theirs only once the clock is
  * STAMP_GAP_MIN past the last time shown, so a burst gets one time, not one per line.
- * A reply that answered a question card (`isAnswer`) is an answer line, which
- * ends the turn like any line.
  *
  * One agent's engine failures in a row join one line, across pauses but not
  * across days, whose chips would otherwise name the wrong date for the rows

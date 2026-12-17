@@ -202,11 +202,9 @@ export interface PollTally {
   voterIds: string[]
 }
 
-/* ============== Question cards (server/src/asks.ts) ====================== */
-
 export type AskKind = 'choice' | 'secret' | 'agent'
 
-/** The card under an agent's question, as the server's PUBLIC_ASK projects it. */
+/** PUBLIC_ASK in server/src/asks.ts. */
 export interface PublicAsk {
   messageId: string
   conversationId: string
@@ -215,15 +213,13 @@ export interface PublicAsk {
   question: string
   options: string[]
   createdAt: string
-  /** `option` is the picked option's index, `text` the person's own words. */
   answer: { by: string; at: string; option: number | null; text: string | null; messageId: string } | null
   dismissed: { by: string; at: string; reason: string | null } | null
   takenAt: string | null
-  /** Bumped by every change on the server; the higher one is the newer copy. */
+  /** The server bumps it on every change: the higher one is the newer copy. */
   rev: number
 }
 
-/** A question's answer: an option by its index, or the person's own words. */
 export type AskPick = { option: number } | { text: string }
 
 /** Headers + transport status for a single email message. Populated by the
@@ -327,9 +323,7 @@ export interface Message {
   /** Per-option aggregated tallies for kind === 'poll'. Empty array for
    *  any other message kind. Updated in place by `poll.updated` WS events. */
   pollTallies?: PollTally[]
-  /** The card under an agent's question. Patched in place by `ask.updated`. */
   ask?: PublicAsk
-  /** Set on the reply that answered a card: which question, and its kind. */
   answersAsk?: { questionId: string; kind: AskKind }
   /** Reply-to / quote pointer: the id of another message in this same
    *  conversation that this one is quoting. Null for non-reply messages. */

@@ -100,7 +100,6 @@ export function setDevModeEnabled(enabled: boolean): void {
 }
 
 export class ApiError extends Error {
-  /** `body`: the parsed JSON of the error response, when it had one. */
   constructor(message: string, readonly status: number, readonly body?: unknown) {
     super(message)
     this.name = 'ApiError'
@@ -829,9 +828,7 @@ export interface ShippingOverview {
   dueReadbacks: Array<{ id: string; featureId: string; featureTitle: string; readbackDueAt: string; readbackStatus: 'pending' | 'overdue' }>
 }
 
-/** The card after an answer or a dismissal. A 409 (`lost`) means it was
- *  answered or dismissed before this call, and its body carries the card as
- *  it stands then, so the call returns a card either way. */
+/** A 409 (`lost`): answered or dismissed before this call; its body carries the card as it stands. */
 export interface AskOutcome {
   ask: PublicAsk
   lost: boolean
@@ -1225,9 +1222,6 @@ export const api = {
       `/polls/${encodeURIComponent(messageId)}/close`,
       { method: 'POST' },
     ),
-  /* ============== Question cards ===========================================
-   * answerAsk → POST /api/asks/:messageId/answer (posts the person's reply).
-   * dismissAsk → POST /api/asks/:messageId/dismiss (posts nothing). */
   answerAsk: (messageId: string, pick: AskPick) => askAction(messageId, 'answer', pick),
   dismissAsk: (messageId: string) => askAction(messageId, 'dismiss', {}),
   /** Send a brand-new email thread. Recipients are addresses or

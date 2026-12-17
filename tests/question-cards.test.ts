@@ -1,16 +1,3 @@
-/**
- * Question cards in the transcript (src/next/chat/cardAnswers.ts), read from
- * message rows: `ask` on the question, `answersAsk` on the reply. The
- * mistakes worth catching: a plain reply quoting a question taken for its
- * answer, the cards redrawn for a change that left the answers alone, a card
- * left open while its answer is loaded, a secret or agent card or its reply
- * drawn as a question's, a quote of the question or of its reply missing the
- * question, and the waiting pill showing for a secret request, for a
- * question someone dismissed, for a question a person already answered by
- * quoting it or its agent asked past, for one a person answered in their own
- * words that its agent went on from (work rows and system lines are nobody
- * talking), or for a question older than another agent's open one.
- */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -24,7 +11,6 @@ import { MAX_ANSWER } from '../src/next/chat/limits.ts'
 const minute = (n: number) => `2026-10-23T13:0${n}:00.000Z`
 const msg = (id: string, authorId: string, n: number, over: Partial<Message> = {}) =>
   ({ id, conversationId: 'room', authorId, kind: 'text', body: '', at: '', createdAt: minute(n), ...over }) as Message
-/** A question message; its minute is the id's last digit, so a higher digit is newer. */
 const question = (id: string, over: Partial<PublicAsk> = {}): Message => {
   const ask: PublicAsk = {
     messageId: id, conversationId: 'room', agentId: 'bot', kind: 'choice', question: `${id}?`, options: ['A', 'B'],
@@ -39,7 +25,6 @@ const answerTo = (id: string, q: Message, body: string): Message => msg(id, 'u1'
   answersAsk: { questionId: q.id, kind: q.ask?.kind ?? 'choice' },
 })
 const answered = { by: 'u1', at: minute(9), option: 0, text: null, messageId: 'm-a9' }
-/** What people said: the messages they quoted, and no agent spoke after them. */
 const talk = (...quoted: string[]): RoomTalk => ({ quoted: new Set(quoted), heard: new Map() })
 
 test('the reply that answered a card is known by its answersAsk, and the index stays while nothing changes', () => {
@@ -91,7 +76,6 @@ test('a quote of the question or of its reply finds the question, never a secret
   const secret = question('m-s2', { kind: 'secret', options: [] })
   const a4 = answerTo('m-a4', secret, '🔑 Sent securely.')
   const room = [q1, secret, a3, a4]
-  /** A quote as the server builds it: `question` is what the quoted message asks or answers. */
   const quote = (m: Message, question: string | null) =>
     ({ id: m.id, authorId: m.authorId, kind: m.kind, body: m.body, sequence: 0, question })
   assert.deepEqual(questionOf(room, quote(q1, 'm-q1?')), { messageId: 'm-q1', question: 'm-q1?' })
@@ -134,7 +118,6 @@ test('an agent that asked again is past its older open question, which another a
 })
 
 test('an agent that spoke after a person wrote past its question no longer waits on it', () => {
-  // u1 is the person; the bot asks m-q2 at minute 2.
   const asked = question('m-q2')
   const said = (authorId: string, n: number, over: Partial<Message> = {}) => msg(`m-${authorId}-${n}`, authorId, n, over)
   const waits = (...room: Message[]) => waitingQuestion(room, roomTalk(room, (id) => id === 'u1'))

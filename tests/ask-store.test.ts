@@ -1,13 +1,3 @@
-/**
- * Question cards ride on message rows (src/stores/messages.ts). A row's card
- * arrives from pages, the gap fill after a reconnect, `message.new`,
- * `ask.updated`, and the answer and dismiss responses, in any order. The
- * mistakes worth catching: a page read before an answer committed reopening
- * the card, an older copy replacing a newer one, an event for a row that is
- * not loaded creating one, and the two events of one answer leaving a
- * different room depending on which came first, and a card on a page a
- * reconnect did not refetch staying open while its answer is loaded.
- */
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
