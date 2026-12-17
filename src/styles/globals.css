@@ -48,7 +48,6 @@
 
   --skype: rgb(var(--skype-rgb));
   --skype-deep: rgb(var(--skype-deep-rgb));
-  --skype-ink: rgb(var(--skype-ink-rgb));
   --sky-50: rgb(var(--sky-50-rgb));
   --sky-100: rgb(var(--sky-100-rgb));
   --sky-200: rgb(var(--sky-200-rgb));
@@ -63,10 +62,8 @@
   --sky2-200: var(--sky-200);
   --sky2-300: var(--sky-300);
   --sky2-glow: var(--sky-glow);
-  --coral: rgb(var(--coral-rgb));
   --coral-soft: rgb(var(--coral-soft-rgb));
   --coral-deep: rgb(var(--coral-deep-rgb));
-  --gold: rgb(var(--gold-rgb));
   --gold-deep: rgb(var(--gold-deep-rgb));
   --whisper: rgb(var(--whisper-rgb));
   --whisper-deep: rgb(var(--whisper-deep-rgb));
@@ -100,10 +97,6 @@
   --email-backdrop: rgb(var(--ink-900-rgb) / 0.15);
   --email-muted: rgb(var(--ink-300-rgb));
   --modal-scrim: rgb(var(--ink-900-rgb) / 0.4);
-  --select-face: linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(246, 250, 253, 0.94));
-  --select-shadow: 0 1px 0 rgba(255, 255, 255, 0.92) inset, 0 10px 24px -24px rgba(26, 78, 120, 0.55);
-  --select-menu-shadow: 0 22px 55px -24px rgba(10, 30, 60, 0.38), 0 8px 18px -12px rgba(10, 30, 60, 0.2), 0 0 0 1px rgba(255, 255, 255, 0.72) inset;
-  --select-menu-border: rgb(var(--sky-100-rgb));
   /* Chat surface atmosphere + a few chrome pieces that were frozen as
    * light RGBA. Dark remaps these; light stays pixel-identical. */
   --error-card: linear-gradient(180deg, rgba(255, 255, 255, 0.72), rgba(255, 217, 210, 0.18));
@@ -172,10 +165,6 @@ html.dark {
   --email-backdrop: rgb(0 0 0 / 0.5);
   --email-muted: rgb(var(--ink-500-rgb));
   --modal-scrim: rgb(0 0 0 / 0.5);
-  --select-face: none;
-  --select-shadow: 0 0 #0000;
-  --select-menu-shadow: 0 22px 55px -24px rgba(0, 0, 0, 0.55), 0 8px 18px -12px rgba(0, 0, 0, 0.35);
-  --select-menu-border: rgb(var(--ink-200-rgb));
   --error-card: rgb(var(--sky-50-rgb));
   --error-card-border: 1px solid rgb(var(--ink-200-rgb));
   --error-card-shadow: 0 16px 36px -18px rgba(0, 0, 0, 0.55);

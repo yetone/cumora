@@ -63,6 +63,15 @@ A free workspace with no paired computer opens on onboarding (`src/next/Onboardi
 - The pairing code is fetched only on Add a computer. A rotation replaces the command in place; a lost answer leaves Add a computer, which reads the code without rotating it.
 - On a phone the command stays copyable, with a line that says to run it on the computer.
 
+## Admin console
+
+The admin console (`src/next/admin/`) lives at `admin.<host>` or under `/admin` on any host, and routes those paths itself. It signs in with the app's sign-in and shows nothing until `/api/admin/me` says the account is an admin: until then a checking card, then a denied card that offers another account, or a failure card with Try again.
+
+- It reads like Settings: a 224px sidebar with the account and the four pages (Users and Waitlist with their counts), and the open page beside it. Below 900px the sidebar folds into a bar whose page button and avatar open one menu of the pages and Sign out. The pages are links, so a modifier click opens a new tab.
+- Lists and tables sit in Settings' grouped-row frame. Admin pages may be dense tables; a table scrolls sideways when the window is narrower than it, and the Users and Waitlist tables turn into rows with a sub-line on a phone.
+- Two to four choices are segmented controls and one out of more is a pop-up button or a combobox. Approve, reject and suspend ask in an app dialog, which takes the optional note or reason; a failure stays in the dialog with the server's reason. The server's English text shows as it is.
+- Observability's totals are one sentence, not tiles. The daily chart stacks the top four purposes and Other in tints of the primary color. On a phone the filters move into a dialog. A rollup or agent row opens its calls in a side panel (a full-width sheet on a phone) that Escape and Android's Back close; the daemon table opens nothing.
+
 ## Room panel
 
 The maintainer chose a panel that stacks what a message points at, in place of the fork's panel that shows one thing at a time (`src/next/panel/`: `PanelStack.tsx`, `PanelSheet.tsx`, `stack.tsx`).

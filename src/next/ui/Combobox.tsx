@@ -74,6 +74,7 @@ export function Combobox({ value, options, onChange, label, searchPlaceholder, a
           value={open ? query : selected?.label ?? value}
           placeholder={open ? searchPlaceholder : undefined}
           onFocus={() => { if (!open) show('') }}
+          onClick={() => { if (!open) show('') }}
           onBlur={close}
           onChange={(e) => show(e.target.value)}
           onKeyDown={(e) => {

@@ -59,6 +59,12 @@ export function fill(text: (marker: string) => string, node: ReactNode): ReactNo
   return <>{before}{node}{after}</>
 }
 
+/** Sets the [bracketed] parts of a translated line in mono: names to type,
+ *  numbers. Translations hold brackets, never markup. */
+export function marked(text: string): ReactNode {
+  return text.split(/\[([^\]]+)\]/).map((part, i) => (i % 2 ? <span key={i} className="nx-mono">{part}</span> : part))
+}
+
 /** Signs out without waiting for the server, which may be the thing that
  *  does not answer; the revoke request still goes out with the old token. */
 export function signOutHere(): void {

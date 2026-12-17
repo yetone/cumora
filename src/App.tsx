@@ -14,6 +14,7 @@ import { api } from '@/api/client'
 import { NextApp } from '@/next/NextApp'
 import { Onboarding } from '@/next/Onboarding'
 import { href, navigate } from '@/next/router'
+import { AdminApp } from '@/next/admin/AdminApp'
 import { AuthGate } from '@/next/auth/AuthGate'
 import { InvitePage } from '@/next/auth/InvitePage'
 import { clearPendingInvite, consumeInviteFromUrl, getPendingInvite } from '@/next/auth/invites'
@@ -25,9 +26,7 @@ import { NotificationWindow } from '@/next/notify/NotificationWindow'
 import { ErrorBoundary } from '@/next/ErrorBoundary'
 import { isNotificationWindow, isWebAppHost } from '@/lib/runtime'
 import { UpdateBanner, UpdaterDialog } from '@/next/updater'
-import { AdminApp } from '@/admin/AdminApp'
 import { WorkspaceSessionBridge } from '@/components/WorkspaceSessionBridge'
-import '@/admin/admin.css'
 
 /** True iff this browser tab is for the admin panel. On prod the
  *  hostname is admin.cumora.ai; in localhost dev the path prefix

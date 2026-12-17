@@ -79,22 +79,3 @@ export function Avatar({ p, size = 44, showStatus = true, statusOverride, ringCo
     </span>
   )
 }
-
-export function CloudLogo({ size = 22 }: { size?: number }) {
-  return (
-    <img
-      src="/logo.png"
-      alt="Cumora"
-      draggable={false}
-      width={size}
-      height={size}
-      style={{
-        width: size,
-        height: size,
-        display: 'inline-block',
-        verticalAlign: 'middle',
-        userSelect: 'none',
-      }}
-    />
-  )
-}

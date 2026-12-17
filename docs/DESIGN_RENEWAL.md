@@ -20,7 +20,7 @@ Paths in the right column are under opgginc/cumora's `src/next/`.
 
 | Stage | Classic code | Fork code to compare |
 | --- | --- | --- |
-| 10. Sign-in, onboarding, admin console, public web shell and classic styles | `src/admin/` (all but `api.ts`); `src/styles/globals.css` (imported by `src/main.tsx`), the web fonts in `index.html`, `tailwind.config.ts`, `postcss.config.js` and their packages | nothing |
+| 10. Sign-in, onboarding, admin console, public web shell and classic styles | `src/styles/globals.css` (imported by `src/main.tsx`), the web fonts in `index.html`, `tailwind.config.ts`, `postcss.config.js` and their packages | nothing |
 
 Each stage also moves onto the new tokens, or rebuilds, the classic components from `src/components/` that its screens render, and deletes the `src/mobile/` helpers that nothing uses after it. Stage 10 takes what is left.
 

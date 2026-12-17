@@ -5,14 +5,14 @@
  * settings, sign out), the workspace menu and Invite people; the body is
  * Settings' pairing parts in Settings' grouped rows.
  */
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '@/api/client'
 import { useT } from '@/lib/i18n'
 import { useIsMobile } from '@/lib/utils'
 import { useAuth } from '@/stores/auth'
 import { useComputers } from '@/stores/computers'
 import { usePairingCodes } from '@/stores/pairing-codes'
-import { AppMark, EntryAvatar } from './auth/Card'
+import { AppMark, EntryAvatar, marked } from './auth/Card'
 import { useRoute } from './router'
 import { PairingCode, PairOptions } from './sections/me/computers'
 import { Block, ErrorLine, errorText, List, Row, ScrollParentProvider } from './sections/me/parts'
@@ -21,11 +21,6 @@ import { ownTitleBar, TitleStrip } from './TitleStrip'
 import { IChevronDown, ISettings, IUsers } from './ui/icons'
 import { Dialog, IconButton, Spinner, TooltipLayer } from './ui/primitives'
 import { useWorkspaceMenu } from './WorkspaceMenu'
-
-/** Words in [brackets] are names to type (commands, engines): set in mono. */
-function marked(text: string): ReactNode {
-  return text.split(/\[([^\]]+)\]/).map((part, i) => (i % 2 ? <span key={i} className="nx-mono">{part}</span> : part))
-}
 
 export function Onboarding() {
   const t = useT()
