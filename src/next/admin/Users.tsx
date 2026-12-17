@@ -154,7 +154,7 @@ function UserDetail({ u, me, onChange }: { u: AdminUser; me: boolean; onChange: 
   const [error, setError] = useState<string | null>(null)
   const [asking, setAsking] = useState(false)
   const alive = useRef(true)
-  useEffect(() => () => { alive.current = false }, [])
+  useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
   useEffect(() => {
     let live = true
     setLoadError(null)

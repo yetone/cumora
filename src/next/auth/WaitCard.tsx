@@ -57,7 +57,7 @@ export function WaitCard({ wait, trying, onRetry, onSignOut }: {
       title={t('session.unreachableTitle')}
       body={fill((m) => t('session.unreachableBody', { server: m }), <b className="nx-mono">{getServerOrigin() || location.origin}</b>)}
       actions={override
-        ? <>{retry(false)}<button type="button" className="nx-btn nx-btn--primary" onClick={() => applyServer(null)}>{t('auth.clearOverride')}</button></>
+        ? <>{retry(true)}<button type="button" className="nx-btn nx-btn--outline" onClick={() => applyServer(null)}>{t('auth.clearOverride')}</button></>
         : <>{retry(true)}{signOut}</>}
     >
       {status}

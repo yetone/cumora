@@ -99,7 +99,7 @@ function Console() {
     return () => window.removeEventListener('popstate', onPop)
   }, [])
   const alive = useRef(true)
-  useEffect(() => () => { alive.current = false }, [])
+  useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
   const loadStats = useCallback(() => {
     adminApi.stats().then((s) => { if (alive.current) setStats(s) }, (e) => console.warn('[admin] stats failed', e))
   }, [])

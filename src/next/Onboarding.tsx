@@ -98,9 +98,12 @@ function AddComputer({ companyId, phone }: { companyId: string; phone: boolean }
   const [error, setError] = useState<string | null>(null)
   const alive = useRef(true)
   // The code is a secret: it leaves memory with the screen.
-  useEffect(() => () => {
-    alive.current = false
-    usePairingCodes.getState().clear()
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+      usePairingCodes.getState().clear()
+    }
   }, [])
   const fetchCode = async () => {
     setBusy(true)

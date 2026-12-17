@@ -146,7 +146,7 @@ export function AskDialog({ open, title, body, action, danger, note, onClose, on
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const alive = useRef(true)
-  useEffect(() => () => { alive.current = false }, [])
+  useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
   useEffect(() => {
     if (!open) return
     setText('')

@@ -27,11 +27,9 @@
                         <viewLayoutGuide key="safeArea" id="safe-area"/>
                         <color key="backgroundColor" red="0.98039215686274506" green="0.98039215686274506" blue="0.98039215686274506" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
                         <constraints>
-                            <!-- Match the AuthScreen's CloudLogo position. AuthScreen
-                                 centers a 320-wide column vertically, with the cloud at
-                                 the top of that column. The cloud ends up at ~32% of
-                                 view height; multiplier 0.65 on centerY (where view
-                                 centerY = 50% height) lands us there across screen sizes. -->
+                            <!-- The cloud sits at ~32% of view height: multiplier 0.65 on
+                                 centerY (view centerY = 50% height) lands it there across
+                                 screen sizes. -->
                             <constraint firstItem="cloud-image" firstAttribute="centerX" secondItem="root-view" secondAttribute="centerX" id="cloud-cx"/>
                             <constraint firstItem="cloud-image" firstAttribute="centerY" secondItem="root-view" secondAttribute="centerY" multiplier="0.65" id="cloud-cy"/>
                         </constraints>

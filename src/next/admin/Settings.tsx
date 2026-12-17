@@ -14,7 +14,7 @@ export function SettingsPage() {
   const [busy, setBusy] = useState<keyof AdminSettings | null>(null)
   const [error, setError] = useState<string | null>(null)
   const alive = useRef(true)
-  useEffect(() => () => { alive.current = false }, [])
+  useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
   const load = useCallback(() => {
     setLoadError(null)
     adminApi.settings().then((s) => { if (alive.current) setSettings(s) }, (e) => { if (alive.current) setLoadError(errorText(e)) })

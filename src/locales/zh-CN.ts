@@ -2080,7 +2080,7 @@ export const zhCN: Record<keyof typeof en, string> = {
   'session.offlineBody': '恢复联网后会自动重试，你仍保持登录。',
   'session.unreachableTitle': '无法连接服务器',
   'session.unreachableBody': '{server} 没有响应，请确认地址是否正确。',
-  'session.clearHint': '清除后会回到默认服务器（{server}）。',
+  'session.clearHint': '清除或切换服务器会退出登录，并回到默认服务器（{server}）。',
   'session.rateTitle': '请求过多',
   'session.rateBody': '服务器要求稍等片刻，{time} 后可以重试。',
   'inviteAccept.couldntLoadBody': '请检查网络后重试。',

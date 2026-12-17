@@ -1758,7 +1758,7 @@ export const ko: Record<keyof typeof en, string> = {
   'session.offlineBody': '연결되면 저절로 다시 시도해요. 로그인은 그대로 남아 있어요.',
   'session.unreachableTitle': '서버에 연결할 수 없어요',
   'session.unreachableBody': '{server}에서 응답이 없어요. 주소가 맞는지 확인하세요.',
-  'session.clearHint': '해제하면 기본 서버({server})로 돌아가요.',
+  'session.clearHint': '해제하거나 서버를 바꾸면 로그아웃되고 기본 서버({server})로 돌아가요.',
   'session.rateTitle': '요청이 너무 많아요',
   'session.rateBody': '서버가 잠시 쉬어 가라고 했어요. {time} 뒤에 다시 시도할 수 있어요.',
   'inviteAccept.checking': '초대를 확인하는 중…',

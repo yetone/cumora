@@ -2075,7 +2075,7 @@ export const en = {
   'session.offlineBody': 'It tries again by itself once you’re back online. You stay signed in.',
   'session.unreachableTitle': 'Can’t reach the server',
   'session.unreachableBody': '{server} isn’t answering. Check that the address is right.',
-  'session.clearHint': 'Clearing it goes back to the default server ({server}).',
+  'session.clearHint': 'Clearing it or switching servers signs you out and goes back to the default server ({server}).',
   'session.rateTitle': 'Too many requests',
   'session.rateBody': 'The server asked us to slow down. You can try again in {time}.',
   'inviteAccept.couldntLoadBody': 'Check your connection and try again.',

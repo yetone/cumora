@@ -201,7 +201,7 @@ const ComputerRow = memo(function ComputerRow({ c, agents, open, onToggle, updat
   const [error, setError] = useState<string | null>(null)
   const [removing, setRemoving] = useState(false)
   const alive = useRef(true)
-  useEffect(() => () => { alive.current = false }, [])
+  useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
   const cloud = c.kind === 'cloud'
   const rows = cloud ? [] : engineRows(c)
   const status = STATUS[c.status] ?? STATUS.offline
@@ -553,9 +553,12 @@ export function PairingCode() {
   const alive = useRef(true)
   // The new code goes to the shared store, where a command on screen picks it
   // up; it leaves memory with this block.
-  useEffect(() => () => {
-    alive.current = false
-    usePairingCodes.getState().clear()
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+      usePairingCodes.getState().clear()
+    }
   }, [])
   const show = async () => {
     setBusy('show')
