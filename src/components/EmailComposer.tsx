@@ -1,19 +1,13 @@
 /**
- * EmailComposer — slide-in drawer for writing real email.
- *
- * Two modes:
- *   - 'new'     : blank thread; user picks recipients (To/Cc), subject, body.
- *   - 'reply'   : pre-filled from an existing email message id; the SERVER
- *                 derives subject (Re:), In-Reply-To, References, and the
- *                 recipient list. The drawer just collects body + optional
- *                 extra Cc.
+ * EmailComposer — slide-in drawer for writing real email: the user picks
+ * recipients (To/Cc), subject and body for a new thread.
  *
  * Recipient picker accepts either a bare address or a participant id
  * (resolved server-side against the active company's agents + workspace
  * humans). Pills render with avatar when the id resolves to a known
  * participant.
  *
- * Submission: POSTs to /api/email/send or /api/email/reply/:id. On
+ * Submission: POSTs to /api/email/send. On
  * success: closes drawer, navigates to the resulting thread, and
  * triggers a messages reload so the new bubble shows up. On failure:
  * keeps drawer open + surfaces error inline so the user can edit + retry.
@@ -28,7 +22,7 @@ import { Avatar } from './Avatar'
 import { IMail } from './icons'
 import { api } from '@/api/client'
 import { cn } from '@/lib/utils'
-import type { Message, Participant } from '@/types'
+import type { Participant } from '@/types'
 import { useT } from '@/lib/i18n'
 
 /** Pending or completed file attachment in the composer. We track the
@@ -217,27 +211,13 @@ export function EmailComposer() {
   const [dragDepth, setDragDepth] = useState(0)
 
   const open = compose !== null
-  const isReply = compose?.mode === 'reply'
-
-  // Reply context: when we're replying, find the original message in any
-  // loaded conversation so the drawer can show "Re: <subject> · from <addr>".
-  // No fetch — if it's not loaded, the preview just falls back to the id.
-  const replyOriginal: Message | null = useMemo(() => {
-    if (!isReply) return null
-    const byConvo = useMessages.getState().byConvo
-    for (const list of Object.values(byConvo)) {
-      const hit = list.find((m) => m.id === compose.replyToMessageId)
-      if (hit) return hit
-    }
-    return null
-  }, [isReply, compose])
 
   useEffect(() => {
     if (!open) return
     setTo([]); setCc([]); setSubject(''); setBody('')
     setShowCc(false); setSending(false); setError(null)
     setAttachments([])
-  }, [open, compose?.mode, isReply ? compose.replyToMessageId : null])
+  }, [open])
 
   // Esc closes the drawer.
   useEffect(() => {
@@ -336,10 +316,8 @@ export function EmailComposer() {
   const submit = async () => {
     setError(null)
     if (!body.trim()) { setError(t('email.errBodyRequired')); return }
-    if (!isReply) {
-      if (to.length === 0) { setError(t('email.errAddRecipient')); return }
-      if (!subject.trim()) { setError(t('email.errSubjectRequired')); return }
-    }
+    if (to.length === 0) { setError(t('email.errAddRecipient')); return }
+    if (!subject.trim()) { setError(t('email.errSubjectRequired')); return }
     // Refuse to send while any attachment is still in flight or errored —
     // sending partial would silently drop files and confuse the recipient.
     const pending = attachments.filter((a) => a.state === 'uploading')
@@ -351,19 +329,13 @@ export function EmailComposer() {
       .map((a) => ({ key: a.key!, filename: a.filename, mimeType: a.mimeType, sizeBytes: a.sizeBytes }))
     setSending(true)
     try {
-      const result = isReply
-        ? await api.replyEmail(compose.replyToMessageId, {
-            body: body.trim(),
-            cc: cc.map((e) => e.raw),
-            attachments: attachmentArgs.length ? attachmentArgs : undefined,
-          })
-        : await api.sendEmail({
-            to: to.map((e) => e.raw),
-            cc: cc.length ? cc.map((e) => e.raw) : undefined,
-            subject: subject.trim(),
-            body: body.trim(),
-            attachments: attachmentArgs.length ? attachmentArgs : undefined,
-          })
+      const result = await api.sendEmail({
+        to: to.map((e) => e.raw),
+        cc: cc.length ? cc.map((e) => e.raw) : undefined,
+        subject: subject.trim(),
+        body: body.trim(),
+        attachments: attachmentArgs.length ? attachmentArgs : undefined,
+      })
       // Reload conversations + the affected thread's messages so the new
       // bubble appears immediately. The WS pubsub will also deliver the
       // `message.new` event but a hard reload is simpler than racing it.
@@ -424,7 +396,7 @@ export function EmailComposer() {
         <div className="flex items-center gap-2 py-3 px-4 border-b" style={{ borderColor: 'var(--chrome-warm-rule)' }}>
           <IMail className="w-4 h-4" strokeWidth={2} style={{ color: 'var(--chrome-warm-icon)' }} />
           <h2 className="text-[14px] font-semibold text-ink-900 tracking-tight">
-            {isReply ? t('email.composerReplyByEmail') : t('email.composerNewEmail')}
+            {t('email.composerNewEmail')}
           </h2>
           <button
             type="button"
@@ -434,16 +406,14 @@ export function EmailComposer() {
           >×</button>
         </div>
 
-        {!isReply && (
-          <PillField
+        <PillField
             label="To"
             entries={to}
             onChange={setTo}
             placeholder={t('email.toPlaceholder')}
             autocompletePool={pool}
           />
-        )}
-        {!isReply && (showCc || cc.length > 0 ? (
+        {showCc || cc.length > 0 ? (
           <PillField
             label={t('email.ccLabel')}
             entries={cc}
@@ -459,9 +429,8 @@ export function EmailComposer() {
               className="text-[11px] text-skype-deep hover:underline"
             >{t('email.addCc')}</button>
           </div>
-        ))}
-        {!isReply && (
-          <div className="grid grid-cols-[60px_1fr] gap-2 items-center py-2 px-3 border-b" style={{ borderColor: 'var(--chrome-warm-rule)' }}>
+        )}
+        <div className="grid grid-cols-[60px_1fr] gap-2 items-center py-2 px-3 border-b" style={{ borderColor: 'var(--chrome-warm-rule)' }}>
             <span className="text-[10.5px] font-bold uppercase tracking-wider" style={{ color: 'var(--email-muted)' }}>{t('email.subjectLabel')}</span>
             <input
               type="text"
@@ -471,32 +440,11 @@ export function EmailComposer() {
               className="outline-none border-0 bg-transparent text-[15px] text-ink-900 placeholder:text-[color:var(--email-muted)] font-display"
             />
           </div>
-        )}
-        {isReply && replyOriginal?.email && (
-          <div className="py-2 px-3 border-b bg-ink-100/40 text-[11.5px] text-ink-500" style={{ borderColor: 'var(--chrome-warm-rule-soft)' }}>
-            <div className="flex items-baseline gap-2">
-              <span className="font-bold text-ink-300 uppercase tracking-wider text-[10px]">Re:</span>
-              <span className="text-ink-700 font-medium">{replyOriginal.email.subject || t('email.noSubject')}</span>
-            </div>
-            <div className="mt-0.5 truncate">
-              {t('email.fromLabel')} <span className="text-ink-700">{replyOriginal.email.from}</span>
-            </div>
-          </div>
-        )}
-        {isReply && (
-          <PillField
-            label={t('email.ccLabel')}
-            entries={cc}
-            onChange={setCc}
-            placeholder={t('email.ccPlaceholder')}
-            autocompletePool={pool}
-          />
-        )}
 
         <textarea
           value={body}
           onChange={(e) => setBody(e.target.value)}
-          placeholder={isReply ? t('email.writeReplyPh') : t('email.writeMessagePh')}
+          placeholder={t('email.writeMessagePh')}
           className="flex-1 outline-none border-0 bg-transparent py-3 px-4 text-[14px] leading-[1.55] text-ink-700 placeholder:text-[color:var(--email-muted)] resize-none font-sans"
           autoFocus
         />
@@ -568,7 +516,7 @@ export function EmailComposer() {
               background: 'var(--skype)',
               boxShadow: '0 4px 12px -3px rgb(var(--skype-rgb) / 0.45)',
             }}
-          >{sending ? t('email.sending') : isReply ? t('email.sendReply') : t('email.send')}</button>
+          >{sending ? t('email.sending') : t('email.send')}</button>
         </div>
       </div>
     </div>

@@ -69,14 +69,8 @@ interface AppState {
   openCalendarEventId: string | null
   openCalendarEventPeek: (eventId: string) => void
 
-  /**
-   * Email composer state — when set, an overlay drawer is rendered on top
-   * of the chat pane. `mode='new'` is a fresh thread; `mode='reply'` is
-   * pre-filled from an existing email message (the server derives subject
-   * Re:, In-Reply-To, and the recipient list from `replyToMessageId`).
-   * Null = composer closed.
-   */
-  composeEmail: { mode: 'new' } | { mode: 'reply'; replyToMessageId: string } | null
+  /** Email composer state: set while the composer is open over the app. */
+  composeEmail: { mode: 'new' } | null
   openComposeNew: () => void
   closeCompose: () => void
 }

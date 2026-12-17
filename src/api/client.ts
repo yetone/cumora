@@ -1216,17 +1216,6 @@ export const api = {
       '/email/send',
       { method: 'POST', body: JSON.stringify(args) },
     ),
-  /** Reply to an existing email message. Headers (subject Re:, In-Reply-To,
-   *  References, recipients) are derived server-side from the original. */
-  replyEmail: (messageId: string, args: {
-    body: string
-    cc?: string[]
-    attachments?: Array<{ key: string; filename: string; mimeType: string; sizeBytes: number }>
-  }) =>
-    http<{ messageId: string; conversationId: string; transportStatus: string; mock?: boolean; error?: string | null }>(
-      `/email/reply/${encodeURIComponent(messageId)}`,
-      { method: 'POST', body: JSON.stringify(args) },
-    ),
   /** Fetch upload-system capabilities. Cached on the client so repeat
    *  uploads in the same session don't re-probe the server. */
   uploadCapabilities: (() => {
