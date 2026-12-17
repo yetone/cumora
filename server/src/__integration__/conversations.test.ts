@@ -100,6 +100,7 @@ test('[integration] GET /search uses the same perspective-specific direct title'
 interface ConversationRow {
   id: string
   unreadCount: number
+  unreadMentions: number
   lastMessage: { id: string; kind: string; body: string; email: { subject: string } | null } | null
 }
 
@@ -169,6 +170,56 @@ test('[integration] lastMessage and unreadCount survive the correlated-subquery 
 
   // Exactly one row per conversation: a join that fanned out would duplicate.
   assert.equal(rows.length, new Set(rows.map((r) => r.id)).size)
+})
+
+test('[integration] unreadMentions counts unread messages from others that name the viewer', async () => {
+  const companyId = 'c-list-mentions'
+  const agentId = 'nova-12'
+  await pool.query(
+    `INSERT INTO companies (id, name, slug, owner_user_id)
+     VALUES ($1, 'Mentions Co', 'mentions-co', $2)`,
+    [companyId, ME_USER_ID],
+  )
+  await seedUserMembership(ME_USER_ID, companyId, { displayName: 'Me' })
+  await seedUserMembership(OTHER_USER_ID, companyId, { displayName: 'Ada' })
+
+  const readRoom = 'g-mentions-read'
+  const neverRead = 'g-mentions-never-read'
+  for (const id of [readRoom, neverRead]) {
+    await pool.query(
+      `INSERT INTO conversations (id, kind, title, members, company_id)
+       VALUES ($1, 'group', $1, $2::jsonb, $3)`,
+      [id, JSON.stringify([ME_USER_ID, OTHER_USER_ID]), companyId],
+    )
+  }
+  await pool.query(
+    `INSERT INTO conversation_reads (user_id, conversation_id, last_read_at)
+     VALUES ($1, $2, '2026-01-01T12:00:00Z')`,
+    [ME_USER_ID, readRoom],
+  )
+  const rows: Array<[room: string, author: string, kind: string, body: string, at: string]> = [
+    [readRoom, OTHER_USER_ID, 'text', `before the marker @${ME_USER_ID}`, '2026-01-01T11:00:00Z'],
+    [readRoom, OTHER_USER_ID, 'text', `@${ME_USER_ID} after the marker`, '2026-01-01T13:00:00Z'],
+    [readRoom, agentId, 'text', `done, @${ME_USER_ID.toUpperCase()}.`, '2026-01-01T13:01:00Z'],
+    [readRoom, ME_USER_ID, 'text', `my own note to @${ME_USER_ID}`, '2026-01-01T13:02:00Z'],
+    [readRoom, OTHER_USER_ID, 'text', `a longer id @${ME_USER_ID}2, mail x@${ME_USER_ID}, @all, @${OTHER_USER_ID}`, '2026-01-01T13:03:00Z'],
+    [readRoom, agentId, 'system', JSON.stringify({ kind: 'calendar_event', title: `@${ME_USER_ID}` }), '2026-01-01T13:04:00Z'],
+    [neverRead, OTHER_USER_ID, 'text', `hi @${ME_USER_ID}`, '2026-01-01T10:00:00Z'],
+  ]
+  for (const [i, [room, author, kind, body, at]] of rows.entries()) {
+    await pool.query(
+      `INSERT INTO messages (id, conversation_id, author_id, kind, body, sequence, company_id, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [`m-mention-${i}`, room, author, kind, body, i + 1, companyId, at],
+    )
+  }
+
+  const byId = new Map((await listConversations(companyId)).map((r) => [r.id, r]))
+  // After the marker and not mine: Ada's, the agent's (any case), the near
+  // misses, the system row. Two of those name me.
+  assert.equal(byId.get(readRoom)?.unreadCount, 4)
+  assert.equal(byId.get(readRoom)?.unreadMentions, 2)
+  assert.equal(byId.get(neverRead)?.unreadMentions, 1, 'a room never read counts from the start')
 })
 
 test('[integration] an email lastMessage still carries its envelope', async () => {
