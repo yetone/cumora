@@ -1404,6 +1404,9 @@ export const en = {
       'group.creatingBtn': 'Creating\u2026',
       'group.createBtn': 'Create group',
       'group.createBtnWithCount': 'Create group ({n})',
+      'group.autoTwo': '{a} & {b}',
+      'group.autoThree': '{a}, {b} & {c}',
+      'group.autoMore': '{a}, {b} & {n} more',
       
         // ─── poll composer ──────────────────────────────────────────────
         'poll.title': 'New poll',
@@ -1450,6 +1453,10 @@ export const en = {
             'pollBubble.closed': 'closed',
             'pollBubble.open': 'open',
             'pollBubble.leftSfx': '{n} left',
+            'pollBubble.lessMinute': '< 1m',
+            'pollBubble.minutes': '{n}m',
+            'pollBubble.hours': '{n}h',
+            'pollBubble.days': '{n}d',
             'pollBubble.voteFailed': 'vote failed',
             'pollBubble.saving': 'saving…',
             'pollBubble.submit': 'submit',

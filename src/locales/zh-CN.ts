@@ -1406,6 +1406,9 @@ export const zhCN: Partial<Record<keyof typeof en, string>> = {
       'group.creatingBtn': '创建中…',
       'group.createBtn': '创建群组',
       'group.createBtnWithCount': '创建群组（{n}）',
+      'group.autoTwo': '{a} 和 {b}',
+      'group.autoThree': '{a}、{b} 和 {c}',
+      'group.autoMore': '{a}、{b} 等 {n} 人',
       
         // ─── 投票编辑器 ──────────────────────────────────────────────
         'poll.title': '新投票',
@@ -1452,6 +1455,10 @@ export const zhCN: Partial<Record<keyof typeof en, string>> = {
             'pollBubble.closed': '已关闭',
             'pollBubble.open': '进行中',
             'pollBubble.leftSfx': '剩 {n}',
+            'pollBubble.lessMinute': '不到 1 分钟',
+            'pollBubble.minutes': '{n} 分钟',
+            'pollBubble.hours': '{n} 小时',
+            'pollBubble.days': '{n} 天',
             'pollBubble.voteFailed': '投票失败',
             'pollBubble.saving': '保存中…',
             'pollBubble.submit': '提交',

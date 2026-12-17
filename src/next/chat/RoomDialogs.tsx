@@ -263,10 +263,10 @@ function GroupForm({ onClose, initialPicked, onCreated }: { onClose: () => void;
     const names = sorted.filter((p) => picked.has(p.id)).map((p) => p.name)
     if (names.length === 0) return ''
     if (names.length === 1) return names[0]
-    if (names.length === 2) return `${names[0]} & ${names[1]}`
-    if (names.length === 3) return `${names[0]}, ${names[1]} & ${names[2]}`
-    return `${names[0]}, ${names[1]} & ${names.length - 2} more`
-  }, [sorted, picked])
+    if (names.length === 2) return t('group.autoTwo', { a: names[0], b: names[1] })
+    if (names.length === 3) return t('group.autoThree', { a: names[0], b: names[1], c: names[2] })
+    return t('group.autoMore', { a: names[0], b: names[1], n: names.length - 2 })
+  }, [sorted, picked, t])
 
   const submit = async () => {
     setErr(null)

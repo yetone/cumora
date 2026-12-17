@@ -1,3 +1,4 @@
+import { useT } from '@/lib/i18n'
 import { useEffect, useRef } from 'react'
 import { useApp } from '@/stores/app'
 import { useCalendar } from '@/stores/calendar'
@@ -6,6 +7,7 @@ import { href, navigate } from '../router'
 import { ICalendar } from '../ui/icons'
 
 export function CalendarLink({ id: rawId }: { id: string }) {
+  const t = useT()
   // Resolve a git-style short id (e.g. `ce-d53fa1f5`) to the full event id.
   const id = useResolvedCalendarId(rawId)
   const view = useApp((s) => s.view)
@@ -33,8 +35,8 @@ export function CalendarLink({ id: rawId }: { id: string }) {
         else navigate(href({ section: 'calendar', params: { event: id } }))
       }}
       className="nx-artlink"
-      title={`Open calendar event ${id}`}
-      aria-label={`Open calendar event ${label}`}
+      title={t('msgview.openEvent', { title: id })}
+      aria-label={t('msgview.openEvent', { title: label })}
     >
       <ICalendar aria-hidden />
       <span>{label}</span>

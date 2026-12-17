@@ -7,6 +7,8 @@ import { useT } from '@/lib/i18n'
 import { Avatar } from '@/next/ui/Avatar'
 import { ICheck, IPoll } from '@/next/ui/icons'
 
+type Translate = ReturnType<typeof useT>
+
 /**
  * A kind='poll' message: the question, options with their share of the votes
  * and who voted, and a status line. A single-choice vote commits at once;
@@ -17,17 +19,17 @@ interface Props {
   msg: Message
 }
 
-function timeRemaining(iso: string | null): string | null {
+/** How long until the poll closes: null without a deadline, '' once it passed. */
+function timeLeft(iso: string | null, t: Translate): string | null {
   if (!iso) return null
   const ms = new Date(iso).getTime() - Date.now()
-  if (ms <= 0) return 'expired'
+  if (ms <= 0) return ''
   const mins = Math.floor(ms / 60_000)
-  if (mins < 1) return '< 1m'
-  if (mins < 60) return `${mins}m`
+  if (mins < 1) return t('pollBubble.lessMinute')
+  if (mins < 60) return t('pollBubble.minutes', { n: mins })
   const hours = Math.floor(mins / 60)
-  if (hours < 24) return `${hours}h`
-  const days = Math.floor(hours / 24)
-  return `${days}d`
+  if (hours < 24) return t('pollBubble.hours', { n: hours })
+  return t('pollBubble.days', { n: Math.floor(hours / 24) })
 }
 
 export function PollBubble({ msg }: Props) {
@@ -120,7 +122,7 @@ export function PollBubble({ msg }: Props) {
     ? tallies.reduce((best, t) => (t.count > best.count ? t : best), tallies[0])
     : null
 
-  const remaining = !isClosed ? timeRemaining(poll.expiresAt) : null
+  const left = !isClosed ? timeLeft(poll.expiresAt, t) : null
 
   return (
     <div className="nx-poll" data-closed={isClosed || undefined}>
@@ -132,7 +134,7 @@ export function PollBubble({ msg }: Props) {
         <span className="nx-poll__state">
           {isClosed
             ? (poll.closedReason === 'expired' ? t('pollBubble.expired') : t('pollBubble.closed'))
-            : (remaining ? t('pollBubble.leftSfx', { n: remaining }) : t('pollBubble.open'))}
+            : left === '' ? t('pollBubble.expired') : left ? t('pollBubble.leftSfx', { n: left }) : t('pollBubble.open')}
         </span>
       </div>
 

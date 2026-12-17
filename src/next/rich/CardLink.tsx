@@ -1,3 +1,4 @@
+import { useT } from '@/lib/i18n'
 import { useEffect, useRef } from 'react'
 import { useApp } from '@/stores/app'
 import { useBoards } from '@/stores/boards'
@@ -7,6 +8,7 @@ import { IBoard } from '../ui/icons'
 import type { BoardCardLookup } from '@/types'
 
 export function CardLink({ id: rawId }: { id: string }) {
+  const t = useT()
   // Resolve a git-style short id to the full card id (best-effort: cards are
   // only loaded per opened board, so an unopened board's card stays short).
   const id = useResolvedCardId(rawId)
@@ -48,8 +50,8 @@ export function CardLink({ id: rawId }: { id: string }) {
           })
       }}
       className="nx-artlink"
-      title={`Open card ${id}`}
-      aria-label={`Open card ${label}`}
+      title={t('msgview.openCard', { title: id })}
+      aria-label={t('msgview.openCard', { title: label })}
     >
       <IBoard aria-hidden />
       <span>{label}</span>

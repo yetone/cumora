@@ -50,7 +50,7 @@ function MentionChip({ id }: { id: string }) {
   if (!p) return <span className="nx-md__muted">@{id}</span>
 
   const isMe = p.id === meId
-  const label = isMe ? 'you' : p.name
+  const label = isMe ? t('common.you') : p.name
 
   const enter = () => {
     if (!ref.current) return

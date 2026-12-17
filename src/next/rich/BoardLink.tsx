@@ -1,3 +1,4 @@
+import { useT } from '@/lib/i18n'
 import { useEffect, useRef } from 'react'
 import { useApp } from '@/stores/app'
 import { useBoards } from '@/stores/boards'
@@ -6,6 +7,7 @@ import { useResolvedBoardId } from '@/lib/useArtifactId'
 import { IBoard } from '../ui/icons'
 
 export function BoardLink({ id: rawId }: { id: string }) {
+  const t = useT()
   // Resolve a git-style short id (e.g. `board-ab12`) to the full board id.
   const id = useResolvedBoardId(rawId)
   const view = useApp((s) => s.view)
@@ -34,8 +36,8 @@ export function BoardLink({ id: rawId }: { id: string }) {
         else navigate(href({ section: 'boards', id }))
       }}
       className="nx-artlink"
-      title={`Open board ${id}`}
-      aria-label={`Open board ${label}`}
+      title={t('msgview.openBoard', { title: id })}
+      aria-label={t('msgview.openBoard', { title: label })}
     >
       <IBoard aria-hidden />
       <span>{label}</span>

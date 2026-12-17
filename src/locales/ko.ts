@@ -628,6 +628,9 @@ export const ko: Partial<Record<keyof typeof en, string>> = {
   'group.creatingBtn': '만드는 중…',
   'group.createBtn': '그룹 만들기',
   'group.createBtnWithCount': '그룹 만들기 ({n}명)',
+  'group.autoTwo': '{a}, {b}',
+  'group.autoThree': '{a}, {b}, {c}',
+  'group.autoMore': '{a}, {b} 외 {n}명',
 
   // ─── poll composer ──────────────────────────────────────────────
   'poll.title': '새 투표',
@@ -661,6 +664,10 @@ export const ko: Partial<Record<keyof typeof en, string>> = {
   'pollBubble.closed': '종료됨',
   'pollBubble.open': '진행 중',
   'pollBubble.leftSfx': '{n} 남음',
+  'pollBubble.lessMinute': '1분 미만',
+  'pollBubble.minutes': '{n}분',
+  'pollBubble.hours': '{n}시간',
+  'pollBubble.days': '{n}일',
   'pollBubble.voteFailed': '투표하지 못했어요',
   'pollBubble.saving': '저장 중…',
   'pollBubble.submit': '제출',
