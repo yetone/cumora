@@ -5,13 +5,13 @@ import { useEffect, useMemo, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { api, type ApiProject } from '@/api/client'
 import { useT } from '@/lib/i18n'
-import { useApp } from '@/stores/app'
 import { useMe } from '@/stores/auth'
 import { useConversations } from '@/stores/conversations'
 import { useParticipants } from '@/stores/participants'
 import type { Conversation, Participant } from '@/types'
 import { haptic } from '../haptics'
 import { useLastPresent } from '../hooks'
+import { openRoom } from '../router'
 import { Avatar } from '../ui/Avatar'
 import { ICheck, IPlus } from '../ui/icons'
 import { RoomGlyph } from './RoomGlyph'
@@ -279,8 +279,7 @@ function GroupForm({ onClose, initialPicked, onCreated }: { onClose: () => void;
       onCreated?.(r.id)
       await useConversations.getState().reload()
       haptic('success')
-      useApp.getState().setView('conversations')
-      useApp.getState().selectConversation(r.id)
+      openRoom(r.id)
       onClose()
     } catch (e) {
       haptic('error')

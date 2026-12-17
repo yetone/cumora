@@ -2,12 +2,11 @@ import { create } from 'zustand'
 import { api, ws, type ApiConversation, type ApiMessage } from '@/api/client'
 import type { Conversation } from '@/types'
 import { bySidebarOrder, lastMessageFromWs } from '@/lib/conversationRow'
-import { useApp } from '@/stores/app'
 import { commitIfContextCurrent, useAuth } from '@/stores/auth'
 import { useMessages } from '@/stores/messages'
 import { useParticipants } from '@/stores/participants'
 import { isWindowAttentive } from '@/lib/windowAttention'
-import { isWatchingConversation } from '@/lib/watching'
+import { dropRoom, roomInView, selectedRoom } from '@/next/router'
 
 interface ConversationsState {
   list: Conversation[]
@@ -181,14 +180,14 @@ function fromApi(c: ApiConversation): Conversation {
  * longer see. Matches the 404 path in stores/messages.
  */
 function dropSelectionIfGone(conversations: Conversation[]): void {
-  const active = useApp.getState().selectedConversationId
+  const active = selectedRoom()
   if (!active) return
   if (conversations.some((c) => c.id === active)) return
-  useApp.getState().selectConversation(null)
+  dropRoom(active)
 }
 
 function refreshActiveMessagesIfSidebarMoved(conversations: Conversation[]): void {
-  const active = useApp.getState().selectedConversationId
+  const active = selectedRoom()
   if (!active) return
   const activeConvo = conversations.find((c) => c.id === active)
   const lastMessageId = activeConvo?.lastMessageId
@@ -293,18 +292,10 @@ export function bootConversations() {
       // Patch the one row this message touched. The event carries the whole
       // message, so a refetch would only re-derive what we already have —
       // for every conversation in the workspace, on every online client.
-      // Selected is not the same as watched — see lib/watching for the three
-      // ordinary navigations that leave a thread selected but off screen.
-      // App.tsx marks the conversation read the moment watching becomes true
-      // again, so a badge earned this way never sticks once the user is here.
-      const app = useApp.getState()
-      const watching = isWatchingConversation({
-        conversationId: e.conversationId,
-        selectedConversationId: app.selectedConversationId,
-        view: app.view,
-        mobileStack: app.mobileStack,
-        attentive: isWindowAttentive(),
-      })
+      // Selected is not the same as in view (next/router.ts). App.tsx marks
+      // the conversation read the moment it comes into view again, so a badge
+      // earned off screen never sticks once the user is here.
+      const watching = roomInView() === e.conversationId && isWindowAttentive()
       useConversations.getState().applyIncomingMessage(e.conversationId, e.message, { read: watching })
       // Still tell the server the user has seen it, so the badge stays gone
       // across reloads and other devices. Local state is already correct, so

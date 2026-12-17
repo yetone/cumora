@@ -1,9 +1,9 @@
 /**
- * The app shell keeps `useApp` as a projection of the URL. Classic screens
- * still navigate by writing `useApp`, and App.tsx marks a room read from
- * `view` + `selectedConversationId` + `mobileStack`, so a write that never
- * reaches the URL, or a projection that says the chat is on top while the
- * phone shows the list, marks messages read that nobody saw.
+ * The router keeps the room the chats screen showed last beside the URL, and
+ * the room a person can see. App.tsx and the conversations store mark a room
+ * read only while it is in view, so a room that counts as in view while the
+ * phone shows the list, another section or a sheet marks messages read that
+ * nobody saw.
  *
  * The panel beside a room keeps its whole stack in the URL and walks back
  * through the history entries it pushed, so Back after closing it goes where
@@ -65,12 +65,12 @@ g.history = {
 g.Event = class { constructor(public type: string) {} }
 
 const {
-  href, parseRoute, withRoute, navigate, projectRoute, bindLegacyWrites, getRoute,
+  href, parseRoute, withRoute, navigate, getRoute,
   openPeek, popPeek, closePanel, markPanelClick, handleHardwareBack, fullHref, layoutHref,
+  chatLayer, trackRoom, selectedRoom, roomInView, dropRoom, forgetRoom, openRoom,
   CONVENE_ROOM, SHIP_NEW,
 } = await import('../src/next/router')
 const { observabilityParams, observabilityQuery } = await import('../src/next/sections/observability/params')
-const { useApp } = await import('../src/stores/app')
 
 const url = () => loc.pathname + loc.search
 const kinds = () => getRoute().stack.map((p) => (p.kind === 'board' ? `board:${p.id}:${p.cardId}` : `${p.kind}:${p.id}`))
@@ -297,34 +297,77 @@ describe('panel stack', () => {
   })
 })
 
-describe('phone projection', () => {
-  beforeEach(() => reset(['/', null]))
-
-  it('puts the chat on top only while the URL names a room and no sheet covers it', () => {
-    projectRoute(parseRoute('/', ''), true)
-    assert.equal(useApp.getState().mobileStack, 'list')
-    projectRoute(parseRoute('/c/r1', ''), true)
-    assert.equal(useApp.getState().mobileStack, 'chat')
-    assert.equal(useApp.getState().selectedConversationId, 'r1')
-    projectRoute(parseRoute('/c/r1', '?room=1'), true)
-    assert.equal(useApp.getState().mobileStack, 'sheet')
-    projectRoute(parseRoute('/c/r1', '?settings=1'), true)
-    assert.equal(useApp.getState().mobileStack, 'sheet')
-    projectRoute(parseRoute('/c/r1', '?peek=thread:m1'), true)
-    assert.equal(useApp.getState().mobileStack, 'sheet')
+describe('the selected room', () => {
+  beforeEach(() => {
+    reset(['/', null])
+    forgetRoom()
   })
 
-  it('keeps the room selected on the way back to the list, and a tap on it reopens it', () => {
+  it('puts a phone chat in view only while the URL names a room and no sheet covers it', () => {
+    const cases: Array<[string, string, 'list' | 'chat' | 'sheet', string | null]> = [
+      ['/', '', 'list', null],
+      ['/c/r1', '', 'chat', 'r1'],
+      ['/c/r1', '?room=1', 'sheet', null],
+      ['/c/r1', '?settings=1', 'sheet', null],
+      ['/c/r1', '?peek=thread:m1', 'sheet', null],
+      ['/agents', '', 'list', null],
+    ]
+    for (const [path, query, layer, inView] of cases) {
+      const route = parseRoute(path, query)
+      assert.equal(chatLayer(route, true), layer, path + query)
+      trackRoom(route, true)
+      assert.equal(roomInView(), inView, path + query)
+    }
+  })
+
+  it('keeps a desktop chat in view beside the panel, until Settings covers it or another section opens', () => {
+    trackRoom(parseRoute('/c/r1', '?peek=thread:m1'), false)
+    assert.equal(roomInView(), 'r1')
+    const settings = parseRoute('/c/r1', '?me=profile')
+    assert.equal(chatLayer(settings, false), 'sheet')
+    trackRoom(settings, false)
+    assert.equal(roomInView(), null)
+    trackRoom(parseRoute('/agents', ''), false)
+    assert.equal(roomInView(), null)
+    assert.equal(selectedRoom(), 'r1')
+  })
+
+  it('keeps the room selected on the way back to a phone list, and an empty desktop chats screen clears it', () => {
+    trackRoom(parseRoute('/c/r1', ''), true)
+    trackRoom(parseRoute('/', ''), true)
+    assert.equal(selectedRoom(), 'r1')
+    assert.equal(roomInView(), null)
+    trackRoom(parseRoute('/', ''), false)
+    assert.equal(selectedRoom(), null)
+  })
+
+  it('drops a gone room, and leaves it only while the URL shows it', () => {
     reset(['/c/r1', null])
-    projectRoute(getRoute(), true)
+    trackRoom(getRoute(), false)
+    dropRoom('r2')
+    assert.deepEqual(calls, [])
+    assert.equal(selectedRoom(), 'r1')
+    dropRoom('r1')
+    assert.deepEqual(calls, ['push /'])
+    assert.equal(selectedRoom(), null)
+    reset(['/c/r1', null])
+    trackRoom(getRoute(), true)
     setUrl('/')
-    projectRoute(getRoute(), true)
-    assert.equal(useApp.getState().selectedConversationId, 'r1')
-    assert.equal(useApp.getState().mobileStack, 'list')
-    const off = bindLegacyWrites()
-    useApp.getState().selectConversation('r1')
-    assert.deepEqual(calls, ['push /c/r1'])
-    off()
+    trackRoom(getRoute(), true)
+    dropRoom('r1')
+    assert.deepEqual(calls, [])
+    assert.equal(selectedRoom(), null)
+  })
+
+  it('opens a room from outside the list, replacing only an empty chats screen', () => {
+    openRoom('r2')
+    assert.deepEqual(calls, ['replace /c/r2'])
+    reset(['/c/r1', null])
+    openRoom('r2')
+    assert.deepEqual(calls, ['push /c/r2'])
+    reset(['/agents', null])
+    openRoom('r2')
+    assert.deepEqual(calls, ['push /c/r2'])
   })
 
   it('stacks what a panel click opens even when the opener writes after an await', async () => {
@@ -333,33 +376,5 @@ describe('phone projection', () => {
     await new Promise((r) => setTimeout(r, 20))
     openPeek({ kind: 'board', id: 'b1', cardId: 'c1' })
     assert.deepEqual(kinds(), ['thread:m1', 'board:b1:c1'])
-  })
-
-  it('opens what a classic card opens as a new stack, or on top of the stack from inside the panel', async () => {
-    reset(['/c/r1', { nxDepth: 0 }], ['/c/r1?peek=thread:m1', { nxDepth: 1, nxFrom: 0 }])
-    projectRoute(getRoute(), false)
-    const off = bindLegacyWrites()
-    await inPanel(() => useApp.getState().openDocumentPeek('d1'))
-    assert.deepEqual(kinds(), ['thread:m1', 'doc:d1'])
-    projectRoute(getRoute(), false)
-    outside(() => useApp.getState().openBoardPeek('b1', 'c1'))
-    assert.deepEqual(kinds(), ['board:b1:c1'])
-    off()
-  })
-
-  it('keeps the desktop chat on top, so a room opened by its URL is marked read', () => {
-    useApp.setState({ mobileStack: 'list' })
-    projectRoute(parseRoute('/c/r1', ''), false)
-    assert.equal(useApp.getState().mobileStack, 'chat')
-    assert.equal(useApp.getState().selectedConversationId, 'r1')
-  })
-
-  it('replaces the empty chat list when a room gets picked for it', () => {
-    reset(['/', null])
-    projectRoute(getRoute(), false)
-    const off = bindLegacyWrites()
-    useApp.getState().setSelectedIfNone('r2')
-    assert.deepEqual(calls, ['replace /c/r2'])
-    off()
   })
 })

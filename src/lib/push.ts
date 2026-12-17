@@ -18,7 +18,7 @@
  */
 import { isCapacitorAndroid, isCapacitorNative } from './runtime'
 import { api } from '@/api/client'
-import { useApp } from '@/stores/app'
+import { openRoom } from '@/next/router'
 import { usePrefs } from '@/stores/preferences'
 
 interface CapacitorPushNotifications {
@@ -105,21 +105,14 @@ export function getPushStatus(): PushStatus {
 }
 
 /** Apply the deep-link encoded in a push payload's custom data. The
- *  server's notifyMessage(...) writes conversationId here; the App
- *  store knows how to focus that convo. Other surfaces (doc.mention,
- *  calendar.reminder) can branch on `kind`. */
+ *  server's notifyMessage(...) writes conversationId here. Other surfaces
+ *  (doc.mention, calendar.reminder) can branch on `kind`. */
 function applyDeepLink(data: Record<string, unknown> | undefined): void {
   if (!data) return
   const kind = typeof data.kind === 'string' ? data.kind : 'message'
   if (kind === 'message') {
     const id = typeof data.conversationId === 'string' ? data.conversationId : null
-    if (id) {
-      useApp.getState().selectConversation(id)
-      // Deep-link to the conversations rail — that's the view that hosts
-      // the chat surface on both mobile and desktop. The router turns both
-      // writes into the room's URL (next/router.ts).
-      useApp.getState().setView('conversations')
-    }
+    if (id) openRoom(id)
   }
 }
 

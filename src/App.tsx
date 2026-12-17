@@ -1,7 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useApp } from '@/stores/app'
 import { isWindowAttentive, subscribeWindowAttention } from '@/lib/windowAttention'
-import { isWatchingConversation } from '@/lib/watching'
 import { useAuth } from '@/stores/auth'
 import { useMessages, bootMessagesStream } from '@/stores/messages'
 import { bootParticipants, useParticipants } from '@/stores/participants'
@@ -13,7 +11,7 @@ import { usePrefs } from '@/stores/preferences'
 import { api } from '@/api/client'
 import { NextApp } from '@/next/NextApp'
 import { Onboarding } from '@/next/Onboarding'
-import { href, navigate } from '@/next/router'
+import { href, navigate, useRoomInView, useSelectedRoom } from '@/next/router'
 import { AdminApp } from '@/next/admin/AdminApp'
 import { AuthGate } from '@/next/auth/AuthGate'
 import { InvitePage } from '@/next/auth/InvitePage'
@@ -40,8 +38,7 @@ function isAdminContext(): boolean {
 }
 
 function AuthedApp() {
-  const convoId = useApp((s) => s.selectedConversationId)
-  const view = useApp((s) => s.view)
+  const convoId = useSelectedRoom()
   // Free tier is BYOA-only: gate the app behind pairing a computer until one
   // exists. The gate clears automatically when a non-cloud computer comes
   // online (WS computers.status → store → re-render). Wait for the computers
@@ -130,16 +127,10 @@ function AuthedApp() {
 
   // Attention is a live value: the window can go behind another app at any
   // moment, and the read decision has to follow it.
-  const mobileStack = useApp((s) => s.mobileStack)
+  const inView = useRoomInView()
   const [attentive, setAttentive] = useState(() => isWindowAttentive())
   useEffect(() => subscribeWindowAttention(setAttentive), [])
-  const watching = convoId != null && isWatchingConversation({
-    conversationId: convoId,
-    selectedConversationId: convoId,
-    view,
-    mobileStack,
-    attentive,
-  })
+  const watching = convoId !== null && inView === convoId && attentive
 
   // Lazy-load messages when a conversation is selected. Loading is not reading:
   // this still runs while the thread is off screen, so coming back is instant.

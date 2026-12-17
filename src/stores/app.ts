@@ -1,27 +1,10 @@
 import { create } from 'zustand'
-import type { ViewKey } from '@/types'
 import { applyDraftUpdate, type ComposerDraft } from './composerDrafts'
 import { loadComposerDrafts, saveComposerDrafts } from './composerDraftsStorage'
 
 export type { ComposerDraft }
 
 interface AppState {
-  view: ViewKey['view']
-  setView: (v: ViewKey['view']) => void
-
-  selectedConversationId: string | null
-  selectConversation: (id: string | null) => void
-  setSelectedIfNone: (id: string) => void
-
-  /** mobile-only: which level of the navigation stack we're on; `sheet` is a
-   *  room's panel or settings over its chat (next/router.ts projects it). */
-  mobileStack: 'list' | 'chat' | 'sheet'
-
-  /** The person whose profile is the room panel's top item, projected from
-   *  the URL (src/next/router.ts); classic mention chips open it. */
-  infoAgentId: string | null
-  openAgentInfo: (agentId: string) => void
-
   /**
    * Composer state — currently-quoted message id, keyed by conversation.
    * `{ convoId: messageId }` so switching rooms doesn't drop another room's
@@ -58,17 +41,6 @@ interface AppState {
   updateComposerDraft: (scope: string, updater: (current: ComposerDraft) => ComposerDraft) => void
   clearComposerDrafts: () => void
 
-  /** The document, board (and card) or calendar event that is the room
-   *  panel's top item, projected from the URL; classic artifact cards and
-   *  links open them. */
-  openDocumentId: string | null
-  openDocumentPeek: (documentId: string) => void
-  openBoardId: string | null
-  openBoardCardId: string | null
-  openBoardPeek: (boardId: string, cardId?: string | null) => void
-  openCalendarEventId: string | null
-  openCalendarEventPeek: (eventId: string) => void
-
   /** Email composer state: set while the composer is open over the app. */
   composeEmail: { mode: 'new' } | null
   openComposeNew: () => void
@@ -76,22 +48,6 @@ interface AppState {
 }
 
 export const useApp = create<AppState>((set) => ({
-  view: 'conversations',
-  setView: (v) => set({ view: v }),
-
-  // Starts unselected — the real conversations list arrives async from the
-  // server. Seeding with a mock id here used to fire a 404 messages fetch
-  // before the user picked anything.
-  selectedConversationId: null,
-  selectConversation: (id) => set({ selectedConversationId: id, mobileStack: id ? 'chat' : 'list' }),
-  setSelectedIfNone: (id) => set((s) => s.selectedConversationId ? {} : { selectedConversationId: id }),
-
-  mobileStack: 'list',
-
-  infoAgentId: null,
-  openAgentInfo: (agentId) =>
-    set({ infoAgentId: agentId, openDocumentId: null, openBoardId: null, openBoardCardId: null, openCalendarEventId: null }),
-
   replyingTo: {},
   setReplyingTo: (convoId, messageId) => set((s) => {
     const next = { ...s.replyingTo }
@@ -119,17 +75,6 @@ export const useApp = create<AppState>((set) => ({
     saveComposerDrafts({})
     return { composerDrafts: {} }
   }),
-
-  openDocumentId: null,
-  openDocumentPeek: (documentId) =>
-    set({ openDocumentId: documentId, openBoardId: null, openBoardCardId: null, openCalendarEventId: null, infoAgentId: null }),
-  openBoardId: null,
-  openBoardCardId: null,
-  openBoardPeek: (boardId, cardId = null) =>
-    set({ openBoardId: boardId, openBoardCardId: cardId, openDocumentId: null, openCalendarEventId: null, infoAgentId: null }),
-  openCalendarEventId: null,
-  openCalendarEventPeek: (eventId) =>
-    set({ openCalendarEventId: eventId, openDocumentId: null, openBoardId: null, openBoardCardId: null, infoAgentId: null }),
 
   composeEmail: null,
   openComposeNew: () => set({ composeEmail: { mode: 'new' } }),

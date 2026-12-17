@@ -23,6 +23,7 @@ import { useT } from '@/lib/i18n'
 import { Avatar } from '@/next/ui/Avatar'
 import { IAlert, IClip, IMail, IX } from '@/next/ui/icons'
 import { Dialog, IconButton, Spinner } from '@/next/ui/primitives'
+import { openRoom } from '@/next/router'
 
 /** Pending or completed file attachment in the composer. We track the
  *  upload lifecycle locally so the user gets immediate feedback (filename
@@ -185,8 +186,6 @@ export function EmailComposer() {
 
 function EmailForm({ onClose }: { onClose: () => void }) {
   const t = useT()
-  const select = useApp((s) => s.selectConversation)
-  const setView = useApp((s) => s.setView)
   const byId = useParticipants((s) => s.byId)
   const me = useAuth((s) => s.user)
 
@@ -311,8 +310,7 @@ function EmailForm({ onClose }: { onClose: () => void }) {
       // `message.new` event but a hard reload is simpler than racing it.
       await useConversations.getState().reload()
       await useMessages.getState().reloadConversation(result.conversationId)
-      setView('conversations')
-      select(result.conversationId)
+      openRoom(result.conversationId)
       onClose()
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))

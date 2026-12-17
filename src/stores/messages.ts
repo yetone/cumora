@@ -3,7 +3,7 @@ import type { Message, ReactionEntry } from '@/types'
 import { applyReplyCountDelta } from '@/lib/replyCount'
 import { api, ApiError, ws, type ApiAttachment, type WsEvent, type ApiMessage } from '@/api/client'
 import { attachmentsFromMessage, apiAttachmentsFromMessage } from '@/lib/messageAttachments'
-import { useApp } from '@/stores/app'
+import { dropRoom, selectedRoom } from '@/next/router'
 import { getMeId } from '@/stores/auth'
 
 /** Default page size for both initial load and "load older". Matches the
@@ -419,9 +419,7 @@ export const useMessages = create<MessagesState>((set, get) => ({
         set((s) => ({
           loading: new Set([...s.loading].filter((x) => x !== id)),
         }))
-        if (useApp.getState().selectedConversationId === id) {
-          useApp.getState().selectConversation(null)
-        }
+        dropRoom(id)
         return
       }
       set((s) => ({
@@ -850,7 +848,7 @@ export function bootMessagesStream() {
       // the rest so they refetch on next view instead of serving stale
       // cache from before the gap. Also clear streaming/typing in case we
       // missed their terminal events and they're stuck.
-      const active = useApp.getState().selectedConversationId
+      const active = selectedRoom()
       clearAllTypingExpiries()
       useMessages.setState({ streaming: {}, typing: {} })
       useMessages.setState((s) => ({

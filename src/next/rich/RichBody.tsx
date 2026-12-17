@@ -26,12 +26,12 @@ import { useBoards } from '@/stores/boards'
 import { useCalendar } from '@/stores/calendar'
 import { useLocale, useT, type Locale } from '@/lib/i18n'
 import { relative } from '../format'
+import { openPeek } from '../router'
 import './rich.css'
 
 function MentionChip({ id }: { id: string }) {
   const t = useT()
   const byId = useParticipants((s) => s.byId)
-  const openAgentInfo = useApp((s) => s.openAgentInfo)
   const meId = useMe()
   const [hoverPos, setHoverPos] = useState<{ x: number; y: number } | null>(null)
   const ref = useRef<HTMLSpanElement | null>(null)
@@ -58,7 +58,7 @@ function MentionChip({ id }: { id: string }) {
     setHoverPos({ x: r.left + r.width / 2, y: r.bottom + 6 })
   }
   const leave = () => setHoverPos(null)
-  const click = () => { if (!isMe) openAgentInfo(p.id) }
+  const click = () => { if (!isMe) openPeek({ kind: 'agent', id: p.id }) }
 
   return (
     <>
@@ -451,7 +451,6 @@ export function DocumentArtifactCard({ id: rawId, conversationId }: { id: string
   const loadDocuments = useDocuments((s) => s.load)
   const doc = useDocuments((s) => s.list.find((d) => d.id === id) ?? null)
   const byId = useParticipants((s) => s.byId)
-  const openDocumentPeek = useApp((s) => s.openDocumentPeek)
 
   useEffect(() => {
     if (!loaded) void loadDocuments()
@@ -462,7 +461,7 @@ export function DocumentArtifactCard({ id: rawId, conversationId }: { id: string
   const updated = doc ? timeAgo(doc.updatedAt, locale) : null
   const isPinnedHere = doc?.conversationId === conversationId
 
-  const open = () => openDocumentPeek(id)
+  const open = () => openPeek({ kind: 'doc', id })
 
   return (
     <ArtifactCard
@@ -492,7 +491,6 @@ export function BoardArtifactCard({ id: rawId }: { id: string }) {
   const loadBoard = useBoards((s) => s.loadBoard)
   const loadingBoardId = useBoards((s) => s.loadingBoardId)
   const snapshot = useBoards((s) => s.snapshots[id])
-  const openBoardPeek = useApp((s) => s.openBoardPeek)
   const summary = list.find((b) => b.id === id) ?? null
   const didRequestList = useRef(false)
   const requestedBoardId = useRef<string | null>(null)
@@ -517,7 +515,7 @@ export function BoardArtifactCard({ id: rawId }: { id: string }) {
   const columns = snapshot?.columns.length ?? null
   const cards = snapshot?.cards.length ?? null
 
-  const open = () => openBoardPeek(id)
+  const open = () => openPeek({ kind: 'board', id, cardId: null })
 
   return (
     <ArtifactCard
@@ -544,7 +542,6 @@ export function CardArtifactCard({ id: rawId }: { id: string }) {
   const lookup = useBoards((s) => s.cardLookups[id])
   const loadingCardId = useBoards((s) => s.loadingCardId)
   const loadCard = useBoards((s) => s.loadCard)
-  const openBoardPeek = useApp((s) => s.openBoardPeek)
   const byId = useParticipants((s) => s.byId)
   const [failed, setFailed] = useState(false)
   const didRequestCard = useRef(false)
@@ -563,11 +560,11 @@ export function CardArtifactCard({ id: rawId }: { id: string }) {
 
   const open = () => {
     if (lookup) {
-      openBoardPeek(lookup.board.id, id)
+      openPeek({ kind: 'board', id: lookup.board.id, cardId: id })
       return
     }
     void loadCard(id)
-      .then((resolved) => openBoardPeek(resolved.board.id, id))
+      .then((resolved) => openPeek({ kind: 'board', id: resolved.board.id, cardId: id }))
       .catch(() => setFailed(true))
   }
 
@@ -596,7 +593,6 @@ export function CalendarArtifactCard({ id: rawId }: { id: string }) {
   const loadEvent = useCalendar((s) => s.loadEvent)
   const event = useCalendar((s) => s.events.find((e) => e.id === id) ?? null)
   const byId = useParticipants((s) => s.byId)
-  const openCalendarEventPeek = useApp((s) => s.openCalendarEventPeek)
   const [failed, setFailed] = useState(false)
   const didRequestCalendar = useRef(false)
 
@@ -617,7 +613,7 @@ export function CalendarArtifactCard({ id: rawId }: { id: string }) {
   return (
     <ArtifactCard
       label={t('msgview.openEvent', { title })}
-      onOpen={() => openCalendarEventPeek(id)}
+      onOpen={() => openPeek({ kind: 'event', id })}
       glyph={start && Number.isFinite(start.getTime()) ? <span className="nx-artifact__day">{start.getDate()}</span> : <ICalendar />}
       kind={t('msgview.cardCalendar')}
       id={id}
@@ -638,7 +634,6 @@ export function CalendarArtifactCard({ id: rawId }: { id: string }) {
 export function SystemRow({ msg }: { msg: { body: string } }) {
   const t = useT()
   const byId = useParticipants((s) => s.byId)
-  const openAgentInfo = useApp((s) => s.openAgentInfo)
   let payload: {
     kind?: string
     participantId?: string
@@ -676,14 +671,14 @@ export function SystemRow({ msg }: { msg: { body: string } }) {
   const subject = byId[subjectId]
   // The row waits for the participant to load rather than show a raw id.
   if (!subject) return null
-  const onClick = () => openAgentInfo(subject.id)
+  const onClick = () => openPeek({ kind: 'agent', id: subject.id })
   const actor = payload.kind === 'kicked' && payload.actorId ? byId[payload.actorId] : null
 
   return (
     <div className="nx-sys">
       {payload.kind === 'kicked' && actor ? (
         <>
-          <SystemActor p={actor} onClick={() => openAgentInfo(actor.id)} />
+          <SystemActor p={actor} onClick={() => openPeek({ kind: 'agent', id: actor.id })} />
           <span>{t('msgview.removedActor')}</span>
           <SystemActor p={subject} onClick={onClick} />
           <span>{t('msgview.removedFromGroup')}</span>

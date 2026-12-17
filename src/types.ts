@@ -322,10 +322,6 @@ export interface Message {
   clientId?: string
 }
 
-export interface ViewKey {
-  view: 'conversations' | 'whispers' | 'convene' | 'agents' | 'boards' | 'calendar' | 'documents' | 'shipping' | 'observability' | 'me' | 'library'
-}
-
 /* ============== Calendar (AI-native shared schedule) ============== */
 
 /** Minimal recurrence rule — mirrors the server-side shape in

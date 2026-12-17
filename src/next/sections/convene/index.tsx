@@ -2,7 +2,6 @@ import { memo, useEffect, useRef, useState } from 'react'
 import { Virtuoso, type Components } from 'react-virtuoso'
 import { api, ws, type ApiConveneSession, type ApiConveneTranscript } from '@/api/client'
 import { useLocale, useT } from '@/lib/i18n'
-import { useApp } from '@/stores/app'
 import { useConversations } from '@/stores/conversations'
 import { useParticipants } from '@/stores/participants'
 import type { Participant } from '@/types'
@@ -12,7 +11,7 @@ import { claimHardwareBack } from '../../hardwareBack'
 import { MeAvatar } from '../../MeAvatar'
 import { RichBody } from '../../rich/RichBody'
 import { PanelStack } from '../../panel/PanelStack'
-import { CONVENE_ROOM, getRoute, goBack, href, navigate, useRoute, type Route } from '../../router'
+import { CONVENE_ROOM, getRoute, goBack, href, navigate, useRoute, useSelectedRoom, type Route } from '../../router'
 import { Avatar } from '../../ui/Avatar'
 import { IChevronLeft, ICode, IConvene } from '../../ui/icons'
 import { dialogOpen, IconButton, menuOpen, Segmented, Spinner } from '../../ui/primitives'
@@ -449,7 +448,7 @@ function NoRoom({ phone }: { phone: boolean }) {
 
 export function ConveneSection({ stack }: { stack: boolean }) {
   const route = useLastConveneRoute()
-  const last = useApp((s) => s.selectedConversationId)
+  const last = useSelectedRoom()
   const room = roomOf(route) ?? last
   const known = useConversations((s) => room !== null && s.list.some((c) => c.id === room))
   if (!room || !known) return <NoRoom phone={stack} />

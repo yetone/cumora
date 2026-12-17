@@ -1,5 +1,5 @@
 /** Android's Back key reaches the page as this event (lib/native.ts). The
- *  shell (`useRouteBridge` in router.ts) answers it by leaving the room or
+ *  shell (`useShellRoute` in router.ts) answers it by leaving the room or
  *  the section, so anything on top of the screen has to answer it first. */
 export const HARDWARE_BACK = 'cumora:hardware-back'
 

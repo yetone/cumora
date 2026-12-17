@@ -2,15 +2,11 @@
  * URL-first routing.
  *
  * The URL is the only source of truth: every screen, selection, panel and peek
- * is derived from `location`. Classic screens still read and write `useApp`
- * (App.tsx marks conversations read from `view` + `selectedConversationId` +
- * `mobileStack`, the toast and push handlers call `selectConversation`, message
- * cards call `openDocumentPeek`, ...), so this module keeps `useApp` as a
- * projection of the URL and turns those classic writes back into navigations.
+ * is derived from `location`. The one thing kept beside it is the room the
+ * chats screen showed last, which the URL forgets when another section opens
+ * (see "The selected room" below).
  */
-import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore, type MouseEvent } from 'react'
-import { useApp } from '@/stores/app'
-import type { ViewKey } from '@/types'
+import { useCallback, useEffect, useLayoutEffect, useSyncExternalStore, type MouseEvent } from 'react'
 import { bindShellBack } from './hardwareBack'
 
 export type Section =
@@ -60,24 +56,6 @@ const SECTION_SEGMENTS: Record<string, Section> = {
   convene: 'convene',
   me: 'me',
 }
-
-export const SECTION_VIEW: Record<Section, ViewKey['view']> = {
-  chats: 'conversations',
-  whispers: 'whispers',
-  agents: 'agents',
-  boards: 'boards',
-  calendar: 'calendar',
-  docs: 'documents',
-  shipping: 'shipping',
-  library: 'library',
-  observability: 'observability',
-  convene: 'convene',
-  me: 'me',
-}
-
-const VIEW_SECTION = Object.fromEntries(
-  Object.entries(SECTION_VIEW).map(([section, view]) => [view, section]),
-) as Record<ViewKey['view'], Section>
 
 /** The deepest panel a URL keeps; a deeper link keeps its newest levels. */
 const MAX_STACK = 8
@@ -269,7 +247,7 @@ export function linkClick(e: MouseEvent<HTMLAnchorElement>, opts: { replace?: bo
  *  on top of the stack, even when an opener writes after an await. Every
  *  click clears it first: a window capture listener runs before React's. */
 let inPanel = false
-window.addEventListener('click', () => { inPanel = false }, true)
+if (typeof window !== 'undefined') window.addEventListener('click', () => { inPanel = false }, true)
 export function markPanelClick(): void {
   inPanel = true
 }
@@ -277,12 +255,14 @@ export function markPanelClick(): void {
 /** The URL a jump back several levels settles on once `history.go` lands. */
 let landing: string | null = null
 
-window.addEventListener('popstate', () => {
-  if (landing === null) return
-  const to = landing
-  landing = null
-  if (to !== location.pathname + location.search) history.replaceState(history.state, '', to)
-})
+if (typeof window !== 'undefined') {
+  window.addEventListener('popstate', () => {
+    if (landing === null) return
+    const to = landing
+    landing = null
+    if (to !== location.pathname + location.search) history.replaceState(history.state, '', to)
+  })
+}
 
 /** Open something in the panel. From inside the panel it goes on top of the
  *  stack (another card of the board on top replaces it); from anywhere else
@@ -331,84 +311,84 @@ export function closePanel(): void {
   jumpPanel(0)
 }
 
-/* ── Classic projection ─────────────────────────────────────────────── */
+/* ── The selected room ──────────────────────────────────────────────── */
 
-let projecting = false
+/** What a room's chat has on top of it. A phone (`stacked`) shows the chat as
+ *  its own screen while the URL names a room, under the room's sheet, its
+ *  settings or the panel when one is open. A desktop shows the chat beside the
+ *  list and the panel, so only the Settings dialog covers it. */
+export function chatLayer(route: Route, stacked: boolean): 'list' | 'chat' | 'sheet' {
+  if (!stacked) return route.search.has(ME_SHEET) ? 'sheet' : 'chat'
+  if (route.section !== 'chats' || route.id === null) return 'list'
+  return route.search.has(ROOM_SHEET) || route.search.has(SETTINGS_SHEET) || route.stack.length > 0 ? 'sheet' : 'chat'
+}
 
 /**
- * Write the route into `useApp`. App.tsx marks a conversation read only while
- * it is watched, which `mobileStack` says (lib/watching.ts). `stacked` = the
- * phone layout, where the chat is its own screen and is on top only while the
- * URL names a room and no sheet covers it. On a desktop the chat sits beside
- * the list and the panel, so it is on top unless the Settings dialog covers it.
- * The classic fields hold the panel's top item only.
+ * `selected` is the room the chats screen shows, or showed last: another
+ * section keeps it, so Chats reopens it and its messages stay loaded, and a
+ * phone keeps it while its chat slides back to the list. `inView` is the room
+ * a person can see right now. Only `inView` may mark messages read: a room
+ * that is selected but off screen, under a sheet or behind the list would
+ * otherwise mark read what nobody saw, and the server's read cursor never
+ * moves back.
  */
-export function projectRoute(route: Route, stacked: boolean): void {
-  const s = useApp.getState()
-  const isChat = route.section === 'chats' && route.id !== null
-  const top = route.stack[route.stack.length - 1]
-  const next: Partial<ReturnType<typeof useApp.getState>> = {
-    view: SECTION_VIEW[route.section],
-    // Back to the phone's list keeps the room selected, so the chat sliding out
-    // still shows its messages.
-    selectedConversationId: route.section === 'chats' && (route.id !== null || !stacked) ? route.id : s.selectedConversationId,
-    infoAgentId: top?.kind === 'agent' ? top.id : null,
-    openDocumentId: top?.kind === 'doc' ? top.id : null,
-    openBoardId: top?.kind === 'board' ? top.id : null,
-    openBoardCardId: top?.kind === 'board' ? top.cardId : null,
-    openCalendarEventId: top?.kind === 'event' ? top.id : null,
-  }
-  next.mobileStack = !stacked ? (route.search.has(ME_SHEET) ? 'sheet' : 'chat')
-    : !isChat ? 'list'
-      : route.search.has(ROOM_SHEET) || route.search.has(SETTINGS_SHEET) || route.stack.length > 0 ? 'sheet' : 'chat'
-  const changed = (Object.keys(next) as Array<keyof typeof next>).some((k) => s[k] !== next[k])
-  if (!changed) return
-  projecting = true
-  try {
-    useApp.setState(next)
-  } finally {
-    projecting = false
-  }
+interface Rooms { selected: string | null; inView: string | null }
+
+let rooms: Rooms = { selected: null, inView: null }
+const roomListeners = new Set<() => void>()
+
+function setRooms(next: Rooms): void {
+  if (next.selected === rooms.selected && next.inView === rooms.inView) return
+  rooms = next
+  for (const cb of roomListeners) cb()
 }
 
-function classicTop(s: ReturnType<typeof useApp.getState>): Peek | null {
-  return s.infoAgentId ? { kind: 'agent', id: s.infoAgentId }
-    : s.openDocumentId ? { kind: 'doc', id: s.openDocumentId }
-      : s.openBoardId ? { kind: 'board', id: s.openBoardId, cardId: s.openBoardCardId }
-        : s.openCalendarEventId ? { kind: 'event', id: s.openCalendarEventId }
-          : null
+function subscribeRooms(cb: () => void): () => void {
+  roomListeners.add(cb)
+  return () => { roomListeners.delete(cb) }
 }
 
-/** Translate writes that classic code makes to `useApp` into navigations. */
-export function bindLegacyWrites(): () => void {
-  return useApp.subscribe((s, prev) => {
-    if (projecting) return
-    const cur = snapshot()
-    if (s.view !== prev.view || s.selectedConversationId !== prev.selectedConversationId) {
-      // A room can change in the background. Only a classic view change requests another section.
-      const section = s.view === prev.view ? cur.section : VIEW_SECTION[s.view] ?? 'chats'
-      if (section === 'chats') {
-        if (s.selectedConversationId !== cur.id || cur.section !== 'chats') {
-          // Picking the first room on an empty chats screen replaces it, so Back
-          // never lands on a screen that picks a room again.
-          const replace = cur.section === 'chats' && cur.id === null && s.selectedConversationId !== null
-          navigate(href({ section: 'chats', id: s.selectedConversationId }), { replace })
-        }
-      } else if (section !== cur.section) {
-        navigate(href({ section }))
-      }
-      return
-    }
-    // Tapping the room that stayed selected after Back changes only `mobileStack`.
-    if (s.mobileStack !== prev.mobileStack && cur.section === 'chats') {
-      if (!cur.id && s.mobileStack === 'chat' && s.selectedConversationId) navigate(href({ section: 'chats', id: s.selectedConversationId }))
-      return
-    }
-    // A classic opener (an artifact card, a link, a mention chip) writes one
-    // field and clears the rest.
-    const want = classicTop(s)
-    if (want && !samePeek(want, cur.stack[cur.stack.length - 1])) openPeek(want)
+export const selectedRoom = (): string | null => rooms.selected
+export const roomInView = (): string | null => rooms.inView
+
+export function useSelectedRoom(): string | null {
+  return useSyncExternalStore(subscribeRooms, selectedRoom, selectedRoom)
+}
+
+export function useRoomInView(): string | null {
+  return useSyncExternalStore(subscribeRooms, roomInView, roomInView)
+}
+
+/** Follow the route on screen. A desktop's empty chats screen clears the
+ *  selection; a phone's chat list keeps it. */
+export function trackRoom(route: Route, stacked: boolean): void {
+  const chats = route.section === 'chats'
+  setRooms({
+    selected: chats && (route.id !== null || !stacked) ? route.id : rooms.selected,
+    inView: chats && chatLayer(route, stacked) === 'chat' ? route.id : null,
   })
+}
+
+/** Nothing is selected, as when the person or the workspace changes. */
+export function forgetRoom(): void {
+  setRooms({ selected: null, inView: null })
+}
+
+/** A selected room that is gone (left, deleted, or answering 404) stops being
+ *  selected, and the chat list takes its place when the URL shows it. */
+export function dropRoom(id: string): void {
+  if (rooms.selected !== id) return
+  forgetRoom()
+  const r = getRoute()
+  if (r.section === 'chats' && r.id === id) navigate(href({ section: 'chats' }))
+}
+
+/** Open a room from outside the chat list (a push notification, a group just
+ *  made, an email just sent). It replaces an empty chats screen, so Back does
+ *  not return to it. */
+export function openRoom(id: string): void {
+  const r = getRoute()
+  navigate(href({ section: 'chats', id }), { replace: r.section === 'chats' && r.id === null })
 }
 
 /**
@@ -434,20 +414,12 @@ export function handleHardwareBack(e: Event, route: Route, stacked: boolean): vo
   }
 }
 
-/**
- * Ties `useApp` to the URL for the screens under it. Returns false until the
- * classic writes are bound, so a screen that writes `useApp` while it mounts
- * is never lost.
- */
-export function useRouteBridge(stacked: boolean): boolean {
+/** Run by the shell: keeps the selected room in step with the route and
+ *  answers Android's Back. Once the shell is gone (signed out, or onboarding
+ *  in its place), no room is in view. */
+export function useShellRoute(stacked: boolean): void {
   const route = useRoute()
-  const [bound, setBound] = useState(false)
-  useLayoutEffect(() => {
-    const off = bindLegacyWrites()
-    setBound(true)
-    return off
-  }, [])
-  useLayoutEffect(() => { projectRoute(route, stacked) }, [route, stacked])
+  useLayoutEffect(() => { trackRoom(route, stacked) }, [route, stacked])
+  useLayoutEffect(() => () => setRooms({ selected: rooms.selected, inView: null }), [])
   useEffect(() => bindShellBack((e) => handleHardwareBack(e, getRoute(), stacked)), [stacked])
-  return bound
 }

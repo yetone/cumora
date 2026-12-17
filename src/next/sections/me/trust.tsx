@@ -2,11 +2,10 @@
 import { memo, useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useT } from '@/lib/i18n'
-import { useApp } from '@/stores/app'
 import { useParticipants } from '@/stores/participants'
 import { usePrefs } from '@/stores/preferences'
 import type { Participant } from '@/types'
-import { href, linkClick, useRoute, withRoute } from '../../router'
+import { href, linkClick, useRoute, useSelectedRoom, withRoute } from '../../router'
 import { Avatar } from '../../ui/Avatar'
 import { Spinner } from '../../ui/primitives'
 import { Block, errorText, List, LongList, PrefRow, PrefsGate, saveAutonomy } from './parts'
@@ -19,7 +18,7 @@ const DEFAULT_THRESHOLD = 0.6
 function useAgentHref(stack: boolean): (id: string) => string {
   const route = useRoute()
   // The chat list keeps the room it had open, as the rail's Chats link does.
-  const room = useApp((s) => s.selectedConversationId)
+  const room = useSelectedRoom()
   return (id) => (stack
     ? withRoute(route, { stack: [{ kind: 'agent', id }] })
     : href({ section: 'chats', id: room, stack: [{ kind: 'agent', id }] }))

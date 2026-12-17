@@ -1,8 +1,7 @@
 import { useT } from '@/lib/i18n'
 import { useEffect, useRef } from 'react'
-import { useApp } from '@/stores/app'
 import { useBoards } from '@/stores/boards'
-import { href, navigate } from '../router'
+import { getRoute, href, navigate, openPeek } from '../router'
 import { useResolvedBoardId } from '@/lib/useArtifactId'
 import { IBoard } from '../ui/icons'
 
@@ -10,8 +9,6 @@ export function BoardLink({ id: rawId }: { id: string }) {
   const t = useT()
   // Resolve a git-style short id (e.g. `board-ab12`) to the full board id.
   const id = useResolvedBoardId(rawId)
-  const view = useApp((s) => s.view)
-  const openBoardPeek = useApp((s) => s.openBoardPeek)
   const loadList = useBoards((s) => s.loadList)
   const loadingList = useBoards((s) => s.loadingList)
   const summary = useBoards((s) => s.list.find((b) => b.id === id))
@@ -32,7 +29,7 @@ export function BoardLink({ id: rawId }: { id: string }) {
       onClick={(e) => {
         e.preventDefault()
         e.stopPropagation()
-        if (view === 'conversations') openBoardPeek(id)
+        if (getRoute().section === 'chats') openPeek({ kind: 'board', id, cardId: null })
         else navigate(href({ section: 'boards', id }))
       }}
       className="nx-artlink"

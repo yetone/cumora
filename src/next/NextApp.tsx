@@ -21,11 +21,10 @@ import { initPushNotifications } from '@/lib/push'
 import { useIsMobile } from '@/lib/utils'
 import { useT, type MessageKey } from '@/lib/i18n'
 import { useAppearanceStore, type Appearance } from '@/lib/theme'
-import { useApp } from '@/stores/app'
 import { useConversations } from '@/stores/conversations'
 import { useDevtools } from '@/stores/devtools'
 import './document'
-import { href, layoutHref, linkClick, ME_SHEET, navigate, useRoute, useRouteBridge, type Section } from './router'
+import { href, layoutHref, linkClick, ME_SHEET, navigate, useRoute, useSelectedRoom, useShellRoute, type Section } from './router'
 import { unreadBadge, useIsOwner, useUnreadTotal } from './shellState'
 import { Menu, Spinner, TooltipLayer, useMenu, useTooltip } from './ui/primitives'
 import { Palette } from './chat/Palette'
@@ -44,7 +43,7 @@ import './styles/panel.css'
 
 export function NextApp() {
   const phone = useIsMobile()
-  const bound = useRouteBridge(phone)
+  useShellRoute(phone)
   useSettingsUrl(phone)
   useLayoutUrl(phone)
   useGoneRoomGuard()
@@ -53,7 +52,6 @@ export function NextApp() {
   useEffect(() => bindPressHaptics(), [])
   useEffect(() => bindInputKind(), [])
   useEffect(() => { void initPushNotifications() }, [])
-  if (!bound) return null
   return (
     <TooltipLayer>
       {phone ? <PhoneShell /> : <DesktopShell />}
@@ -214,8 +212,8 @@ function RailLink({ item, active }: { item: NavItem; active: boolean }) {
   const t = useT()
   const tip = useTooltip(t(item.label))
   const unread = useUnreadTotal()
-  // Coming back to chats reopens the room that was open, as the classic rail did.
-  const room = useApp((s) => s.selectedConversationId)
+  // Coming back to chats reopens the room that was open.
+  const room = useSelectedRoom()
   return (
     <a
       href={href({ section: item.section, id: item.section === 'chats' ? room : null })}
