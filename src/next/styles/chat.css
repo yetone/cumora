@@ -948,9 +948,10 @@
   opacity: 0;
   pointer-events: none;
   transform: translateY(8px) scale(0.92);
-  transition: opacity var(--duration-fast), transform var(--duration-fast) var(--ease-smooth-out);
+  transition: opacity var(--duration-fast), transform var(--duration-fast) var(--ease-smooth-out), translate var(--duration-fast) var(--ease-smooth-out);
 }
 .nx-waiting[data-show] { opacity: 1; pointer-events: auto; transform: none; }
+.nx-to-latest[data-count][data-show] ~ .nx-waiting { translate: -50% calc(-100% - 8px); }
 .nx-waiting svg { flex: none; width: 14px; height: 14px; }
 .nx-waiting span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (hover: hover) {
