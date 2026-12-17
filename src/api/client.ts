@@ -6,6 +6,7 @@ import type {
   CalendarDispatch, CalendarEvent, CalendarEventKind, CalendarEventStatus,
   CalendarReminderChannel, ComputerKind, ComputerStatus, DetectedEngine,
   EngineDefaultsMap, EngineId, Message, RecurrenceRule, Status,
+  AskPick, PublicAsk,
 } from '@/types'
 
 const DEVTOOLS_KEY = 'cumora.devtools.enabled'
@@ -99,7 +100,8 @@ export function setDevModeEnabled(enabled: boolean): void {
 }
 
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number) {
+  /** `body`: the parsed JSON of the error response, when it had one. */
+  constructor(message: string, readonly status: number, readonly body?: unknown) {
     super(message)
     this.name = 'ApiError'
   }
@@ -125,16 +127,18 @@ export async function http<T>(path: string, init?: RequestInit): Promise<T> {
     // JSON body like `{error: "..."}` on failure. Falls back to a body text
     // snippet if it isn't JSON, then to status only as last resort.
     let detail: string | null = null
+    let body: unknown
     try {
       const text = await res.text()
       if (text) {
         try {
-          const j = JSON.parse(text) as { error?: string; message?: string }
+          body = JSON.parse(text)
+          const j = body as { error?: string; message?: string }
           detail = j.error ?? j.message ?? text.slice(0, 200)
         } catch { detail = text.slice(0, 200) }
       }
     } catch { /* ignore */ }
-    throw new ApiError(detail ? `${detail} (${res.status})` : `${res.status} ${res.statusText}`, res.status)
+    throw new ApiError(detail ? `${detail} (${res.status})` : `${res.status} ${res.statusText}`, res.status, body)
   }
   return res.json() as Promise<T>
 }
@@ -825,6 +829,27 @@ export interface ShippingOverview {
   dueReadbacks: Array<{ id: string; featureId: string; featureTitle: string; readbackDueAt: string; readbackStatus: 'pending' | 'overdue' }>
 }
 
+/** The card after an answer or a dismissal. A 409 (`lost`) means it was
+ *  answered or dismissed before this call, and its body carries the card as
+ *  it stands then, so the call returns a card either way. */
+export interface AskOutcome {
+  ask: PublicAsk
+  lost: boolean
+}
+
+async function askAction(messageId: string, action: 'answer' | 'dismiss', body: unknown): Promise<AskOutcome> {
+  try {
+    const res = await http<{ ask: PublicAsk }>(`/asks/${encodeURIComponent(messageId)}/${action}`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    })
+    return { ask: res.ask, lost: false }
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 409) return { ask: (e.body as { ask: PublicAsk }).ask, lost: true }
+    throw e
+  }
+}
+
 export const api = {
   health: () => http<{ ok: boolean; ts: number }>('/health'),
   me: () => http<{ id: string; name: string; kind: string }>('/me'),
@@ -1200,6 +1225,11 @@ export const api = {
       `/polls/${encodeURIComponent(messageId)}/close`,
       { method: 'POST' },
     ),
+  /* ============== Question cards ===========================================
+   * answerAsk → POST /api/asks/:messageId/answer (posts the person's reply).
+   * dismissAsk → POST /api/asks/:messageId/dismiss (posts nothing). */
+  answerAsk: (messageId: string, pick: AskPick) => askAction(messageId, 'answer', pick),
+  dismissAsk: (messageId: string) => askAction(messageId, 'dismiss', {}),
   /** Send a brand-new email thread. Recipients are addresses or
    *  in-tenant participant ids; the server resolves either. `attachments`
    *  references files already uploaded via `api.uploadFile` (the same
@@ -1590,6 +1620,15 @@ export type WsEvent =
       poll: import('../types.js').PollPayload
       tallies: import('../types.js').PollTally[]
       actorId: string | null
+    }
+  | {
+      type: 'ask.updated'
+      conversationId: string
+      messageId: string
+      ask: PublicAsk
+      /** The room's open cards after this change: `members` counts the ones
+       *  every member sees, `deciders` adds the ones only owners and admins decide. */
+      open: { members: number; deciders: number }
     }
   | {
       type: 'workspace.membership'

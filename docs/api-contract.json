@@ -38,6 +38,7 @@
       "calendar.reminder",
       "calendar.changed",
       "poll.updated",
+      "ask.updated",
       "workspace.membership"
     ],
     "clientDeclaresCompanyId": ["whisper.message", "participants.added", "workspace.membership"]
