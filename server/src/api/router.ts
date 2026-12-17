@@ -25,7 +25,7 @@ import { enqueueWorkspaceCleanup, nudgeWorkspaceCleanupWorker } from '../workspa
 import { collectDocumentStorageKeys, evictDocumentRoom } from '../documents/rooms.js'
 import { createPoll, castVote, closePoll, PollError } from '../polls.js'
 import {
-  HttpError, announceTextMessage, insertTextMessage, lockAuthorAndRoom,
+  HttpError, afterTextMessageCommitted, announceTextMessage, insertTextMessage, lockAuthorAndRoom,
   type InsertedTextMessage, type TextMessageDraft,
 } from '../messages.js'
 import { CAPPED_LIST_ORDER } from '../calendar.js'
@@ -40,7 +40,6 @@ import { resolveKanbanAssigneeChange, wakeKanbanAgents } from '../agents/kanban-
 import { isBoardDueOn } from '../agents/board-due-date.js'
 import { AgentCreationError, createAgentRecord } from '../agents/create.js'
 import { BUSY_STATUS_LEASE_MS } from '../status.js'
-import { dispatchMessagePush } from '../push.js'
 import { randomUUID, randomBytes, createHash, timingSafeEqual } from 'node:crypto'
 import {
   deleteSession, authMiddleware, type AuthedRequest,
@@ -4390,24 +4389,7 @@ api.post('/conversations/:id/messages', async (req, res) => {
   // HTTP command completion.
   logDelivery('ws.enqueued')
 
-  // Fan out APNs to recipients who aren't currently looking at the app
-  // (NotificationToasts handles those). Fire-and-forget — push delivery
-  // must never block the HTTP response. The push module soft-disables
-  // when APNs creds aren't configured, so this is safe even in dev.
-  void dispatchMessagePush({
-    conversationId: id,
-    authorId: me,
-    messageId,
-    body,
-    companyId: tenant,
-  })
-
-  // Climate signal: @-mentioned agents feel mildly more affinity / trust
-  // toward the speaker (engagement is positive). Fire-and-forget so we
-  // don't block the response on small writes.
-  void import('../agents/climate.js').then(({ bumpClimateFromMentions }) =>
-    bumpClimateFromMentions({ body, speakerId: me, companyId: tenant }),
-  )
+  afterTextMessageCommitted(draft, messageId)
 
   res.status(202).json({
     id: messageId,

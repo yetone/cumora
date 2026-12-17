@@ -3,6 +3,7 @@ import type { PoolClient } from 'pg'
 import type { AttachmentDescriptor } from '../../shared/attachments.js'
 import { CH_MESSAGE_NEW } from './redis.js'
 import { enqueueBroadcast } from './realtime-outbox.js'
+import { dispatchMessagePush } from './push.js'
 
 export class HttpError extends Error {
   constructor(public status: number, message: string) { super(message) }
@@ -156,4 +157,28 @@ export async function announceTextMessage(
       clientId: clientId ?? undefined,
     },
   })
+}
+
+export function afterTextMessageCommitted(
+  { conversationId: id, companyId: tenant, authorId: me, body }: TextMessageDraft,
+  messageId: string,
+): void {
+  // Fan out APNs to recipients who aren't currently looking at the app
+  // (NotificationToasts handles those). Fire-and-forget — push delivery
+  // must never block the HTTP response. The push module soft-disables
+  // when APNs creds aren't configured, so this is safe even in dev.
+  void dispatchMessagePush({
+    conversationId: id,
+    authorId: me,
+    messageId,
+    body,
+    companyId: tenant,
+  })
+
+  // Climate signal: @-mentioned agents feel mildly more affinity / trust
+  // toward the speaker (engagement is positive). Fire-and-forget so we
+  // don't block the response on small writes.
+  void import('./agents/climate.js').then(({ bumpClimateFromMentions }) =>
+    bumpClimateFromMentions({ body, speakerId: me, companyId: tenant }),
+  )
 }
