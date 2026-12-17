@@ -63,6 +63,20 @@
   text-align: left;
 }
 .nx-entry__quote p { margin: 4px 0 0; color: var(--foreground); font-size: var(--text-body); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* The crash's own message, for a bug report. */
+.nx-entry__error {
+  width: 100%;
+  max-height: 160px;
+  margin: 12px 0 0;
+  padding: 8px 12px;
+  overflow: auto;
+  border-radius: var(--radius-sm);
+  background: var(--muted);
+  font-size: var(--text-caption);
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .nx-entry__or {
   display: flex;
   align-items: center;

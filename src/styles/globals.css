@@ -104,14 +104,6 @@
   --select-shadow: 0 1px 0 rgba(255, 255, 255, 0.92) inset, 0 10px 24px -24px rgba(26, 78, 120, 0.55);
   --select-menu-shadow: 0 22px 55px -24px rgba(10, 30, 60, 0.38), 0 8px 18px -12px rgba(10, 30, 60, 0.2), 0 0 0 1px rgba(255, 255, 255, 0.72) inset;
   --select-menu-border: rgb(var(--sky-100-rgb));
-  /* Desktop-corner toast (Electron panel) + in-app frost toast. Light
-   * keeps the original white card; dark remaps onto cloud / ink. */
-  --toast-bg: #ffffff;
-  --toast-border: rgb(33 28 22 / 0.12);
-  --toast-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
-  --toast-frost-bg: rgb(255 255 255 / 0.82);
-  --toast-frost-border: rgb(10 30 60 / 0.08);
-  --toast-frost-shadow: 0 18px 40px -14px rgba(10, 30, 60, 0.24), 0 6px 14px -8px rgba(10, 30, 60, 0.14), 0 0 0 1px rgba(255, 255, 255, 0.55) inset;
   /* Chat surface atmosphere + a few chrome pieces that were frozen as
    * light RGBA. Dark remaps these; light stays pixel-identical. */
   --error-card: linear-gradient(180deg, rgba(255, 255, 255, 0.72), rgba(255, 217, 210, 0.18));
@@ -184,12 +176,6 @@ html.dark {
   --select-shadow: 0 0 #0000;
   --select-menu-shadow: 0 22px 55px -24px rgba(0, 0, 0, 0.55), 0 8px 18px -12px rgba(0, 0, 0, 0.35);
   --select-menu-border: rgb(var(--ink-200-rgb));
-  --toast-bg: rgb(var(--cloud-rgb));
-  --toast-border: rgb(var(--ink-200-rgb));
-  --toast-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
-  --toast-frost-bg: rgb(var(--cloud-rgb) / 0.88);
-  --toast-frost-border: rgb(var(--ink-200-rgb) / 0.85);
-  --toast-frost-shadow: 0 18px 40px -14px rgba(0, 0, 0, 0.55), 0 6px 14px -8px rgba(0, 0, 0, 0.35), 0 0 0 1px rgb(255 255 255 / 0.04) inset;
   --error-card: rgb(var(--sky-50-rgb));
   --error-card-border: 1px solid rgb(var(--ink-200-rgb));
   --error-card-shadow: 0 16px 36px -18px rgba(0, 0, 0, 0.55);
@@ -379,14 +365,6 @@ html.dark body:not(.electron) {
 html.dark body:not(.electron)::before,
 html.dark body:not(.electron)::after {
   display: none;
-}
-
-/* Toast auto-dismiss progress bar — drains right-to-left over the toast's
- * lifetime. Used by NotificationToasts; the toast pauses the animation on
- * hover so the user gets time to read longer messages. */
-@keyframes cumora-toast-drain {
-  from { transform: scaleX(1); }
-  to   { transform: scaleX(0); }
 }
 
 /* Empty-conversation hero — gentle Y wave for the floating chat bubbles.
