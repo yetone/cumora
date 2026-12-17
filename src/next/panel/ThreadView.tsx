@@ -6,13 +6,14 @@
  * rows. Every reply also shows in the room as a quoted reply.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { api } from '@/api/client'
+import { api, ws } from '@/api/client'
 import { SystemRow } from '../rich/RichBody'
 import { useT } from '@/lib/i18n'
 import { useMe } from '@/stores/auth'
-import { fromApi, useMessages } from '@/stores/messages'
+import { fromApi, newerAsk, useMessages } from '@/stores/messages'
 import { useParticipants } from '@/stores/participants'
 import type { Message, Participant } from '@/types'
+import { answerReplies, isAnswer, type AnswerReplies } from '../chat/cardAnswers'
 import { Composer } from '../chat/Composer'
 import { Bubble, FailureLine, Quote, WhisperLine, WorkRun } from '../chat/MessageList'
 import { buildItems, createdAt, type Item } from '../chat/model'
@@ -22,7 +23,7 @@ const EMPTY: Message[] = []
 /** How close to the end the list must be for a new reply to scroll it. */
 const NEAR_END = 48
 
-function Row({ it, byId, coarse }: { it: Item; byId: Record<string, Participant>; coarse: boolean }) {
+function Row({ it, byId, coarse, answers }: { it: Item; byId: Record<string, Participant>; coarse: boolean; answers: AnswerReplies }) {
   if (it.type === 'work') return <WorkRun item={it} author={byId[it.authorId]} />
   if (it.type === 'fail') return <FailureLine item={it} author={byId[it.authorId]} />
   if (it.type === 'line') {
@@ -30,6 +31,7 @@ function Row({ it, byId, coarse }: { it: Item; byId: Record<string, Participant>
       ? <WhisperLine msg={it.msg} />
       : <div className="nx-line"><SystemRow msg={it.msg} /></div>
   }
+  if (it.type === 'answer') return null
   return (
     <Bubble
       msg={it.msg}
@@ -41,6 +43,7 @@ function Row({ it, byId, coarse }: { it: Item; byId: Record<string, Participant>
       at={it.at}
       coarse={coarse}
       inThread
+      answer={answers.get(it.msg.id)}
     />
   )
 }
@@ -68,19 +71,35 @@ export function ThreadView({ convoId, rootId, phone }: { convoId: string; rootId
     return () => { live = false }
   }, [convoId, rootId, attempt])
 
+  useEffect(() => ws.on((e) => {
+    if (e.type !== 'ask.updated' || e.conversationId !== convoId) return
+    setFetched((rows) => {
+      const at = rows?.findIndex((m) => m.id === e.messageId) ?? -1
+      if (!rows || at < 0 || newerAsk(rows[at].ask, e.ask) === rows[at].ask) return rows
+      const next = [...rows]
+      next[at] = { ...rows[at], ask: e.ask }
+      return next
+    })
+  }), [convoId])
+
   const root = room.find((m) => m.id === rootId)
   // Live rows win over fetched ones: they carry reactions and a send's pending
   // and failed states, matched by id or by the send's client id.
-  const replies = useMemo(() => {
+  const thread = useMemo(() => {
     const out = [...(fetched ?? [])]
     for (const m of room) {
       if (m.quotedMessageId !== rootId) continue
       const i = out.findIndex((x) => x.id === m.id || (!!x.clientId && x.clientId === m.clientId))
-      if (i >= 0) out[i] = m
-      else out.push(m)
+      if (i < 0) out.push(m)
+      else {
+        const ask = newerAsk(out[i].ask, m.ask)
+        out[i] = ask === m.ask ? m : { ...m, ask }
+      }
     }
     return out.sort((a, b) => createdAt(a).getTime() - createdAt(b).getTime())
   }, [fetched, room, rootId])
+  const answers = useMemo(() => answerReplies([...room, ...thread]), [room, thread])
+  const replies = useMemo(() => thread.filter((m) => !isAnswer(m)), [thread])
   // The thread says what each reply answers, so their quotes go.
   const items = useMemo(
     () => buildItems(replies.map((m) => ({ ...m, quoted: undefined, quotedMessageId: undefined })), me, (id) => !!byId[id]),
@@ -113,6 +132,7 @@ export function ThreadView({ convoId, rootId, phone }: { convoId: string; rootId
               at={createdAt(root)}
               coarse={coarse}
               inThread
+              answer={answers.get(root.id)}
             />
           </div>
         ) : (
@@ -133,7 +153,7 @@ export function ThreadView({ convoId, rootId, phone }: { convoId: string; rootId
         ) : (
           <>
             <div className="nx-group-label">{t(replies.length === 1 ? 'msg.oneReply' : 'msg.replies', { n: replies.length })}</div>
-            {items.map((it) => <Row key={it.key} it={it} byId={byId} coarse={coarse} />)}
+            {items.map((it) => <Row key={it.key} it={it} byId={byId} coarse={coarse} answers={answers} />)}
           </>
         )}
       </div>

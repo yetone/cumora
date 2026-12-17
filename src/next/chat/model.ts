@@ -36,8 +36,7 @@ export type Item =
   /** One agent's engine-failure notices in a row (chat/failures.ts), drawn as one line. */
   | { type: 'fail'; key: string; authorId: string; msgs: Message[]; day: Date | null; pause: number | null; at: Date }
   | { type: 'line'; key: string; msg: Message; day: Date | null; pause: number | null; at: Date }
-export type AnswerItem = { type: 'answer'; key: string; msg: Message; day: Date | null; pause: number | null; at: Date }
-type AnyItem = Item | AnswerItem
+  | { type: 'answer'; key: string; msg: Message; day: Date | null; pause: number | null; at: Date }
 
 export function createdAt(m: Pick<Message, 'createdAt'>): Date {
   const d = m.createdAt ? new Date(m.createdAt) : null
@@ -73,10 +72,8 @@ function sameDay(a: Date, b: Date): boolean {
  * loaded yet is left out until they are; a system or whisper line is drawn
  * without one.
  */
-export function buildItems(messages: readonly Message[], meId: string | null, known: (id: string) => boolean, opened?: ReadonlySet<string>): Item[]
-export function buildItems(messages: readonly Message[], meId: string | null, known: (id: string) => boolean, opened: ReadonlySet<string>, isAnswer: (m: Message) => boolean): AnyItem[]
-export function buildItems(messages: readonly Message[], meId: string | null, known: (id: string) => boolean, opened: ReadonlySet<string> = NO_OPENED, isAnswer?: (m: Message) => boolean): AnyItem[] {
-  const out: AnyItem[] = []
+export function buildItems(messages: readonly Message[], meId: string | null, known: (id: string) => boolean, opened: ReadonlySet<string> = NO_OPENED, isAnswer?: (m: Message) => boolean): Item[] {
+  const out: Item[] = []
   let prevAt: Date | null = null
   let shownMin = 0
   let outage: Extract<Item, { type: 'fail' }> | undefined
@@ -139,7 +136,7 @@ export function buildItems(messages: readonly Message[], meId: string | null, kn
 }
 
 /** The messages a row stands for: a work run's or a failure line's, or its one message. */
-export function rowMessages(it: AnyItem): Message[] {
+export function rowMessages(it: Item): Message[] {
   return it.type === 'work' || it.type === 'fail' ? it.msgs : [it.msg]
 }
 
@@ -147,7 +144,7 @@ export function rowMessages(it: AnyItem): Message[] {
  *  messages changes its key as they join it, so it is found by a message. A
  *  bubble looked up while it waited for its server id had its client id as
  *  its id, so it is also found by that client id once the id changes. */
-export function rowIndexOf(items: readonly AnyItem[], id: string): number {
+export function rowIndexOf(items: readonly Item[], id: string): number {
   const at = items.findIndex((it) => rowMessages(it).some((m) => m.id === id))
   return at >= 0 ? at : items.findIndex((it) => rowMessages(it).some((m) => m.clientId === id))
 }
@@ -159,7 +156,7 @@ export function rowIndexOf(items: readonly AnyItem[], id: string): number {
  * first message (null before any row); the result is where it stands now,
  * or, once it is gone, the first row, which becomes the anchor.
  */
-export function listAnchor(items: readonly AnyItem[], id: string | null): { id: string | null; index: number } {
+export function listAnchor(items: readonly Item[], id: string | null): { id: string | null; index: number } {
   const index = id === null ? -1 : rowIndexOf(items, id)
   if (index >= 0) return { id, index }
   const first = items[0]
@@ -172,7 +169,7 @@ export function listAnchor(items: readonly AnyItem[], id: string | null): { id: 
  *  history ends, or a page brings nothing. Resolves whether the rows changed. */
 export async function loadOlderUntilShown(
   read: () => { messages: readonly Message[]; hasOlder: boolean },
-  build: (messages: readonly Message[]) => AnyItem[],
+  build: (messages: readonly Message[]) => Item[],
   loadOlder: () => Promise<void>,
   alive: () => boolean,
 ): Promise<boolean> {

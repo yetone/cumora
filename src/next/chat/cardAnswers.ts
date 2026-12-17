@@ -18,10 +18,9 @@ export function answerReplies(messages: readonly Message[], prev: AnswerReplies 
   return replies.size === prev.size && [...replies].every(([q, r]) => prev.get(q)?.id === r.id) ? prev : replies
 }
 
-export function cardOf(m: Message, replies: AnswerReplies): PublicAsk | undefined {
+export function cardOf(m: Message, reply: Message | undefined): PublicAsk | undefined {
   const ask = m.ask
   if (ask?.kind !== 'choice') return undefined
-  const reply = replies.get(ask.messageId)
   if (ask.answer || !reply) return ask
   // The server posts a picked option's exact text as the reply (parseAnswer in server/src/asks.ts).
   const option = ask.options.indexOf(reply.body)

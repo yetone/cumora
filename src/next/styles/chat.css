@@ -479,6 +479,108 @@
 
 .nx-artifacts { max-width: 100%; display: flex; flex-direction: column; gap: 4px; }
 
+.nx-ask {
+  width: 360px;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 18px;
+  background: var(--card);
+  box-shadow: 0 0 0 1px var(--border), var(--shadow-card);
+  font-size: var(--text-title);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.nx-ask[data-rise],
+.nx-ask__sum[data-rise],
+.nx-ask__fold[data-rise],
+.nx-ask__unfolded { animation: nx-rise var(--duration-fast) var(--ease-smooth-out) both; }
+.nx-ask__q { font-weight: 600; color: var(--muted-foreground); }
+.nx-ask__status { display: flex; align-items: center; gap: 6px; font-size: var(--text-caption); font-weight: 500; color: var(--muted-foreground); }
+.nx-ask__dot { flex: none; width: 8px; height: 8px; border-radius: 999px; background: var(--warn); }
+.nx-ask__status .nx-ask__dismiss { margin: -6px -6px -6px auto; }
+.nx-ask__options { display: flex; flex-wrap: wrap; gap: 4px; }
+.nx-ask__option {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--muted);
+  font: 500 var(--text-body) / 1.4 var(--font-sans);
+  color: var(--foreground);
+  text-align: left;
+  transition: background-color var(--duration-quick), transform var(--duration-quick) var(--ease-smooth-out), opacity var(--duration-quick);
+}
+@media (hover: hover) {
+  .nx-ask__option:hover:not(:disabled) { background: color-mix(in oklch, var(--foreground) 8%, transparent); }
+}
+.nx-ask__option:active:not(:disabled) { transform: scale(0.98); }
+.nx-ask__option:disabled:not([aria-busy]) { opacity: 0.5; }
+.nx-ask__own { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
+.nx-ask__own .nx-input { display: block; min-height: 32px; max-height: 160px; padding: 6px 12px; line-height: 20px; resize: none; field-sizing: content; }
+.nx-ask__sum { display: flex; flex-direction: column; gap: 8px; }
+.nx-ask__result { display: flex; flex-direction: column; gap: 4px; }
+.nx-ask__picked { display: flex; align-items: flex-start; gap: 8px; font-weight: 500; white-space: pre-wrap; }
+.nx-ask__picked svg { flex: none; width: 16px; height: 16px; margin-top: 2px; color: var(--primary); }
+.nx-ask__by { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--text-caption); color: var(--muted-foreground); }
+.nx-ask__more,
+.nx-ask__fold {
+  position: relative;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 500 var(--text-caption) / 1.4 var(--font-sans);
+  color: var(--muted-foreground);
+  transition: color var(--duration-quick);
+}
+.nx-ask__more svg,
+.nx-ask__fold > svg { flex: none; width: 14px; height: 14px; }
+.nx-ask__more svg,
+.nx-ask__fold > svg:last-child { transition: rotate var(--duration-quick) var(--ease-smooth-out); }
+.nx-ask__more[aria-expanded="true"] svg,
+.nx-ask__fold[aria-expanded="true"] > svg:last-child { rotate: 180deg; }
+@media (hover: hover) {
+  .nx-ask__more:hover,
+  .nx-ask__fold:hover { color: var(--foreground); }
+}
+.nx-ask__more { align-self: flex-start; display: inline-flex; gap: 4px; }
+.nx-ask__fold { display: flex; flex-wrap: wrap; gap: 4px 6px; min-width: 0; text-align: left; }
+.nx-ask__fold::before { content: ""; position: absolute; inset: -12px; }
+.nx-ask__fold[aria-expanded="true"]::before { bottom: -4px; }
+.nx-ask__fold > svg:last-child { margin-left: auto; }
+.nx-ask__fold-name { flex: 1 1 0; max-width: max-content; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-ask__fold-reason { order: 1; flex-basis: 100%; padding-left: 20px; font-weight: 400; }
+.nx-ask__unfolded { display: flex; flex-direction: column; gap: 8px; }
+.nx-ask__others {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-body);
+  color: var(--muted-foreground);
+  animation: nx-rise var(--duration-fast) var(--ease-smooth-out) both;
+}
+.nx-ask__unsent { display: flex; flex-direction: column; gap: 4px; font-size: var(--text-caption); color: var(--muted-foreground); }
+.nx-ask__unsent p { margin: 0; padding: 8px; border-radius: var(--radius-sm); background: var(--muted); font-size: var(--text-body); color: var(--foreground); white-space: pre-wrap; }
+.nx-ask__error { font-size: var(--text-caption); color: var(--destructive); }
+@media (pointer: coarse) {
+  .nx-ask__status .nx-ask__dismiss { width: 44px; height: 44px; margin: -14px -12px -14px auto; }
+  .nx-ask__fold { min-height: 20px; }
+  .nx-ask__option { min-height: 44px; border-radius: 22px; }
+  .nx-ask__own .nx-input { min-height: 44px; padding: 11px 12px; font-size: 16px; line-height: 22px; }
+  .nx-ask__own .nx-btn { height: 44px; }
+  .nx-ask__more::before { content: ""; position: absolute; inset: -14px -8px; }
+}
+
 /* Swipe to reply (swipe.ts bindSwipe). The avatar column and the message
    follow the finger while the row has data-swipe and glide back once it
    lifts. The arrow behind them grows in and fills when letting go would act. */
@@ -518,7 +620,8 @@
   from { opacity: 0; transform: translateY(6px); clip-path: inset(0 0 60% 0 round 18px); }
   to { opacity: 1; transform: none; clip-path: inset(0 0 0 0 round 0); }
 }
-.nx-flash .nx-bubble { animation: nx-flash 1.4s var(--ease-smooth-out); }
+.nx-flash .nx-bubble,
+.nx-flash .nx-answer { animation: nx-flash 1.4s var(--ease-smooth-out); }
 @keyframes nx-flash {
   0%, 30% { box-shadow: 0 0 0 3px color-mix(in oklch, var(--primary) 45%, transparent); }
   100% { box-shadow: 0 0 0 3px transparent; }
@@ -623,6 +726,50 @@
 .nx-run__list li { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 8px; }
 .nx-run__list .nx-mono { font-size: var(--text-micro); }
 .nx-run__list p { margin: 0; color: var(--foreground); white-space: pre-wrap; overflow-wrap: anywhere; }
+.nx-answer {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 4px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--muted);
+  font: inherit;
+  color: inherit;
+  transition: color var(--duration-quick);
+}
+.nx-answer[data-rise] { animation: nx-rise var(--duration-fast) var(--ease-smooth-out) both; }
+.nx-answer svg { flex: none; width: 14px; height: 14px; }
+.nx-answer > span { flex: none; }
+.nx-answer b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--foreground); }
+@media (hover: hover) {
+  .nx-answer:hover:not(:disabled) { color: var(--foreground); }
+}
+@media (pointer: coarse) {
+  .nx-answer::before { content: ""; position: absolute; inset: -10px -8px; }
+}
+.nx-re {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 0 12px;
+  border: 0;
+  background: none;
+  font: 500 var(--text-caption) / 1.4 var(--font-sans);
+  color: var(--primary);
+}
+.nx-re svg { flex: none; width: 14px; height: 14px; }
+.nx-re span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (hover: hover) {
+  .nx-re:hover span { text-decoration: underline; text-underline-offset: 2px; }
+}
+@media (pointer: coarse) {
+  .nx-re::before { content: ""; position: absolute; inset: -16px 0 -12px; }
+}
 /* An agent's steps between bubbles (MessageList WorkRun): one chip that
    names the agent, its last step and how many there were, and opens to every
    step with its detail. */
@@ -780,6 +927,37 @@
 .nx-to-latest[data-count] { display: inline-flex; gap: 4px; width: auto; padding: 0 12px; font-size: var(--text-caption); font-weight: 500; }
 @media (pointer: coarse) {
   .nx-to-latest { width: 44px; height: 44px; }
+}
+.nx-waiting {
+  position: absolute;
+  left: 50%;
+  z-index: 4;
+  translate: -50% 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 128px);
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--popover);
+  box-shadow: var(--shadow-float);
+  font: 500 var(--text-caption) / 1 var(--font-sans);
+  color: var(--foreground);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(8px) scale(0.92);
+  transition: opacity var(--duration-fast), transform var(--duration-fast) var(--ease-smooth-out);
+}
+.nx-waiting[data-show] { opacity: 1; pointer-events: auto; transform: none; }
+.nx-waiting svg { flex: none; width: 14px; height: 14px; }
+.nx-waiting span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (hover: hover) {
+  .nx-waiting:hover { background: color-mix(in oklch, var(--popover) 92%, var(--foreground)); }
+}
+@media (pointer: coarse) {
+  .nx-waiting { height: 44px; padding: 0 16px; }
 }
 
 /* ── Composer ──────────────────────────────────────────────────────── */
@@ -1341,8 +1519,10 @@ html.nx .nx-composer__input:focus-visible { outline: none; }
 }
 html.nx .nx-find input:focus-visible { outline: none; }
 .nx-find__count { font-size: var(--text-micro); color: var(--muted-foreground); white-space: nowrap; }
-.nx-msg[data-hl="match"] .nx-bubble { box-shadow: 0 0 0 2px color-mix(in oklch, var(--warn) 45%, transparent); }
-.nx-msg[data-hl="current"] .nx-bubble { box-shadow: 0 0 0 2px var(--warn); }
+.nx-msg[data-hl="match"] .nx-bubble,
+.nx-answer[data-hl="match"] { box-shadow: 0 0 0 2px color-mix(in oklch, var(--warn) 45%, transparent); }
+.nx-msg[data-hl="current"] .nx-bubble,
+.nx-answer[data-hl="current"] { box-shadow: 0 0 0 2px var(--warn); }
 @media (pointer: coarse) {
   .nx-find { height: 48px; }
   /* 16px, not the scale: iOS zooms into inputs below 16px on focus. */

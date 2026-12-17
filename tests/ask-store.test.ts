@@ -162,7 +162,7 @@ describe('a question card on its row', () => {
     const room = store.getState().byConvo.chat
     assert.equal(room.length, 100)
     assert.deepEqual(askOf('m-2'), card(), 'the gap fill brought the answer, not the question\'s page')
-    const shown = cardOf(room[1], answerReplies(room))
+    const shown = cardOf(room[1], answerReplies(room).get(room[1].id))
     assert.deepEqual(shown?.answer, { by: 'maya', at: answer.createdAt, option: 0, text: null, messageId: 'm-90' })
     assert.equal(waitingQuestion(room, roomTalk(room, (id) => id !== 'bot'), () => true), undefined)
   })

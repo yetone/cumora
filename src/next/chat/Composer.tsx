@@ -29,9 +29,8 @@ import { EmojiPicker } from './EmojiPicker'
 import { mentionPicks, pickIndex, pickKey, type MentionPick } from './mentionPicks'
 import { WorkingHeads } from './WorkingHeads'
 
-/** Enter sends and Shift+Enter breaks a line, on a phone's Return key too,
- *  in the composer and in a question card's own-words field (AskCard). A
- *  sending key's default is prevented here. */
+/** Enter sends and Shift+Enter breaks a line, on a phone's Return key too.
+ *  A sending key's default is prevented here. */
 export function sendsOnEnter(e: KeyboardEvent<Element>): boolean {
   if (isImeComposing(e) || e.key !== 'Enter' || e.shiftKey) return false
   e.preventDefault()

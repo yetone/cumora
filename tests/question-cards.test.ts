@@ -43,14 +43,14 @@ test('the reply that answered a card is known by its answersAsk, and the index s
 
 test('a loaded answer closes its card while the row\'s own copy is still open', () => {
   const q1 = question('m-q1')
-  assert.equal(cardOf(q1, NO_ANSWER_REPLIES), q1.ask, 'no answer loaded: the row\'s card as is')
-  const picked = cardOf(q1, answerReplies([q1, answerTo('m-a3', q1, 'B')]))
+  assert.equal(cardOf(q1, undefined), q1.ask, 'no answer loaded: the row\'s card as is')
+  const picked = cardOf(q1, answerReplies([q1, answerTo('m-a3', q1, 'B')]).get(q1.id))
   assert.deepEqual(picked?.answer, { by: 'u1', at: minute(3), option: 1, text: null, messageId: 'm-a3' })
-  const typed = cardOf(q1, answerReplies([q1, answerTo('m-a3', q1, 'b, but later')]))
+  const typed = cardOf(q1, answerReplies([q1, answerTo('m-a3', q1, 'b, but later')]).get(q1.id))
   assert.deepEqual(typed?.answer, { by: 'u1', at: minute(3), option: null, text: 'b, but later', messageId: 'm-a3' })
   const closed = question('m-q2', { answer: { ...answered, by: 'maya' }, rev: 1 })
-  assert.equal(cardOf(closed, answerReplies([closed, answerTo('m-a3', closed, 'A')])), closed.ask, 'the row\'s answer wins')
-  assert.equal(cardOf(msg('m-x4', 'u1', 4), NO_ANSWER_REPLIES), undefined)
+  assert.equal(cardOf(closed, answerReplies([closed, answerTo('m-a3', closed, 'A')]).get(closed.id)), closed.ask, 'the row\'s answer wins')
+  assert.equal(cardOf(msg('m-x4', 'u1', 4), undefined), undefined)
 })
 
 test('a secret or agent card and its reply are plain messages; a question\'s reply is an answer line', () => {
@@ -66,9 +66,9 @@ test('a secret or agent card and its reply are plain messages; a question\'s rep
     .map((it) => `${it.type}:${it.type === 'msg' || it.type === 'answer' ? it.msg.id : ''}`)
   assert.deepEqual(drawn, ['msg:m-s1', 'msg:m-a2', 'msg:m-r3', 'msg:m-a4', 'msg:m-q5', 'answer:m-a6'])
   const replies = answerReplies(room)
-  assert.equal(cardOf(secret, replies), undefined)
-  assert.equal(cardOf(request, replies), undefined)
-  assert.equal(cardOf(choice, replies)?.answer?.messageId, 'm-a6')
+  assert.equal(cardOf(secret, replies.get(secret.id)), undefined)
+  assert.equal(cardOf(request, replies.get(request.id)), undefined)
+  assert.equal(cardOf(choice, replies.get(choice.id))?.answer?.messageId, 'm-a6')
 })
 
 test('a quote of the question or of its reply finds the question, never a secret or agent card', () => {

@@ -23,6 +23,7 @@ import { copyText } from '@/lib/clipboard'
 import { useLocale, useT, type Locale } from '@/lib/i18n'
 import { useApp } from '@/stores/app'
 import { useMe } from '@/stores/auth'
+import { useConversations } from '@/stores/conversations'
 import { discardFailedMessage, retryFailedMessage, toggleReaction, useMessages, VIRTUOSO_FIRST_INDEX_BASE } from '@/stores/messages'
 import { useParticipants } from '@/stores/participants'
 import { useWhispers } from '@/stores/whispers'
@@ -34,8 +35,10 @@ import { getRoute, linkClick, openPeek } from '../router'
 import { useIsOwner } from '../shellState'
 import { whispersHref } from '../sections/whispers/link'
 import { Avatar } from '../ui/Avatar'
-import { IconButton, Menu, Spinner, useCoarse, useMenu, useTooltip, type MenuEntry } from '../ui/primitives'
-import { IAlert, IArrowDown, ICheck, ICode, ICopy, IDownload, IFile, IMore, IReply, ISpark, IThread, IWhisper, IChevronRight } from '../ui/icons'
+import { IconButton, INERT, Menu, Spinner, useCoarse, useMenu, useTooltip, type MenuEntry } from '../ui/primitives'
+import { IAlert, IArrowDown, IArrowUp, ICheck, ICode, ICopy, IDownload, IFile, IMore, IReply, ISpark, IThread, IWhisper, IChevronRight } from '../ui/icons'
+import { AskCard } from './AskCard'
+import { answerReplies, cardOf, isAnswer, NO_ANSWER_REPLIES, questionOf, roomTalk, waitingQuestion } from './cardAnswers'
 import { failureDetail, failureReason, failureText } from './failures'
 import { buildItems, floatingDay, listAnchor, loadOlderUntilShown, rowMessages, TALK_KINDS, type DayPill, type Item, type Pos, type Stamp } from './model'
 import { holdsRows, NoticeRun, openedStarts } from './NoticeRun'
@@ -336,9 +339,12 @@ interface BubbleProps {
   inThread?: boolean
   /** The message the open panel came from, tinted while it stays open. */
   source?: boolean
+  answer?: Message
+  aboutId?: string
+  aboutQuestion?: string
 }
 
-export const Bubble = memo(function Bubble({ msg, author, mine, pos, stamp, fresh, at, hl, coarse, inThread = false, source = false }: BubbleProps) {
+export const Bubble = memo(function Bubble({ msg, author, mine, pos, stamp, fresh, at, hl, coarse, inThread = false, source = false, answer, aboutId, aboutQuestion }: BubbleProps) {
   const t = useT()
   const locale = useLocale()
   const menu = useMenu()
@@ -351,7 +357,9 @@ export const Bubble = memo(function Bubble({ msg, author, mine, pos, stamp, fres
   const time = <TimeStamp at={at} shown={stamp !== 'hidden'} locale={locale} />
   const link = hasText && msg.kind !== 'email' ? firstUrlInBody(msg.body) : null
   const name = nameOf(t, author)
-  const replies = msg.replyCount ?? 0
+  const card = useMemo(() => cardOf(msg, answer), [msg, answer])
+  const cardLate = useRef(!msg.ask)
+  const replies = Math.max(0, (msg.replyCount ?? 0) - (answer ? 1 : 0))
 
   const react = (emoji: string) => { void toggleReaction(msg.id, emoji) }
   const reply = () => useApp.getState().setReplyingTo(msg.conversationId, msg.id)
@@ -389,10 +397,16 @@ export const Bubble = memo(function Bubble({ msg, author, mine, pos, stamp, fres
             {time}
           </div>
         )}
+        {aboutId && (
+          <button type="button" className="nx-re" onClick={() => useApp.getState().jumpToMessage(aboutId)}>
+            <IReply aria-hidden />
+            <span>{t('ask.re', { question: aboutQuestion ?? '' })}</span>
+          </button>
+        )}
         <div className="nx-msg__row" {...hold}>
           {(mine || !turn) && time}
           <div className="nx-bubble" data-kind={msg.kind}>
-            <Quote msg={msg} />
+            {!aboutId && <Quote msg={msg} />}
             {msg.email?.subject && <div className="nx-bubble__subject">{msg.email.subject}</div>}
             {hasText && <div className="nx-bubble__text"><RichBody body={msg.body} conversationId={msg.conversationId} /></div>}
             {msg.kind === 'poll' && <PollBubble msg={msg} />}
@@ -406,6 +420,7 @@ export const Bubble = memo(function Bubble({ msg, author, mine, pos, stamp, fres
             <IconButton small label={t('msg.more')} onClick={(e) => menu.toggleFrom(e.currentTarget, mine ? 'end' : 'start')}><IMore /></IconButton>
           </div>
         </div>
+        {card && <AskCard card={card} showQuestion={!msg.body.trim().endsWith(card.question)} rise={cardLate.current} />}
         {/* Nothing shows while it loads or when it fails. */}
         {link && <LinkPreview url={link} />}
         <Artifacts msg={msg} />
@@ -554,6 +569,58 @@ export function FailureLine({ item, author }: { item: Extract<Item, { type: 'fai
       detail={(_, i) => <p>{failureDetail(texts[i])}</p>}
     />
   )
+}
+
+function AnswerLine({ msg, author, rise, hl }: { msg: Message; author: Participant | undefined; rise: boolean; hl?: 'match' | 'current' }) {
+  const t = useT()
+  const question = msg.quotedMessageId
+  return (
+    <div id={`m-${msg.id}`} className="nx-line">
+      <button
+        type="button"
+        className="nx-answer"
+        data-rise={rise || undefined}
+        data-hl={hl}
+        disabled={!question}
+        onClick={() => { if (question) useApp.getState().jumpToMessage(question) }}
+      >
+        <ICheck aria-hidden />
+        <span>{t('ask.answered', { name: author ? nameOf(t, author) : t('mclist.fallbackSomeone') })}</span>
+        <b>“{msg.body}”</b>
+      </button>
+    </div>
+  )
+}
+
+function useAway(scroller: { current: HTMLElement | null }, id: string | null, below: () => boolean, inset: number) {
+  const [away, setAway] = useState<'up' | 'down' | null>(null)
+  const observer = useRef<IntersectionObserver | null>(null)
+  const watched = useRef<{ row: Element; inset: number } | null>(null)
+  const args = useRef({ id, below, inset })
+  args.current = { id, below, inset }
+  const recheck = useCallback(() => {
+    const { id, below, inset } = args.current
+    const root = scroller.current
+    const row = id && root ? root.querySelector(`#m-${CSS.escape(id)}`) : null
+    if (row && watched.current?.row === row && watched.current.inset === inset) return
+    observer.current?.disconnect()
+    observer.current = null
+    watched.current = row ? { row, inset } : null
+    if (!id || !root) setAway(null)
+    else if (!row) setAway(below() ? 'down' : 'up')
+    else {
+      observer.current = new IntersectionObserver(([e]) => {
+        if (e) setAway(e.isIntersecting ? null : e.boundingClientRect.top < (e.rootBounds?.top ?? 0) ? 'up' : 'down')
+      }, { root, rootMargin: `-${HEADER_PX}px 0px -${inset}px 0px` })
+      observer.current.observe(row)
+    }
+  }, [scroller])
+  useEffect(() => {
+    const raf = requestAnimationFrame(recheck)
+    return () => cancelAnimationFrame(raf)
+  }, [recheck, id, inset])
+  useEffect(() => () => observer.current?.disconnect(), [])
+  return [away, recheck] as const
 }
 
 /* ── Live footer: streaming → final message ─────────────────────────── */
@@ -776,7 +843,11 @@ export function MessageList({ convoId, bottomInset, find, phone, latest }: {
   // only when it already starts its line, so adding it changes none of the rows
   // drawn now. The rows it affects come with an older page, which changes raw,
   // and that rebuild reads the set as it is then.
-  const items = useMemo(() => buildItems(raw, me, (id) => !!byId[id], openedStarts), [raw, me, byId])
+  const items = useMemo(() => buildItems(raw, me, (id) => !!byId[id], openedStarts, isAnswer), [raw, me, byId])
+  const answersRef = useRef(NO_ANSWER_REPLIES)
+  const answers = useMemo(() => (answersRef.current = answerReplies(raw, answersRef.current)), [raw])
+  const rawRef = useRef(raw)
+  rawRef.current = raw
 
   // Messages present at open never animate; anything after does, once.
   const seen = seenMap(convoId)
@@ -802,6 +873,20 @@ export function MessageList({ convoId, bottomInset, find, phone, latest }: {
   firstRef.current = firstItemIndex
   const scroller = useRef<HTMLElement | null>(null)
 
+  const members = useConversations((s) => s.list.find((c) => c.id === convoId)?.members)
+  const talk = useMemo(() => roomTalk(raw, (id) => byId[id]?.kind === 'human'), [raw, byId])
+  const waiting = useMemo(
+    () => waitingQuestion(raw, talk, (id) => !!members?.includes(id) && !byId[id]?.departedAt),
+    [raw, talk, members, byId],
+  )
+  const waitingId = waiting && items.some((it) => it.type === 'msg' && it.msg.id === waiting.messageId) ? waiting.messageId : null
+  const waitingAgent = waiting ? byId[waiting.agentId] : undefined
+  const range = useRef<ListRange | null>(null)
+  const [away, recheckAway] = useAway(scroller, waitingId, () => {
+    const index = itemsRef.current.findIndex((it) => it.type === 'msg' && it.msg.id === waitingId)
+    return range.current !== null && index + firstRef.current > range.current.endIndex
+  }, bottomInset)
+
   const onRange = useCallback((r: ListRange) => {
     const list = itemsRef.current
     const from = r.startIndex - firstRef.current
@@ -809,7 +894,9 @@ export function MessageList({ convoId, bottomInset, find, phone, latest }: {
     let day: number | null = list[from] ? startOfDay(list[from].at) : null
     for (let i = from; day !== null && i <= r.endIndex - firstRef.current; i++) if (list[i]?.day) day = null
     float.range(day)
-  }, [float])
+    range.current = r
+    requestAnimationFrame(recheckAway)
+  }, [float, recheckAway])
 
   // The list is keyed by room, so it unmounts when the room is left and its
   // paging stops. Set on every mount: StrictMode mounts twice.
@@ -839,7 +926,7 @@ export function MessageList({ convoId, bottomInset, find, phone, latest }: {
         const dm = useMessages.getState()
         return { messages: dm.byConvo[convoId] ?? EMPTY, hasOlder: dm.hasMoreOlder[convoId] ?? false }
       },
-      (messages) => buildItems(messages, me, (id) => !!useParticipants.getState().byId[id], openedStarts),
+      (messages) => buildItems(messages, me, (id) => !!useParticipants.getState().byId[id], openedStarts, isAnswer),
       async () => { await loadPage() },
       () => mounted.current,
     ).then((changed) => {
@@ -990,7 +1077,7 @@ export function MessageList({ convoId, bottomInset, find, phone, latest }: {
     const out: string[] = []
     for (let i = items.length - 1; i >= 0; i--) {
       const it = items[i]
-      if (it.type === 'msg' && it.msg.body.toLowerCase().includes(q)) out.push(it.key)
+      if ((it.type === 'msg' || it.type === 'answer') && it.msg.body.toLowerCase().includes(q)) out.push(it.key)
     }
     return out
   }, [items, q])
@@ -1014,6 +1101,8 @@ export function MessageList({ convoId, bottomInset, find, phone, latest }: {
         : null
     if (it.type === 'work') return <>{sep}<WorkRun item={it} author={byId[it.authorId]} /></>
     if (it.type === 'fail') return <>{sep}<FailureLine item={it} author={byId[it.authorId]} /></>
+    const hl = it.key === currentHit ? 'current' : hitSet.has(it.key) ? 'match' : undefined
+    if (it.type === 'answer') return <>{sep}<AnswerLine msg={it.msg} author={byId[it.msg.authorId]} rise={isFresh(seen, it.key)} hl={hl} /></>
     if (it.type === 'line') {
       return (
         <>
@@ -1025,6 +1114,7 @@ export function MessageList({ convoId, bottomInset, find, phone, latest }: {
       )
     }
     const fresh = isFresh(seen, it.key) && !streamed.has(it.msg.id)
+    const about = questionOf(rawRef.current, it.msg.quoted)
     return (
       <>
         {sep}
@@ -1036,13 +1126,16 @@ export function MessageList({ convoId, bottomInset, find, phone, latest }: {
           stamp={it.stamp}
           fresh={fresh}
           at={it.at}
-          hl={it.key === currentHit ? 'current' : hitSet.has(it.key) ? 'match' : undefined}
+          hl={hl}
           coarse={coarse}
           source={it.msg.id === source}
+          answer={answers.get(it.msg.id)}
+          aboutId={about?.messageId}
+          aboutQuestion={about?.question}
         />
       </>
     )
-  }, [byId, locale, t, seen, currentHit, hitSet, float, coarse, phone, source])
+  }, [byId, locale, t, seen, currentHit, hitSet, float, coarse, phone, source, answers])
 
   const firstLoad = !loaded && !error
   const slowFirstLoad = useSteadyFlag(firstLoad, 400, 500)
@@ -1120,6 +1213,19 @@ export function MessageList({ convoId, bottomInset, find, phone, latest }: {
         {unseen > 0 && <span>{t('msg.newCount', { n: unseen })}</span>}
         <IArrowDown />
       </button>
+      {waitingId && (
+        <button
+          type="button"
+          className="nx-waiting"
+          data-show={away !== null || undefined}
+          {...(away === null ? INERT : {})}
+          style={floating}
+          onClick={() => useApp.getState().jumpToMessage(waitingId)}
+        >
+          {away === 'down' ? <IArrowDown aria-hidden /> : <IArrowUp aria-hidden />}
+          <span>{t('ask.waiting', { agent: waitingAgent ? nameOf(t, waitingAgent) : t('mclist.fallbackAgent') })}</span>
+        </button>
+      )}
     </div>
   )
 }
