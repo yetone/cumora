@@ -10,7 +10,6 @@ import { Virtuoso } from 'react-virtuoso'
 import { create } from 'zustand'
 import { useShallow } from 'zustand/react/shallow'
 import { api, type ApiProject } from '@/api/client'
-import { GroupCreator } from '@/components/GroupCreator'
 import { PreviewText } from '@/components/PreviewText'
 import { ResizeHandle } from '@/components/ResizeHandle'
 import { isMuted } from '@/lib/conversationRow'
@@ -38,7 +37,7 @@ import { buildSections, matchesFilter, mentionsOf, peerLeft, STATIC_FILTERS, unr
 import { InviteDialog } from '../sections/me/workspace'
 import { MeAvatar } from '../MeAvatar'
 import { GetAppLine } from './GetAppLine'
-import { AddMembersDialog, AddToGroupDialog, ConfirmDialog } from './RoomDialogs'
+import { AddMembersDialog, AddToGroupDialog, ConfirmDialog, CreateGroupDialog } from './RoomDialogs'
 import { RoomGlyph } from './RoomGlyph'
 import { useRoomLayout } from './roomLayout'
 
@@ -411,7 +410,7 @@ function ListMenu({ phone }: { phone: boolean }) {
     const read: MenuEntry[] = group.unread > 0
       ? [{ key: 'read', label: t('chats.markAllRead'), icon: <IChecks />, onSelect: () => markRead(group.rooms) }]
       : []
-    // The new group lands under this header (see the GroupCreator below).
+    // The new group lands under this header (see the CreateGroupDialog below).
     const newGroup: MenuEntry = { key: 'group', label: t('chats.newGroup'), icon: <IUsers />, onSelect: () => openDialog('newGroup') }
     // Other has no name to change and always sits last.
     entries = category && editable
@@ -436,14 +435,13 @@ function ListMenu({ phone }: { phone: boolean }) {
   return (
     <>
       <Menu open={anchor !== null} anchor={anchor} onClose={close} entries={entries} />
-      {dialog === 'newGroup' && (
-        <GroupCreator
-          onClose={closeDialog}
-          initialPicked={room?.kind === 'direct' && peerId ? [peerId] : undefined}
-          // Filed before the list reloads, so the room never shows up under Other first.
-          onCreated={category ? (id) => useRoomLayout.getState().moveRoom(id, category.id) : undefined}
-        />
-      )}
+      <CreateGroupDialog
+        open={dialog === 'newGroup'}
+        onClose={closeDialog}
+        initialPicked={room?.kind === 'direct' && peerId ? [peerId] : undefined}
+        // Filed before the list reloads, so the room never shows up under Other first.
+        onCreated={category ? (id) => useRoomLayout.getState().moveRoom(id, category.id) : undefined}
+      />
       <NameDialog
         open={dialog === 'newCategory' || dialog === 'renameCategory'}
         initial={dialog === 'renameCategory' ? category?.name : ''}
@@ -1238,7 +1236,7 @@ function Header({ phone, filter, setFilter, projects, add }: {
           ...(editable ? ['sep' as const, { key: 'category', label: t('chats.newCategory'), icon: <IFolder />, onSelect: () => openDialog('newCategory', null) }] : []),
         ]}
       />
-      {creating && <GroupCreator onClose={() => setCreating(false)} />}
+      <CreateGroupDialog open={creating} onClose={() => setCreating(false)} />
     </>
   )
 }

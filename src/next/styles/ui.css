@@ -244,6 +244,7 @@ textarea.nx-input { height: auto; min-height: 72px; padding: 8px 12px; line-heig
 
 .nx-field { display: flex; flex-direction: column; gap: 4px; }
 .nx-field__label { font-size: var(--text-caption); color: var(--muted-foreground); }
+.nx-field__hint { font-size: var(--text-caption); line-height: 1.45; color: var(--muted-foreground); }
 
 .nx-popbtn {
   display: inline-flex;

@@ -555,6 +555,13 @@ html.nx .nx-room:focus-visible { outline-offset: -2px; }
 .nx-person__text b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nx-person__text span { font-size: var(--text-caption); color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nx-person__act { flex: none; width: 16px; height: 16px; color: var(--muted-foreground); }
+.nx-person[aria-pressed="true"] { background: var(--selected); }
+@media (hover: hover) {
+  button.nx-person[aria-pressed="true"]:hover:not(:disabled) { background: var(--selected); }
+}
+.nx-person__pick { display: grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--input); color: var(--primary-foreground); }
+.nx-person[aria-pressed="true"] .nx-person__pick { box-shadow: none; background: var(--primary); }
+.nx-person__pick svg { width: 14px; height: 14px; stroke-width: 2.5; }
 @media (pointer: coarse) {
   .nx-person { min-height: 44px; }
 }
@@ -672,3 +679,81 @@ html.nx .nx-palette__field input:focus-visible { outline: none; }
 .nx-recent__head h2 { flex: 1; margin: 0; font-size: var(--text-title); font-weight: 600; }
 .nx-recent__list { flex: 1; min-height: 0; padding: 0 8px 12px; }
 .nx-rooms { display: flex; flex-direction: column; }
+
+/* ── Column resize grip (components/ResizeHandle.tsx) ─────────────── */
+.nx-resize {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 20;
+  width: 6px;
+  height: 100%;
+  translate: 50% 0;
+  cursor: col-resize;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.nx-resize::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  translate: -50% 0;
+  background: transparent;
+  transition: background-color var(--duration-quick);
+}
+@media (hover: hover) {
+  .nx-resize:hover::after { background: color-mix(in oklch, var(--primary) 40%, transparent); }
+}
+.nx-resize:active::after { background: var(--primary); }
+
+/* ── Phone chat list: pull to refresh and swipe actions
+   (mobile/PullToRefresh.tsx, mobile/SwipeableRow.tsx) ───────────────── */
+.nx-ptr { position: relative; height: 100%; }
+.nx-ptr__indicator { position: absolute; top: 0; left: 0; right: 0; z-index: 10; display: flex; justify-content: center; pointer-events: none; }
+.nx-ptr__badge {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  background: var(--popover);
+  box-shadow: var(--shadow-float);
+  color: var(--foreground);
+}
+.nx-ptr__badge svg { width: 16px; height: 16px; }
+.nx-ptr__scroller { height: 100%; overflow-y: auto; }
+.nx-swiperow { position: relative; }
+.nx-swiperow__actions { position: absolute; top: 0; bottom: 0; right: 0; display: flex; }
+.nx-swiperow__action {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: var(--text-caption);
+  font-weight: 600;
+  transition: filter var(--duration-quick);
+}
+.nx-swiperow__action:active { filter: brightness(0.9); }
+.nx-swiperow__icon { opacity: 0.9; }
+.nx-swiperow__row { position: relative; background: var(--sidebar); }
+.nx-swiperow__shield { position: absolute; inset: 0; touch-action: manipulation; }
+
+/* ── A phone screen that crashed (mobile/ViewBoundary.tsx) ─────────── */
+.nx-snag {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px;
+  background: var(--background);
+  text-align: center;
+}
+.nx-snag b { max-width: 280px; font-size: var(--text-title); font-weight: 600; }
+.nx-snag p { max-width: 280px; margin-bottom: 8px; font-size: var(--text-body); line-height: 1.45; color: var(--muted-foreground); overflow-wrap: anywhere; }

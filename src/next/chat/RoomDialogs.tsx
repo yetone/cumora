@@ -1,19 +1,21 @@
-/** The chat list's dialogs that act on a room: add members, add someone to a
- *  group, and the confirmation before something leaves or goes away. */
-import { useState } from 'react'
+/** The chat list's dialogs that act on a room: a new group, add members, add
+ *  someone to a group, and the confirmation before something leaves or goes
+ *  away. */
+import { useEffect, useMemo, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { api } from '@/api/client'
+import { api, type ApiProject } from '@/api/client'
 import { useT } from '@/lib/i18n'
+import { useApp } from '@/stores/app'
 import { useMe } from '@/stores/auth'
 import { useConversations } from '@/stores/conversations'
 import { useParticipants } from '@/stores/participants'
-import type { Conversation } from '@/types'
+import type { Conversation, Participant } from '@/types'
 import { haptic } from '../haptics'
 import { useLastPresent } from '../hooks'
 import { Avatar } from '../ui/Avatar'
 import { ICheck, IPlus } from '../ui/icons'
 import { RoomGlyph } from './RoomGlyph'
-import { Dialog, Spinner } from '../ui/primitives'
+import { Dialog, PopButton, Spinner } from '../ui/primitives'
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
@@ -204,5 +206,146 @@ export function AddToGroupDialog({ person: target, onClose }: { person: { id: st
         </button>
       </div>
     </Dialog>
+  )
+}
+
+/** A new group: a title (or one made from the members), an optional project
+ *  and the members; the creator is always in it. */
+export function CreateGroupDialog({ open, onClose, initialPicked, onCreated }: {
+  open: boolean
+  onClose: () => void
+  /** Who is picked when it opens (a direct chat's peer). */
+  initialPicked?: string[]
+  /** Gets the new group's id before the list reloads (the chat list files it under a category). */
+  onCreated?: (id: string) => void
+}) {
+  const t = useT()
+  return (
+    <Dialog open={open} onClose={onClose} title={t('group.title')}>
+      <GroupForm initialPicked={initialPicked} onCreated={onCreated} onClose={onClose} />
+    </Dialog>
+  )
+}
+
+function GroupForm({ onClose, initialPicked, onCreated }: { onClose: () => void; initialPicked?: string[]; onCreated?: (id: string) => void }) {
+  const t = useT()
+  const meId = useMe()
+  const candidates = useParticipants(useShallow((s) => Object.values(s.byId).filter((p) => p.id !== meId && !p.departedAt)))
+  const sorted = useMemo<Participant[]>(() => [...candidates].sort((a, b) => {
+    if (a.kind !== b.kind) return a.kind === 'agent' ? -1 : 1
+    return a.name.localeCompare(b.name)
+  }), [candidates])
+  const [title, setTitle] = useState('')
+  const [picked, setPicked] = useState<Set<string>>(() => new Set(initialPicked ?? []))
+  const [projects, setProjects] = useState<ApiProject[]>([])
+  const [projectId, setProjectId] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+
+  useEffect(() => {
+    let alive = true
+    void api.listProjects()
+      .then((list) => { if (alive) setProjects(list.filter((p) => p.status === 'active')) })
+      .catch(() => { /* the project field stays hidden */ })
+    return () => { alive = false }
+  }, [])
+
+  const toggle = (id: string) => setPicked((s) => {
+    const next = new Set(s)
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+    return next
+  })
+
+  // "Iris, Bram & Nova" up to three names, then "Iris, Bram & 2 more": the
+  // placeholder, and the title when the field is left blank.
+  const autoTitle = useMemo(() => {
+    const names = sorted.filter((p) => picked.has(p.id)).map((p) => p.name)
+    if (names.length === 0) return ''
+    if (names.length === 1) return names[0]
+    if (names.length === 2) return `${names[0]} & ${names[1]}`
+    if (names.length === 3) return `${names[0]}, ${names[1]} & ${names[2]}`
+    return `${names[0]}, ${names[1]} & ${names.length - 2} more`
+  }, [sorted, picked])
+
+  const submit = async () => {
+    setErr(null)
+    if (picked.size === 0) { setErr(t('group.pickOne')); return }
+    const finalTitle = title.trim() || autoTitle
+    if (!finalTitle) { setErr(t('group.addTitle')); return }
+    setBusy(true)
+    try {
+      const r = await api.createGroup({ title: finalTitle, members: [...picked], projectId: projectId || null })
+      onCreated?.(r.id)
+      await useConversations.getState().reload()
+      haptic('success')
+      useApp.getState().setView('conversations')
+      useApp.getState().selectConversation(r.id)
+      onClose()
+    } catch (e) {
+      haptic('error')
+      setErr(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <>
+      <p className="nx-confirm__text">{t('group.intro')}</p>
+      <label className="nx-field">
+        <span className="nx-field__label">{t('group.fieldTitle')} {t('group.fieldOptional')}</span>
+        <input
+          className="nx-input"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder={autoTitle || t('group.titlePh')}
+          autoFocus
+          maxLength={80}
+        />
+        <span className="nx-field__hint">{autoTitle ? t('group.leaveBlankTo', { title: autoTitle }) : t('group.whatIsAbout')}</span>
+      </label>
+      {projects.length > 0 && (
+        <div className="nx-field">
+          <span className="nx-field__label">{t('group.fieldProject')} {t('group.fieldOptional')}</span>
+          <PopButton
+            label={t('group.fieldProject')}
+            value={projectId}
+            onChange={setProjectId}
+            items={[{ key: '', label: t('group.noProject') }, ...projects.map((p) => ({ key: p.id, label: p.name }))]}
+          />
+          <span className="nx-field__hint">{t('group.attachProject')}</span>
+        </div>
+      )}
+      <div className="nx-field">
+        <span className="nx-field__label">
+          {t('group.fieldMembers')} · {picked.size === 0 ? t('group.clickToAdd') : t('group.nSelected', { n: picked.size })}
+        </span>
+        <div className="nx-people">
+          {sorted.map((p) => {
+            const on = picked.has(p.id)
+            return (
+              <button key={p.id} type="button" className="nx-person" aria-pressed={on} onClick={() => toggle(p.id)}>
+                <Avatar p={p} size={32} />
+                <span className="nx-person__text">
+                  <b>{p.name}</b>
+                  <span>{p.role || (p.kind === 'human' ? t('group.kindHuman') : t('group.kindAgent'))}</span>
+                </span>
+                <span className="nx-person__pick" aria-hidden>{on && <ICheck />}</span>
+              </button>
+            )
+          })}
+          {sorted.length === 0 && <div className="nx-empty">{t('group.noTeammates')}</div>}
+        </div>
+      </div>
+      {err && <p className="nx-form__error" role="alert">{err}</p>}
+      <div className="nx-confirm__actions">
+        <button type="button" className="nx-btn nx-btn--outline" disabled={busy} onClick={onClose}>{t('group.cancelBtn')}</button>
+        <button type="button" className="nx-btn nx-btn--primary" disabled={picked.size === 0 || busy} aria-busy={busy || undefined} onClick={() => void submit()}>
+          {busy && <Spinner />}
+          {busy ? t('group.creatingBtn') : (picked.size > 0 ? t('group.createBtnWithCount', { n: picked.size + 1 }) : t('group.createBtn'))}
+        </button>
+      </div>
+    </>
   )
 }

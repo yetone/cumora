@@ -28,6 +28,7 @@
 import { animate, motion, useMotionValue, useTransform } from 'framer-motion'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { selectionHaptic } from '@/lib/native'
+import { Spinner } from '@/next/ui/primitives'
 
 const ARM_PX = 72       // distance the user has to pull to trigger
 const MAX_PULL = 132    // soft cap past ARM_PX (rubber-band damped)
@@ -161,35 +162,17 @@ export function PullToRefresh({ onRefresh, children, className, onScrollerReady 
   }, [onRefresh, pull, refreshing])
 
   return (
-    <div className={`relative h-full ${className ?? ''}`}>
-      {/* Indicator — `y` follows the pull so it rides the gesture,
-          `scale` + `opacity` make it grow into existence as the
-          user pulls deeper. */}
-      <motion.div
-        className="absolute left-0 right-0 top-0 z-10 flex justify-center pointer-events-none"
-        style={{ y: indicatorY, opacity: indicatorOpacity }}
-      >
-        <motion.div
-          className="grid place-items-center rounded-full bg-paper"
-          style={{
-            width: 36, height: 36,
-            border: '1px solid var(--ink-100)',
-            boxShadow: '0 6px 16px -6px rgba(10, 30, 60, 0.22), 0 2px 4px -1px rgba(10, 30, 60, 0.10)',
-            scale: indicatorScale,
-          }}
-        >
+    <div className={className ? `nx-ptr ${className}` : 'nx-ptr'}>
+      {/* The indicator rides the pull and grows in as it deepens. */}
+      <motion.div className="nx-ptr__indicator" style={{ y: indicatorY, opacity: indicatorOpacity }}>
+        <motion.div className="nx-ptr__badge" style={{ scale: indicatorScale }}>
           {refreshing ? (
-            <motion.span
-              key="spinner"
-              className="w-4 h-4 rounded-full border-[2.5px] border-skype border-r-transparent"
-              animate={{ rotate: 360 }}
-              transition={{ repeat: Infinity, duration: 0.7, ease: 'linear' }}
-            />
+            <Spinner />
           ) : (
             <motion.svg
               key="arrow"
-              width="15" height="15" viewBox="0 0 24 24" fill="none"
-              stroke="var(--ink-700)" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round"
+              viewBox="0 0 24 24" fill="none"
+              stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round"
               style={{ rotate: arrowRotation }}
             >
               <path d="M12 5v14M5 12l7 7 7-7" />
@@ -197,11 +180,7 @@ export function PullToRefresh({ onRefresh, children, className, onScrollerReady 
           )}
         </motion.div>
       </motion.div>
-      <motion.div
-        ref={scrollRef}
-        className="h-full overflow-y-auto"
-        style={{ y: pull }}
-      >
+      <motion.div ref={scrollRef} className="nx-ptr__scroller" style={{ y: pull }}>
         {children}
       </motion.div>
     </div>
