@@ -652,6 +652,8 @@ export const en = {
   'agents.autonomyLabel': 'Autonomy threshold',
   'agents.autonomyHint': 'How readily {name} acts on its own: pulling groups, starting tools, whispering peers. Adjust it if its judgment does not match yours.',
   'agents.discard': 'Close without saving your changes?',
+  'agents.discardTitle': 'Unsaved changes',
+  'agents.discardAction': 'Close without saving',
   // ─── agent editor modal (create + edit) ───────────────────────────
   'agent.newAgent': 'New agent',
   'agent.editAgent': 'Edit {name}',

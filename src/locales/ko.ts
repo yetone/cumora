@@ -341,7 +341,9 @@ export const ko: Partial<Record<keyof typeof en, string>> = {
   'agents.autonomy': '자율성',
   'agents.autonomyLabel': '자율성 기준값',
   'agents.autonomyHint': '{name}에게 그룹 소집, 도구 실행, 다른 에이전트와의 귓속말을 얼마나 맡길지 정해요. 판단이 내 생각과 다르면 조절하세요.',
-  'agents.discard': '저장하지 않은 변경 사항이 있어요. 그래도 닫을까요?',
+  'agents.discard': '변경 사항을 저장하지 않고 닫을까요?',
+  'agents.discardTitle': '저장하지 않은 변경 사항',
+  'agents.discardAction': '저장하지 않고 닫기',
 
   // ─── agent editor modal (create + edit) ───────────────────────────
   'agent.newAgent': '새 에이전트',

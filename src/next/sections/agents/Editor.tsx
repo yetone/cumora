@@ -9,6 +9,7 @@ import { useAuth } from '@/stores/auth'
 import { useComputers } from '@/stores/computers'
 import { useParticipants } from '@/stores/participants'
 import type { EngineId, Participant } from '@/types'
+import { ConfirmDialog } from '../../chat/RoomDialogs'
 import { haptic } from '../../haptics'
 import { Avatar } from '../../ui/Avatar'
 import { Combobox } from '../../ui/Combobox'
@@ -105,6 +106,7 @@ export function AgentEditor({ agent, onCancel, onSaved, guard }: {
   const [err, setErr] = useState<string | null>(null)
   const [painting, setPainting] = useState(false)
   const [paintErr, setPaintErr] = useState<string | null>(null)
+  const [discarding, setDiscarding] = useState(false)
   const [repair, setRepair] = useState<{ code: string | null; error: string | null }>({ code: null, error: null })
   const [requestId] = useState(newRequestId)
   const edited = useRef(false)
@@ -175,7 +177,12 @@ export function AgentEditor({ agent, onCancel, onSaved, guard }: {
     return () => { live = false }
   }, [selected?.id, offline])
   useEffect(() => {
-    guard.current = () => !busy && (!edited.current || window.confirm(t('agents.discard')))
+    guard.current = () => {
+      if (busy) return false
+      if (!edited.current) return true
+      setDiscarding(true)
+      return false
+    }
     return () => { guard.current = null }
   })
 
@@ -282,6 +289,7 @@ export function AgentEditor({ agent, onCancel, onSaved, guard }: {
   ]
 
   return (
+    <>
     <form className="nx-agents-editor" onSubmit={(e) => { e.preventDefault(); void submit() }}>
       <div className="nx-agents-editor__body nx-scroll">
         <div className="nx-agents-look">
@@ -429,5 +437,17 @@ export function AgentEditor({ agent, onCancel, onSaved, guard }: {
         </button>
       </div>
     </form>
+    <ConfirmDialog
+      open={discarding}
+      title={t('agents.discardTitle')}
+      body={t('agents.discard')}
+      action={t('agents.discardAction')}
+      onClose={() => setDiscarding(false)}
+      onConfirm={() => {
+        edited.current = false
+        onCancel()
+      }}
+    />
+    </>
   )
 }

@@ -18,6 +18,7 @@ import { caption, nextRun, Presets, RowEnd, TimeRow } from '../../panel/Routines
 import { errText, RunNow, Runs } from '../../panel/RoutineEvent'
 import { answered, hhmm, scheduleOf, shiftPlan, type Schedule } from '../../panel/routines'
 import { TimeField } from '../../ui/DateTime'
+import { ConfirmDialog } from '../../chat/RoomDialogs'
 import { Spinner } from '../../ui/primitives'
 import { DetailBar, EventDetail, TextBlock } from './EventDetail'
 import { dayOf, LoadBar, removeAll, useMove } from './Jobs'
@@ -113,31 +114,24 @@ function StartsAt({ r, week, stack }: { r: JobRow; week: Schedule; stack: boolea
 
 function DeleteJob({ r, onDeleted }: { r: JobRow; onDeleted: () => void }) {
   const t = useT()
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [asking, setAsking] = useState(false)
   const title = r.f.title || t('routines.untitled')
   const n = r.f.events.length
   return (
     <>
-      <button
-        type="button"
-        className="nx-btn nx-btn--danger"
-        disabled={busy}
-        onClick={async () => {
-          if (!window.confirm(n === 1 ? t('routines.deleteConfirm', { title }) : t('calendar.job.deleteOther', { title, n }))) return
-          setBusy(true)
-          setError(null)
+      <button type="button" className="nx-btn nx-btn--danger" onClick={() => setAsking(true)}>{t('calendar.job.delete')}</button>
+      <ConfirmDialog
+        open={asking}
+        title={t('calendar.job.delete')}
+        body={n === 1 ? t('routines.deleteConfirm', { title }) : t('calendar.job.deleteOther', { title, n })}
+        action={t('common.delete')}
+        onClose={() => setAsking(false)}
+        onConfirm={async () => {
           const failure = await removeAll(r.f.events.map((e) => e.id), t)
-          haptic(failure ? 'error' : 'success')
-          setBusy(false)
-          if (failure) setError(failure)
-          else onDeleted()
+          if (failure) throw new Error(failure)
+          onDeleted()
         }}
-      >
-        {busy && <Spinner />}
-        {t('calendar.job.delete')}
-      </button>
-      {error && <p className="nx-field__error" role="alert">{error}</p>}
+      />
     </>
   )
 }

@@ -450,6 +450,8 @@ export const zhCN: Partial<Record<keyof typeof en, string>> = {
   'agents.autonomyLabel': '自主权阈值',
   'agents.autonomyHint': '{name} 自主行动的阈值：是否拉群、调用工具、跟同事私聊。如果它的判断跟你不一致，可以在这里调整。',
   'agents.discard': '还没保存，确定要关闭吗？',
+  'agents.discardTitle': '有未保存的更改',
+  'agents.discardAction': '不保存并关闭',
   // ─── 智能体编辑弹窗（新建 + 编辑）──────────────────────────────────
   'agent.newAgent': '新建智能体',
   'agent.editAgent': '编辑 {name}',

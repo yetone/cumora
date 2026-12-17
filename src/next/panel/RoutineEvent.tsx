@@ -25,6 +25,7 @@ import {
 import { Avatar } from '../ui/Avatar'
 import { IconButton, Spinner, Switch } from '../ui/primitives'
 import { IChat, ICheck, IHash, IMail, IPencil, IX } from '../ui/icons'
+import { ConfirmDialog } from '../chat/RoomDialogs'
 import { closeJob, JobBar } from './JobBar'
 import { describeRepeat } from './routines'
 import { InPanel } from './state'
@@ -176,33 +177,21 @@ export function StatusRow({ ev }: { ev: CalendarEvent }) {
 
 export function DeleteButton({ ev, onDeleted }: { ev: CalendarEvent; onDeleted: () => void }) {
   const t = useT()
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [asking, setAsking] = useState(false)
   return (
     <>
-      <button
-        type="button"
-        className="nx-btn nx-btn--danger"
-        disabled={busy}
-        onClick={async () => {
-          if (!window.confirm(t('routines.deleteConfirm', { title: ev.title || t('routines.untitled') }))) return
-          setBusy(true)
-          setError(null)
-          try {
-            await useCalendar.getState().remove(ev.id)
-            haptic('success')
-            onDeleted()
-          } catch (e) {
-            haptic('error')
-            setError(errText(e))
-            setBusy(false)
-          }
+      <button type="button" className="nx-btn nx-btn--danger" onClick={() => setAsking(true)}>{t('common.delete')}</button>
+      <ConfirmDialog
+        open={asking}
+        title={t('common.delete')}
+        body={t('routines.deleteConfirm', { title: ev.title || t('routines.untitled') })}
+        action={t('common.delete')}
+        onClose={() => setAsking(false)}
+        onConfirm={async () => {
+          await useCalendar.getState().remove(ev.id)
+          onDeleted()
         }}
-      >
-        {busy && <Spinner />}
-        {t('common.delete')}
-      </button>
-      {error && <p className="nx-field__error" role="alert">{error}</p>}
+      />
     </>
   )
 }

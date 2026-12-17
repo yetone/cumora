@@ -15,6 +15,7 @@ import { GroupedVirtuoso, Virtuoso } from 'react-virtuoso'
 import { create } from 'zustand'
 import { useLocale, useT, type MessageKey } from '@/lib/i18n'
 import { useCalendar } from '@/stores/calendar'
+import { ConfirmDialog } from '../../chat/RoomDialogs'
 import { useConversations } from '@/stores/conversations'
 import { useParticipants } from '@/stores/participants'
 import { clock, clockRange, dateTime } from '../../format'
@@ -317,6 +318,7 @@ function PickBar({ rows, onClear }: { rows: JobRow[]; onClear: () => void }) {
   const t = useT()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [asking, setAsking] = useState(false)
   const events = rows.flatMap((r) => r.f.events)
   const run = async (work: () => Promise<string | null>) => {
     setBusy(true)
@@ -337,9 +339,10 @@ function PickBar({ rows, onClear }: { rows: JobRow[]; onClear: () => void }) {
     await answered(events.filter((e) => e.status === (on ? 'paused' : 'active')).map((e) => useCalendar.getState().update(e.id, { status: on ? 'active' : 'paused' })))
     return null
   })
-  const remove = () => {
-    if (!window.confirm(plural(events.length, 'calendar.jobs.deleteOne', 'calendar.jobs.deleteOther', t))) return
-    void run(() => removeAll(events.map((e) => e.id), t))
+  const remove = async () => {
+    const failure = await removeAll(events.map((e) => e.id), t)
+    if (failure) throw new Error(failure)
+    onClear()
   }
   return (
     <div className="nx-jobs-pick" role="toolbar" aria-label={t('calendar.jobs.selected', { n: rows.length })} aria-busy={busy || undefined}>
@@ -347,9 +350,17 @@ function PickBar({ rows, onClear }: { rows: JobRow[]; onClear: () => void }) {
       {busy && <Spinner />}
       <button type="button" className="nx-btn nx-btn--sm" disabled={busy} onClick={() => void setActive(false)}>{t('calendar.jobs.pause')}</button>
       <button type="button" className="nx-btn nx-btn--sm" disabled={busy} onClick={() => void setActive(true)}>{t('calendar.jobs.resume')}</button>
-      <button type="button" className="nx-btn nx-btn--sm nx-btn--danger" disabled={busy} onClick={remove}>{t('common.delete')}</button>
+      <button type="button" className="nx-btn nx-btn--sm nx-btn--danger" disabled={busy} onClick={() => setAsking(true)}>{t('common.delete')}</button>
       <IconButton label={t('calendar.jobs.clear')} small onClick={onClear}><IX /></IconButton>
       {error && <p className="nx-field__error" role="alert">{error}</p>}
+      <ConfirmDialog
+        open={asking}
+        title={t('common.delete')}
+        body={plural(events.length, 'calendar.jobs.deleteOne', 'calendar.jobs.deleteOther', t)}
+        action={t('common.delete')}
+        onClose={() => setAsking(false)}
+        onConfirm={remove}
+      />
     </div>
   )
 }
