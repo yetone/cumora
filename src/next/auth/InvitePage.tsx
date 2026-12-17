@@ -22,7 +22,6 @@ const ROLE: Record<string, MessageKey> = { owner: 'me.role.owner', admin: 'me.ro
 export function InvitePage({ token, onDone }: { token: string; onDone: () => void }) {
   const t = useT()
   const session = useAuth((s) => s.token)
-  const signedIn = useAuth((s) => !!s.token && !!s.user?.id)
   const user = useAuth((s) => s.user)
   const [preview, setPreview] = useState<ApiInvitationPreview | null>(null)
   const [previewErr, setPreviewErr] = useState<string | null>(null)
@@ -85,7 +84,7 @@ export function InvitePage({ token, onDone }: { token: string; onDone: () => voi
 
   const inv = preview?.invitation
   const company = inv?.company.name ?? 'Cumora'
-  const continueButton = signedIn && <button type="button" className="nx-btn nx-btn--outline" onClick={leave}>{t('inviteAccept.continueToCumora')}</button>
+  const continueButton = session && <button type="button" className="nx-btn nx-btn--outline" onClick={leave}>{t('inviteAccept.continueToCumora')}</button>
 
   let body: JSX.Element
   if (previewErr) {
@@ -134,7 +133,7 @@ export function InvitePage({ token, onDone }: { token: string; onDone: () => voi
     )
   } else if (!inv) {
     body = <StateCard icon={<ILinkOff />} title={t('inviteAccept.linkBrokenTitle')} body={t('inviteAccept.linkBrokenBody')} actions={continueButton} />
-  } else if (!signedIn) {
+  } else if (!session) {
     return <InviteSignIn token={token} invitation={inv} />
   } else if (acceptErr) {
     body = (

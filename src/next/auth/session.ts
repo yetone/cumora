@@ -13,6 +13,9 @@ export const DEADLINE_MS = 10_000
 
 export const backoff = (attempt: number): number => Math.min(1000 * 2 ** attempt, 15_000)
 
+/** A server that asked to slow down gets the longest pause at once. */
+const RATE_LIMIT_PAUSE_MS = 15_000
+
 class DeadlineError extends Error {}
 
 export function withDeadline<T>(request: Promise<T>, ms = DEADLINE_MS): Promise<T> {
@@ -72,7 +75,7 @@ export function useProbe<T>(
         if (!alive) return
         const failure = failureOf(e)
         if (!failure) { setWait(null); handlers.current.onRefused(e); return }
-        const delay = backoff(attempt++)
+        const delay = failure === 'ratelimit' ? RATE_LIMIT_PAUSE_MS : backoff(attempt++)
         setWait({ failure, at: Date.now() + delay })
         timer = window.setTimeout(() => void once(), delay)
       } finally {

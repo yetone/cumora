@@ -12,6 +12,8 @@
   width: min(340px, calc(100vw - 32px));
   pointer-events: none;
 }
+/* The desktop app drags its window by the 44px strip at the top. */
+body.electron .nx-toasts { top: 52px; }
 /* The notification window is the stack itself: no backdrop, newest at the bottom. */
 .nx-toasts.nx-toasts--window { inset: 0 0 auto 0; width: auto; align-items: flex-end; padding: 8px 8px 0 0; }
 .nx-toasts--window > * { width: min(340px, 100%); }
@@ -29,6 +31,7 @@
   text-align: left;
   cursor: pointer;
   pointer-events: auto;
+  -webkit-app-region: no-drag;
   animation: nx-rise var(--duration-fast) var(--ease-smooth-out) both;
 }
 /* One window holds the whole stack: a hairline keeps the toasts apart. */

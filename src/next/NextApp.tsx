@@ -4,7 +4,7 @@
  * strip and the section rail around the screens; on a phone, PhoneShell.tsx
  * draws the screens under the tab bar (TabBar.tsx).
  */
-import { lazy, Suspense, useEffect, useLayoutEffect, useState, type MouseEvent as ReactMouseEvent } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react'
 // The screens load before ./document: the cascade follows import order, and
 // their stylesheets have always come before ui.css, which wins the ties.
 import { EmailComposer } from '@/components/EmailComposer'
@@ -19,8 +19,7 @@ import { SettingsDialog } from './sections/me'
 import { PhoneShell } from './PhoneShell'
 import { initPushNotifications } from '@/lib/push'
 import { useIsMobile } from '@/lib/utils'
-import { isElectron, isMac, isWindows, trafficLightInset } from '@/lib/runtime'
-import { useLocaleStore, useT, type MessageKey } from '@/lib/i18n'
+import { useT, type MessageKey } from '@/lib/i18n'
 import { useAppearanceStore, type Appearance } from '@/lib/theme'
 import { useApp } from '@/stores/app'
 import { useAuth } from '@/stores/auth'
@@ -35,6 +34,7 @@ import { openSettings } from './MeAvatar'
 import { CreateWorkspaceDialog, InviteDialog } from './sections/me/workspace'
 import { useRecentRooms, visitRoom } from './chat/recentStore'
 import { bindPressHaptics } from './haptics'
+import { ownTitleBar, TitleStrip } from './TitleStrip'
 import {
   IAgents, IBoard, ICalendar, IChat, ICheck, IDoc, IMonitor, IMoon, IObserve, IShip, ISun, IWhisper,
 } from './ui/icons'
@@ -143,8 +143,6 @@ function useRecentVisits(): void {
   }, [id, known, owner])
 }
 
-/** The title strip exists where the desktop app draws its own window frame. */
-const ownTitleBar = isElectron && (isMac || isWindows)
 
 const ShippingSection = lazy(() => import('./sections/shipping').then((m) => ({ default: m.ShippingSection })))
 const ObservabilitySection = lazy(() => import('./sections/observability').then((m) => ({ default: m.ObservabilitySection })))
@@ -173,27 +171,6 @@ function DesktopShell() {
         <Rail />
         <main className="nx-main"><DesktopScreen section={section} /></main>
       </div>
-    </div>
-  )
-}
-
-/** What you drag the window by. It keeps clear of the macOS traffic lights and
- *  holds the App and Edit menus on Windows, whose title bar it replaces. */
-function TitleStrip() {
-  const t = useT()
-  const locale = useLocaleStore((s) => s.locale)
-  const showMenu = (menu: 'app' | 'edit', e: ReactMouseEvent<HTMLButtonElement>) => {
-    const r = e.currentTarget.getBoundingClientRect()
-    void window.cumora?.window?.showMenu({ menu, locale, x: r.left, y: r.bottom })
-  }
-  return (
-    <div className="nx-titlestrip" style={{ paddingLeft: Math.max(8, trafficLightInset) }}>
-      {isWindows && (
-        <>
-          <button type="button" className="nx-titlestrip__menu" aria-haspopup="menu" onClick={(e) => showMenu('app', e)}>{t('common.applicationMenu')}</button>
-          <button type="button" className="nx-titlestrip__menu" aria-haspopup="menu" onClick={(e) => showMenu('edit', e)}>{t('common.editMenu')}</button>
-        </>
-      )}
     </div>
   )
 }

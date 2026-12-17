@@ -11,8 +11,6 @@ import { useT } from '@/lib/i18n'
 import { Avatar } from '../ui/Avatar'
 import { MAX_TOASTS, ToastView } from './Toasts'
 
-// Slide 12px in and fade, leave 16px out a little faster, and let the stack
-// settle a little slower than either, so the motion reads as one feed.
 const ENTRY = { duration: 0.18, ease: [0.2, 0, 0, 1] as const }
 const EXIT = { duration: 0.16, ease: [0.4, 0, 1, 1] as const }
 const SETTLE = { duration: 0.22, ease: [0.2, 0, 0, 1] as const }

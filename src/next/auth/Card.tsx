@@ -1,14 +1,14 @@
 /**
  * The frame every screen before or outside the app shares: a 340px card in
  * the middle of the window, an optional header row with the viewer's avatar,
- * and the desktop app's drag strip.
+ * and the desktop app's title strip.
  */
 import type { ReactNode } from 'react'
 import { api } from '@/api/client'
 import { useT } from '@/lib/i18n'
-import { isElectron } from '@/lib/runtime'
 import { useAuth } from '@/stores/auth'
 import { useMeParticipant } from '../shellState'
+import { ownTitleBar, TitleStrip } from '../TitleStrip'
 import { Avatar } from '../ui/Avatar'
 import { ICloud, IExit } from '../ui/icons'
 import { Menu, Spinner, useMenu } from '../ui/primitives'
@@ -17,7 +17,7 @@ import '../styles/entry.css'
 export function EntryPage({ head, children, busy }: { head?: ReactNode; children: ReactNode; busy?: boolean }) {
   return (
     <main className="nx-entry">
-      {isElectron && <div className="nx-entry__drag" aria-hidden />}
+      {ownTitleBar && <TitleStrip />}
       {head && <header className="nx-entry__head">{head}</header>}
       <div className="nx-entry__center nx-scroll" aria-busy={busy || undefined}>
         <div className="nx-entry__card">{children}</div>

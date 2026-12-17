@@ -12,8 +12,6 @@
   color: var(--foreground);
   font-family: var(--font-sans);
 }
-/* The desktop app's window has no title bar here: this row is what it is dragged by. */
-.nx-entry__drag { flex: none; height: 44px; -webkit-app-region: drag; }
 .nx-entry__head { flex: none; display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 0 12px; }
 .nx-entry__center { flex: 1; min-height: 0; display: grid; place-items: center; padding: 16px; overflow-y: auto; }
 .nx-entry__card {

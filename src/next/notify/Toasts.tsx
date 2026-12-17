@@ -111,8 +111,6 @@ export function NotificationToasts() {
       ))
     })
 
-    // A mention and a reminder notify even while the window is in front: the
-    // person may be looking at another part of the app.
     const offMention = ws.on((e) => {
       if (e.type !== 'doc.mention') return
       if (e.mentionerId === meRef.current || !e.mentionedIds.includes(meRef.current ?? '')) return

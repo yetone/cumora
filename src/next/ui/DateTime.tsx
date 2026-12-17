@@ -116,7 +116,7 @@ export function PickerLayer({ id, at, label, onClose, children }: {
       e.stopPropagation()
       onClose()
     } else if (e.key === 'Tab') {
-      const stops = [...e.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled):not([tabindex="-1"])')]
+      const stops = [...e.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled):not([tabindex="-1"]), input:not(:disabled)')]
       const here = stops.indexOf(document.activeElement as HTMLElement)
       if (e.shiftKey ? here > 0 : here !== stops.length - 1) return
       e.preventDefault()
