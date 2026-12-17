@@ -30,8 +30,8 @@ CREATE TABLE message_asks (
 );
 CREATE UNIQUE INDEX message_asks_answer_message_key
   ON message_asks(answer_message_id) WHERE answer_message_id IS NOT NULL;
-CREATE INDEX idx_message_asks_open_room
-  ON message_asks(conversation_id) WHERE answered_at IS NULL AND dismissed_at IS NULL;
+CREATE INDEX idx_message_asks_room
+  ON message_asks(conversation_id, answered_at, dismissed_at);
 CREATE INDEX idx_message_asks_open_agent
   ON message_asks(company_id, agent_id, created_at)
   WHERE kind = 'choice' AND answered_at IS NULL AND dismissed_at IS NULL;

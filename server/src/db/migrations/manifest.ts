@@ -95,7 +95,7 @@ export const SCHEMA_MIGRATIONS = [
   {
     version: 16,
     name: '0016_message_asks',
-    checksum: 'd282fcb4878f4362f55da0da311411d43b2c870ad7782be8b94332583698dd57',
+    checksum: '50cd7779948566307e503a4c929d0ff718d446e679093bb804b26591d045cbe6',
   },
 ] as const satisfies readonly MigrationMetadata[]
 
