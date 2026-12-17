@@ -103,6 +103,19 @@ describe('authors and lines', () => {
   })
 })
 
+describe('answer lines', () => {
+  it('draws the reply that answered a card as a line that ends the turn, only when asked to', () => {
+    const answer = msg('me', 1)
+    const room = [msg('a', 0), answer, msg('me', 2)]
+    const items = buildItems(room, 'me', everyone, new Set(), (m) => m === answer)
+    assert.deepEqual(items.map((it) => it.type === 'msg' ? `${it.msg.authorId}:${it.pos}:${it.stamp}` : `${it.type}:${it.key}`), [
+      'a:single:turn', `answer:${answer.id}`, 'me:single:turn',
+    ])
+    assert.equal(rowIndexOf(items, answer.id), 1)
+    assert.deepEqual(shape(build(room)), ['a:single:turn', 'me:first:turn', 'me:last:hidden'])
+  })
+})
+
 describe('scroll anchor', () => {
   it('follows the first row shown as older rows land above it', () => {
     const later = [msg('a', 10), msg('b', 11)]

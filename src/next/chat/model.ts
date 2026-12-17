@@ -36,6 +36,9 @@ export type Item =
   /** One agent's engine-failure notices in a row (chat/failures.ts), drawn as one line. */
   | { type: 'fail'; key: string; authorId: string; msgs: Message[]; day: Date | null; pause: number | null; at: Date }
   | { type: 'line'; key: string; msg: Message; day: Date | null; pause: number | null; at: Date }
+/** A reply that answered a question card (chat/cardAnswers.ts), drawn as one line. */
+export type AnswerItem = { type: 'answer'; key: string; msg: Message; day: Date | null; pause: number | null; at: Date }
+type AnyItem = Item | AnswerItem
 
 export function createdAt(m: Pick<Message, 'createdAt'>): Date {
   const d = m.createdAt ? new Date(m.createdAt) : null
@@ -61,6 +64,8 @@ function sameDay(a: Date, b: Date): boolean {
  * line or anything that is not a message ends it). Its first message shows its
  * time on the name row; later ones show theirs only once the clock is
  * STAMP_GAP_MIN past the last time shown, so a burst gets one time, not one per line.
+ * A reply that answered a question card (`isAnswer`) is an answer line, which
+ * ends the turn like any line.
  *
  * One agent's engine failures in a row join one line, across pauses but not
  * across days, whose chips would otherwise name the wrong date for the rows
@@ -71,8 +76,10 @@ function sameDay(a: Date, b: Date): boolean {
  * loaded yet is left out until they are; a system or whisper line is drawn
  * without one.
  */
-export function buildItems(messages: readonly Message[], meId: string | null, known: (id: string) => boolean, opened: ReadonlySet<string> = NO_OPENED): Item[] {
-  const out: Item[] = []
+export function buildItems(messages: readonly Message[], meId: string | null, known: (id: string) => boolean, opened?: ReadonlySet<string>): Item[]
+export function buildItems(messages: readonly Message[], meId: string | null, known: (id: string) => boolean, opened: ReadonlySet<string>, isAnswer: (m: Message) => boolean): AnyItem[]
+export function buildItems(messages: readonly Message[], meId: string | null, known: (id: string) => boolean, opened: ReadonlySet<string> = NO_OPENED, isAnswer?: (m: Message) => boolean): AnyItem[] {
+  const out: AnyItem[] = []
   let prevAt: Date | null = null
   let shownMin = 0
   let outage: Extract<Item, { type: 'fail' }> | undefined
@@ -113,6 +120,10 @@ export function buildItems(messages: readonly Message[], meId: string | null, kn
       out.push({ type: 'line', key: keyOf(m), msg: m, day, pause, at })
       continue
     }
+    if (isAnswer?.(m)) {
+      out.push({ type: 'answer', key: keyOf(m), msg: m, day, pause, at })
+      continue
+    }
 
     const sameSender = last?.type === 'msg' && last.msg.authorId === m.authorId && !breaks
     const joins = sameSender
@@ -131,7 +142,7 @@ export function buildItems(messages: readonly Message[], meId: string | null, kn
 }
 
 /** The messages a row stands for: a work run's or a failure line's, or its one message. */
-export function rowMessages(it: Item): Message[] {
+export function rowMessages(it: AnyItem): Message[] {
   return it.type === 'work' || it.type === 'fail' ? it.msgs : [it.msg]
 }
 
@@ -139,7 +150,7 @@ export function rowMessages(it: Item): Message[] {
  *  messages changes its key as they join it, so it is found by a message. A
  *  bubble looked up while it waited for its server id had its client id as
  *  its id, so it is also found by that client id once the id changes. */
-export function rowIndexOf(items: readonly Item[], id: string): number {
+export function rowIndexOf(items: readonly AnyItem[], id: string): number {
   const at = items.findIndex((it) => rowMessages(it).some((m) => m.id === id))
   return at >= 0 ? at : items.findIndex((it) => rowMessages(it).some((m) => m.clientId === id))
 }
@@ -151,7 +162,7 @@ export function rowIndexOf(items: readonly Item[], id: string): number {
  * first message (null before any row); the result is where it stands now,
  * or, once it is gone, the first row, which becomes the anchor.
  */
-export function listAnchor(items: readonly Item[], id: string | null): { id: string | null; index: number } {
+export function listAnchor(items: readonly AnyItem[], id: string | null): { id: string | null; index: number } {
   const index = id === null ? -1 : rowIndexOf(items, id)
   if (index >= 0) return { id, index }
   const first = items[0]
@@ -164,7 +175,7 @@ export function listAnchor(items: readonly Item[], id: string | null): { id: str
  *  history ends, or a page brings nothing. Resolves whether the rows changed. */
 export async function loadOlderUntilShown(
   read: () => { messages: readonly Message[]; hasOlder: boolean },
-  build: (messages: readonly Message[]) => Item[],
+  build: (messages: readonly Message[]) => AnyItem[],
   loadOlder: () => Promise<void>,
   alive: () => boolean,
 ): Promise<boolean> {
