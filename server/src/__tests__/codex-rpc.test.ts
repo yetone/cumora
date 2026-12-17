@@ -53,6 +53,43 @@ test('a successful RPC response survives cleanup without a close event', async (
   }
 })
 
+test('large chunked RPC responses honor maxBytes and preserve split UTF-8 characters', async () => {
+  const originalSpawn = childProcess.spawn
+  const makeChild = () => {
+    const stdin = new PassThrough()
+    const stdout = new PassThrough()
+    const child = Object.assign(new EventEmitter(), { stdin, stdout, pid: undefined, unref() {} })
+    stdin.on('finish', () => child.emit('close'))
+    return child
+  }
+  // Place multi-byte UTF-8 sequences across the 65_531-byte chunk boundary.
+  const payload = `${'a'.repeat(65_480)}${'中文🚀'.repeat(16)}${'b'.repeat(2_500_000)}`
+  const response = { config: { model: 'gateway/model', pad: payload } }
+  const wire = Buffer.from(`${JSON.stringify({ id: 1, result: {} })}\n${JSON.stringify({ id: 2, result: response })}\n`, 'utf8')
+  const writeChunked = (stream: PassThrough) => {
+    for (let offset = 0; offset < wire.length; offset += 65_531) {
+      stream.write(wire.subarray(offset, offset + 65_531))
+    }
+  }
+  try {
+    let child = makeChild()
+    childProcess.spawn = (() => child) as unknown as typeof childProcess.spawn
+    syncBuiltinESMExports()
+    const rejected = readCodexRpc('fixture-codex', [], { PATH: '', CODEX_HOME: tmpdir() }, 'config/read', {})
+    writeChunked(child.stdout)
+    assert.equal(await rejected, null)
+
+    child = makeChild()
+    const accepted = readCodexRpc('fixture-codex', [], { PATH: '', CODEX_HOME: tmpdir() },
+      'config/read', {}, { maxBytes: 4 * 1024 * 1024 })
+    writeChunked(child.stdout)
+    assert.deepEqual(await accepted, response)
+  } finally {
+    childProcess.spawn = originalSpawn
+    syncBuiltinESMExports()
+  }
+})
+
 test('Windows resolves pnpm-style entry points and preserves literal percent values', { skip: process.platform !== 'win32' }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'cumora-codex-pnpm-'))
   const bin = join(root, 'node_modules', '.bin')

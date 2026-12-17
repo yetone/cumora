@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import fs, { writeFileSync } from 'node:fs'
-import { chmod, link, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { chmod, link, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, symlink, truncate, writeFile } from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
@@ -14,7 +14,7 @@ import { getAdapter } from '../agents/computer/engine.js'
 import { clearModelCatalogCache, discoverEngineModelCatalog } from '../agents/computer/model-catalog.js'
 import { EngineSessionStore } from '../agents/computer/session-store.js'
 import { runWithSessionRecovery } from '../agents/computer/session-recovery.js'
-import { codexProviderFingerprint, prepareCodexProvider } from '../agents/computer/codex-provider.js'
+import { MAX_CODEX_CONFIG_BYTES, cachedCodexProvider, codexProviderFingerprint, prepareCodexProvider } from '../agents/computer/codex-provider.js'
 
 const execFileAsync = promisify(execFile)
 const IS_WIN = process.platform === 'win32'
@@ -68,7 +68,13 @@ if (process.argv.includes('--version')) {
     const m = JSON.parse(line)
     record(m)
     if (m.method === 'initialize') send({ id: m.id, result: {} })
-    if (m.method === 'config/read') send({ id: m.id, result: { config: JSON.parse(process.env.CODEX_TEST_PROVIDER_CONFIG || '{}') } })
+    if (m.method === 'config/read') {
+      if (process.env.CODEX_TEST_CONFIG_READ_FILE) {
+        process.stdout.write('{"id":' + m.id + ',"result":' + fs.readFileSync(process.env.CODEX_TEST_CONFIG_READ_FILE, 'utf8') + '}\\n')
+      } else {
+        send({ id: m.id, result: { config: JSON.parse(process.env.CODEX_TEST_PROVIDER_CONFIG || '{}') } })
+      }
+    }
     if (m.method === 'model/list') send({ id: m.id, result: { data: [{ id: 'fixture', model: 'fixture', isDefault: true }] } })
     if (m.method === 'thread/start' || m.method === 'thread/resume') send({ id: m.id, result: { thread: { id: m.params.threadId || 'fixture-thread' } } })
     if (m.method === 'turn/start') {
@@ -480,6 +486,50 @@ test('agent-specific runtime plumbing does not duplicate Codex provider bootstra
   const providers = await Promise.all([prepareCodexProvider('codex', first), prepareCodexProvider('codex', second)])
   assert.deepEqual(providers.map(provider => provider.connection?.headers['x-agent-id']), ['first-agent', 'second-agent'])
   assert.equal((await calls()).filter(call => call.method === 'config/read').length, 1)
+})
+
+test('large config.toml and >2 MiB config/read payloads still project the Codex provider', async () => {
+  await mkdir(source, { recursive: true })
+  const file = join(source, 'config.toml')
+  const projectBlock = Array.from({ length: 12_000 }, (_, i) =>
+    `[projects."/Users/example/Library/Application Support/Codex Image Session Helper/inputs/2026-08-18T00-00-${String(i).padStart(5, '0')}"]\ntrust_level = "trusted"\n`,
+  ).join('\n')
+  await writeFile(file, `model_provider = "gateway"\nmodel = "auto/main"\n\n${projectBlock}`)
+  assert.ok((await stat(file)).size > 1024 * 1024)
+
+  const rpcFile = join(root, 'large-config-read.json')
+  const originsPadding = 'x'.repeat(3_200_000)
+  const projectsPadding = 'y'.repeat(1_400_000)
+  await writeFile(rpcFile, JSON.stringify({
+    config: {
+      model_provider: 'gateway',
+      model: 'auto/main',
+      model_providers: { gateway: { name: 'Gateway', base_url: 'https://gateway.invalid/v1', requires_openai_auth: false } },
+      projects: { '/Users/example/big': { trust_level: 'trusted', note: projectsPadding } },
+    },
+    origins: { 'projects.big': { name: { type: 'user', file }, version: originsPadding } },
+  }))
+  assert.ok((await stat(rpcFile)).size > 4 * 1024 * 1024)
+
+  const env = { ...process.env, CODEX_TEST_CONFIG_READ_FILE: rpcFile }
+  const before = codexProviderFingerprint(env)
+  assert.equal(cachedCodexProvider(env), undefined)
+  const provider = await prepareCodexProvider('codex', env)
+  assert.equal(provider.defaultModel, 'auto/main')
+  assert.equal(provider.connection?.url, 'https://gateway.invalid/v1/models')
+  assert.doesNotMatch(provider.args.join('\n'), /projects|origins/)
+  assert.equal(cachedCodexProvider(env)?.fingerprint, before)
+
+  await writeFile(file, `model_provider = "gateway"\nmodel = "auto/next"\n\n${projectBlock}`)
+  assert.notEqual(codexProviderFingerprint(env), before)
+})
+
+test('config.toml above MAX_CODEX_CONFIG_BYTES fails closed', async () => {
+  await mkdir(source, { recursive: true })
+  const file = join(source, 'config.toml')
+  await writeFile(file, '')
+  await truncate(file, MAX_CODEX_CONFIG_BYTES + 1)
+  assert.throws(() => codexProviderFingerprint(process.env), /Codex provider configuration is too large/)
 })
 
 test('a provider change finishes the active Codex turn before reloading an idle session', { skip: IS_WIN }, async () => {
