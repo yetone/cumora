@@ -6,7 +6,7 @@
  * while the pointer is on it, and a click opens what it is about.
  */
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { ws } from '@/api/client'
+import { ws, type ApiMessage } from '@/api/client'
 import { isMuted } from '@/lib/conversationRow'
 import { playNotificationChime } from '@/lib/chime'
 import { translate, useLocale, useLocaleStore, useT } from '@/lib/i18n'
@@ -15,6 +15,7 @@ import { isWindowAttentive, setNativeAppFocused } from '@/lib/windowAttention'
 import { useMe } from '@/stores/auth'
 import { useConversations } from '@/stores/conversations'
 import { useParticipants } from '@/stores/participants'
+import { hiddenFromTranscript } from '../chat/model'
 import { relative } from '../format'
 import { href, navigate } from '../router'
 import { Avatar } from '../ui/Avatar'
@@ -44,6 +45,11 @@ interface Toast {
 }
 
 const openConversation = (id: string) => navigate(href({ section: 'chats', id }))
+
+/** A live message notifies the viewer when someone else wrote it and people see it. */
+export function notifies(m: ApiMessage, meId: string | null): boolean {
+  return m.authorId !== meId && m.kind !== 'system' && !hiddenFromTranscript(m)
+}
 
 /** Adds a toast, or folds it into the toast about the same thing. */
 function push(prev: Toast[], same: (t: Toast) => boolean, fresh: Toast, fold: (t: Toast) => Toast): Toast[] {
@@ -77,7 +83,7 @@ export function NotificationToasts() {
     const offMessage = ws.on((e) => {
       if (e.type !== 'message.new') return
       const m = e.message
-      if (m.authorId === meRef.current || m.kind === 'system') return
+      if (!notifies(m, meRef.current)) return
       if (isWindowAttentive()) return
       // The socket carries every message of the workspace, agents' private
       // rooms too: only rooms the person is in, and not muted, notify.

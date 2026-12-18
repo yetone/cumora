@@ -4,8 +4,9 @@
  * refetch would, so it applies the server's rule (`shared/mentions.ts`): not
  * the viewer's own message, not a system row, an exact `@<id>` token. The
  * same red count adds the room's open question cards, which `ask.updated`
- * sets by the viewer's role and reading the room leaves. An ask-again wake,
- * which the list query leaves out, changes nothing in the row.
+ * sets by the viewer's role and reading the room leaves. An ask-again wake and
+ * the reply that sent a secret, which the list query leaves out, change
+ * nothing in the row.
  */
 import assert from 'node:assert/strict'
 import { after, before, beforeEach, mock, test } from 'node:test'
@@ -115,6 +116,15 @@ test('an ask-again wake leaves the row as it was; a routine\'s row still patches
   assert.equal(room(), held)
   arrive({ authorId: 'calendar', kind: 'system', body: JSON.stringify({ kind: 'calendar_event', eventKind: 'agent_task', eventId: 'ce-1', title: 'Standup' }) })
   assert.deepEqual([room()?.unread, room()?.preview], [2, 'Calendar fired: Standup'])
+})
+
+test('the reply that sent a secret leaves the row as it was; a question\'s answer still patches it', () => {
+  arrive({ body: 'earlier' })
+  const held = room()
+  arrive({ body: '🔑 Sent securely. @nova takes it with cumora secret take m-s.', answersAsk: { questionId: 'm-s', kind: 'secret' } })
+  assert.equal(room(), held)
+  arrive({ body: 'Now', answersAsk: { questionId: 'm-q', kind: 'choice' } })
+  assert.deepEqual([room()?.unread, room()?.preview], [2, 'Now'])
 })
 
 test('reading the room clears it, whether the message lands in view or the room is opened', () => {

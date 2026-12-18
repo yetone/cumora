@@ -53,7 +53,7 @@ function sameDay(a: Date, b: Date): boolean {
 
 /** The ask-again wake (server/src/askAgain.ts) is for its agent alone: no
  *  person sees it or counts it as unread. */
-export function isAskAgainWake(m: Pick<Message, 'kind' | 'authorId' | 'body'>): boolean {
+function isAskAgainWake(m: Pick<Message, 'kind' | 'authorId' | 'body'>): boolean {
   if (m.kind !== 'system' || m.authorId !== 'calendar') return false
   try {
     const p = JSON.parse(m.body) as { kind?: unknown; eventKind?: unknown } | null
@@ -63,8 +63,10 @@ export function isAskAgainWake(m: Pick<Message, 'kind' | 'authorId' | 'body'>): 
   }
 }
 
-/** Rows the transcript leaves out: the ask-again wake, and the reply that
- *  sent a secret, which says only what the request's card already shows. */
+/** Rows no person sees, as GET /api/conversations skips them: the ask-again
+ *  wake, and the reply that sent a secret, which says only what the request's
+ *  card already shows. The transcript, the chat list's live patch and the
+ *  toasts leave them out. */
 export function hiddenFromTranscript(m: Pick<Message, 'kind' | 'authorId' | 'body' | 'answersAsk'>): boolean {
   return m.answersAsk?.kind === 'secret' || isAskAgainWake(m)
 }
