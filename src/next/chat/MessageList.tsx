@@ -609,7 +609,9 @@ function useAway(scroller: { current: HTMLElement | null }, id: string | null, b
     if (!id || !root) setAway(null)
     else if (!row) setAway(below() ? 'down' : 'up')
     else {
-      observer.current = new IntersectionObserver(([e]) => {
+      observer.current = new IntersectionObserver((entries) => {
+        // A late callback carries every record since the last one; the newest is where the row is now.
+        const e = entries.at(-1)
         if (e) setAway(e.isIntersecting ? null : e.boundingClientRect.top < (e.rootBounds?.top ?? 0) ? 'up' : 'down')
       }, { root, rootMargin: `-${HEADER_PX}px 0px -${inset}px 0px` })
       observer.current.observe(row)
