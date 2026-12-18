@@ -6,6 +6,8 @@ import { pool } from '../db/pool.js'
 import { redis } from '../redis.js'
 import { runCli } from '../agents/cli.js'
 import { bringUpQuestions } from '../askAgain.js'
+import { ensureDirectConversation } from '../agents/private_chat.js'
+import { postDispatchMessage } from '../calendar.js'
 import { __setNotifyHookForTesting } from '../push.js'
 import { buildApiTestApp, ensureSchemaOnce, resetAllTables, seedUserMembership, teardownAll } from './_helpers.js'
 
@@ -114,6 +116,13 @@ async function wakes() {
   return rows
 }
 
+async function ownerList() {
+  const res = await fetch(`${baseUrl}/api/conversations`, { headers: { 'x-company-id': COMPANY } })
+  assert.equal(res.status, 200)
+  const rows = await res.json() as { id: string; unreadCount: number; unreadMentions: number; lastMessage: { id: string; body: string } | null }[]
+  return rows.map((r) => ({ id: r.id, unread: r.unreadCount, mentions: r.unreadMentions, last: r.lastMessage }))
+}
+
 async function membersOf(roomId: string) {
   const { rows } = await pool.query<{ participant_id: string }>(
     `SELECT participant_id FROM conversation_members WHERE conversation_id = $1`, [roomId],
@@ -153,15 +162,13 @@ test('[integration] an open question older than 6 h wakes its agent once in its 
   assert.match(body.agentPrompt, /cumora ask list/)
   for (const secret of [question, HIDDEN_TITLE, HIDDEN]) assert.ok(!wake.body.includes(secret), `the wake shows ${secret}`)
 
-  const res = await fetch(`${baseUrl}/api/conversations`, { headers: { 'x-company-id': COMPANY } })
-  assert.equal(res.status, 200)
-  const list = await res.json() as { id: string; unreadCount: number; unreadMentions: number; lastMessage: { id: string } | null }[]
-  const row = list.find((c) => c.id === wake.conversation_id)
-  assert.deepEqual(
-    { unread: row?.unreadCount, mentions: row?.unreadMentions, last: row?.lastMessage?.id },
-    { unread: 1, mentions: 0, last: wake.id },
-  )
+  const list = await ownerList()
+  assert.deepEqual(list.find((c) => c.id === wake.conversation_id), { id: wake.conversation_id, unread: 0, mentions: 0, last: null })
   assert.ok(!list.some((c) => c.id === HIDDEN))
+
+  const inbox = await runCli(['--as', AGENT, 'inbox', wake.conversation_id, '--json'])
+  assert.equal(inbox.ok, true, inbox.text)
+  assert.deepEqual((JSON.parse(inbox.text) as { id: string }[]).map((m) => m.id), [wake.id])
 
   await new Promise((r) => setTimeout(r, 150))
   assert.equal(pushed.length, 0)
@@ -169,6 +176,32 @@ test('[integration] an open question older than 6 h wakes its agent once in its 
   assert.equal(reply.ok, true, reply.text)
   await new Promise((r) => setTimeout(r, 150))
   assert.deepEqual(pushed.map((p) => p.recipientUserIds), [[OWNER]])
+  const replied = (await ownerList()).find((c) => c.id === wake.conversation_id)
+  assert.deepEqual({ unread: replied?.unread, body: replied?.last?.body }, { unread: 1, body: 'On it' })
+})
+
+test('[integration] a wake leaves the owner\'s preview and unread count as they were; a routine\'s row still counts', async () => {
+  const room = await ensureDirectConversation({ companyId: COMPANY, firstId: OWNER, secondId: AGENT })
+  const morning = await runCli(['--as', AGENT, 'reply', room, `Morning ${run}`])
+  assert.equal(morning.ok, true, morning.text)
+  const earlier = (await ownerList()).find((c) => c.id === room)
+  assert.deepEqual({ unread: earlier?.unread, body: earlier?.last?.body }, { unread: 1, body: `Morning ${run}` })
+
+  await seedAsk(AGENT, 7 * HOUR)
+  const wake = await bringUpQuestions()
+  assert.equal((await wakes()).find((w) => w.id === wake?.messageId)?.conversation_id, room)
+  assert.deepEqual((await ownerList()).find((c) => c.id === room), earlier)
+
+  const routine = await postDispatchMessage({
+    event: { company_id: COMPANY, assignee_id: AGENT },
+    conversationId: room,
+    body: JSON.stringify({
+      kind: 'calendar_event', eventId: `ce-askagain-${run}`, eventKind: 'agent_task',
+      title: 'Standup "eventKind":"questions"', assigneeId: AGENT, targetConversationId: room,
+    }),
+  })
+  const counted = (await ownerList()).find((c) => c.id === room)
+  assert.deepEqual({ unread: counted?.unread, last: counted?.last?.id }, { unread: 2, last: routine })
 })
 
 test('[integration] the gap holds a new question back; after it, a question that came up stays down for a day', async () => {
