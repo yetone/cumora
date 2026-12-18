@@ -2,10 +2,9 @@ import { memo, useCallback, useState } from 'react'
 import { motion, PresenceContext } from 'framer-motion'
 import { engineLabel } from '@/lib/engines'
 import { useT, type MessageKey } from '@/lib/i18n'
-import { useAuth } from '@/stores/auth'
 import { useParticipants } from '@/stores/participants'
 import type { Participant } from '@/types'
-import { useHold } from '../../hooks'
+import { useAdmin, useHold } from '../../hooks'
 import { MeAvatar } from '../../MeAvatar'
 import { linkClick, navigate, type Route } from '../../router'
 import { useIsOwner } from '../../shellState'
@@ -119,10 +118,7 @@ export function AgentList({ phone, route, roster, refreshing, actions }: {
   const t = useT()
   const filter = parseFilter(route.search.get('filter'))
   const team = useTeam()
-  const admin = useAuth((s) => {
-    const role = s.companies.find((c) => c.id === s.activeCompanyId)?.role
-    return role === 'owner' || role === 'admin'
-  })
+  const admin = useAdmin()
   const [menu, setMenu] = useState<{ id: string; anchor: MenuAnchor } | null>(null)
   const onMenu = useCallback((p: Participant, x: number, y: number) => setMenu({ id: p.id, anchor: { x, y } }), [])
   const rows = (items: Participant[]) => items.map((p) => (

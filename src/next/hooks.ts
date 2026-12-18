@@ -168,6 +168,14 @@ export function useLastPresent<T>(value: T | null | undefined): T | null {
   return last.current
 }
 
+/** Whether the viewer owns or administers the active workspace. */
+export function useAdmin(): boolean {
+  return useAuth((s) => {
+    const role = s.companies.find((c) => c.id === s.activeCompanyId)?.role
+    return role === 'owner' || role === 'admin'
+  })
+}
+
 /** Open the ⌘K palette (chat/Palette.tsx), on everything or on people only. */
 export function openPalette(mode: 'all' | 'people' = 'all'): void {
   window.dispatchEvent(new CustomEvent('nx:palette', { detail: mode }))
