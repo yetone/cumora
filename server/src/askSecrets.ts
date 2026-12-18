@@ -218,13 +218,13 @@ export async function takeSecret(
   )
   if (!card) throw missing()
   const conversationId = card.conversation_id
-  const taken = await inAskTransaction({ messageId, companyId, personId: agentId }, conversationId, async (client, locked) => {
+  const value = await inAskTransaction({ messageId, companyId, personId: agentId }, conversationId, async (client, locked) => {
     const refusal = await takeRefusal(client, { companyId, agentId, messageId })
     if (refusal) throw refusal
     const sealed = await redis.get(entryKey(messageId))
-    const value = sealed === null ? null : openSecret(sealed, messageId)
-    if (!value) throw expired()
-    if (locked.takenAt) return { value, takenAt: locked.takenAt }
+    const opened = sealed === null ? null : openSecret(sealed, messageId)
+    if (!opened) throw expired()
+    if (locked.takenAt) return opened
     const { rows: [{ ask }] } = await client.query<{ ask: PublicAsk }>(
       `UPDATE message_asks a SET taken_at = NOW(), rev = a.rev + 1
         WHERE a.message_id = $1
@@ -234,10 +234,14 @@ export async function takeSecret(
     await enqueueBroadcast(client, CH_ASKS, {
       type: 'ask.updated', companyId, conversationId, messageId, ask, open: await openCounts(client, conversationId),
     })
-    return { value, takenAt: ask.takenAt! }
+    return opened
   })
-  // taken_at is the database's clock and Date.now() this server's; the cap keeps a database clock that runs ahead from stretching the window.
-  const windowLeft = Math.min(SECRET_TAKE_WINDOW_MS, Date.parse(taken.takenAt) + SECRET_TAKE_WINDOW_MS - Date.now())
-  await redis.pexpire(entryKey(messageId), Math.max(1, windowLeft))
-  return taken.value
+  // The time left is read off the database's clock, which wrote taken_at: this server's clock may differ from it.
+  const { rows: [{ left }] } = await pool.query<{ left: string }>(
+    `SELECT $2::bigint + (EXTRACT(EPOCH FROM taken_at - clock_timestamp()) * 1000)::bigint AS left
+       FROM message_asks WHERE message_id = $1`,
+    [messageId, SECRET_TAKE_WINDOW_MS],
+  )
+  await redis.pexpire(entryKey(messageId), Math.max(1, Number(left)))
+  return value
 }
