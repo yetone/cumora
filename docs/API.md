@@ -183,7 +183,11 @@ keeps one final newline. The server seals it (see
 quoting the request, `🔑 Sent securely. @<agent_id> takes it with cumora
 secret take <message_id>.`, and responds `200 { ask, replyId }`. The reply
 and the response never hold the value. The card's `answer` has `option` and
-`text` set to `null`, and the reply's `answersAsk.kind` is `secret`.
+`text` set to `null`, and the reply's `answersAsk.kind` is `secret`. That
+reply still reaches the asking agent (`message.new`, its inbox), but
+`GET /api/conversations` leaves it out of `lastMessage`, the unread count and
+the mention count, no push goes out for it, and it does not change the
+room's `updatedAt`.
 
 A client reads the card's state with `secretState(card, now)` in
 `shared/askSecret.ts`: `open` (no `answer`), `sent`, `taken` (`takenAt` is
