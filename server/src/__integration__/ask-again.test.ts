@@ -119,8 +119,10 @@ async function wakes() {
 async function ownerList() {
   const res = await fetch(`${baseUrl}/api/conversations`, { headers: { 'x-company-id': COMPANY } })
   assert.equal(res.status, 200)
-  const rows = await res.json() as { id: string; unreadCount: number; unreadMentions: number; lastMessage: { id: string; body: string } | null }[]
-  return rows.map((r) => ({ id: r.id, unread: r.unreadCount, mentions: r.unreadMentions, last: r.lastMessage }))
+  const rows = await res.json() as {
+    id: string; unreadCount: number; unreadMentions: number; lastMessage: { id: string; body: string } | null; updatedAt: string
+  }[]
+  return rows.map((r) => ({ id: r.id, unread: r.unreadCount, mentions: r.unreadMentions, last: r.lastMessage, at: r.updatedAt }))
 }
 
 async function membersOf(roomId: string) {
@@ -163,7 +165,8 @@ test('[integration] an open question older than 6 h wakes its agent once in its 
   for (const secret of [question, HIDDEN_TITLE, HIDDEN]) assert.ok(!wake.body.includes(secret), `the wake shows ${secret}`)
 
   const list = await ownerList()
-  assert.deepEqual(list.find((c) => c.id === wake.conversation_id), { id: wake.conversation_id, unread: 0, mentions: 0, last: null })
+  const entry = list.find((c) => c.id === wake.conversation_id)
+  assert.deepEqual({ unread: entry?.unread, mentions: entry?.mentions, last: entry?.last }, { unread: 0, mentions: 0, last: null })
   assert.ok(!list.some((c) => c.id === HIDDEN))
 
   const inbox = await runCli(['--as', AGENT, 'inbox', wake.conversation_id, '--json'])
@@ -180,7 +183,7 @@ test('[integration] an open question older than 6 h wakes its agent once in its 
   assert.deepEqual({ unread: replied?.unread, body: replied?.last?.body }, { unread: 1, body: 'On it' })
 })
 
-test('[integration] a wake leaves the owner\'s preview and unread count as they were; a routine\'s row still counts', async () => {
+test('[integration] a wake leaves the owner\'s preview, unread count and room time as they were; a routine\'s row still counts and moves the room up', async () => {
   const room = await ensureDirectConversation({ companyId: COMPANY, firstId: OWNER, secondId: AGENT })
   const morning = await runCli(['--as', AGENT, 'reply', room, `Morning ${run}`])
   assert.equal(morning.ok, true, morning.text)
@@ -202,6 +205,7 @@ test('[integration] a wake leaves the owner\'s preview and unread count as they 
   })
   const counted = (await ownerList()).find((c) => c.id === room)
   assert.deepEqual({ unread: counted?.unread, last: counted?.last?.id }, { unread: 2, last: routine })
+  assert.ok(counted && earlier && counted.at > earlier.at, `a routine moves the room up: ${counted?.at} after ${earlier?.at}`)
 })
 
 test('[integration] the gap holds a new question back; after it, a question that came up stays down for a day', async () => {

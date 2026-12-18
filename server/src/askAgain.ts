@@ -97,6 +97,7 @@ export async function bringUpQuestions(now = new Date()): Promise<{ agentId: str
         event: { company_id: companyId, assignee_id: agentId },
         conversationId: room,
         body: JSON.stringify(questionsWake(agentId, room, questions.length, now)),
+        bumpRoom: false,
       })
     } catch (err) {
       await redis.pexpire(claim, RETRY_MS)

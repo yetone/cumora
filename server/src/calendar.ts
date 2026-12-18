@@ -150,8 +150,10 @@ export async function postDispatchMessage(args: {
   event: Pick<CalendarEventRow, 'company_id' | 'assignee_id'>
   conversationId: string
   body: string
+  /** false leaves the room's place and time in people's chat lists, for a row no person sees. */
+  bumpRoom?: boolean
 }): Promise<string> {
-  const { event, conversationId, body } = args
+  const { event, conversationId, body, bumpRoom = true } = args
   return withOutboxTransaction(async (client) => {
     const target = await client.query(
       `SELECT c.id FROM conversations c
@@ -185,7 +187,7 @@ export async function postDispatchMessage(args: {
        VALUES ($1,$2,$3,'system',$4,$5,$6)`,
       [messageId, conversationId, CALENDAR_SYSTEM_AUTHOR_ID, body, sequence, event.company_id],
     )
-    await client.query(`UPDATE conversations SET updated_at = NOW() WHERE id = $1`, [conversationId])
+    if (bumpRoom) await client.query(`UPDATE conversations SET updated_at = NOW() WHERE id = $1`, [conversationId])
     await enqueueBroadcast(client, CH_MESSAGE_NEW, {
       type: 'message.new',
       conversationId,
