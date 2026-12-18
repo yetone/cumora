@@ -152,6 +152,8 @@ const outbox = async (channel: string, where: string, id: string) => (await pool
 const askEvents = (id: string) => outbox('cumora:asks', `payload->>'messageId'`, id)
 const messageEvents = (id: string) => outbox('cumora:msg.new', `payload->'message'->>'id'`, id)
 const sha256 = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
+const noRequestInEvents = async () => assert.equal(
+  hasChangeRequest((await pool.query('SELECT payload FROM realtime_outbox')).rows), false, 'an event carries a change_request key')
 
 test('[integration] a create request posts its summary with an agent card, keeps the request on the server, and creates nothing', async () => {
   const { agentId, computer, member } = await seed()
@@ -178,6 +180,7 @@ test('[integration] a create request posts its summary with an agent card, keeps
   const row = (await page(member)).find((m) => m.id === id)
   assert.equal(row.ask.kind, 'agent')
   assert.doesNotMatch(JSON.stringify(row), /Answers in short sentences/)
+  await noRequestInEvents()
 })
 
 test('[integration] an update request keeps only what changes, with the hash of each value it replaces, and counts style lines', async () => {
@@ -325,6 +328,7 @@ test('[integration] a create waits for an approval: a member is refused before a
   refusal(await decide(owner, id, 'approve'), 409, 'decided', 'decided')
   refusal(await decide(ids.admin, id, 'reject'), 409, 'decided', 'decided')
   assert.equal(await agentCount(), 2)
+  await noRequestInEvents()
 })
 
 test('[integration] an update goes through PUT and, for a new engine, the computer route with its model', async () => {
@@ -367,6 +371,7 @@ test('[integration] a rejection posts its reason and changes nothing; only an ow
   assert.equal(plain.status, 200, JSON.stringify(plain.body))
   assert.equal(plain.body.ask.answer.text, null)
   assert.deepEqual(await replies(bare), [{ author_id: ids.admin, body: 'Rejected.' }])
+  await noRequestInEvents()
 })
 
 test('[integration] a value changed since the request refuses the approval with nothing applied; one changed to the requested value counts as applied', async () => {
@@ -441,6 +446,7 @@ test('[integration] a rejection that closes the card while an approval applies g
   assert.deepEqual([late.answersAsk, late.quoted.questionKind], [null, 'agent'], 'a reply of its own, quoting the request')
   const [lateEvent] = await messageEvents(late.id)
   assert.equal(lateEvent.message.answersAsk, undefined)
+  await noRequestInEvents()
 })
 
 test('[integration] two approvals at once give one agent and one "Approved" reply (race not proven on PGlite)', async () => {
@@ -533,4 +539,5 @@ test('[integration] each refusal of the three routes has its status and code, ch
   refusal(revoked, 400, 'editor_refused', null)
   assert.equal(revoked.body.error, 'the agent editor refused it: invalid computer or engine for this company')
   assert.equal((await cardOf(createId)).answer, null, 'a refusal leaves the card open')
+  await noRequestInEvents()
 })
