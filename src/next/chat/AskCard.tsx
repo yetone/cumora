@@ -275,7 +275,9 @@ function AgentRequest({ card: row }: { card: PublicAsk }) {
       const outcome = approve ? await approveAsk(card.messageId) : await rejectAsk(card.messageId, why)
       setReturned(outcome.ask)
       if (outcome.lost) {
-        if (outcome.ask.answer?.by !== me) setLost({ refusal: outcome.refusal ?? null, reason: approve ? null : why || null })
+        if (outcome.ask.answer?.by !== me || outcome.refusal?.code === 'rejected_while_applying') {
+          setLost({ refusal: outcome.refusal ?? null, reason: approve ? null : why || null })
+        }
       } else if (outcome.refusal) {
         setFailed({ refusal: outcome.refusal })
         haptic('error')
