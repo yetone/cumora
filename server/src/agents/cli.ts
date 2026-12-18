@@ -3379,7 +3379,7 @@ a computer of its own that runs cumora ${MIN_SECRET_DAEMON} or later, sandboxed.
 When a person sends it, their reply quotes your request. Then \`secret take
 <message_id>\` has your daemon save it as a file (mode 600) in your Agent home
 and names that file. Move the file with mv into a folder of your own at once:
-the daemon deletes its copy within a day. A take works again for
+the daemon may delete its copy once it is a day old. A take works again for
 ${SECRET_TAKE_WINDOW_MS / 60_000} minutes after your first one, in case the download failed. Use the
 secret from the file; never print it.`
 
