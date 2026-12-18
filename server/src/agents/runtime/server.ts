@@ -46,6 +46,8 @@ import { attachFsEndpoints } from './fs-endpoints.js'
 import { inprocClient } from './inproc-client.js'
 import { type AgentRuntimeClaims, verifyAgentToken } from './jwt.js'
 import { attachWakeStream, } from './wake-bus.js'
+import { ASK_SECRET_KEY_PREFIX, SecretError, takeSecret } from '../../askSecrets.js'
+import { HttpError } from '../../messages.js'
 import { normalizeStorageKey } from '../../storage-keys.js'
 import { storage } from '../../storage.js'
 
@@ -239,6 +241,22 @@ runtimeRouter.get('/attachment', withAgent(async (c, req, res) => {
     : undefined
   if (!key?.startsWith('attachments/')) {
     res.status(400).json({ error: 'invalid chat attachment key' })
+    return
+  }
+  if (key.startsWith(ASK_SECRET_KEY_PREFIX)) {
+    try {
+      const bytes = await takeSecret({
+        companyId: c.companyId, agentId: c.sub, messageId: key.slice(ASK_SECRET_KEY_PREFIX.length), readFor: messageId,
+      })
+      res.writeHead(200, {
+        'Content-Type': 'application/octet-stream',
+        'Content-Length': bytes.length,
+        'Cache-Control': 'private, no-store',
+      }).end(bytes)
+    } catch (err) {
+      if (!(err instanceof HttpError)) throw err
+      res.status(err.status).json({ error: err.message, ...(err instanceof SecretError && { code: err.code }) })
+    }
     return
   }
   if (!(await withRuntimeAttachmentReadAuthorization({
