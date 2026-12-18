@@ -571,7 +571,40 @@
 }
 .nx-ask__unsent { display: flex; flex-direction: column; gap: 4px; font-size: var(--text-caption); color: var(--muted-foreground); }
 .nx-ask__unsent p { margin: 0; padding: 8px; border-radius: var(--radius-sm); background: var(--muted); font-size: var(--text-body); color: var(--foreground); white-space: pre-wrap; }
+.nx-ask__hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 0;
+  font-size: var(--text-caption);
+  color: var(--muted-foreground);
+}
+.nx-ask__hint svg { flex: none; width: 14px; height: 14px; margin-top: 1px; }
 .nx-ask__error { font-size: var(--text-caption); color: var(--destructive); }
+.nx-ask__agent { display: flex; flex-direction: column; gap: 8px; }
+.nx-ask__agent .nx-ask__by > svg { flex: none; width: 14px; height: 14px; }
+.nx-ask__agent .nx-ask__by[data-rise],
+.nx-ask__agent .nx-ask__picked[data-rise] { animation: nx-rise var(--duration-fast) var(--ease-smooth-out) both; }
+.nx-ask__reason { margin: 0; font-size: var(--text-body); color: var(--muted-foreground); white-space: pre-wrap; }
+.nx-ask__reason-field { display: block; min-height: 32px; max-height: 160px; padding: 6px 12px; line-height: 20px; resize: none; field-sizing: content; }
+.nx-ask__actions { display: flex; justify-content: flex-end; gap: 8px; }
+.nx-ask__style {
+  max-height: 240px;
+  padding: 8px;
+  overflow: auto;
+  scrollbar-width: thin;
+  border-radius: var(--radius-sm);
+  background: var(--muted);
+  font-size: var(--text-caption);
+  line-height: 18px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  animation: nx-rise var(--duration-fast) var(--ease-smooth-out) both;
+}
+.nx-ask__style del,
+.nx-ask__style ins { display: block; min-height: 18px; }
+.nx-ask__style del { color: var(--destructive); }
+.nx-ask__style ins { background: color-mix(in oklch, var(--live) 14%, transparent); text-decoration: none; }
 @media (pointer: coarse) {
   .nx-ask__status .nx-ask__dismiss { width: 44px; height: 44px; margin: -14px -12px -14px auto; }
   .nx-ask__fold { min-height: 20px; }
@@ -580,6 +613,8 @@
   .nx-ask__own .nx-input { min-height: 44px; padding: 11px 12px; font-size: 16px; line-height: 22px; }
   .nx-ask__own .nx-btn { height: 44px; }
   .nx-ask__more::before { content: ""; position: absolute; inset: -14px -8px; }
+  .nx-ask__actions .nx-btn { height: 44px; }
+  .nx-ask__reason-field { min-height: 44px; padding: 11px 12px; font-size: 16px; line-height: 22px; }
 }
 
 /* Swipe to reply (swipe.ts bindSwipe). The avatar column and the message

@@ -1,15 +1,18 @@
-import { memo, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
+import { api, refusalOf, type AgentChangeRefusal } from '@/api/client'
 import { useLocale, useT } from '@/lib/i18n'
 import { useMe } from '@/stores/auth'
-import { answerAsk, dismissAsk, newerAsk } from '@/stores/messages'
+import { answerAsk, approveAsk, dismissAsk, newerAsk, rejectAsk } from '@/stores/messages'
 import { useParticipants } from '@/stores/participants'
 import type { AskPick, PublicAsk } from '@/types'
+import { agentChangeState } from '../../../shared/agentChange'
 import { clock, exactTime, fullDate } from '../format'
 import { haptic } from '../haptics'
+import { useAdmin } from '../hooks'
 import { Avatar } from '../ui/Avatar'
 import { IconButton, Spinner } from '../ui/primitives'
-import { IBan, ICheck, IChevronDown, IX } from '../ui/icons'
-import { unsentAnswer } from './cardAnswers'
+import { IBan, ICheck, IChevronDown, ILock, IX } from '../ui/icons'
+import { refusalText, unsentAnswer } from './cardAnswers'
 import { sendsOnEnter } from './Composer'
 import { MAX_ANSWER } from './limits'
 import { nameOf } from './Sidebar'
@@ -20,7 +23,7 @@ type Dismissal = NonNullable<PublicAsk['dismissed']>
 export const AskCard = memo(function AskCard({ card, showQuestion, rise }: { card: PublicAsk; showQuestion: boolean; rise: boolean }) {
   return (
     <div className="nx-ask" data-rise={rise || undefined}>
-      <Choice card={card} showQuestion={showQuestion} />
+      {card.kind === 'agent' ? <AgentRequest card={card} /> : <Choice card={card} showQuestion={showQuestion} />}
     </div>
   )
 })
@@ -218,6 +221,174 @@ function Summary({ card, answer, showQuestion, rise, unsent }: { card: PublicAsk
           <p>{unsent}</p>
         </div>
       )}
+    </div>
+  )
+}
+
+type StyleLines = string[] | null | { refusal: AgentChangeRefusal | null }
+
+/** The style lines an open agent request changes (`load`), which only an
+ *  owner or admin may read: undefined until they arrive, null when the
+ *  request leaves the style, or why they did not load; and a function that
+ *  loads them again. */
+function useRequestStyle(messageId: string, load: boolean): [StyleLines | undefined, () => void] {
+  const [style, setStyle] = useState<StyleLines | undefined>(undefined)
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    if (!load) return
+    let live = true
+    setStyle(undefined)
+    api.requestStyle(messageId).then(
+      (res) => { if (live) setStyle(res.style) },
+      (e: unknown) => { if (live) setStyle({ refusal: refusalOf(e) }) },
+    )
+    return () => { live = false }
+  }, [messageId, load, attempt])
+  return [load ? style : undefined, () => setAttempt((n) => n + 1)]
+}
+
+function AgentRequest({ card: row }: { card: PublicAsk }) {
+  const t = useT()
+  const locale = useLocale()
+  const me = useMe()
+  const admin = useAdmin()
+  const [returned, setReturned] = useState<PublicAsk>()
+  const card = newerAsk(row, returned) ?? row
+  const [busy, setBusy] = useState<'approve' | 'reject' | null>(null)
+  const [failed, setFailed] = useState<{ refusal: AgentChangeRefusal | null } | null>(null)
+  const [lost, setLost] = useState<{ refusal: AgentChangeRefusal | null; reason: string | null } | null>(null)
+  const [rejecting, setRejecting] = useState(false)
+  const [reason, setReason] = useState('')
+  const [styleOpen, setStyleOpen] = useState(false)
+  const wasOpen = useRef(card.answer === null)
+  const state = agentChangeState(card)
+  const [style, loadStyle] = useRequestStyle(card.messageId, admin && state === 'open')
+  const styleFailed = style !== undefined && style !== null && !Array.isArray(style)
+  const answer = card.answer
+  const { who, name } = useName(answer?.by ?? '')
+
+  const decide = async (approve: boolean) => {
+    const why = reason.trim()
+    setBusy(approve ? 'approve' : 'reject')
+    setFailed(null)
+    try {
+      const outcome = approve ? await approveAsk(card.messageId) : await rejectAsk(card.messageId, why)
+      setReturned(outcome.ask)
+      if (outcome.lost) {
+        if (outcome.ask.answer?.by !== me) setLost({ refusal: outcome.refusal ?? null, reason: approve ? null : why || null })
+      } else if (outcome.refusal) {
+        setFailed({ refusal: outcome.refusal })
+        haptic('error')
+      } else haptic('success')
+    } catch (e) {
+      setFailed({ refusal: refusalOf(e) })
+      haptic('error')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const when = answer ? new Date(answer.at) : null
+  const verdict = state === 'approved' ? t('agentChange.approvedBy', { name }) : t('agentChange.rejectedBy', { name })
+  return (
+    <div className="nx-ask__agent">
+      {state === 'open' ? (
+        <div className="nx-ask__status"><span className="nx-ask__dot" aria-hidden />{t('agentChange.needsApproval')}</div>
+      ) : answer && when && (
+        <div
+          className="nx-ask__by"
+          data-rise={wasOpen.current || undefined}
+          title={`${verdict} · ${fullDate(when, locale)} ${exactTime(when, locale)}`}
+        >
+          {state === 'approved' ? <ICheck aria-hidden /> : <IBan aria-hidden />}
+          {who && <Avatar p={who} size={16} />}
+          <span>{verdict}</span>
+          <span aria-hidden>·</span>
+          <time className="nx-mono" dateTime={answer.at}>{clock(when, locale)}</time>
+        </div>
+      )}
+      {state === 'approved' && answer?.text && (
+        <div className="nx-ask__picked" data-rise={wasOpen.current || undefined}><ICheck aria-hidden /><span>{answer.text}</span></div>
+      )}
+      {state === 'rejected' && answer?.text && <p className="nx-ask__reason">{answer.text}</p>}
+      {state !== 'open' && lost && (
+        <div className="nx-ask__unsent">
+          <span>{refusalText(t, locale, lost.refusal)}</span>
+          {lost.reason && <p>{lost.reason}</p>}
+        </div>
+      )}
+      {state === 'open' && (admin ? (
+        <>
+          {Array.isArray(style) && style.length > 0 && (
+            <>
+              <button type="button" className="nx-ask__more" aria-expanded={styleOpen} onClick={() => setStyleOpen(!styleOpen)}>
+                {t('agentChange.style')}
+                <IChevronDown aria-hidden />
+              </button>
+              {styleOpen && (
+                <div className="nx-ask__style nx-mono">
+                  {style.map((line, i) => (line.startsWith('-') ? <del key={i}>{line.slice(2)}</del> : <ins key={i}>{line.slice(2)}</ins>))}
+                </div>
+              )}
+            </>
+          )}
+          {styleFailed && (
+            <div className="nx-ask__error" role="alert">
+              {t('agentChange.styleFailed')}{style.refusal && ` ${refusalText(t, locale, style.refusal)}`}
+            </div>
+          )}
+          {rejecting && (
+            <textarea
+              className="nx-input nx-ask__reason-field"
+              rows={1}
+              maxLength={MAX_ANSWER}
+              enterKeyHint="send"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              onKeyDown={(e) => { if (sendsOnEnter(e) && busy === null) void decide(false) }}
+              placeholder={t('agentChange.reasonPlaceholder')}
+              aria-label={t('agentChange.reasonLabel')}
+              disabled={busy !== null}
+            />
+          )}
+          <div className="nx-ask__actions">
+            {rejecting ? (
+              <>
+                <button type="button" className="nx-btn nx-btn--outline" disabled={busy !== null} onClick={() => setRejecting(false)}>
+                  {t('common.cancel')}
+                </button>
+                <button type="button" className="nx-btn nx-btn--outline nx-btn--danger" disabled={busy !== null} aria-busy={busy === 'reject' || undefined} onClick={() => void decide(false)}>
+                  {busy === 'reject' ? <Spinner /> : t('agentChange.reject')}
+                </button>
+              </>
+            ) : (
+              <>
+                <button type="button" className="nx-btn nx-btn--outline" disabled={busy !== null} onClick={() => setRejecting(true)}>
+                  {t('agentChange.reject')}
+                </button>
+                {styleFailed ? (
+                  <button type="button" className="nx-btn nx-btn--outline" disabled={busy !== null} onClick={loadStyle}>
+                    {t('chat.tryAgain')}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="nx-btn nx-btn--primary"
+                    disabled={busy !== null || style === undefined}
+                    aria-busy={busy === 'approve' || style === undefined || undefined}
+                    onClick={() => void decide(true)}
+                  >
+                    {busy === 'approve' || style === undefined ? <Spinner /> : t('agentChange.approve')}
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        </>
+      ) : (
+        <p className="nx-ask__hint"><ILock />{t('agentChange.onlyAdmins')}</p>
+      ))}
+      {failed && state === 'open' && <div className="nx-ask__error" role="alert">{refusalText(t, locale, failed.refusal)}</div>}
     </div>
   )
 }

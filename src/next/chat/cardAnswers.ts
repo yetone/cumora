@@ -1,46 +1,86 @@
+import type { AgentChangeCode, AgentChangeRefusal } from '@/api/client'
+import type { MessageKey } from '@/lib/i18n'
 import type { Message, PublicAsk, QuotedSummary } from '@/types'
+import { APPROVED, REJECTED } from '../../../shared/agentChange'
 import { createdAt, TALK_KINDS } from './model'
 
+const REFUSALS: Record<AgentChangeCode, MessageKey> = {
+  wrong_kind: 'agentChange.wrongKind',
+  too_long: 'agentChange.tooLong',
+  not_decider: 'agentChange.onlyAdmins',
+  not_found: 'agentChange.notFound',
+  decided: 'agentChange.decidedFirst',
+  rejected_while_applying: 'agentChange.appliedAfterReject',
+  changed: 'agentChange.changed',
+  no_computer: 'agentChange.noComputer',
+  gone: 'agentChange.gone',
+  editor_refused: 'agentChange.editorRefused',
+}
+
+const FIELDS: Partial<Record<string, MessageKey>> = {
+  name: 'agentChange.fieldName',
+  style: 'agentChange.fieldStyle',
+  engine: 'agentChange.fieldEngine',
+  model: 'agentChange.fieldModel',
+}
+
+/** Why an agent request's call was refused, in the reader's language; the
+ *  generic failure when the server sent no code it knows. */
+export function refusalText(
+  t: (key: MessageKey, vars?: Record<string, string>) => string, locale: string, refusal: AgentChangeRefusal | null,
+): string {
+  const key = refusal && REFUSALS[refusal.code]
+  if (!refusal || !key) return t('agentChange.failed')
+  if (refusal.code !== 'changed') return t(key)
+  const fields = refusal.fields.map((f) => { const name = FIELDS[f]; return name ? t(name) : f })
+  return t(key, { fields: new Intl.ListFormat(locale).format(fields) })
+}
+
 export function isAnswer(m: Message): boolean {
-  return m.answersAsk?.kind === 'choice'
+  const kind = m.answersAsk?.kind
+  return kind === 'choice' || kind === 'agent'
 }
 
 export type AnswerReplies = ReadonlyMap<string, Message>
 
 export const NO_ANSWER_REPLIES: AnswerReplies = new Map()
 
+/** Each card's answer reply, by its question. The first one wins: a request
+ *  rejected while an approval applied also gets the approver's reply, after
+ *  the one that closed it. */
 export function answerReplies(messages: readonly Message[], prev: AnswerReplies = NO_ANSWER_REPLIES): AnswerReplies {
   const replies = new Map<string, Message>()
   for (const m of messages) {
     const of = m.answersAsk
-    if (of?.kind === 'choice') replies.set(of.questionId, m)
+    if (of && isAnswer(m) && !replies.has(of.questionId)) replies.set(of.questionId, m)
   }
   return replies.size === prev.size && [...replies].every(([q, r]) => prev.get(q)?.id === r.id) ? prev : replies
 }
 
+// The server's reply text: a picked option's exact text (parseAnswer in
+// server/src/asks.ts), and "Rejected." or "Rejected. <reason>" for a rejected agent request.
+const REJECTED_REPLY = /^Rejected\.(?: (.+))?$/s
+
+function pickOf(ask: PublicAsk, body: string): { option: number | null; text: string | null } {
+  if (ask.kind === 'agent') {
+    const rejected = REJECTED_REPLY.exec(body)
+    return rejected ? { option: REJECTED, text: rejected[1] ?? null } : { option: APPROVED, text: body }
+  }
+  const option = ask.options.indexOf(body)
+  return option < 0 ? { option: null, text: body } : { option, text: null }
+}
+
 export function cardOf(m: Message, reply: Message | undefined): PublicAsk | undefined {
   const ask = m.ask
-  if (ask?.kind !== 'choice') return undefined
+  if (ask?.kind !== 'choice' && ask?.kind !== 'agent') return undefined
   if (ask.answer || !reply) return ask
-  // The server posts a picked option's exact text as the reply (parseAnswer in server/src/asks.ts).
-  const option = ask.options.indexOf(reply.body)
-  return {
-    ...ask,
-    answer: {
-      by: reply.authorId,
-      at: createdAt(reply).toISOString(),
-      option: option < 0 ? null : option,
-      text: option < 0 ? reply.body : null,
-      messageId: reply.id,
-    },
-  }
+  return { ...ask, answer: { by: reply.authorId, at: createdAt(reply).toISOString(), ...pickOf(ask, reply.body), messageId: reply.id } }
 }
 
 export function questionOf(messages: readonly Message[], quoted: QuotedSummary | undefined): { messageId: string; question: string } | undefined {
   if (!quoted) return undefined
   const row = messages.find((m) => m.id === quoted.id)
-  // The server's quoted.question carries no kind, so an unloaded quote of a secret or agent card reads as a question.
-  if (!row) return quoted.question ? { messageId: quoted.id, question: quoted.question } : undefined
+  if (!row) return quoted.question && quoted.questionKind === 'choice' ? { messageId: quoted.id, question: quoted.question } : undefined
   if (row.ask) return row.ask.kind === 'choice' ? { messageId: row.id, question: row.ask.question } : undefined
   const of = row.answersAsk
   if (of?.kind !== 'choice') return undefined
