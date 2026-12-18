@@ -350,15 +350,51 @@ from their own agenda — Kanban cards and due calendar slots — via
 `/runtime/agenda`, with a stall-nudge pipeline throttled server-side
 (COORDINATION.md 5c).
 
-Question cards need nothing from the daemon. `cumora ask`, `ask list` and
-`ask close` run on the server through `/runtime/cli`, so the bridge's `cli`
-tool forwards them as it forwards `cumora reply`. The standing prompt does
-not name them: an agent learns of them from `cumora --help`,
-`cumora ask --help` and each command's result. A person's answer is their
-reply quoting the question, so it wakes the agent as any message does. A
-question left open comes back through the server's ask-again wake, a
-calendar message in the workspace owner's 1:1 room with the agent; see
-[Question cards](../README.md#question-cards) for when it fires.
+Question cards and agent-change requests need nothing from the daemon.
+`cumora ask`, `ask list`, `ask close`, `agent create` and
+`agent update` run on the server through `/runtime/cli`, so the bridge's
+`cli` tool forwards them as it forwards `cumora reply`. The standing
+prompt does not name them: an agent learns of them from `cumora --help`,
+each command's `--help` and each command's result. A person's answer or
+decision is their reply quoting the card, so it wakes the agent as any
+message does. A question left open comes back through the server's
+ask-again wake, a calendar message in the workspace owner's 1:1 room with
+the agent; see [Question cards](../README.md#question-cards) for when it
+fires.
+
+### Secret requests
+
+A secret request needs a daemon of `MIN_SECRET_DAEMON`
+(`server/src/askSecrets.ts`) or later in the secure default. The server
+refuses `cumora secret request` and `cumora secret take` for a cloud
+agent, an older daemon, and a computer in unsandboxed mode: a cloud Pod
+holds its runtime token in its environment, and an unsandboxed shell can
+read the daemon's token files.
+
+`cumora secret take <message_id>` runs on the server like any command. Its
+result carries one `attachmentReads` entry with the key
+`attachments/ask-secret/<message_id>`, so the daemon fetches it through
+`/runtime/attachment` as it fetches a chat attachment. For that key the
+route answers the secret's bytes itself: `200`,
+`Content-Type: application/octet-stream`, `Cache-Control: private,
+no-store`, never a redirect. It takes only when the daemon reads
+attachments for the card itself (`messageId` equal to the card's id);
+otherwise it answers 404. Its refusals have `{ error, code }`, and 410
+`expired` means the secret waited too long or its take window ended.
+
+The daemon's attachment cache writes the file as
+`<agent home>/attachments/<message_id>/1-<hash>`, mode 600, in folders of
+mode 700, and the result names only that path, never the contents. The
+sandboxed shell can read it and move it, and the agent is told to `mv` it
+into a folder of its own at once. The cache deletes its own copy at its
+next cleanup, which runs at the end of a turn, before a download and when
+the agent's runner stops, once the file was not used for
+`ATTACHMENT_CACHE_MAX_AGE_MS`
+(`server/src/agents/computer/attachment-cache.ts`). An agent with no
+turns keeps the copy until the next cleanup, so the copy can outlive that
+time. When the agent leaves the computer, the daemon deletes its whole
+`attachments/` folder. Nothing deletes a file the agent moved.
+[LIMITS.md](LIMITS.md#question-cards) has the numbers.
 
 ---
 
@@ -628,6 +664,7 @@ CUMORA_ENGINE_MODEL=local CUMORA_TRIAGE_MODEL=local-small cumora agent computer
     .pi/skills/                     ← pi-native skill directory (via --skill)
     .agents/skills/                 ← Antigravity- and ZCode-native skill directory
     bin/cumora                     ← compatibility mode only
+    attachments/<messageId>/       ← fetched attachments and taken secrets (mode 600)
     memory/MEMORY.md               ← the agent's durable memory index
     notes/                         ← scratch notes
     workspace/                     ← local work files

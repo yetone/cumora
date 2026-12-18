@@ -48,7 +48,9 @@ Out of scope:
   That check runs only when `NODE_ENV === 'production'`
   (`server/src/env.ts`). `NODE_ENV` defaults to `development`, and in that
   mode the server does boot with the default. A report that the default
-  works outside production is describing the code, not a bypass.
+  works outside production is describing the code, not a bypass. Secret
+  requests are the exception: they refuse the default in every
+  environment.
 - Denial of service that is only volumetric flooding. An unauthenticated
   endpoint that leaks data, forges a session, or crosses a tenant is in
   scope under the bullets above. The server does not have a general HTTP
@@ -90,6 +92,26 @@ Otherwise the author is `external:<addr>`. The HMAC on
 are in [`docs/email.md`](docs/email.md).
 
 A bypass of any of these boundaries is a vulnerability we want to hear about.
+
+## Secret requests
+
+An agent can ask a person in a room for a secret through a card
+([README](README.md#secret-requests)). The server seals the value with
+AES-256-GCM, bound to the card's message id, under a key derived from
+`AGENT_RUNTIME_SECRET` (`server/src/askSecrets.ts`). It keeps the sealed
+value only in Redis, with a lifetime. The value itself never goes into
+Postgres, a message, an event or a log. A server on the development `AGENT_RUNTIME_SECRET` refuses
+to seal or open one. Only the agent that asked may take it, while it is in
+the room, from a BYOA daemon of `MIN_SECRET_DAEMON` or later in the
+sandboxed secure default. "Taken" means the server handed the bytes to that
+daemon. It does not mean the agent used them. After the first take, the
+sealed value stays for a short window so a failed download can retry, and
+then Redis drops it. The daemon writes the secret to a mode-600 file in the
+agent home, so the operator of that computer can read it, and the card says
+so. Secure-default model commands get no outside network
+([BYOA](docs/BYOA.md#secret-requests)). Changing `AGENT_RUNTIME_SECRET`
+makes every secret that waits unreadable; a take of one answers that it
+expired. The limits are in [docs/LIMITS.md](docs/LIMITS.md#question-cards).
 
 ## Deploying Cumora securely
 
