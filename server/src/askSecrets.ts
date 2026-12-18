@@ -126,7 +126,7 @@ export async function sendSecret(
     })
     throw asMissing(e)
   })
-  afterTextMessageCommitted(draft, sent.replyId)
+  afterTextMessageCommitted(draft, sent.replyId, { push: false })
   return sent
 }
 

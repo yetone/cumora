@@ -148,10 +148,12 @@ export async function announceTextMessage(
   answersAsk?: MessageNewEvent['message']['answersAsk'],
 ): Promise<void> {
   const attachment = attachments[0] ?? null
-  await client.query(
-    `UPDATE conversations SET updated_at = NOW() WHERE id = $1 AND company_id = $2`,
-    [id, tenant],
-  )
+  if (answersAsk?.kind !== 'secret') {
+    await client.query(
+      `UPDATE conversations SET updated_at = NOW() WHERE id = $1 AND company_id = $2`,
+      [id, tenant],
+    )
+  }
   await enqueueBroadcast(client, CH_MESSAGE_NEW, {
     type: 'message.new',
     conversationId: id,
@@ -172,18 +174,21 @@ export async function announceTextMessage(
 export function afterTextMessageCommitted(
   { conversationId: id, companyId: tenant, authorId: me, body }: TextMessageDraft,
   messageId: string,
+  { push = true }: { push?: boolean } = {},
 ): void {
   // Fan out APNs to recipients who aren't currently looking at the app
   // (NotificationToasts handles those). Fire-and-forget — push delivery
   // must never block the HTTP response. The push module soft-disables
   // when APNs creds aren't configured, so this is safe even in dev.
-  void dispatchMessagePush({
-    conversationId: id,
-    authorId: me,
-    messageId,
-    body,
-    companyId: tenant,
-  })
+  if (push) {
+    void dispatchMessagePush({
+      conversationId: id,
+      authorId: me,
+      messageId,
+      body,
+      companyId: tenant,
+    })
+  }
 
   // Climate signal: @-mentioned agents feel mildly more affinity / trust
   // toward the speaker (engagement is positive). Fire-and-forget so we

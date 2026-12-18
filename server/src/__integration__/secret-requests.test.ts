@@ -12,6 +12,7 @@ import { openSecret } from '../askSecrets.js'
 import { PUBLIC_ASK, type PublicAsk } from '../asks.js'
 import { pool } from '../db/pool.js'
 import { DEV_AGENT_RUNTIME_SECRET, env } from '../env.js'
+import { __setNotifyHookForTesting } from '../push.js'
 import { redis } from '../redis.js'
 import { ensureSchemaOnce, resetAllTables, seedUserMembership, teardownAll } from './_helpers.js'
 
@@ -161,6 +162,19 @@ async function post(as: string, path: string, body: unknown = {}): Promise<{ sta
 }
 
 const send = (as: string, messageId: string, value: unknown) => post(as, `/asks/${messageId}/secret`, { value })
+
+async function listed(as: string) {
+  const res = await fetch(`${base}/api/conversations`, { headers: { 'x-company-id': COMPANY, 'x-test-user': as } })
+  assert.equal(res.status, 200)
+  const row = (await res.json() as Body[]).find((c) => c.id === ROOM)
+  return { unread: row.unreadCount, mentions: row.unreadMentions, last: row.lastMessage?.id ?? null, at: row.updatedAt }
+}
+
+async function until(done: () => boolean): Promise<void> {
+  for (const end = Date.now() + 5_000; !done(); await new Promise((r) => setTimeout(r, 25))) {
+    if (Date.now() > end) throw new Error('timed out')
+  }
+}
 
 async function sent(messageId: string, value: string): Promise<void> {
   const res = await send(ME, messageId, value)
@@ -440,6 +454,43 @@ test('[integration] a send posts one reply quoting the card, marks it sent, trim
   const key = await seedCard()
   await sent(key, '\n  -----BEGIN KEY-----\nabc\n-----END KEY-----  \n\n')
   assert.equal((await take(key)).bytes.toString('utf8'), '-----BEGIN KEY-----\nabc\n-----END KEY-----\n')
+})
+
+test('[integration] people never see the reply a send posts: another person\'s room row keeps its preview, unread, mentions and time, and no push goes out for it, while the asking agent gets its message.new and reads it in its inbox; a plain message with the same body and a question\'s answer still count', async () => {
+  const pushed: string[] = []
+  __setNotifyHookForTesting((args) => { pushed.push(args.messageId) })
+  try {
+    await pool.query(`UPDATE participants SET status = 'resting' WHERE id = $1`, [PEER])
+    const id = await seedCard()
+    const question = await seedCard('choice')
+    const before = await listed(PEER)
+    assert.deepEqual([before.unread, before.mentions, before.last], [2, 0, question])
+
+    const res = await send(ME, id, `sk-hidden-${randomUUID()}`)
+    assert.equal(res.status, 200, JSON.stringify(res.body))
+    const replyId: string = res.body.replyId
+    assert.deepEqual(await listed(PEER), before)
+    const [message, ...more] = await events('cumora:msg.new', `payload->'message'->>'id'`, replyId)
+    assert.deepEqual([message.message.authorId, message.message.answersAsk, more.length], [ME, { questionId: id, kind: 'secret' }, 0])
+    const inbox = await cli(AGENT, 'inbox', ROOM, '--json')
+    assert.equal(inbox.ok, true, inbox.text)
+    assert.ok((JSON.parse(inbox.text) as { id: string }[]).some((m) => m.id === replyId), inbox.text)
+
+    const plain = await post(ME, `/conversations/${ROOM}/messages`, { body: `🔑 Sent securely. @${AGENT} takes it with cumora secret take ${id}.` })
+    assert.equal(plain.status, 202, JSON.stringify(plain.body))
+    const counted = await listed(PEER)
+    assert.deepEqual([counted.unread, counted.mentions, counted.last], [3, 0, plain.body.id])
+    assert.ok(counted.at > before.at, `a plain message moves the room up: ${counted.at} after ${before.at}`)
+    const answered = await post(ME, `/asks/${question}/answer`, { option: 0 })
+    assert.equal(answered.status, 200, JSON.stringify(answered.body))
+    const after = await listed(PEER)
+    assert.deepEqual([after.unread, after.mentions, after.last], [4, 0, answered.body.replyId])
+
+    await until(() => pushed.includes(plain.body.id) && pushed.includes(answered.body.replyId))
+    assert.ok(!pushed.includes(replyId), `pushed ${pushed.join(', ')}`)
+  } finally {
+    __setNotifyHookForTesting(null)
+  }
 })
 
 test('[integration] the send route refuses with each code, its status and text, and changes nothing', async () => {

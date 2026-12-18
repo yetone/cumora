@@ -3505,6 +3505,7 @@ const CONVERSATION_LIST_LIMIT = 500
 // LIKE, not a ::jsonb cast: Postgres may evaluate the cast before the author
 // test, and one plain-text body would then fail the whole list.
 const ASK_AGAIN_WAKE = `m.kind = 'system' AND m.author_id = 'calendar' AND m.body LIKE '%"eventKind":"questions"%'`
+const SECRET_SENT_REPLY = `EXISTS (SELECT 1 FROM message_asks sa WHERE sa.answer_message_id = m.id AND sa.kind = 'secret')`
 
 api.get('/conversations', async (req, res) => {
   const { userId: me, companyId: tenant } = await requireCompany(req)
@@ -3575,6 +3576,7 @@ api.get('/conversations', async (req, res) => {
           FROM messages m
          WHERE m.conversation_id = c.id
            AND NOT (${ASK_AGAIN_WAKE})
+           AND NOT ${SECRET_SENT_REPLY}
          ORDER BY m.sequence DESC
          LIMIT 1
       ) last_message ON true
@@ -3592,6 +3594,7 @@ api.get('/conversations', async (req, res) => {
            AND m.author_id <> $1
            AND m.created_at > COALESCE(cr.last_read_at, '1970-01-01T00:00:00Z'::timestamptz)
            AND NOT (${ASK_AGAIN_WAKE})
+           AND NOT ${SECRET_SENT_REPLY}
       ) unread ON true
       WHERE c.company_id = $2
         -- Only conversations the caller is actually in. Without this,
