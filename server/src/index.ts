@@ -20,6 +20,8 @@ import { backfillStarterAgents, backfillHumanGravatars, backfillStarterAvatars }
 import { backfillMemoryEmbeddings } from './agents/embeddings.js'
 import { startStaleAgentRunSweeper } from './agents/observability.js'
 import { sweepOfflineComputers } from './agents/computer/registry.js'
+import { closeComputerControlStreams } from './agents/computer/control-bus.js'
+import { closeWakeStreams } from './agents/runtime/wake-bus.js'
 import { sweepStaleNamespaces } from './agents/runtime/fs-namespace.js'
 import { runtimeRouter } from './agents/runtime/server.js'
 import { startCompletedPodGc, startClusterFuseMonitor, startChromeProfilePvcGc } from './agents/runtime/orchestrator.js'
@@ -395,6 +397,9 @@ async function main() {
 
   // Graceful shutdown. Close sockets with a going-away frame, stop the
   // workers that keep using the pool, then give Postgres ten seconds.
+  // server.close() waits for every open connection, and a daemon never ends
+  // its own event streams, so end them here and force what is left after
+  // ten seconds.
   const shutdown = async (sig: string) => {
     console.log(`[shutdown] ${sig}`)
     stopRealtimeOutboxWorker()
@@ -410,7 +415,12 @@ async function main() {
       try { socket.close(1001, 'server shutting down') } catch { /* ignore */ }
     }
     wss.close()
-    await new Promise<void>((resolve) => server.close(() => resolve()))
+    const closed = new Promise<void>((resolve) => server.close(() => resolve()))
+    closeWakeStreams()
+    closeComputerControlStreams()
+    const forceClose = setTimeout(() => server.closeAllConnections(), 10_000)
+    await closed
+    clearTimeout(forceClose)
     await Promise.race([
       Promise.all([
         pool.end().catch(() => undefined),
