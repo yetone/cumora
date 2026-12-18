@@ -1719,7 +1719,7 @@ function EmptyConversationState() {
   )
 }
 
-export function ChatPane() {
+export function ChatPane({ threadOpen }: { threadOpen: boolean }) {
   const t = useT()
   const convoId = useApp((s) => s.selectedConversationId)
   const setView = useApp((s) => s.setView)
@@ -1964,10 +1964,8 @@ export function ChatPane() {
   return (
     <main
       className={cn(
-        'grid overflow-hidden',
-        searchOpen
-          ? 'grid-rows-[auto_auto_minmax(0,1fr)_auto]'
-          : 'grid-rows-[auto_minmax(0,1fr)_auto]',
+        'grid grid-cols-1 overflow-hidden',
+        threadOpen ? 'grid-rows-subgrid' : 'grid-rows-[auto_auto_minmax(0,1fr)_auto]',
       )}
       style={{
         // Background lives on <main> so the radial washes span the ENTIRE
@@ -2043,7 +2041,7 @@ export function ChatPane() {
           </button>
         </div>
       )}
-      <div ref={streamRef} className="min-h-0 relative">
+      <div ref={streamRef} className={cn('min-h-0 relative', !searchOpen && 'row-span-2')}>
         {/* Empty-state branches: an error from the initial fetch wins over the
             loader (a stale spinner under an error message would be confusing).
             Both only render when the thread itself is empty — once any messages

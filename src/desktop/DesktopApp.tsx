@@ -41,11 +41,15 @@ function ConversationsLayout() {
   const { width, onResizeStart } = useResizableWidth('sidebar:conversations', 320, { min: 240, max: 520 })
   return (
     <div
-      className="grid h-full overflow-hidden"
+      // Share the natural chat header height, including its optional topic.
+      // The remaining tracks are search (empty when closed), stream and composer.
+      className={threadOpen
+        ? 'grid h-full overflow-hidden grid-rows-[auto_auto_minmax(0,1fr)_auto] [&>*]:row-span-full'
+        : 'grid h-full overflow-hidden'}
       style={{ gridTemplateColumns: rightOpen ? `${width}px minmax(0, 1fr) ${rightColumn}` : `${width}px minmax(0, 1fr)` }}
     >
       <ConversationsPane onResizeStart={onResizeStart} />
-      <ChatPane />
+      <ChatPane threadOpen={threadOpen} />
       {threadOpen
         ? <ThreadDrawer />
         : documentOpen
