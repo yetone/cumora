@@ -137,6 +137,9 @@ test('[integration] an open question older than 6 h wakes its agent once in its 
   const due = await seedAsk(AGENT, 7 * HOUR, question)
   const young = await seedAsk(AGENT, 5 * HOUR)
   await seedAsk(SECOND, 5 * HOUR)
+  const { rows: [{ since }] } = await pool.query<{ since: Date }>(
+    `SELECT MIN(joined_at) AS since FROM conversation_members WHERE company_id = $1 AND participant_id = $2`, [COMPANY, AGENT],
+  )
 
   const woke = await bringUpQuestions()
   assert.equal(woke?.agentId, AGENT)
@@ -167,6 +170,7 @@ test('[integration] an open question older than 6 h wakes its agent once in its 
   const list = await ownerList()
   const entry = list.find((c) => c.id === wake.conversation_id)
   assert.deepEqual({ unread: entry?.unread, mentions: entry?.mentions, last: entry?.last }, { unread: 0, mentions: 0, last: null })
+  assert.equal(entry?.at, since.toISOString(), 'the room the wake opened takes the agent\'s first join as its time, so it does not jump up the list')
   assert.ok(!list.some((c) => c.id === HIDDEN))
 
   const inbox = await runCli(['--as', AGENT, 'inbox', wake.conversation_id, '--json'])

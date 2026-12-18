@@ -58,16 +58,21 @@ async function waitingQuestions(now: Date): Promise<Waiting[]> {
 }
 
 async function ownerRoom(companyId: string, agentId: string): Promise<string> {
-  const { rows } = await pool.query<{ user_id: string }>(
-    `SELECT m.user_id FROM company_members m
+  const { rows } = await pool.query<{ user_id: string; agentSince: Date | null }>(
+    `SELECT m.user_id,
+            (SELECT MIN(cm.joined_at) FROM conversation_members cm
+              WHERE cm.company_id = $1 AND cm.participant_id = $2) AS "agentSince"
+       FROM company_members m
        JOIN users u ON u.id = m.user_id AND u.deleted_at IS NULL
        JOIN participants p ON p.id = m.user_id AND p.company_id = m.company_id AND p.departed_at IS NULL
       WHERE m.company_id = $1 AND m.role = 'owner'
       ORDER BY m.user_id LIMIT 1`,
-    [companyId],
+    [companyId, agentId],
   )
   if (!rows[0]) throw new Error(`the workspace ${companyId} has no owner`)
-  return ensureDirectConversation({ companyId, firstId: rows[0].user_id, secondId: agentId })
+  return ensureDirectConversation({
+    companyId, firstId: rows[0].user_id, secondId: agentId, listedAt: rows[0].agentSince,
+  })
 }
 
 export function questionsWake(agentId: string, room: string, count: number, now: Date) {
