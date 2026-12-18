@@ -1,6 +1,7 @@
 import posthog from 'posthog-js'
 import { PostHogProvider as PHProvider } from 'posthog-js/react'
 import type { PostHogConfig, PostHogInterface } from 'posthog-js'
+import { dropSecretSends } from '@/lib/recordingPrivacy'
 import { isElectron, isNotificationWindow, isWebAppHost } from '@/lib/runtime'
 
 async function getAppVersion(): Promise<string> {
@@ -43,6 +44,7 @@ export function getPostHogConfig(): { apiKey: string; options: Partial<PostHogCo
       capture_pageview: false,
       capture_pageleave: false,
       disable_session_recording: false,
+      session_recording: { maskCapturedNetworkRequestFn: dropSecretSends },
       persistence: 'localStorage' as const,
       loaded: (posthogInstance: PostHogInterface) => {
         void getAppVersion().then((version) => {
