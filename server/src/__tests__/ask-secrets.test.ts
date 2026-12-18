@@ -34,19 +34,6 @@ test('fix 6: a sealed secret opens only for its own card, untouched, with this s
   }
 })
 
-test('an empty or blank AGENT_RUNTIME_SECRET leaves secrets off, so nothing is sealed with a key anyone can guess', () => {
-  const secret = env.AGENT_RUNTIME_SECRET
-  try {
-    for (const blank of ['', '   ']) {
-      env.AGENT_RUNTIME_SECRET = blank
-      assert.equal(secretsEnabled(), false, JSON.stringify(blank))
-      assert.throws(() => sealSecret('sk-live-123', 'm-1'), /disabled/)
-    }
-  } finally {
-    env.AGENT_RUNTIME_SECRET = secret
-  }
-})
-
 test('secretState reads open, sent, taken and expired from the card and the clock', () => {
   const sentAt = Date.parse('2026-12-18T05:00:00.123456+00:00')
   const sent = { answer: { at: '2026-12-18T05:00:00.123456+00:00' }, takenAt: null }

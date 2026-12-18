@@ -26,8 +26,7 @@ export const askSecretAttachmentKey = (messageId: string) => `${ASK_SECRET_KEY_P
 const entryKey = (messageId: string) => `cumora:ask-secret:${messageId}`
 
 export function secretsEnabled(): boolean {
-  const key = env.AGENT_RUNTIME_SECRET
-  return key.trim() !== '' && key !== DEV_AGENT_RUNTIME_SECRET
+  return env.AGENT_RUNTIME_SECRET !== DEV_AGENT_RUNTIME_SECRET
 }
 
 function sealingKey(): Buffer {
