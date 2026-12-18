@@ -860,6 +860,9 @@ export function refusalOf(e: unknown): AgentChangeRefusal | null {
   return body?.code ? { code: body.code, fields: body.fields ?? [] } : null
 }
 
+/** Why the server refused a secret (`POST /api/asks/:messageId/secret`). */
+export type SecretCode = 'wrong_kind' | 'empty' | 'too_long' | 'not_found' | 'decided' | 'agent_left' | 'secrets_disabled'
+
 /** Every 409 carries the card as it stands. `lost`: the card was closed
  *  before this call (answered, dismissed or decided first). An agent
  *  request's 409 also says why (`refusal`): it lost (`decided`,
@@ -871,7 +874,7 @@ export interface AskOutcome {
   refusal?: AgentChangeRefusal | null
 }
 
-async function askAction(messageId: string, action: 'answer' | 'dismiss' | 'approve' | 'reject', body: unknown): Promise<AskOutcome> {
+async function askAction(messageId: string, action: 'answer' | 'dismiss' | 'approve' | 'reject' | 'secret', body: unknown): Promise<AskOutcome> {
   try {
     const res = await http<{ ask: PublicAsk }>(`/asks/${encodeURIComponent(messageId)}/${action}`, {
       method: 'POST',
@@ -1266,6 +1269,7 @@ export const api = {
   requestStyle: (messageId: string) => http<AgentRequestStyle>(`/asks/${encodeURIComponent(messageId)}/request`),
   approveAsk: (messageId: string) => askAction(messageId, 'approve', {}),
   rejectAsk: (messageId: string, reason: string) => askAction(messageId, 'reject', { reason }),
+  sendSecret: (messageId: string, value: string) => askAction(messageId, 'secret', { value }),
   /** Send a brand-new email thread. Recipients are addresses or
    *  in-tenant participant ids; the server resolves either. `attachments`
    *  references files already uploaded via `api.uploadFile` (the same

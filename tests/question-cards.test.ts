@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import type { Message, PublicAsk } from '../src/types.ts'
 import {
-  answerReplies, cardOf, isAnswer, NO_ANSWER_REPLIES, questionOf, roomPill, roomTalk, unsentAnswer, waitingQuestion, type RoomTalk,
+  answerReplies, cardOf, isAnswer, NO_ANSWER_REPLIES, questionOf, roomPill, roomTalk, secretRefusal, unsentAnswer, waitingQuestion, type RoomTalk,
 } from '../src/next/chat/cardAnswers.ts'
 import { buildItems } from '../src/next/chat/model.ts'
 import { MAX_ANSWER } from '../src/next/chat/limits.ts'
@@ -53,22 +53,49 @@ test('a loaded answer closes its card while the row\'s own copy is still open', 
   assert.equal(cardOf(msg('m-x4', 'u1', 4), undefined), undefined)
 })
 
-test('a secret card and its reply are plain messages; a question\'s answer and an agent request\'s decision are answer lines', () => {
+test('the transcript leaves out a secret\'s reply, and keeps a question\'s answer and an agent request\'s decision as answer lines', () => {
   const secret = question('m-s1', { kind: 'secret', options: [] })
   const request = question('m-r3', { kind: 'agent', options: [] })
   const choice = question('m-q5')
+  const sent = answerTo('m-a2', secret, '🔑 Sent securely. @bot takes it with cumora secret take m-s1.')
   const room = [
-    secret, answerTo('m-a2', secret, '🔑 Sent securely.'),
+    secret, sent,
     request, answerTo('m-a4', request, 'Approved: created @mira'),
     choice, answerTo('m-a6', choice, 'A'),
   ]
   const drawn = buildItems(room, 'u1', () => true, new Set(), isAnswer)
     .map((it) => `${it.type}:${it.type === 'msg' || it.type === 'answer' ? it.msg.id : ''}`)
-  assert.deepEqual(drawn, ['msg:m-s1', 'msg:m-a2', 'msg:m-r3', 'answer:m-a4', 'msg:m-q5', 'answer:m-a6'])
+  assert.deepEqual(drawn, ['msg:m-s1', 'msg:m-r3', 'answer:m-a4', 'msg:m-q5', 'answer:m-a6'])
+  assert.equal(isAnswer(sent), true, 'so the thread and the reply count leave it out too')
   const replies = answerReplies(room)
-  assert.equal(cardOf(secret, replies.get(secret.id)), undefined)
   assert.equal(cardOf(request, replies.get(request.id))?.answer?.messageId, 'm-a4')
   assert.equal(cardOf(choice, replies.get(choice.id))?.answer?.messageId, 'm-a6')
+})
+
+test('a loaded secret reply closes its request as sent, with nothing of the reply\'s text on the card', () => {
+  const secret = question('m-s1', { kind: 'secret', options: [] })
+  assert.equal(cardOf(secret, undefined), secret.ask, 'nothing sent yet: the open card')
+  const sent = answerTo('m-a3', secret, '🔑 Sent securely. @bot takes it with cumora secret take m-s1.')
+  assert.deepEqual(cardOf(secret, answerReplies([secret, sent]).get(secret.id))?.answer, { by: 'u1', at: minute(3), option: null, text: null, messageId: 'm-a3' })
+})
+
+test('a secret\'s reply between two failures of one agent ends no failure line, as a hidden wake does not', () => {
+  const failure = (id: string, n: number) => msg(id, 'bot', n, {
+    kind: 'system',
+    body: JSON.stringify({ kind: 'notice', noticeKind: 'byoa_engine_failed', text: 'Codex could not run on local codex: rate_limit\nCheck the login.' }),
+  })
+  const secret = question('m-s1', { kind: 'secret', options: [] })
+  const around = buildItems([failure('m-f1', 1), answerTo('m-a2', secret, '🔑 Sent securely.'), failure('m-f3', 3)], 'u1', () => true, new Set(), isAnswer)
+  assert.deepEqual(around.map((it) => [it.type, it.type === 'fail' ? it.msgs.length : 0]), [['fail', 2]])
+})
+
+test('every refusal of a sent secret has its own line, and an unknown or missing code the generic one', () => {
+  const codes = ['wrong_kind', 'empty', 'too_long', 'not_found', 'agent_left', 'secrets_disabled'] as const
+  const keys = codes.map(secretRefusal)
+  assert.equal(new Set(keys).size, codes.length)
+  assert.ok(!keys.includes('ask.failed'))
+  assert.equal(secretRefusal('agent_left'), 'secret.left')
+  for (const code of [undefined, null, 'brand_new', 'toString', 'decided', 42]) assert.equal(secretRefusal(code), 'ask.failed', String(code))
 })
 
 test('a loaded decision closes an agent request whose own copy is still open', () => {

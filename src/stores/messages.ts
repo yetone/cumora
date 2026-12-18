@@ -865,6 +865,10 @@ export async function rejectAsk(messageId: string, reason: string): Promise<AskO
   return applyOutcome(await api.rejectAsk(messageId, reason))
 }
 
+export async function sendSecret(messageId: string, value: string): Promise<AskOutcome> {
+  return applyOutcome(await api.sendSecret(messageId, value))
+}
+
 // Bound once; workspace switches reset the per-conversation message
 // caches so old-tenant message arrays don't linger past a remount.
 let wsBound = false
