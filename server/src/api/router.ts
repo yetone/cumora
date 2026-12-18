@@ -24,7 +24,9 @@ import { enqueueBroadcast, nudgeRealtimeOutbox, withOutboxTransaction } from '..
 import { enqueueWorkspaceCleanup, nudgeWorkspaceCleanupWorker } from '../workspace-cleanup.js'
 import { collectDocumentStorageKeys, evictDocumentRoom } from '../documents/rooms.js'
 import { createPoll, castVote, closePoll, PollError } from '../polls.js'
-import { ASK_ROW_COLUMNS, ASK_ROW_JOINS, AskConflict, answerAsk, dismissAsk } from '../asks.js'
+import {
+  ASK_ROW_COLUMNS, ASK_ROW_JOINS, AskConflict, OPEN_ASK_COUNTS_SQL, answerAsk, dismissAsk, type OpenAskCounts,
+} from '../asks.js'
 import {
   HttpError, afterTextMessageCommitted, announceTextMessage, insertTextMessage, lockAuthorAndRoom,
   questionAskedOrAnsweredBy, type InsertedTextMessage, type TextMessageDraft,
@@ -3618,7 +3620,14 @@ api.get('/conversations', async (req, res) => {
   if (rows.length === CONVERSATION_LIST_LIMIT) {
     console.warn(`[conversations] ${tenant} hit the ${CONVERSATION_LIST_LIMIT}-row sidebar ceiling; older rows are being withheld`)
   }
-  res.json(rows)
+  const { rows: open } = await pool.query<OpenAskCounts & { conversationId: string; decides: boolean }>(
+    `SELECT o.*, me.role = ANY($2::text[]) AS decides
+       FROM (${OPEN_ASK_COUNTS_SQL}) o
+       JOIN company_members me ON me.company_id = $3 AND me.user_id = $4`,
+    [rows.map((r) => r.id), [...PRIVILEGED_ROLES], tenant, me],
+  )
+  const openAsks = new Map(open.map((o) => [o.conversationId, o.decides ? o.deciders : o.members]))
+  res.json(rows.map((r) => ({ ...r, openAsks: openAsks.get(r.id) ?? 0 })))
 })
 
 /**
