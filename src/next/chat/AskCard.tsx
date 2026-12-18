@@ -1,18 +1,19 @@
 import { memo, useEffect, useRef, useState } from 'react'
-import { api, refusalOf, type AgentChangeRefusal } from '@/api/client'
-import { useLocale, useT } from '@/lib/i18n'
+import { api, ApiError, refusalOf, type AgentChangeRefusal } from '@/api/client'
+import { useLocale, useT, type MessageKey } from '@/lib/i18n'
 import { useMe } from '@/stores/auth'
-import { answerAsk, approveAsk, dismissAsk, newerAsk, rejectAsk } from '@/stores/messages'
+import { answerAsk, approveAsk, dismissAsk, newerAsk, rejectAsk, sendSecret } from '@/stores/messages'
 import { useParticipants } from '@/stores/participants'
 import type { AskPick, PublicAsk } from '@/types'
 import { agentChangeState } from '../../../shared/agentChange'
+import { MAX_SECRET_BYTES, secretState } from '../../../shared/askSecret'
 import { clock, exactTime, fullDate } from '../format'
 import { haptic } from '../haptics'
-import { useAdmin } from '../hooks'
+import { useAdmin, useNow } from '../hooks'
 import { Avatar } from '../ui/Avatar'
-import { IconButton, Spinner } from '../ui/primitives'
-import { IBan, ICheck, IChevronDown, ILock, IX } from '../ui/icons'
-import { refusalText, unsentAnswer } from './cardAnswers'
+import { IconButton, Spinner, useCoarse } from '../ui/primitives'
+import { IBan, ICheck, IChevronDown, IEye, IEyeOff, ILock, IX } from '../ui/icons'
+import { refusalText, secretRefusal, unsentAnswer } from './cardAnswers'
 import { sendsOnEnter } from './Composer'
 import { MAX_ANSWER } from './limits'
 import { nameOf } from './Sidebar'
@@ -23,7 +24,9 @@ type Dismissal = NonNullable<PublicAsk['dismissed']>
 export const AskCard = memo(function AskCard({ card, showQuestion, rise }: { card: PublicAsk; showQuestion: boolean; rise: boolean }) {
   return (
     <div className="nx-ask" data-rise={rise || undefined}>
-      {card.kind === 'agent' ? <AgentRequest card={card} /> : <Choice card={card} showQuestion={showQuestion} />}
+      {card.kind === 'agent' ? <AgentRequest card={card} />
+        : card.kind === 'secret' ? <Secret card={card} />
+        : <Choice card={card} showQuestion={showQuestion} />}
     </div>
   )
 })
@@ -222,6 +225,146 @@ function Summary({ card, answer, showQuestion, rise, unsent }: { card: PublicAsk
         </div>
       )}
     </div>
+  )
+}
+
+/**
+ * A masked text field, not a password field: a browser offers to save what a
+ * password field sends, and would keep the secret in its password manager. A
+ * textarea, so a pasted key or certificate keeps its lines.
+ */
+function Secret({ card: row }: { card: PublicAsk }) {
+  const t = useT()
+  const me = useMe()
+  const coarse = useCoarse()
+  const [returned, setReturned] = useState<PublicAsk>()
+  const card = newerAsk(row, returned) ?? row
+  const { name: agent } = useName(card.agentId)
+  const { name: sender } = useName(card.answer?.by ?? '')
+  const [value, setValue] = useState('')
+  const [shown, setShown] = useState(false)
+  const [busy, setBusy] = useState<'send' | 'dismiss' | null>(null)
+  const [failed, setFailed] = useState<MessageKey | null>(null)
+  const [beaten, setBeaten] = useState(false)
+  const [unfolded, setUnfolded] = useState(false)
+  const wasOpen = useRef(card.answer === null)
+  const wasAsking = useRef(card.dismissed === null)
+  const state = secretState(card, useNow(card.answer !== null && card.takenAt === null))
+
+  const send = async () => {
+    if (!value.trim() || busy !== null) return
+    setBusy('send')
+    setFailed(null)
+    try {
+      const outcome = await sendSecret(card.messageId, value)
+      setReturned(outcome.ask)
+      setValue('')
+      if (!outcome.lost) haptic('success')
+      else if (outcome.ask.answer?.by !== me) setBeaten(true)
+    } catch (e) {
+      setFailed(secretRefusal(e instanceof ApiError ? (e.body as { code?: unknown } | undefined)?.code : undefined))
+      haptic('error')
+    } finally {
+      setBusy(null)
+    }
+  }
+  const dismiss = async () => {
+    setBusy('dismiss')
+    setFailed(null)
+    try {
+      const outcome = await dismissAsk(card.messageId)
+      setReturned(outcome.ask)
+      if (!outcome.lost) haptic('success')
+    } catch {
+      setFailed('ask.dismissFailed')
+      haptic('error')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  if (card.answer) {
+    const text = state === 'taken' ? t('secret.saved', { agent })
+      : state === 'expired' ? t('secret.expired', { agent }) : t('secret.sent', { name: sender, agent })
+    return (
+      <>
+        <div className="nx-ask__answer" data-rise={wasOpen.current || undefined} data-muted={state === 'expired' || undefined}>
+          {state === 'taken' ? <ICheck /> : <ILock />}
+          <span>{text}</span>
+        </div>
+        {beaten && <div className="nx-ask__unsent"><span>{t('secret.firstBy', { name: sender })}</span></div>}
+      </>
+    )
+  }
+  const body = (
+    <div className="nx-ask__secret">
+      <div className="nx-ask__field">
+        <textarea
+          className="nx-input"
+          rows={1}
+          enterKeyHint={coarse ? 'enter' : 'send'}
+          data-masked={!shown || undefined}
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          onKeyDown={(e) => { if (!coarse && sendsOnEnter(e)) void send() }}
+          placeholder={t('secret.placeholder')}
+          aria-label={t('secret.label')}
+          autoComplete="off"
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellCheck={false}
+          data-1p-ignore
+          data-lpignore="true"
+          disabled={busy !== null}
+        />
+        <button
+          type="button"
+          className="nx-ask__peek"
+          onClick={() => setShown(!shown)}
+          aria-label={shown ? t('secret.hide') : t('secret.show')}
+          aria-pressed={shown}
+        >
+          {shown ? <IEyeOff /> : <IEye />}
+        </button>
+      </div>
+      <button
+        type="button"
+        className="nx-btn nx-btn--primary"
+        disabled={busy !== null || !value.trim()}
+        aria-busy={busy === 'send' || undefined}
+        onClick={() => void send()}
+      >
+        {busy === 'send' ? <Spinner /> : t('secret.send')}
+      </button>
+      <p className="nx-ask__hint"><ILock />{t('secret.hint', { agent })}</p>
+      {failed && <div className="nx-ask__error" role="alert">{t(failed, { agent, kb: MAX_SECRET_BYTES / 1024 })}</div>}
+    </div>
+  )
+  if (card.dismissed) {
+    return (
+      <>
+        <Dismissed dismissed={card.dismissed} open={unfolded} rise={wasAsking.current} onToggle={() => setUnfolded(!unfolded)} />
+        {unfolded && <div className="nx-ask__unfolded">{body}</div>}
+      </>
+    )
+  }
+  return (
+    <>
+      <div className="nx-ask__status">
+        <span className="nx-ask__dot" aria-hidden />{t('secret.needed')}
+        <IconButton
+          small
+          className="nx-ask__dismiss"
+          label={t('secret.dismiss')}
+          disabled={busy !== null}
+          aria-busy={busy === 'dismiss' || undefined}
+          onClick={() => void dismiss()}
+        >
+          {busy === 'dismiss' ? <Spinner /> : <IX />}
+        </IconButton>
+      </div>
+      {body}
+    </>
   )
 }
 
