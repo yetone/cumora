@@ -284,6 +284,8 @@ export interface QuotedSummary {
   sequence: number
   /** The question the quoted message asks or answers; null when it is neither. */
   question?: string | null
+  /** The kind of that question's card; null when it is neither. */
+  questionKind?: AskKind | null
 }
 
 export interface Message {

@@ -24,7 +24,7 @@ import { useParticipants } from '@/stores/participants'
 import type { Conversation, Participant } from '@/types'
 import { dateFormatter, dateTime, listStamp } from '../format'
 import { haptic } from '../haptics'
-import { openPalette, useHold, useLastPresent } from '../hooks'
+import { openPalette, useAdmin, useHold, useLastPresent } from '../hooks'
 import { getRoute, href, linkClick, navigate, useRoute } from '../router'
 import { unreadBadge, useDepartedIds } from '../shellState'
 import {
@@ -1184,10 +1184,7 @@ function Header({ phone, filter, setFilter, projects, add }: {
   const [creating, setCreating] = useState(false)
   const rooms = useListedRooms()
   const unread = useMemo(() => unreadOf(rooms), [rooms])
-  const admin = useAuth((s) => {
-    const role = s.companies.find((c) => c.id === s.activeCompanyId)?.role
-    return role === 'owner' || role === 'admin'
-  })
+  const admin = useAdmin()
   const editable = useRoomLayout((s) => s.status === 'ready')
   const viewEntry = (f: ListFilter, label: string, icon?: ReactNode, count?: number): MenuEntry => ({
     key: f,

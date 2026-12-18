@@ -21,7 +21,7 @@ const question = (id: string, over: Partial<PublicAsk> = {}): Message => {
 const answerTo = (id: string, q: Message, body: string): Message => msg(id, 'u1', Number(id.slice(-1)), {
   body,
   quotedMessageId: q.id,
-  quoted: { id: q.id, authorId: q.authorId, kind: 'text', body: q.body, sequence: 0, question: q.ask?.question ?? null },
+  quoted: { id: q.id, authorId: q.authorId, kind: 'text', body: q.body, sequence: 0, question: q.ask?.question ?? null, questionKind: q.ask?.kind ?? null },
   answersAsk: { questionId: q.id, kind: q.ask?.kind ?? 'choice' },
 })
 const answered = { by: 'u1', at: minute(9), option: 0, text: null, messageId: 'm-a9' }
@@ -53,7 +53,7 @@ test('a loaded answer closes its card while the row\'s own copy is still open', 
   assert.equal(cardOf(msg('m-x4', 'u1', 4), undefined), undefined)
 })
 
-test('a secret or agent card and its reply are plain messages; a question\'s reply is an answer line', () => {
+test('a secret card and its reply are plain messages; a question\'s answer and an agent request\'s decision are answer lines', () => {
   const secret = question('m-s1', { kind: 'secret', options: [] })
   const request = question('m-r3', { kind: 'agent', options: [] })
   const choice = question('m-q5')
@@ -64,11 +64,27 @@ test('a secret or agent card and its reply are plain messages; a question\'s rep
   ]
   const drawn = buildItems(room, 'u1', () => true, new Set(), isAnswer)
     .map((it) => `${it.type}:${it.type === 'msg' || it.type === 'answer' ? it.msg.id : ''}`)
-  assert.deepEqual(drawn, ['msg:m-s1', 'msg:m-a2', 'msg:m-r3', 'msg:m-a4', 'msg:m-q5', 'answer:m-a6'])
+  assert.deepEqual(drawn, ['msg:m-s1', 'msg:m-a2', 'msg:m-r3', 'answer:m-a4', 'msg:m-q5', 'answer:m-a6'])
   const replies = answerReplies(room)
   assert.equal(cardOf(secret, replies.get(secret.id)), undefined)
-  assert.equal(cardOf(request, replies.get(request.id)), undefined)
+  assert.equal(cardOf(request, replies.get(request.id))?.answer?.messageId, 'm-a4')
   assert.equal(cardOf(choice, replies.get(choice.id))?.answer?.messageId, 'm-a6')
+})
+
+test('a loaded decision closes an agent request whose own copy is still open', () => {
+  const request = question('m-r1', { kind: 'agent', options: [] })
+  const decision = (body: string) => cardOf(request, answerTo('m-a3', request, body))?.answer
+  assert.deepEqual(decision('Approved: name, style changed for @iris'), { by: 'u1', at: minute(3), option: 0, text: 'Approved: name, style changed for @iris', messageId: 'm-a3' })
+  assert.deepEqual(decision('Rejected.'), { by: 'u1', at: minute(3), option: 1, text: null, messageId: 'm-a3' })
+  assert.deepEqual(decision('Rejected. Not now,\nmaybe next week'), { by: 'u1', at: minute(3), option: 1, text: 'Not now,\nmaybe next week', messageId: 'm-a3' })
+})
+
+test('a request rejected while an approval applied keeps the reply that closed it', () => {
+  const request = question('m-r1', { kind: 'agent', options: [] })
+  const rejected = answerTo('m-a3', request, 'Rejected.')
+  const applied = { ...answerTo('m-a5', request, 'Approved: created @herald'), authorId: 'maya' }
+  assert.equal(answerReplies([request, rejected, applied]).get(request.id), rejected)
+  assert.equal(cardOf(request, answerReplies([request, rejected, applied]).get(request.id))?.answer?.option, 1)
 })
 
 test('a quote of the question or of its reply finds the question, never a secret or agent card', () => {
@@ -76,19 +92,25 @@ test('a quote of the question or of its reply finds the question, never a secret
   const a3 = answerTo('m-a3', q1, 'A')
   const secret = question('m-s2', { kind: 'secret', options: [] })
   const a4 = answerTo('m-a4', secret, '🔑 Sent securely.')
-  const room = [q1, secret, a3, a4]
-  const quote = (m: Message, question: string | null) =>
-    ({ id: m.id, authorId: m.authorId, kind: m.kind, body: m.body, sequence: 0, question })
+  const request = question('m-r6', { kind: 'agent', options: [] })
+  const a7 = answerTo('m-a7', request, 'Rejected.')
+  const room = [q1, secret, a3, a4, request, a7]
+  const quote = (m: Message, question: string | null, questionKind: PublicAsk['kind'] | null = question ? 'choice' : null) =>
+    ({ id: m.id, authorId: m.authorId, kind: m.kind, body: m.body, sequence: 0, question, questionKind })
   assert.deepEqual(questionOf(room, quote(q1, 'm-q1?')), { messageId: 'm-q1', question: 'm-q1?' })
   assert.deepEqual(questionOf(room, quote(a3, 'm-q1?')), { messageId: 'm-q1', question: 'm-q1?' }, 'the reply names its question')
   assert.deepEqual(questionOf([a3], quote(a3, 'm-q1?')), { messageId: 'm-q1', question: 'm-q1?' }, 'the question is not loaded: the quote says it')
-  assert.equal(questionOf(room, quote(secret, 'm-s2?')), undefined)
-  assert.equal(questionOf(room, quote(a4, 'm-s2?')), undefined)
+  assert.equal(questionOf(room, quote(secret, 'm-s2?', 'secret')), undefined)
+  assert.equal(questionOf(room, quote(a4, 'm-s2?', 'secret')), undefined)
+  assert.equal(questionOf(room, quote(request, 'm-r6?', 'agent')), undefined)
+  assert.equal(questionOf(room, quote(a7, 'm-r6?', 'agent')), undefined)
   assert.equal(questionOf(room, quote(msg('m-p5', 'bot', 5, { body: 'plain' }), null)), undefined)
   assert.equal(questionOf(room, undefined), undefined)
   const unloaded = msg('m-old', 'bot', 0, { body: 'Ship it?' })
   assert.deepEqual(questionOf(room, quote(unloaded, 'Ship it?')), { messageId: 'm-old', question: 'Ship it?' })
   assert.equal(questionOf(room, quote(unloaded, null)), undefined)
+  assert.equal(questionOf(room, quote(unloaded, 'Create the agent Herald?', 'agent')), undefined, 'an unloaded agent request')
+  assert.equal(questionOf(room, quote(unloaded, 'Your API key?', 'secret')), undefined, 'an unloaded secret request')
 })
 
 test('the room waits on its newest open question, not on a secret or a question answered by a quoting reply', () => {

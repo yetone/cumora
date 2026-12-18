@@ -39,14 +39,16 @@ const updated = (ask: PublicAsk): WsEvent => ({
 })
 const arrived = (message: ApiMessage): WsEvent => ({ type: 'message.new', conversationId: 'chat', message })
 
-function setup(server: ApiMessage[] = [], outcomes: { answer?: AskOutcome; dismiss?: AskOutcome } = {}) {
-  const calls: Array<[string, string, AskPick?]> = []
+function setup(server: ApiMessage[] = [], outcomes: { answer?: AskOutcome; dismiss?: AskOutcome; approve?: AskOutcome; reject?: AskOutcome } = {}) {
+  const calls: Array<[string, string, (AskPick | string)?]> = []
   const api = {
     async getMessages(_id: string, options: { before?: number; limit?: number }) {
       return server.filter((m) => options.before === undefined || m.sequence < options.before).slice(-(options.limit ?? 80))
     },
     async answerAsk(id: string, pick: AskPick) { calls.push(['answer', id, pick]); return outcomes.answer },
     async dismissAsk(id: string) { calls.push(['dismiss', id]); return outcomes.dismiss },
+    async approveAsk(id: string) { calls.push(['approve', id]); return outcomes.approve },
+    async rejectAsk(id: string, reason: string) { calls.push(['reject', id, reason]); return outcomes.reject },
   }
   const dependencies: Record<string, unknown> = {
     zustand: { create },
@@ -150,6 +152,31 @@ describe('a question card on its row', () => {
     store.getState().applyEvent(updated(later))
     await exports.answerAsk('m-2', { text: 'yes' })
     assert.deepEqual(askOf('m-2'), later)
+  })
+
+  it('puts an agent request\'s decision on its row, from a 200 and from a 409 that lost', async () => {
+    const request = card({ kind: 'agent', question: 'Create the agent Herald?', options: [] })
+    const approved = { ...request, rev: 2, answer: { by: 'user', at: '2026-12-18T10:05:00.000Z', option: 0, text: 'Approved: created @herald', messageId: 'm-9' } }
+    const rejected = { ...request, rev: 2, answer: { by: 'maya', at: '2026-12-18T10:04:00.000Z', option: 1, text: null, messageId: 'm-8' } }
+    const mine = setup([], { approve: { ask: approved, lost: false } })
+    mine.hold(question(request))
+    await mine.exports.approveAsk('m-2')
+    assert.deepEqual(mine.askOf('m-2'), approved)
+    const theirs = setup([], { reject: { ask: rejected, lost: true, refusal: { code: 'decided', fields: [] } } })
+    theirs.hold(question(request))
+    assert.equal((await theirs.exports.rejectAsk('m-2', 'Not now')).refusal?.code, 'decided')
+    assert.deepEqual(theirs.calls, [['reject', 'm-2', 'Not now']])
+    assert.deepEqual(theirs.askOf('m-2'), rejected)
+  })
+
+  it('puts the open card from a refused approval on its row', async () => {
+    const request = card({ kind: 'agent', question: 'Rename Iris?', options: [] })
+    const current = { ...request, rev: 3 }
+    const { exports, hold, askOf } = setup([], { approve: { ask: current, lost: false, refusal: { code: 'changed', fields: ['name'] } } })
+    hold(question(request))
+    const outcome = await exports.approveAsk('m-2')
+    assert.deepEqual([outcome.lost, outcome.refusal], [false, { code: 'changed', fields: ['name'] }])
+    assert.deepEqual(askOf('m-2'), current)
   })
 
   it('closes a card on a page the reconnect did not refetch once its answer is loaded', async () => {

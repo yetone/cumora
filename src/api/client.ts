@@ -1,6 +1,7 @@
 import { getActiveCompanyId, getAuthToken, useAuth } from '@/stores/auth'
 import type { EngineUpdate } from '../../shared/engine-update'
 import type { AttachmentDescriptor } from '../../shared/attachments'
+import type { AgentRequestStyle } from '../../shared/agentChange'
 import type {
   BoardCardComment, BoardCardLookup, BoardSnapshot, BoardSummary,
   CalendarDispatch, CalendarEvent, CalendarEventKind, CalendarEventStatus,
@@ -843,13 +844,34 @@ export interface ShippingOverview {
   dueReadbacks: Array<{ id: string; featureId: string; featureTitle: string; readbackDueAt: string; readbackStatus: 'pending' | 'overdue' }>
 }
 
-/** A 409 (`lost`): answered or dismissed before this call; its body carries the card as it stands. */
+/** Why the server refused an agent request's approve, reject or request read. */
+export type AgentChangeCode =
+  | 'wrong_kind' | 'too_long' | 'not_decider' | 'not_found' | 'decided'
+  | 'rejected_while_applying' | 'changed' | 'no_computer' | 'gone' | 'editor_refused'
+
+export interface AgentChangeRefusal {
+  code: AgentChangeCode
+  fields: string[]
+}
+
+/** The refusal in an error's body; null when the server sent no code (a dropped connection, a proxy's error page). */
+export function refusalOf(e: unknown): AgentChangeRefusal | null {
+  const body = e instanceof ApiError ? (e.body as Partial<AgentChangeRefusal> | undefined) : undefined
+  return body?.code ? { code: body.code, fields: body.fields ?? [] } : null
+}
+
+/** Every 409 carries the card as it stands. `lost`: the card was closed
+ *  before this call (answered, dismissed or decided first). An agent
+ *  request's 409 also says why (`refusal`): it lost (`decided`,
+ *  `rejected_while_applying`), or nothing was applied and the card is still
+ *  open (`changed`, `no_computer`). */
 export interface AskOutcome {
   ask: PublicAsk
   lost: boolean
+  refusal?: AgentChangeRefusal | null
 }
 
-async function askAction(messageId: string, action: 'answer' | 'dismiss', body: unknown): Promise<AskOutcome> {
+async function askAction(messageId: string, action: 'answer' | 'dismiss' | 'approve' | 'reject', body: unknown): Promise<AskOutcome> {
   try {
     const res = await http<{ ask: PublicAsk }>(`/asks/${encodeURIComponent(messageId)}/${action}`, {
       method: 'POST',
@@ -857,8 +879,9 @@ async function askAction(messageId: string, action: 'answer' | 'dismiss', body: 
     })
     return { ask: res.ask, lost: false }
   } catch (e) {
-    if (e instanceof ApiError && e.status === 409) return { ask: (e.body as { ask: PublicAsk }).ask, lost: true }
-    throw e
+    if (!(e instanceof ApiError) || e.status !== 409) throw e
+    const { ask } = e.body as { ask: PublicAsk }
+    return { ask, lost: ask.answer !== null || ask.dismissed !== null, refusal: refusalOf(e) }
   }
 }
 
@@ -1239,6 +1262,10 @@ export const api = {
     ),
   answerAsk: (messageId: string, pick: AskPick) => askAction(messageId, 'answer', pick),
   dismissAsk: (messageId: string) => askAction(messageId, 'dismiss', {}),
+  /** The style lines an agent request changes, for an owner or admin. */
+  requestStyle: (messageId: string) => http<AgentRequestStyle>(`/asks/${encodeURIComponent(messageId)}/request`),
+  approveAsk: (messageId: string) => askAction(messageId, 'approve', {}),
+  rejectAsk: (messageId: string, reason: string) => askAction(messageId, 'reject', { reason }),
   /** Send a brand-new email thread. Recipients are addresses or
    *  in-tenant participant ids; the server resolves either. `attachments`
    *  references files already uploaded via `api.uploadFile` (the same
