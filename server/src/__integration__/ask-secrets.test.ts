@@ -203,7 +203,7 @@ test('[integration] fix 2: the first take sets taken_at and sends ask.updated, a
   assert.equal(events[0].ask.rev, 2)
   assert.ok(!JSON.stringify(events[0]).includes(value))
   const left = await redis.pttl(entry(id))
-  assert.ok(left > 0 && left <= SECRET_TAKE_WINDOW_MS)
+  assert.ok(left > 0 && left <= SECRET_TAKE_WINDOW_MS, `the entry lives ${left} ms after the first take, taken at ${taken.taken_at}`)
 
   const retry = await take(id)
   assert.equal(retry.status, 200)

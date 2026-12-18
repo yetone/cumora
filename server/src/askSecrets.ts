@@ -182,7 +182,8 @@ export async function takeSecret(
     })
     return { value, takenAt: ask.takenAt! }
   })
-  const windowLeft = Date.parse(taken.takenAt) + SECRET_TAKE_WINDOW_MS - Date.now()
+  // taken_at is the database's clock and Date.now() this server's; the cap keeps a database clock that runs ahead from stretching the window.
+  const windowLeft = Math.min(SECRET_TAKE_WINDOW_MS, Date.parse(taken.takenAt) + SECRET_TAKE_WINDOW_MS - Date.now())
   await redis.pexpire(entryKey(messageId), Math.max(1, windowLeft))
   return taken.value
 }
