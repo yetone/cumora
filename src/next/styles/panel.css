@@ -380,6 +380,8 @@ html.nx:not([data-input="pointer"]) .nx-routine:has(.nx-routine__open:focus-visi
 }
 .nx-thread__list .nx-msg { padding: 4px 12px; }
 .nx-thread__list .nx-msg__col { --nx-col-cap: min(88%, calc(100% - var(--nx-time-room))); }
+.nx-thread__list .nx-msg__col > :is(.nx-ask, .nx-linkcard, .nx-artifacts) { max-width: calc(100% + var(--nx-time-room)); }
+.nx-thread__list .nx-msg__col > .nx-artifacts { width: max-content; }
 .nx-thread__list .nx-group-label { padding: 12px 16px 4px; }
 .nx-thread__list > .nx-empty { padding: 16px; }
 .nx-thread__root { padding-bottom: 8px; border-bottom: 1px solid var(--border); }
