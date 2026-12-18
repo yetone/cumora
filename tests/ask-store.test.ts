@@ -39,7 +39,7 @@ const updated = (ask: PublicAsk): WsEvent => ({
 })
 const arrived = (message: ApiMessage): WsEvent => ({ type: 'message.new', conversationId: 'chat', message })
 
-function setup(server: ApiMessage[] = [], outcomes: { answer?: AskOutcome; dismiss?: AskOutcome; approve?: AskOutcome; reject?: AskOutcome } = {}) {
+function setup(server: ApiMessage[] = [], outcomes: { answer?: AskOutcome; dismiss?: AskOutcome; approve?: AskOutcome; reject?: AskOutcome; secret?: AskOutcome } = {}) {
   const calls: Array<[string, string, (AskPick | string)?]> = []
   const api = {
     async getMessages(_id: string, options: { before?: number; limit?: number }) {
@@ -49,6 +49,7 @@ function setup(server: ApiMessage[] = [], outcomes: { answer?: AskOutcome; dismi
     async dismissAsk(id: string) { calls.push(['dismiss', id]); return outcomes.dismiss },
     async approveAsk(id: string) { calls.push(['approve', id]); return outcomes.approve },
     async rejectAsk(id: string, reason: string) { calls.push(['reject', id, reason]); return outcomes.reject },
+    async sendSecret(id: string, value: string) { calls.push(['secret', id, value]); return outcomes.secret },
   }
   const dependencies: Record<string, unknown> = {
     zustand: { create },
@@ -177,6 +178,22 @@ describe('a question card on its row', () => {
     const outcome = await exports.approveAsk('m-2')
     assert.deepEqual([outcome.lost, outcome.refusal], [false, { code: 'changed', fields: ['name'] }])
     assert.deepEqual(askOf('m-2'), current)
+  })
+
+  it('puts a sent secret card on its row from a 200 and from a 409 that lost, and keeps no trace of the value', async () => {
+    const request = card({ kind: 'secret', question: 'Your Stripe test key?', options: [] })
+    const sent = (by: string) => ({ ...request, rev: 1, answer: { by, at: '2026-12-18T10:05:00.000Z', option: null, text: null, messageId: 'm-9' } })
+    const mine = setup([], { secret: { ask: sent('user'), lost: false } })
+    mine.hold(question(request))
+    assert.deepEqual(await mine.exports.sendSecret('m-2', 'sk_test_canary_1'), { ask: sent('user'), lost: false })
+    assert.deepEqual(mine.calls, [['secret', 'm-2', 'sk_test_canary_1']])
+    assert.deepEqual(mine.askOf('m-2'), sent('user'))
+    assert.ok(!JSON.stringify(mine.store.getState(), (_k, v) => (v instanceof Set ? [...v] : v)).includes('canary'))
+    const theirs = setup([], { secret: { ask: sent('maya'), lost: true, refusal: { code: 'decided', fields: [] } } })
+    theirs.hold(question(request))
+    assert.equal((await theirs.exports.sendSecret('m-2', 'sk_test_canary_2')).lost, true)
+    assert.deepEqual(theirs.askOf('m-2'), sent('maya'))
+    assert.ok(!JSON.stringify(theirs.store.getState(), (_k, v) => (v instanceof Set ? [...v] : v)).includes('canary'))
   })
 
   it('closes a card on a page the reconnect did not refetch once its answer is loaded', async () => {

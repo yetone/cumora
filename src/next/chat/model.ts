@@ -63,6 +63,12 @@ export function isAskAgainWake(m: Pick<Message, 'kind' | 'authorId' | 'body'>): 
   }
 }
 
+/** Rows the transcript leaves out: the ask-again wake, and the reply that
+ *  sent a secret, which says only what the request's card already shows. */
+export function hiddenFromTranscript(m: Pick<Message, 'kind' | 'authorId' | 'body' | 'answersAsk'>): boolean {
+  return m.answersAsk?.kind === 'secret' || isAskAgainWake(m)
+}
+
 /**
  * Flatten a transcript into rows: an agent's tool and thought runs collapse
  * into one work row, the first row of each calendar day carries the day
@@ -90,7 +96,7 @@ export function buildItems(messages: readonly Message[], meId: string | null, kn
   let shownMin = 0
   let outage: Extract<Item, { type: 'fail' }> | undefined
   for (const m of messages) {
-    if (isAskAgainWake(m)) continue
+    if (hiddenFromTranscript(m)) continue
     const line = LINE_KINDS.has(m.kind)
     if (!line && !known(m.authorId)) continue
     const at = createdAt(m)

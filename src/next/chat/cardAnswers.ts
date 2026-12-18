@@ -1,4 +1,4 @@
-import type { AgentChangeCode, AgentChangeRefusal } from '@/api/client'
+import type { AgentChangeCode, AgentChangeRefusal, SecretCode } from '@/api/client'
 import type { MessageKey } from '@/lib/i18n'
 import type { Message, PublicAsk, QuotedSummary } from '@/types'
 import { APPROVED, REJECTED } from '../../../shared/agentChange'
@@ -36,9 +36,24 @@ export function refusalText(
   return t(key, { fields: new Intl.ListFormat(locale).format(fields) })
 }
 
+const SECRET_REFUSALS: Record<Exclude<SecretCode, 'decided'>, MessageKey> = {
+  wrong_kind: 'secret.wrongKind',
+  empty: 'secret.empty',
+  too_long: 'secret.tooLong',
+  not_found: 'secret.notFound',
+  agent_left: 'secret.left',
+  secrets_disabled: 'secret.disabled',
+}
+
+/** Why a secret was not sent, from the refusal's `code`; the generic failure
+ *  for a code this build does not know, or none (a dropped connection, a
+ *  proxy's error page). */
+export function secretRefusal(code: unknown): MessageKey {
+  return typeof code === 'string' && Object.hasOwn(SECRET_REFUSALS, code) ? SECRET_REFUSALS[code as keyof typeof SECRET_REFUSALS] : 'ask.failed'
+}
+
 export function isAnswer(m: Message): boolean {
-  const kind = m.answersAsk?.kind
-  return kind === 'choice' || kind === 'agent'
+  return m.answersAsk !== undefined
 }
 
 export type AnswerReplies = ReadonlyMap<string, Message>
@@ -62,6 +77,7 @@ export function answerReplies(messages: readonly Message[], prev: AnswerReplies 
 const REJECTED_REPLY = /^Rejected\.(?: (.+))?$/s
 
 function pickOf(ask: PublicAsk, body: string): { option: number | null; text: string | null } {
+  if (ask.kind === 'secret') return { option: null, text: null }
   if (ask.kind === 'agent') {
     const rejected = REJECTED_REPLY.exec(body)
     return rejected ? { option: REJECTED, text: rejected[1] ?? null } : { option: APPROVED, text: body }
@@ -72,8 +88,7 @@ function pickOf(ask: PublicAsk, body: string): { option: number | null; text: st
 
 export function cardOf(m: Message, reply: Message | undefined): PublicAsk | undefined {
   const ask = m.ask
-  if (ask?.kind !== 'choice' && ask?.kind !== 'agent') return undefined
-  if (ask.answer || !reply) return ask
+  if (!ask || ask.answer || !reply) return ask
   return { ...ask, answer: { by: reply.authorId, at: createdAt(reply).toISOString(), ...pickOf(ask, reply.body), messageId: reply.id } }
 }
 

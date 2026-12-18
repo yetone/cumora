@@ -40,7 +40,7 @@ import { IAlert, IArrowDown, IArrowUp, ICheck, ICode, ICopy, IDownload, IFile, I
 import { AskCard } from './AskCard'
 import { answerReplies, cardOf, isAnswer, NO_ANSWER_REPLIES, questionOf, roomPill, roomTalk, waitingQuestion } from './cardAnswers'
 import { failureDetail, failureReason, failureText } from './failures'
-import { buildItems, floatingDay, listAnchor, loadOlderUntilShown, rowMessages, TALK_KINDS, type DayPill, type Item, type Pos, type Stamp } from './model'
+import { buildItems, floatingDay, hiddenFromTranscript, listAnchor, loadOlderUntilShown, rowMessages, TALK_KINDS, type DayPill, type Item, type Pos, type Stamp } from './model'
 import { holdsRows, NoticeRun, openedStarts } from './NoticeRun'
 import { nameOf } from './Sidebar'
 import { notePress, usePanelSource } from '../panel/state'
@@ -838,7 +838,7 @@ export function MessageList({ convoId, bottomInset, find, phone, latest }: {
     }
     const from = before ? raw.findIndex((m) => m.id === before) : -1
     if (from < 0) return
-    const fresh = raw.slice(from + 1).filter((m) => m.authorId !== me && TALK_KINDS.has(m.kind)).length
+    const fresh = raw.slice(from + 1).filter((m) => m.authorId !== me && TALK_KINDS.has(m.kind) && !hiddenFromTranscript(m)).length
     if (fresh > 0) setUnseen((n) => n + fresh)
   }, [raw, atBottom, me])
   // openedStarts is left out of the dependencies on purpose. A failure enters it
@@ -1047,7 +1047,9 @@ export function MessageList({ convoId, bottomInset, find, phone, latest }: {
 
   useEffect(() => {
     if (!pendingJump || getRoute().id !== convoId) return
-    const index = items.findIndex((it) => rowMessages(it).some((m) => m.id === pendingJump))
+    const sent = rawRef.current.find((m) => m.id === pendingJump)?.answersAsk
+    const target = sent?.kind === 'secret' ? sent.questionId : pendingJump
+    const index = items.findIndex((it) => rowMessages(it).some((m) => m.id === target))
     if (index < 0 || !ref.current) return
     const targetId = rowMessages(items[index])[0].id
     // Let Virtuoso apply the prepend. Jump straight to a distant, unmounted

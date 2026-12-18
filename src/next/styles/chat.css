@@ -496,7 +496,8 @@
 .nx-ask[data-rise],
 .nx-ask__sum[data-rise],
 .nx-ask__fold[data-rise],
-.nx-ask__unfolded { animation: nx-rise var(--duration-fast) var(--ease-smooth-out) both; }
+.nx-ask__unfolded,
+.nx-ask__answer[data-rise] { animation: nx-rise var(--duration-fast) var(--ease-smooth-out) both; }
 .nx-ask__q { font-weight: 600; color: var(--muted-foreground); }
 .nx-ask__status { display: flex; align-items: center; gap: 6px; font-size: var(--text-caption); font-weight: 500; color: var(--muted-foreground); }
 .nx-ask__dot { flex: none; width: 8px; height: 8px; border-radius: 999px; background: var(--warn); }
@@ -571,7 +572,38 @@
 }
 .nx-ask__unsent { display: flex; flex-direction: column; gap: 4px; font-size: var(--text-caption); color: var(--muted-foreground); }
 .nx-ask__unsent p { margin: 0; padding: 8px; border-radius: var(--radius-sm); background: var(--muted); font-size: var(--text-body); color: var(--foreground); white-space: pre-wrap; }
+.nx-ask__answer { display: flex; align-items: center; gap: 8px; }
+.nx-ask__answer > svg { flex: none; width: 16px; height: 16px; color: var(--muted-foreground); }
+.nx-ask__answer[data-muted] { color: var(--muted-foreground); }
+.nx-ask__secret { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
+.nx-ask__field { position: relative; }
+.nx-ask__field .nx-input {
+  display: block;
+  min-height: 32px;
+  max-height: 160px;
+  padding: 6px 36px 6px 12px;
+  font-family: var(--font-mono);
+  line-height: 20px;
+  resize: none;
+  field-sizing: content;
+}
+.nx-ask__field .nx-input::placeholder { font-family: var(--font-sans); }
+.nx-ask__field .nx-input[data-masked] { -webkit-text-security: disc; }
+.nx-ask__peek {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: none;
+  color: var(--muted-foreground);
+}
+.nx-ask__peek svg { width: 16px; height: 16px; }
 .nx-ask__hint {
+  grid-column: 1 / -1;
   display: flex;
   align-items: flex-start;
   gap: 4px;
@@ -580,7 +612,7 @@
   color: var(--muted-foreground);
 }
 .nx-ask__hint svg { flex: none; width: 14px; height: 14px; margin-top: 1px; }
-.nx-ask__error { font-size: var(--text-caption); color: var(--destructive); }
+.nx-ask__error { grid-column: 1 / -1; font-size: var(--text-caption); color: var(--destructive); }
 .nx-ask__agent { display: flex; flex-direction: column; gap: 8px; }
 .nx-ask__agent .nx-ask__by > svg { flex: none; width: 14px; height: 14px; }
 .nx-ask__agent .nx-ask__by[data-rise],
@@ -611,8 +643,11 @@
   .nx-ask__fold[aria-expanded="true"] { min-height: 28px; }
   .nx-ask__option { min-height: 44px; border-radius: 22px; }
   .nx-ask__own .nx-input { min-height: 44px; padding: 11px 12px; font-size: 16px; line-height: 22px; }
-  .nx-ask__own .nx-btn { height: 44px; }
+  .nx-ask__own .nx-btn,
+  .nx-ask__secret .nx-btn { height: 44px; }
   .nx-ask__more::before { content: ""; position: absolute; inset: -14px -8px; }
+  .nx-ask__field .nx-input { min-height: 44px; padding: 11px 44px 11px 12px; font-size: 16px; line-height: 22px; }
+  .nx-ask__peek { width: 44px; height: 44px; }
   .nx-ask__actions .nx-btn { height: 44px; }
   .nx-ask__agent .nx-ask__reason-field { min-height: 44px; padding: 11px 12px; font-size: 16px; line-height: 22px; }
 }
