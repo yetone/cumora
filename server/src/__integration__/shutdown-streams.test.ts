@@ -10,7 +10,7 @@ import { teardownAll } from './_helpers.js'
 
 after(async () => { await teardownAll() })
 
-test('[integration] closing the server ends the daemons wake and control streams', async () => {
+test('[integration] closing the server ends the daemons streams and their connections', async () => {
   const agentId = `agent-shutdown-${randomUUID()}`
   const computerId = `computer-shutdown-${randomUUID()}`
   const server = createServer((req, res) => {
@@ -38,14 +38,16 @@ test('[integration] closing the server ends the daemons wake and control streams
   try {
     closeWakeStreams()
     closeComputerControlStreams()
-    const finished = Promise.all([untilEnd(wake), untilEnd(control)]).then(() => {
-      server.closeIdleConnections()
-      return closed
-    })
+    await Promise.all([untilEnd(wake), untilEnd(control)])
+    const reconnects = await Promise.allSettled([open('/wake'), open('/control')])
+    assert.deepEqual(
+      reconnects.map((r) => r.status), ['rejected', 'rejected'],
+      'a daemon reconnected to a server that is shutting down',
+    )
     const stuck = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error('a daemon stream kept server.close() waiting')), 3_000)
+      timer = setTimeout(() => reject(new Error('a daemon connection kept server.close() waiting')), 3_000)
     })
-    await Promise.race([finished, stuck])
+    await Promise.race([closed, stuck])
   } finally {
     clearTimeout(timer)
     server.closeAllConnections()
