@@ -51,6 +51,18 @@ function sameDay(a: Date, b: Date): boolean {
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
 }
 
+/** The ask-again wake (server/src/askAgain.ts) is for its agent alone: no
+ *  person sees it or counts it as unread. */
+export function isAskAgainWake(m: Pick<Message, 'kind' | 'authorId' | 'body'>): boolean {
+  if (m.kind !== 'system' || m.authorId !== 'calendar') return false
+  try {
+    const p = JSON.parse(m.body) as { kind?: unknown; eventKind?: unknown } | null
+    return p?.kind === 'calendar_event' && p.eventKind === 'questions'
+  } catch {
+    return false
+  }
+}
+
 /**
  * Flatten a transcript into rows: an agent's tool and thought runs collapse
  * into one work row, the first row of each calendar day carries the day
@@ -78,6 +90,7 @@ export function buildItems(messages: readonly Message[], meId: string | null, kn
   let shownMin = 0
   let outage: Extract<Item, { type: 'fail' }> | undefined
   for (const m of messages) {
+    if (isAskAgainWake(m)) continue
     const line = LINE_KINDS.has(m.kind)
     if (!line && !known(m.authorId)) continue
     const at = createdAt(m)

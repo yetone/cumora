@@ -4,7 +4,8 @@
  * refetch would, so it applies the server's rule (`shared/mentions.ts`): not
  * the viewer's own message, not a system row, an exact `@<id>` token. The
  * same red count adds the room's open question cards, which `ask.updated`
- * sets by the viewer's role and reading the room leaves.
+ * sets by the viewer's role and reading the room leaves. An ask-again wake,
+ * which the list query leaves out, changes nothing in the row.
  */
 import assert from 'node:assert/strict'
 import { after, before, beforeEach, mock, test } from 'node:test'
@@ -105,6 +106,15 @@ test('the viewer\'s own message, a system row and near misses leave it alone', (
   arrive({ kind: 'system', body: JSON.stringify({ kind: 'calendar_event', title: `@${ME}` }) })
   arrive({ body: `@${ME}2 x@${ME} @all` })
   assert.equal(room()?.unreadMentions, undefined)
+})
+
+test('an ask-again wake leaves the row as it was; a routine\'s row still patches it', () => {
+  arrive({ body: 'earlier' })
+  const held = room()
+  arrive({ authorId: 'calendar', kind: 'system', body: JSON.stringify({ kind: 'calendar_event', eventKind: 'questions', title: '1 open question' }) })
+  assert.equal(room(), held)
+  arrive({ authorId: 'calendar', kind: 'system', body: JSON.stringify({ kind: 'calendar_event', eventKind: 'agent_task', eventId: 'ce-1', title: 'Standup' }) })
+  assert.deepEqual([room()?.unread, room()?.preview], [2, 'Calendar fired: Standup'])
 })
 
 test('reading the room clears it, whether the message lands in view or the room is opened', () => {
