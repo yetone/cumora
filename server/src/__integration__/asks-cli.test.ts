@@ -142,6 +142,8 @@ test('[integration] a HELD ask leaves neither a message nor a card, and a rerun 
   assert.match(held.text, /^not asked\. HELD/)
   assert.match(held.text, /CI is red/)
   assert.match(held.text, /rerun cumora ask/)
+  assert.match(held.text, /a plain `cumora ask <convo_id> "<question>"/, 'the hold names the card command to send again')
+  assert.doesNotMatch(held.text, /cumora reply/, 'a plain reply would post the question without its card')
   assert.deepEqual((await messagesBy(AGENT, ROOM)).map((m) => m.body), ['Looking at the release'])
   assert.equal(await count('message_asks'), 0)
   assert.equal(await count('realtime_outbox'), before)

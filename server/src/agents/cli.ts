@@ -1856,10 +1856,15 @@ async function cmdKick(parsed: ParsedArgs): Promise<CliResult> {
 
 async function cmdReply(
   parsed: ParsedArgs,
-  attachAsk?: (tx: PoolClient, message: { id: string; companyId: string }) => Promise<PublicAsk>,
+  card?: {
+    attach: (tx: PoolClient, message: { id: string; companyId: string }) => Promise<PublicAsk>
+    /** The card command's usage, which a HELD envelope names instead of `cumora reply`. */
+    usage: string
+  },
 ): Promise<CliResult> {
   const me = resolveAs(parsed)
   const convoId = parsed.positional[0]
+  const resend = card?.usage ?? 'cumora reply <convoId> "<revised body>"'
   // Strip any hallucinated <tool_call> XML on the way in too — defense in depth.
   const body = joinBodyArgs(parsed, 1)
     .replace(/<tool_call>[\s\S]*?<\/tool_call>/gi, '')
@@ -1913,7 +1918,7 @@ async function cmdReply(
   )
   if (!cv[0]) return err(`conversation ${convoId} not found or no longer authorized`)
   const companyId = cv[0].company_id
-  if (attachAsk && cv[0].kind === 'email') return err('questions work in chat rooms, not in email threads')
+  if (card && cv[0].kind === 'email') return err('questions work in chat rooms, not in email threads')
 
   // ─── Anti-monologue gate ──────────────────────────────────────────
   // In multi-party conversations (3+ members), an agent can't post a
@@ -2113,7 +2118,7 @@ async function cmdReply(
         `Re-decide against THIS state — usually your draft is now wrong ` +
         `(counting: post the next number after the latest, not the one you drafted; ` +
         `relay/chain: continue from the latest entry; if a peer above already delivered what you were about to deliver, stand down or react instead). ` +
-        `Run \`cumora reply <convoId> "<revised body>"\` with your new decision, ` +
+        `Run \`${resend}\` with your new decision, ` +
         `or rerun with --send-anyway only if your draft is STILL correct despite these messages (rare).` +
         heldEscalationNote(heldAttempt),
       )
@@ -2179,7 +2184,7 @@ async function cmdReply(
           (sendAnywayFlag
             ? `(Your --send-anyway was IGNORED: it only acknowledges a HOLD you have already been shown — passing it preemptively does nothing.)\n`
             : '') +
-          `You have now seen these — re-decide against THIS state, then simply re-send: a plain \`cumora reply <convoId> "<revised body>"\` will go through (no flag needed). ` +
+          `You have now seen these — re-decide against THIS state, then simply re-send: a plain \`${resend}\` will go through (no flag needed). ` +
           `Usually your draft is now wrong (counting: post the next number after the latest; relay/chain: continue from the latest entry; ` +
           `if a peer above already delivered what you were about to deliver, the work is DONE — stand down or react instead).` +
           heldEscalationNote(heldAttempt),
@@ -2457,7 +2462,7 @@ async function cmdReply(
        ON CONFLICT (user_id, conversation_id) DO UPDATE SET last_read_at = NOW()`,
       [me, convoId],
     )
-    const ask = await attachAsk?.(txClient, { id: messageId, companyId })
+    const ask = await card?.attach(txClient, { id: messageId, companyId })
     await enqueueBroadcast(txClient, CH_MESSAGE_NEW, {
       type: 'message.new',
       conversationId: convoId,
@@ -3402,11 +3407,14 @@ async function cmdAskQuestion(parsed: ParsedArgs, me: string): Promise<CliResult
       ...(parsed.flags['send-anyway'] ? { 'send-anyway': true } : {}),
     },
     literalFrom: 1,
-  }, async (tx, message) => {
-    asked = await createAsk(tx, {
-      messageId: message.id, companyId: message.companyId, conversationId: convoId, agentId: me, question, options,
-    })
-    return asked
+  }, {
+    attach: async (tx, message) => {
+      asked = await createAsk(tx, {
+        messageId: message.id, companyId: message.companyId, conversationId: convoId, agentId: me, question, options,
+      })
+      return asked
+    },
+    usage: 'cumora ask <convo_id> "<question>" "<option>" "<option>" [...]',
   })
   if (!posted.ok) {
     return err(
@@ -3553,11 +3561,16 @@ async function cmdAgent(parsed: ParsedArgs): Promise<CliResult> {
       ...(parsed.flags['send-anyway'] ? { 'send-anyway': true } : {}),
     },
     literalFrom: 1,
-  }, async (tx, message) => {
-    asked = await createAsk(tx, {
-      messageId: message.id, companyId: message.companyId, conversationId: room, agentId: me, question, options: [], changeRequest,
-    })
-    return asked
+  }, {
+    attach: async (tx, message) => {
+      asked = await createAsk(tx, {
+        messageId: message.id, companyId: message.companyId, conversationId: room, agentId: me, question, options: [], changeRequest,
+      })
+      return asked
+    },
+    usage: action === 'create'
+      ? 'cumora agent create <convo_id> --name "<name>" -- "<style>"'
+      : 'cumora agent update <agent_id> <convo_id> [--name "<name>"] [-- "<style>"]',
   })
   if (!posted.ok) {
     return err(
