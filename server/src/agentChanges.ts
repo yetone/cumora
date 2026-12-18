@@ -1,4 +1,6 @@
 import { InvalidModelIdError, parseModelId } from './agents/computer/model-id.js'
+import { resolveComputerAssignment } from './agents/computer/registry.js'
+import { pool } from './db/pool.js'
 import { diffLines } from './diff.js'
 import { REDACTED, redact } from './redact.js'
 
@@ -168,6 +170,51 @@ export function checkRequest(input: RequestInput, current: AgentFields | null): 
     if (after[key] !== undefined && isSet(current, key, after[key])) delete after[key]
   }
   return { after }
+}
+
+interface Target {
+  id: string
+  fields: AgentFields
+  providerProfile: string | null
+  computer: { id: string; name: string; engines: string[] } | null
+}
+
+export async function loadAgent(companyId: string, agentId: string): Promise<Target | null> {
+  const { rows } = await pool.query<{
+    name: string; system_prompt: string | null; engine: string | null; engine_inherit: boolean | null; model: string | null
+    provider_profile: string | null; computer_id: string | null; computer_name: string | null; available_engines: string[] | null
+  }>(
+    `SELECT p.name, p.system_prompt, p.engine, p.engine_inherit, p.model, p.provider_profile,
+            c.id AS computer_id, c.name AS computer_name, c.available_engines
+       FROM participants p
+       LEFT JOIN computers c ON c.id = p.computer_id AND c.company_id = p.company_id AND c.revoked_at IS NULL
+      WHERE p.id = $1 AND p.company_id = $2 AND p.kind = 'agent' AND p.departed_at IS NULL`,
+    [agentId, companyId],
+  )
+  const r = rows[0]
+  if (!r) return null
+  return {
+    id: agentId,
+    fields: {
+      name: r.name, style: r.system_prompt ?? '',
+      engine: r.engine_inherit !== false || !r.engine ? 'default' : r.engine,
+      model: r.model,
+    },
+    providerProfile: r.provider_profile,
+    computer: r.computer_id ? { id: r.computer_id, name: r.computer_name ?? r.computer_id, engines: r.available_engines ?? [] } : null,
+  }
+}
+
+export async function engineRefusal(
+  companyId: string, computer: NonNullable<Target['computer']>, engine: string, who: string,
+): Promise<string | null> {
+  const inherit = engine === 'default'
+  const placed = await resolveComputerAssignment({ companyId, computerId: computer.id, engine: inherit ? undefined : engine, inherit, strictEngine: true })
+  if (!placed) {
+    return inherit ? `${computer.name} has no engine yet` : `${engine} is not an engine of ${computer.name}; it runs ${computer.engines.join(', ') || 'none yet'}`
+  }
+  if (placed.inherit !== inherit || (!inherit && placed.engine !== engine)) return `${who} runs on ${computer.name}, which picks its own engine`
+  return null
 }
 
 export function redactFields(fields: AgentFields): AgentFields {

@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg'
+import type { AgentChangeRequest } from './agentChanges.js'
 import { pool } from './db/pool.js'
 import {
   HttpError, afterTextMessageCommitted, announceTextMessage, insertTextMessage, lockAuthorAndRoom,
@@ -214,15 +215,17 @@ async function announceAsk(client: PoolClient, companyId: string, ask: PublicAsk
 
 export async function createAsk(
   client: PoolClient,
-  { messageId, companyId, conversationId, agentId, question, options }: {
+  { messageId, companyId, conversationId, agentId, question, options, changeRequest }: {
     messageId: string; companyId: string; conversationId: string; agentId: string; question: string; options: string[]
+    changeRequest?: AgentChangeRequest
   },
 ): Promise<PublicAsk> {
   const { rows } = await client.query<{ ask: PublicAsk }>(
-    `INSERT INTO message_asks AS a (message_id, company_id, conversation_id, agent_id, kind, question, options)
-     VALUES ($1, $2, $3, $4, 'choice', $5, $6::jsonb)
+    `INSERT INTO message_asks AS a (message_id, company_id, conversation_id, agent_id, kind, question, options, change_request)
+     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb)
      RETURNING ${PUBLIC_ASK} AS ask`,
-    [messageId, companyId, conversationId, agentId, question, JSON.stringify(options)],
+    [messageId, companyId, conversationId, agentId, changeRequest ? 'agent' : 'choice', question, JSON.stringify(options),
+      changeRequest ? JSON.stringify(changeRequest) : null],
   )
   const { ask } = rows[0]
   await announceAsk(client, companyId, ask)
