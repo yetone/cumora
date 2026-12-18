@@ -24,7 +24,7 @@ import { IconButton, T_QUICK, dialogOpen } from '../ui/primitives'
 import { IChevronDown, IChevronLeft, IHash, IMail, IPanelRight, ISearch, IX } from '../ui/icons'
 import { Composer } from './Composer'
 import { MessageList, type Find } from './MessageList'
-import { TALK_KINDS } from './model'
+import { hiddenFromTranscript, TALK_KINDS } from './model'
 import { EditDialog } from '../panel/EditDialog'
 import { RoomSheet, openRoomSheet, toggleRoomPanel, useRoomPanelShown } from '../panel/RightPanel'
 
@@ -174,7 +174,7 @@ function useReceivedHaptic(convoId: string): void {
     let last = -Infinity
     return ws.on((e) => {
       if (e.type !== 'message.new' || e.conversationId !== convoId) return
-      if (e.message.authorId === getMeId() || !TALK_KINDS.has(e.message.kind)) return
+      if (e.message.authorId === getMeId() || !TALK_KINDS.has(e.message.kind) || hiddenFromTranscript(e.message)) return
       const c = useConversations.getState().list.find((x) => x.id === convoId)
       if (!c || isMuted(c)) return
       if (document.visibilityState !== 'visible' || performance.now() - last < RECEIVED_GAP) return
