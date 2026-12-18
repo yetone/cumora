@@ -586,7 +586,7 @@
 .nx-ask__agent .nx-ask__by[data-rise],
 .nx-ask__agent .nx-ask__picked[data-rise] { animation: nx-rise var(--duration-fast) var(--ease-smooth-out) both; }
 .nx-ask__reason { margin: 0; font-size: var(--text-body); color: var(--muted-foreground); white-space: pre-wrap; }
-.nx-ask__reason-field { display: block; min-height: 32px; max-height: 160px; padding: 6px 12px; line-height: 20px; resize: none; field-sizing: content; }
+.nx-ask__agent .nx-ask__reason-field { display: block; min-height: 32px; max-height: 160px; padding: 6px 12px; line-height: 20px; resize: none; field-sizing: content; }
 .nx-ask__actions { display: flex; justify-content: flex-end; gap: 8px; }
 .nx-ask__style {
   max-height: 240px;
@@ -614,7 +614,7 @@
   .nx-ask__own .nx-btn { height: 44px; }
   .nx-ask__more::before { content: ""; position: absolute; inset: -14px -8px; }
   .nx-ask__actions .nx-btn { height: 44px; }
-  .nx-ask__reason-field { min-height: 44px; padding: 11px 12px; font-size: 16px; line-height: 22px; }
+  .nx-ask__agent .nx-ask__reason-field { min-height: 44px; padding: 11px 12px; font-size: 16px; line-height: 22px; }
 }
 
 /* Swipe to reply (swipe.ts bindSwipe). The avatar column and the message
