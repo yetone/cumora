@@ -1,7 +1,12 @@
+import type { Request } from 'express'
+import { APPROVED, REJECTED, type AgentRequestStyle } from '../../shared/agentChange.js'
 import { InvalidModelIdError, parseModelId } from './agents/computer/model-id.js'
 import { resolveComputerAssignment } from './agents/computer/registry.js'
+import { AskConflict, MAX_ANSWER, decideAgentAsk, findAsk, type PublicAsk } from './asks.js'
 import { pool } from './db/pool.js'
 import { diffLines } from './diff.js'
+import { requestHash } from './idempotent-create.js'
+import { HttpError } from './messages.js'
 import { REDACTED, redact } from './redact.js'
 
 export interface AgentFields {
@@ -63,7 +68,7 @@ export const AGENT_FIELDS = ['name', 'style', 'engine', 'model'] as const satisf
 export const MAX_STYLE_BYTES = 100_000
 const MIN_STYLE = 10
 
-export const isSet = (fields: AgentFields, key: keyof AgentFields, value: unknown): boolean =>
+const isSet = (fields: AgentFields, key: keyof AgentFields, value: unknown): boolean =>
   (key === 'style' ? fields.style.trim() : fields[key]) === value
 
 const masks = (text: string): number => text.split(REDACTED).length - 1
@@ -246,4 +251,148 @@ export function requestSummary(question: string, before: AgentFields | null, aft
     lines.push(`style: ${count}, which an owner or admin reads on the card`)
   }
   return lines.join('\n')
+}
+
+type DecisionCode =
+  | 'wrong_kind' | 'too_long' | 'not_decider' | 'not_found' | 'decided' | 'rejected_while_applying'
+  | 'changed' | 'no_computer' | 'gone' | 'editor_refused'
+
+export class DecisionError extends HttpError {
+  constructor(
+    status: number,
+    readonly code: DecisionCode,
+    message: string,
+    public ask?: PublicAsk,
+    readonly fields?: string[],
+  ) { super(status, message) }
+
+  get body() {
+    return { error: this.message, code: this.code, ...(this.ask ? { ask: this.ask } : {}), ...(this.fields ? { fields: this.fields } : {}) }
+  }
+}
+
+export function asDecisionError(e: unknown): DecisionError | null {
+  if (e instanceof DecisionError) return e
+  if (e instanceof AskConflict) return decided(e.ask)
+  if (e instanceof HttpError && e.status === 404) return new DecisionError(404, 'not_found', 'not found')
+  return null
+}
+
+const decided = (ask: PublicAsk) => new DecisionError(409, 'decided', 'it was approved or rejected first', ask)
+
+export interface Decider { userId: string; companyId: string }
+
+const EDITOR_TIMEOUT_MS = 60_000
+
+async function agentCard({ userId, companyId }: Decider, messageId: string) {
+  const { ask, changeRequest } = await findAsk({ messageId, companyId, personId: userId })
+  if (!changeRequest) throw new DecisionError(400, 'wrong_kind', `${ask.kind} cards are not agent requests`)
+  return { ask, change: changeRequest }
+}
+
+export async function agentRequestStyle(who: Decider, messageId: string): Promise<AgentRequestStyle> {
+  const { change } = await agentCard(who, messageId)
+  if (change.after.style === undefined) return { style: null }
+  const target = change.agent_id ? await loadAgent(who.companyId, change.agent_id) : null
+  if (change.agent_id && !target) throw new DecisionError(410, 'gone', `@${change.agent_id} no longer exists`)
+  return { style: styleChanges(target ? redact(target.fields.style) : null, redact(change.after.style)) }
+}
+
+export async function rejectAgentChange(who: Decider, messageId: string, input: unknown): Promise<{ ask: PublicAsk; replyId: string }> {
+  const { ask } = await agentCard(who, messageId)
+  if (ask.answer) throw decided(ask)
+  const given = (input as { reason?: unknown } | null)?.reason
+  const reason = typeof given === 'string' ? given.trim() : ''
+  if (reason.length > MAX_ANSWER) throw new DecisionError(400, 'too_long', `the reason must be at most ${MAX_ANSWER} characters`)
+  const { ask: closed, replyId } = await decideAgentAsk(
+    { messageId, companyId: who.companyId, personId: who.userId }, ask.conversationId,
+    { body: reason ? `Rejected. ${reason}` : 'Rejected.', option: REJECTED, text: reason || null },
+  )
+  return { ask: closed, replyId }
+}
+
+export async function approveAgentChange(who: Decider, messageId: string, caller: Request): Promise<{ ask: PublicAsk; replyId: string }> {
+  const action = { messageId, companyId: who.companyId, personId: who.userId }
+  const { ask, change } = await agentCard(who, messageId)
+  if (ask.answer) throw decided(ask)
+  const result = await applyChange(caller, who.companyId, messageId, change).catch(async (e: unknown) => {
+    if (e instanceof DecisionError && e.status === 409) e.ask = (await findAsk(action)).ask
+    throw e
+  })
+  const closed = await decideAgentAsk(action, ask.conversationId, { body: result, option: APPROVED, text: result })
+  if (closed.rejectedFirst) {
+    throw new DecisionError(409, 'rejected_while_applying',
+      `it was rejected while your approval applied, so your reply "${result}" says what changed`, closed.ask)
+  }
+  return { ask: closed.ask, replyId: closed.replyId }
+}
+
+async function callEditor(
+  caller: Request, companyId: string, method: 'POST' | 'PUT', path: string, body: unknown,
+): Promise<Record<string, unknown>> {
+  const headers: Record<string, string> = { 'content-type': 'application/json', 'x-company-id': companyId }
+  for (const name of ['authorization', 'x-session-token']) {
+    const value = caller.headers[name]
+    if (typeof value === 'string') headers[name] = value
+  }
+  const res = await fetch(`http://127.0.0.1:${caller.socket.localPort}${caller.baseUrl}${path}`, {
+    method, headers, body: JSON.stringify(body), signal: AbortSignal.timeout(EDITOR_TIMEOUT_MS),
+  })
+  const data = await res.json().catch(() => ({})) as Record<string, unknown>
+  if (!res.ok) {
+    throw new DecisionError(res.status >= 500 ? 502 : res.status, 'editor_refused',
+      `the agent editor refused it: ${typeof data.error === 'string' ? data.error : `HTTP ${res.status}`}`)
+  }
+  return data
+}
+
+async function applyChange(caller: Request, companyId: string, messageId: string, change: AgentChangeRequest): Promise<string> {
+  try {
+    return change.action === 'create'
+      ? await applyCreate(caller, companyId, messageId, change)
+      : await applyUpdate(caller, companyId, change)
+  } catch (err) {
+    if (err instanceof DecisionError) throw err
+    throw new DecisionError(502, 'editor_refused',
+      `the change did not finish (${err instanceof Error ? err.message : String(err)}); approve again to finish it`)
+  }
+}
+
+async function applyCreate(caller: Request, companyId: string, messageId: string, change: AgentChangeRequest): Promise<string> {
+  const { after } = change
+  const pinned = after.engine !== undefined && after.engine !== 'default' ? after.engine : undefined
+  const created = await callEditor(caller, companyId, 'POST', '/agents', {
+    name: after.name, systemPrompt: after.style, computerId: change.computer_id,
+    engine: pinned, inherit: !pinned, model: after.model ?? null, requestId: `agent-change:${messageId}`,
+  })
+  return `Approved: created @${String(created.id)}`
+}
+
+async function applyUpdate(caller: Request, companyId: string, change: AgentChangeRequest): Promise<string> {
+  const id = change.agent_id as string
+  const now = await loadAgent(companyId, id)
+  if (!now) throw new DecisionError(410, 'gone', `@${id} no longer exists`)
+  const keys = AGENT_FIELDS.filter((k) => change.after[k] !== undefined)
+  const drifted = keys.filter((k) => requestHash(now.fields[k]) !== change.base[k] && !isSet(now.fields, k, change.after[k]))
+  if (drifted.length > 0) {
+    throw new DecisionError(409, 'changed',
+      `@${id}'s ${drifted.join(', ')} changed since this request; reject it, or ask the agent to ask again`, undefined, drifted)
+  }
+  const due = keys.filter((k) => !isSet(now.fields, k, change.after[k]))
+  const engineMoves = due.includes('engine')
+  if (engineMoves) {
+    if (!now.computer) throw new DecisionError(409, 'no_computer', `@${id} has no computer now`)
+    const pinned = change.after.engine !== 'default' ? change.after.engine : undefined
+    await callEditor(caller, companyId, 'POST', `/agents/${encodeURIComponent(id)}/computer`, {
+      computerId: now.computer.id, engine: pinned, inherit: !pinned,
+      model: change.after.model !== undefined ? change.after.model : now.fields.model,
+      providerProfile: now.providerProfile,
+    })
+  }
+  const profile = Object.fromEntries(due.filter((k) => k === 'name' || k === 'style' || (k === 'model' && !engineMoves))
+    .map((k) => [k === 'style' ? 'systemPrompt' : k, change.after[k]]))
+  if (Object.keys(profile).length > 0 || !engineMoves) {
+    await callEditor(caller, companyId, 'PUT', `/agents/${encodeURIComponent(id)}`, Object.keys(profile).length > 0 ? profile : { name: now.fields.name })
+  }
+  return `Approved: ${keys.join(', ')} changed for @${id}`
 }

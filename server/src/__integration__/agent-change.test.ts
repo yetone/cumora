@@ -265,3 +265,272 @@ test('[integration] cumora --help and agent --help name the request commands', a
   assert.match(help.text, /nothing changes until an owner or admin in that room approves it/)
   assert.equal((await cli(agentId, 'show', agentId)).ok, false, '`agent show` is not part of this')
 })
+
+const decide = (user: string, id: string, action: 'approve' | 'reject', body: unknown = {}, how: Auth = 'bearer') =>
+  call(user, 'POST', `/asks/${id}/${action}`, body, how)
+const styleOf = (user: string, id: string) => call(user, 'GET', `/asks/${id}/request`)
+async function request(agentId: string, ...argv: string[]): Promise<string> {
+  const asked = await seen(agentId, ...argv)
+  assert.equal(asked.ok, true, asked.text)
+  return askedId(asked.text)
+}
+const createdId = async () => (await pool.query<{ id: string }>(
+  `SELECT id FROM participants WHERE company_id = $1 AND kind = 'agent' AND id <> $2 AND id <> $3`,
+  [ids.companyId, ids.agentId, ids.iris])).rows.map((r) => r.id)
+const directWith = async (user: string, agentId: string) => (await pool.query(
+  `SELECT 1 FROM conversations c
+    WHERE c.company_id = $1 AND c.kind = 'direct'
+      AND EXISTS (SELECT 1 FROM conversation_members m WHERE m.conversation_id = c.id AND m.participant_id = $2)
+      AND EXISTS (SELECT 1 FROM conversation_members m WHERE m.conversation_id = c.id AND m.participant_id = $3)`,
+  [ids.companyId, user, agentId])).rowCount
+const refusal = (res: { status: number; body: Body }, status: number, code: string, card: 'open' | 'decided' | null) => {
+  assert.equal(res.status, status, JSON.stringify(res.body))
+  assert.equal(res.body.code, code, JSON.stringify(res.body))
+  assert.equal(typeof res.body.error, 'string')
+  if (card === null) assert.equal('ask' in res.body, false, `${code} carries no card`)
+  else assert.equal(res.body.ask.answer === null, card === 'open', `${code} carries the card ${card}`)
+}
+
+test('[integration] a create waits for an approval: a member is refused before anything applies, and the owner\'s approval creates the agent as the owner and closes the card', async () => {
+  const { agentId, owner, member, computer } = await seed()
+  const id = await request(agentId, 'create', ids.room, '--name', 'Mira', '--engine', 'codex', '--model', 'gpt-6.2-sol', '--', STYLE)
+  refusal(await styleOf(member, id), 403, 'not_decider', null)
+  assert.deepEqual(await styleOf(owner, id), { status: 200, body: { style: ['+ Answers in short sentences.', '+ Kind to people.'] } })
+
+  assert.equal((await decide(owner, id, 'approve', {}, 'none')).status, 401, 'a call without a session is not trusted')
+  assert.equal((await decide(owner, id, 'approve', {}, 'cookie')).status, 401, 'this server has no cookie session')
+  refusal(await decide(member, id, 'approve'), 403, 'not_decider', null)
+  assert.equal((await cardOf(id)).answer, null, 'the card stays open')
+  assert.equal(await agentCount(), 1, 'nothing applied')
+  assert.deepEqual(await replies(id), [])
+
+  const res = await decide(owner, id, 'approve')
+  assert.equal(res.status, 200, JSON.stringify(res.body))
+  const [created] = await createdId()
+  const { ask, replyId } = res.body as { ask: PublicAsk; replyId: string }
+  assert.deepEqual([ask.answer?.option, ask.answer?.text, ask.answer?.by, ask.answer?.messageId], [0, `Approved: created @${created}`, owner, replyId])
+  assert.deepEqual(await agent(created), {
+    name: 'Mira', system_prompt: STYLE, computer_id: computer, engine: 'codex', engine_inherit: false, model: 'gpt-6.2-sol',
+  })
+  assert.equal(await directWith(owner, created), 1, 'the editor route ran as the owner')
+  assert.deepEqual(await replies(id), [{ author_id: owner, body: `Approved: created @${created}` }])
+  const events = await askEvents(id)
+  assert.deepEqual(events.map((e) => [e.ask.answer?.option ?? null, e.open.deciders]), [[null, 1], [0, 0]])
+  const [reply] = await messageEvents(replyId)
+  assert.deepEqual(reply.message.answersAsk, { questionId: id, kind: 'agent' })
+  assert.equal(reply.message.quoted.questionKind, 'agent')
+  for (const payload of [...events, reply]) assert.equal(hasChangeRequest(payload), false)
+  assert.deepEqual((await page(member)).find((m) => m.id === replyId).answersAsk, { questionId: id, kind: 'agent' })
+
+  refusal(await decide(owner, id, 'approve'), 409, 'decided', 'decided')
+  refusal(await decide(ids.admin, id, 'reject'), 409, 'decided', 'decided')
+  assert.equal(await agentCount(), 2)
+})
+
+test('[integration] an update goes through PUT and, for a new engine, the computer route with its model', async () => {
+  const { agentId, admin, owner, iris } = await seed({ iris: true })
+  const profileId = await request(agentId, 'update', iris, ids.room, '--name', 'Iris Blunt', '--model', 'opus', '--', `${STYLE}\nBlunt with people.`)
+  assert.deepEqual(await styleOf(admin, profileId), { status: 200, body: { style: ['+ Blunt with people.'] } })
+  const res = await decide(admin, profileId, 'approve')
+  assert.equal(res.status, 200, JSON.stringify(res.body))
+  assert.equal(res.body.ask.answer.text, `Approved: name, style changed for @${iris}`)
+  assert.deepEqual(await agent(iris), {
+    name: 'Iris Blunt', system_prompt: `${STYLE}\nBlunt with people.`, computer_id: ids.computer, engine: 'claude', engine_inherit: false, model: 'opus',
+  })
+
+  const engineId = await request(agentId, 'update', iris, ids.room, '--engine', 'codex')
+  assert.equal(await bodyOf(engineId), ['Change Iris Blunt', 'engine: claude → codex', 'model: opus → default'].join('\n'))
+  assert.deepEqual(await styleOf(owner, engineId), { status: 200, body: { style: null } })
+  const moved = await decide(owner, engineId, 'approve')
+  assert.equal(moved.status, 200, JSON.stringify(moved.body))
+  assert.equal(moved.body.ask.answer.text, `Approved: engine, model changed for @${iris}`)
+  const now = await agent(iris)
+  assert.deepEqual([now.engine, now.engine_inherit, now.model], ['codex', false, null], 'the new engine took the cleared model with it')
+})
+
+test('[integration] a rejection posts its reason and changes nothing; only an owner or admin rejects, and a reason has a limit', async () => {
+  const { agentId, owner, member, iris } = await seed({ iris: true })
+  const id = await request(agentId, 'update', iris, ids.room, '--name', 'Iris Blunt')
+  refusal(await decide(member, id, 'reject', { reason: 'no' }), 403, 'not_decider', null)
+  refusal(await decide(owner, id, 'reject', { reason: 'x'.repeat(4001) }), 400, 'too_long', null)
+  assert.equal((await cardOf(id)).answer, null)
+  const res = await decide(owner, id, 'reject', { reason: '  Not now  ' })
+  assert.equal(res.status, 200, JSON.stringify(res.body))
+  assert.deepEqual([res.body.ask.answer.option, res.body.ask.answer.text, res.body.ask.answer.messageId], [1, 'Not now', res.body.replyId])
+  assert.deepEqual(await replies(id), [{ author_id: owner, body: 'Rejected. Not now' }])
+  assert.equal((await agent(iris)).name, 'Iris')
+  refusal(await decide(owner, id, 'approve'), 409, 'decided', 'decided')
+  assert.equal((await agent(iris)).name, 'Iris')
+
+  const bare = await request(agentId, 'update', iris, ids.room, '--name', 'Iris Kind', '--continue')
+  const plain = await decide(ids.admin, bare, 'reject')
+  assert.equal(plain.status, 200, JSON.stringify(plain.body))
+  assert.equal(plain.body.ask.answer.text, null)
+  assert.deepEqual(await replies(bare), [{ author_id: ids.admin, body: 'Rejected.' }])
+})
+
+test('[integration] a value changed since the request refuses the approval with nothing applied; one changed to the requested value counts as applied', async () => {
+  const { agentId, owner, member, iris } = await seed({ iris: true })
+  const id = await request(agentId, 'update', iris, ids.room, '--name', 'Iris Blunt', '--model', 'sonnet')
+  await pool.query(`UPDATE participants SET name = 'Iris Kind' WHERE id = $1`, [iris])
+  const drift = await decide(owner, id, 'approve')
+  refusal(drift, 409, 'changed', 'open')
+  assert.deepEqual(drift.body.fields, ['name'])
+  assert.match(drift.body.error, new RegExp(`@${iris}'s name changed since this request`))
+  assert.deepEqual([(await agent(iris)).name, (await agent(iris)).model], ['Iris Kind', 'opus'], 'nothing was called, not even the model')
+
+  await pool.query(`UPDATE participants SET name = 'Iris Blunt' WHERE id = $1`, [iris])
+  const res = await decide(owner, id, 'approve')
+  assert.equal(res.status, 200, JSON.stringify(res.body))
+  assert.equal(res.body.ask.answer.text, `Approved: name, model changed for @${iris}`)
+  assert.deepEqual([(await agent(iris)).name, (await agent(iris)).model], ['Iris Blunt', 'sonnet'])
+
+  const same = await request(agentId, 'update', iris, ids.room, '--model', 'haiku', '--continue')
+  await pool.query(`UPDATE participants SET model = 'haiku' WHERE id = $1`, [iris])
+  refusal(await decide(member, same, 'approve'), 403, 'not_decider', null)
+  assert.equal((await decide(owner, same, 'approve')).status, 200)
+})
+
+test('[integration] an approval stopped after the agent was created leaves the card open, and approving again, by another admin, creates no second agent', async () => {
+  const { agentId, owner, admin } = await seed()
+  const id = await request(agentId, 'create', ids.room, '--name', 'Mira', '--', STYLE)
+  gate = async () => {
+    await pool.query('DELETE FROM conversation_members WHERE conversation_id = $1 AND participant_id = $2', [ids.room, owner])
+  }
+  refusal(await decide(owner, id, 'approve'), 404, 'not_found', null)
+  assert.equal(await agentCount(), 2, 'the first approval created the agent')
+  assert.equal((await cardOf(id)).answer, null, 'and left the card open')
+  assert.deepEqual(await replies(id), [])
+  const res = await decide(admin, id, 'approve')
+  assert.equal(res.status, 200, JSON.stringify(res.body))
+  assert.equal(await agentCount(), 2, 'the second approval found the first one\'s agent')
+  assert.equal(res.body.ask.answer.text, `Approved: created @${(await createdId())[0]}`)
+})
+
+test('[integration] two approvals that both apply give one agent and one "Approved"; the later one answers 409 decided', async () => {
+  const { agentId, owner, admin } = await seed()
+  const id = await request(agentId, 'create', ids.room, '--name', 'Mira', '--', STYLE)
+  let first: { status: number; body: Body } | undefined
+  gate = async () => { first = await decide(admin, id, 'approve') }
+  refusal(await decide(owner, id, 'approve'), 409, 'decided', 'decided')
+  assert.equal(first?.status, 200, JSON.stringify(first?.body))
+  assert.equal(await agentCount(), 2, 'one agent')
+  assert.deepEqual(await replies(id), [{ author_id: admin, body: `Approved: created @${(await createdId())[0]}` }])
+  assert.equal((await cardOf(id)).answer?.by, admin)
+})
+
+test('[integration] a rejection that closes the card while an approval applies gets what applied as the approver\'s own reply (409 rejected_while_applying)', async () => {
+  const { agentId, owner, admin, member } = await seed()
+  const id = await request(agentId, 'create', ids.room, '--name', 'Mira', '--', STYLE)
+  let rejected: { status: number; body: Body } | undefined
+  gate = async () => { rejected = await decide(admin, id, 'reject', { reason: 'Not now' }) }
+  const approved = await decide(owner, id, 'approve')
+  refusal(approved, 409, 'rejected_while_applying', 'decided')
+  assert.equal(approved.body.ask.answer.option, 1)
+  assert.equal(rejected?.status, 200, JSON.stringify(rejected?.body))
+  const [created] = await createdId()
+  assert.ok(created, 'the approval applied')
+  assert.match(approved.body.error, new RegExp(`your reply "Approved: created @${created}" says what changed`))
+  assert.deepEqual(await replies(id), [
+    { author_id: admin, body: 'Rejected. Not now' },
+    { author_id: owner, body: `Approved: created @${created}` },
+  ], 'the room reads both, in the order they happened')
+  assert.equal((await cardOf(id)).answer?.option, 1, 'the card keeps the rejection that closed it')
+  const rows = await page(member)
+  const late = rows.find((m) => m.body === `Approved: created @${created}`)
+  assert.deepEqual([late.answersAsk, late.quoted.questionKind], [null, 'agent'], 'a reply of its own, quoting the request')
+  const [lateEvent] = await messageEvents(late.id)
+  assert.equal(lateEvent.message.answersAsk, undefined)
+})
+
+test('[integration] two approvals at once give one agent and one "Approved" reply (race not proven on PGlite)', async () => {
+  const { agentId, owner, admin } = await seed()
+  const id = await request(agentId, 'create', ids.room, '--name', 'Mira', '--', STYLE)
+  const both = await Promise.all([decide(owner, id, 'approve'), decide(admin, id, 'approve')])
+  assert.deepEqual(both.map((r) => r.status).sort(), [200, 409])
+  refusal(both.find((r) => r.status === 409) as { status: number; body: Body }, 409, 'decided', 'decided')
+  assert.equal(await agentCount(), 2, 'one agent')
+  const posted = await replies(id)
+  assert.equal(posted.length, 1)
+  assert.match(posted[0].body, /^Approved: created @\S+$/)
+  assert.equal((await cardOf(id)).answer?.option, 0)
+})
+
+test('[integration] an approval and a rejection at once leave one decision, and any agent that applied is on record (race not proven on PGlite)', async () => {
+  const { agentId, owner, admin } = await seed()
+  const id = await request(agentId, 'create', ids.room, '--name', 'Mira', '--', STYLE)
+  const [approved, rejected] = await Promise.all([decide(owner, id, 'approve'), decide(admin, id, 'reject')])
+  assert.deepEqual([approved.status, rejected.status].sort(), [200, 409])
+  const card = await cardOf(id)
+  assert.equal(card.answer?.option, approved.status === 200 ? 0 : 1)
+  const created = await createdId()
+  const recorded = (await replies(id)).filter((r) => r.body.startsWith('Approved: created @'))
+  assert.deepEqual(recorded.map((r) => r.body), created.map((agentId) => `Approved: created @${agentId}`))
+  assert.ok(created.length <= 1)
+})
+
+test('[integration] /answer and /dismiss keep refusing an agent request, which approve closes', async () => {
+  const { agentId, owner } = await seed()
+  const id = await request(agentId, 'create', ids.room, '--name', 'Mira', '--', STYLE)
+  assert.deepEqual(await call(owner, 'POST', `/asks/${id}/answer`, { option: 0 }), { status: 400, body: { error: 'agent cards do not take an answer' } })
+  assert.deepEqual(await call(owner, 'POST', `/asks/${id}/answer`, { text: 'yes' }), { status: 400, body: { error: 'agent cards do not take an answer' } })
+  assert.deepEqual(await call(owner, 'POST', `/asks/${id}/dismiss`, {}), { status: 400, body: { error: 'agent cards cannot be dismissed' } })
+  assert.equal((await cardOf(id)).answer, null)
+  assert.equal((await decide(owner, id, 'approve')).status, 200)
+})
+
+test('[integration] the approval reaches the editor routes as the approver for an x-session-token too', async () => {
+  const { agentId, admin } = await seed()
+  const id = await request(agentId, 'create', ids.room, '--name', 'Mira', '--', STYLE)
+  const res = await decide(admin, id, 'approve', {}, 'x-session-token')
+  assert.equal(res.status, 200, JSON.stringify(res.body))
+  const [created] = await createdId()
+  assert.equal(await directWith(admin, created), 1, 'the editor route ran as the admin')
+  assert.equal(await directWith(ids.owner, created), 0)
+})
+
+test('[integration] each refusal of the three routes has its status and code, checked in order: decider, card, kind, decision', async () => {
+  const { agentId, owner, admin, member, iris } = await seed({ iris: true })
+  const missing = `m-missing-${randomUUID()}`
+  await runCli(['--as', agentId, 'ask', ids.room, 'Ship it?', 'Yes', 'No'])
+  const { rows: [{ message_id: choiceId }] } = await pool.query<{ message_id: string }>(
+    `SELECT message_id FROM message_asks WHERE kind = 'choice' AND conversation_id = $1`, [ids.room])
+  for (const [method, path] of [['GET', 'request'], ['POST', 'approve'], ['POST', 'reject']] as const) {
+    refusal(await call(member, method, `/asks/${choiceId}/${path}`, method === 'POST' ? {} : undefined), 403, 'not_decider', null)
+    refusal(await call(owner, method, `/asks/${choiceId}/${path}`, method === 'POST' ? {} : undefined), 400, 'wrong_kind', null)
+    refusal(await call(owner, method, `/asks/${missing}/${path}`, method === 'POST' ? {} : undefined), 404, 'not_found', null)
+  }
+
+  const id = await request(agentId, 'update', iris, ids.room, '--name', 'Iris Blunt', '--continue', '--', `${STYLE}\nBlunt.`)
+  const elsewhere = `c-elsewhere-${randomUUID().slice(0, 8)}`
+  await pool.query(`INSERT INTO companies (id, name, slug, owner_user_id) VALUES ($1, $1, $1, $2)`, [elsewhere, owner])
+  const foreign = await fetch(`${base}/api/asks/${id}/approve`, {
+    method: 'POST', headers: { ...headersOf(owner, 'bearer'), 'x-company-id': elsewhere }, body: '{}',
+  })
+  assert.deepEqual([foreign.status, ((await foreign.json()) as Body).code], [404, 'not_found'], 'a workspace the caller is not in')
+  await pool.query('DELETE FROM conversation_members WHERE conversation_id = $1 AND participant_id = $2', [ids.room, admin])
+  refusal(await decide(admin, id, 'approve'), 404, 'not_found', null)
+  refusal(await styleOf(admin, id), 404, 'not_found', null)
+
+  await pool.query(`UPDATE participants SET departed_at = NOW() WHERE id = $1`, [iris])
+  refusal(await styleOf(owner, id), 410, 'gone', null)
+  refusal(await decide(owner, id, 'approve'), 410, 'gone', null)
+  await pool.query(`UPDATE participants SET departed_at = NULL WHERE id = $1`, [iris])
+
+  const engineId = await request(agentId, 'update', iris, ids.room, '--engine', 'codex', '--continue')
+  await pool.query(`UPDATE participants SET computer_id = NULL WHERE id = $1`, [iris])
+  refusal(await decide(owner, engineId, 'approve'), 409, 'no_computer', 'open')
+
+  const createId = await request(agentId, 'create', ids.room, '--name', 'Mira', '--continue', '--', STYLE)
+  await pool.query(`UPDATE participants SET creation_request_id = $2, creation_request_hash = 'another' WHERE id = $1`,
+    [agentId, `agent-change:${createId}`])
+  const conflict = await decide(owner, createId, 'approve')
+  refusal(conflict, 409, 'editor_refused', 'open')
+  assert.match(conflict.body.error, /^the agent editor refused it: requestId was already used/)
+  await pool.query(`UPDATE participants SET creation_request_id = NULL, creation_request_hash = NULL WHERE id = $1`, [agentId])
+  await pool.query(`UPDATE computers SET revoked_at = NOW() WHERE id = $1`, [ids.computer])
+  const revoked = await decide(owner, createId, 'approve')
+  refusal(revoked, 400, 'editor_refused', null)
+  assert.equal(revoked.body.error, 'the agent editor refused it: invalid computer or engine for this company')
+  assert.equal((await cardOf(createId)).answer, null, 'a refusal leaves the card open')
+})

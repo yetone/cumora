@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg'
+import { APPROVED, REJECTED } from '../../shared/agentChange.js'
 import type { AgentChangeRequest } from './agentChanges.js'
 import { pool } from './db/pool.js'
 import {
@@ -156,9 +157,11 @@ export class AskConflict extends HttpError {
 
 const notFound = () => new HttpError(404, 'not found')
 
-async function findAsk({ messageId, companyId, personId }: AskAction) {
-  const { rows } = await pool.query<{ conversation_id: string; kind: AskKind; options: string[] }>(
-    `SELECT a.conversation_id, a.kind, a.options
+export async function findAsk(
+  { messageId, companyId, personId }: AskAction,
+): Promise<{ ask: PublicAsk; changeRequest: AgentChangeRequest | null }> {
+  const { rows } = await pool.query<{ ask: PublicAsk; changeRequest: AgentChangeRequest | null }>(
+    `SELECT ${PUBLIC_ASK} AS ask, a.change_request AS "changeRequest"
        FROM message_asks a
        JOIN conversation_members cm
          ON cm.conversation_id = a.conversation_id
@@ -232,48 +235,85 @@ export async function createAsk(
   return ask
 }
 
-export async function answerAsk(
-  action: AskAction & { input: unknown },
-): Promise<{ ask: PublicAsk; replyId: string }> {
-  const target = await findAsk(action)
-  if (target.kind !== 'choice') throw new HttpError(400, `${target.kind} cards do not take an answer`)
-  const reply = parseAnswer(action.input, target.options)
-  const draft: TextMessageDraft = {
-    conversationId: target.conversation_id,
+function replyDraft(action: AskAction, conversationId: string, body: string): TextMessageDraft {
+  return {
+    conversationId,
     companyId: action.companyId,
     authorId: action.personId,
-    body: reply.body,
+    body,
     attachments: [],
     quotedMessageId: action.messageId,
     clientId: null,
   }
-  const answered = await inAskTransaction(action, target.conversation_id, async (client, locked) => {
+}
+
+async function insertReply(client: PoolClient, action: AskAction, draft: TextMessageDraft) {
+  const written = await insertTextMessage(client, draft)
+  if (written.resolvedQuotedId !== action.messageId) {
+    throw new Error(`the answer to ${action.messageId} did not quote it`)
+  }
+  return written
+}
+
+async function postAnswer(
+  client: PoolClient,
+  action: AskAction,
+  draft: TextMessageDraft,
+  pick: { option: number | null; text: string | null },
+): Promise<{ ask: PublicAsk; replyId: string }> {
+  const written = await insertReply(client, action, draft)
+  const { rows } = await client.query<{ ask: PublicAsk }>(
+    `UPDATE message_asks a
+        SET answered_by = $2, answered_at = NOW(), answer_option = $3, answer_text = $4,
+            answer_message_id = $5, rev = a.rev + 1
+      WHERE a.message_id = $1
+      RETURNING ${PUBLIC_ASK} AS ask`,
+    [action.messageId, action.personId, pick.option, pick.text, written.persisted.id],
+  )
+  const { ask } = rows[0]
+  await announceAsk(client, action.companyId, ask)
+  await announceTextMessage(client, draft, written, { questionId: ask.messageId, kind: ask.kind })
+  return { ask, replyId: written.persisted.id }
+}
+
+export async function answerAsk(
+  action: AskAction & { input: unknown },
+): Promise<{ ask: PublicAsk; replyId: string }> {
+  const { ask: target } = await findAsk(action)
+  if (target.kind !== 'choice') throw new HttpError(400, `${target.kind} cards do not take an answer`)
+  const reply = parseAnswer(action.input, target.options)
+  const draft = replyDraft(action, target.conversationId, reply.body)
+  const answered = await inAskTransaction(action, target.conversationId, async (client, locked) => {
     if (locked.answer) throw new AskConflict('someone answered first', locked)
-    const written = await insertTextMessage(client, draft)
-    if (written.resolvedQuotedId !== action.messageId) {
-      throw new Error(`the answer to ${action.messageId} did not quote it`)
-    }
-    const { rows } = await client.query<{ ask: PublicAsk }>(
-      `UPDATE message_asks a
-          SET answered_by = $2, answered_at = NOW(), answer_option = $3, answer_text = $4,
-              answer_message_id = $5, rev = a.rev + 1
-        WHERE a.message_id = $1
-        RETURNING ${PUBLIC_ASK} AS ask`,
-      [action.messageId, action.personId, reply.pick.option, reply.pick.text, written.persisted.id],
-    )
-    const { ask } = rows[0]
-    await announceAsk(client, action.companyId, ask)
-    await announceTextMessage(client, draft, written, { questionId: ask.messageId, kind: ask.kind })
-    return { ask, replyId: written.persisted.id }
+    return postAnswer(client, action, draft, reply.pick)
   })
   afterTextMessageCommitted(draft, answered.replyId)
   return answered
 }
 
+export async function decideAgentAsk(
+  action: AskAction,
+  conversationId: string,
+  decision: { body: string; option: typeof APPROVED | typeof REJECTED; text: string | null },
+): Promise<{ ask: PublicAsk; replyId: string; rejectedFirst: boolean }> {
+  const draft = replyDraft(action, conversationId, decision.body)
+  const decided = await inAskTransaction(action, conversationId, async (client, locked) => {
+    if (!locked.answer) return { ...await postAnswer(client, action, draft, decision), rejectedFirst: false }
+    if (decision.option !== APPROVED || locked.answer.option !== REJECTED) {
+      throw new AskConflict('it was approved or rejected first', locked)
+    }
+    const written = await insertReply(client, action, draft)
+    await announceTextMessage(client, draft, written)
+    return { ask: locked, replyId: written.persisted.id, rejectedFirst: true }
+  })
+  afterTextMessageCommitted(draft, decided.replyId)
+  return decided
+}
+
 export async function dismissAsk(action: AskAction): Promise<{ ask: PublicAsk }> {
-  const target = await findAsk(action)
+  const { ask: target } = await findAsk(action)
   if (target.kind !== 'choice') throw new HttpError(400, `${target.kind} cards cannot be dismissed`)
-  return inAskTransaction(action, target.conversation_id, async (client, locked) => {
+  return inAskTransaction(action, target.conversationId, async (client, locked) => {
     if (locked.answer || locked.dismissed) throw new AskConflict('it was answered or dismissed first', locked)
     return { ask: await markDismissed(client, action, null) }
   })
@@ -283,8 +323,8 @@ export async function closeAsk(
   { messageId, companyId, agentId, reason }: { messageId: string; companyId: string; agentId: string; reason: string | null },
 ): Promise<{ ask: PublicAsk; closed: boolean }> {
   const action = { messageId, companyId, personId: agentId }
-  const target = await findAsk(action)
-  return inAskTransaction(action, target.conversation_id, async (client, locked) => {
+  const { ask: target } = await findAsk(action)
+  return inAskTransaction(action, target.conversationId, async (client, locked) => {
     if (locked.kind !== 'choice' || locked.agentId !== agentId) throw notFound()
     if (locked.answer || locked.dismissed) return { ask: locked, closed: false }
     return { ask: await markDismissed(client, action, reason === null ? null : redact(reason)), closed: true }

@@ -28,6 +28,9 @@ import {
   ASK_ROW_COLUMNS, ASK_ROW_JOINS, AskConflict, OPEN_ASK_COUNTS_SQL, answerAsk, dismissAsk, type OpenAskCounts,
 } from '../asks.js'
 import {
+  DecisionError, agentRequestStyle, approveAgentChange, asDecisionError, rejectAgentChange, type Decider,
+} from '../agentChanges.js'
+import {
   HttpError, afterTextMessageCommitted, announceTextMessage, insertTextMessage, lockAuthorAndRoom,
   askedOrAnsweredBy, type InsertedTextMessage, type TextMessageDraft,
 } from '../messages.js'
@@ -4513,6 +4516,42 @@ api.post('/asks/:messageId/answer', async (req, res) => {
 api.post('/asks/:messageId/dismiss', async (req, res) => {
   const { userId, companyId } = await requireCompany(req)
   await sendAskResult(res, dismissAsk({ messageId: req.params.messageId, companyId, personId: userId }))
+})
+
+async function requireAskDecider(req: Request & AuthedRequest): Promise<Decider> {
+  const { userId, companyId } = await requireCompany(req).catch((e: unknown) => {
+    throw e instanceof HttpError && e.status === 403 ? new HttpError(404, 'not found') : e
+  })
+  const { rows } = await pool.query<{ role: string }>(
+    `SELECT role FROM company_members WHERE company_id = $1 AND user_id = $2`,
+    [companyId, userId],
+  )
+  if (!PRIVILEGED_ROLES.has(rows[0]?.role ?? 'member')) {
+    throw new DecisionError(403, 'not_decider', 'only a workspace owner or admin can read, approve or reject an agent request')
+  }
+  return { userId, companyId }
+}
+
+async function sendDecision(res: Response, run: () => Promise<unknown>): Promise<void> {
+  try {
+    res.json(await run())
+  } catch (e) {
+    const decision = asDecisionError(e)
+    if (!decision) throw e
+    res.status(decision.status).json(decision.body)
+  }
+}
+
+api.get('/asks/:messageId/request', async (req, res) => {
+  await sendDecision(res, async () => agentRequestStyle(await requireAskDecider(req), req.params.messageId))
+})
+
+api.post('/asks/:messageId/approve', async (req, res) => {
+  await sendDecision(res, async () => approveAgentChange(await requireAskDecider(req), req.params.messageId, req))
+})
+
+api.post('/asks/:messageId/reject', async (req, res) => {
+  await sendDecision(res, async () => rejectAgentChange(await requireAskDecider(req), req.params.messageId, req.body))
 })
 
 /* ============== Email send / reply (human → external & in-tenant) ============
