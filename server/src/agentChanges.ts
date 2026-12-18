@@ -1,0 +1,202 @@
+import { InvalidModelIdError, parseModelId } from './agents/computer/model-id.js'
+import { diffLines } from './diff.js'
+import { REDACTED, redact } from './redact.js'
+
+export interface AgentFields {
+  name: string
+  style: string
+  engine: string
+  model: string | null
+}
+
+export interface AgentChangeRequest {
+  action: 'create' | 'update'
+  agent_id: string | null
+  computer_id: string | null
+  after: Partial<AgentFields>
+  base: Partial<Record<keyof AgentFields, string>>
+}
+
+export interface RequestInput {
+  action: AgentChangeRequest['action']
+  name?: string
+  style?: string
+  engine?: string
+  model?: string
+}
+
+export const AGENT_USAGE =
+  'usage: agent create <room> --name "<name>" [--engine <engine>|default] [--model <id>|default] (--file <style.md> | -- "<style>")\n' +
+  '       agent update <agent_id> <room> [--name "<name>"] [--engine <engine>|default] [--model <id>|default] [--file <style.md> | -- "<style>"]'
+
+export const AGENT_HELP = `${AGENT_USAGE}
+
+\`agent create\` and \`agent update\` ask a workspace owner or admin to create
+an agent or to change one. The request goes out as your message in <room>, a
+room you are in with an owner or admin in it, with an approval card under it,
+and nothing changes until an owner or admin in that room approves it. Their
+reply quoting your request says what applied, or that they rejected it and why.
+
+The style is the agent's CLAUDE.md or AGENTS.md body: a create needs one, an
+update only when the style changes. In a shell, give it with --file <style.md>;
+where --file is not available (the structured cumora tool, a cloud pod), put
+it after -- as one argument. The message counts its lines, and
+an owner or admin reads them on the card. --engine pins one of the computer's
+engines, and default follows the computer's default; a new engine clears the
+model pin the request does not set. --model pins a model, and default clears
+the pin. A new agent runs on your computer. An update needs only what
+changes, and may target you. A name holds only letters, digits, spaces and
+- _ . ', at most 64 characters. Never put a secret in a name or style, nor a
+hash or random id, which looks like one: a request is refused when either
+holds a known key format, a long random or hex string, or a secret word such
+as password or token with a value after it, and so is a style that holds the
+${REDACTED} mark that stands in for a masked secret, since the secret would
+be lost. Say where a secret lives instead, as in "the token in $GITHUB_TOKEN".
+--continue and --send-anyway work as in \`cumora reply\`.`
+
+export const AGENT_FLAGS = new Set(['as', 'name', 'engine', 'model', 'continue', 'also', 'send-anyway'])
+
+export const AGENT_FIELDS = ['name', 'style', 'engine', 'model'] as const satisfies ReadonlyArray<keyof AgentFields>
+
+export const MAX_STYLE_BYTES = 100_000
+const MIN_STYLE = 10
+
+export const isSet = (fields: AgentFields, key: keyof AgentFields, value: unknown): boolean =>
+  (key === 'style' ? fields.style.trim() : fields[key]) === value
+
+const masks = (text: string): number => text.split(REDACTED).length - 1
+
+const NAME = /^[\p{L}\p{M}\p{Nd} _.'-]{1,64}$/u
+const TOKEN_RUN = /[A-Za-z0-9+/=_.-]{16,}/g
+const WORD = /[A-Z]{2,}(?![a-z])|[A-Z]?[a-z]+|\d+|./g
+const WORDS = /(?:(?:pass(?:word|wd)|secret(?:[ _-]?key)?|token|api[ _-]?key|private[ _-]?key)(?:_\w{0,40})?\b|비밀번호|암호|토큰|시크릿|API ?키)/
+const SECRET_WORD = new RegExp(`${WORDS.source}[\\s"'\`*_~]*(=|:|\\bis\\b|는|은)[\\s*_~]*(["']?)\`?([^\\s"'\`]+)`, 'giu')
+const BARE = new RegExp(`${WORDS.source}(?:이|가|을|를)?\\s+\`?([A-Za-z0-9][^\\s"'\`]*)`, 'giu')
+const BEARER = /\bbearer\s+`?([^\s"'`]+)/giu
+const REFERENCE = /^(?:<|[~.]?\/|\$(?:[A-Z_][A-Z0-9_]*\b|[{(]))/
+
+const credential = (value: string): boolean =>
+  (/[^\p{L}\p{M}.,;:!?()'*_~-]/u.test(value) && !value.includes('/')) || (value.length >= 16 && tokenLike(value))
+
+const QUANTITY = /^\d{1,4}(?:[.,]\d{1,2})?(?:\p{Script=Hangul}+|[a-z]{1,3})?[.,;:!?)]*$/u
+
+const bareValue = (value: string): boolean => value.length >= 6 && /\d/.test(value) && !QUANTITY.test(value)
+
+function secretValue(line: string, match: RegExpExecArray): boolean {
+  const [, sep, quote, value] = match
+  if (REFERENCE.test(value)) return false
+  if (sep === '=' || quote !== '') return true
+  const goesOn = (): boolean => /\p{L}/u.test(line.slice(match.index + match[0].length))
+  if (credential(value)) return !(QUANTITY.test(value) && goesOn())
+  return sep === ':' && !goesOn()
+}
+
+function tokenLike(run: string): boolean {
+  const bare = run.replace(/^[=._-]+|[=._-]+$/g, '')
+  const parts = bare.split(/[-_./+]/)
+  if (/[A-Za-z]/.test(bare) && parts.some((part) => /^\d{10,}$/.test(part))) return true
+  for (const part of parts) {
+    if (part.length >= 16 && (part.match(/[a-z](?=\d)|\d(?=[a-z])/gi) ?? []).length >= 2) return true
+    const letters = part.replace(/[^A-Za-z]/g, '')
+    if (letters.length >= 16 && (letters.match(/[aeiou]/gi) ?? []).length / letters.length < 0.25) return true
+  }
+  const words = (bare.match(WORD) ?? []).filter((w) => /[A-Za-z]/.test(w))
+  return words.length > 0 && words.reduce((sum, w) => sum + w.length, 0) / words.length < 3
+}
+
+export function secretShape(text: string): string | null {
+  const lines = text.split('\n')
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    const where = lines.length > 1 ? `line ${i + 1} holds` : 'it holds'
+    for (const match of line.matchAll(SECRET_WORD)) if (secretValue(line, match)) return `${where} a secret word with a value`
+    for (const [, value] of line.matchAll(BARE)) if (bareValue(value)) return `${where} a secret word with a value`
+    for (const [, value] of line.matchAll(BEARER)) if (!REFERENCE.test(value) && credential(value)) return `${where} a bearer token`
+    for (const [run] of line.matchAll(TOKEN_RUN)) {
+      const keyed = run.match(/=([^=]{16,})=*$/)?.[1]
+      if ((run.length >= 24 && tokenLike(run)) || (keyed !== undefined && tokenLike(keyed))) return `${where} what looks like a token`
+    }
+  }
+  return null
+}
+
+export function checkRequest(input: RequestInput, current: AgentFields | null): { after: Partial<AgentFields> } | { error: string } {
+  const after: Partial<AgentFields> = {}
+  if (input.name !== undefined) {
+    after.name = input.name.trim()
+    if (!after.name) return { error: 'the name must not be empty' }
+    if (!NAME.test(after.name)) return { error: "the name may hold only letters, digits, spaces and - _ . ', at most 64 characters" }
+  } else if (input.action === 'create') {
+    return { error: `a create needs --name\n${AGENT_USAGE}` }
+  }
+  if (input.style !== undefined || input.action === 'create') {
+    after.style = (input.style ?? '').trim()
+    if (after.style.length < MIN_STYLE) return { error: `the style (--file) must be at least ${MIN_STYLE} characters` }
+    if (Buffer.byteLength(after.style) > MAX_STYLE_BYTES) {
+      return { error: `the style (--file) must be at most ${MAX_STYLE_BYTES.toLocaleString('en-US')} bytes` }
+    }
+  }
+  if (input.engine !== undefined) {
+    after.engine = input.engine.trim().toLowerCase()
+    if (!after.engine) return { error: '--engine needs an engine id such as claude, or default' }
+  }
+  if (input.model !== undefined) {
+    try {
+      after.model = input.model.trim() === 'default' ? null : parseModelId(input.model) ?? null
+    } catch (err) {
+      if (err instanceof InvalidModelIdError) return { error: `--model ${input.model} is not a model id` }
+      throw err
+    }
+  }
+  for (const key of ['name', 'style'] as const) {
+    const value = after[key]
+    if (value === undefined) continue
+    if (redact(value) !== value) {
+      return { error: `the ${key} looks like it holds a secret, which every room the agent speaks in would see; leave it out` }
+    }
+    const shape = secretShape(value)
+    if (shape) {
+      return { error: `the ${key} looks like it holds a secret (${shape}), which every room the agent speaks in would see; leave it out` }
+    }
+    if (masks(value) > masks(current?.[key] ?? '')) {
+      return { error: `the ${key} holds ${REDACTED}, which stands in for a masked secret, so the secret would be lost; a person changes it in the agent editor` }
+    }
+  }
+  if (!current) return { after }
+  if (after.engine !== undefined && after.engine !== current.engine && after.model === undefined && current.model !== null) after.model = null
+  for (const key of AGENT_FIELDS) {
+    if (after[key] !== undefined && isSet(current, key, after[key])) delete after[key]
+  }
+  return { after }
+}
+
+export function redactFields(fields: AgentFields): AgentFields {
+  return { name: redact(fields.name), style: redact(fields.style), engine: fields.engine, model: fields.model === null ? null : redact(fields.model) }
+}
+
+const shown = (key: 'name' | 'engine' | 'model', value: string | null | undefined): string => {
+  if (key === 'engine') return value === 'default' ? 'computer default' : String(value)
+  if (key === 'model') return value ?? 'default'
+  return value || '(none)'
+}
+
+export function styleChanges(before: string | null, after: string): string[] {
+  const segs = before === null ? after.split('\n').map((line) => ['+', line] as const) : diffLines(before, after).filter(([op]) => op !== '=')
+  return segs.map(([op, line]) => `${op} ${line}`)
+}
+
+export function requestSummary(question: string, before: AgentFields | null, after: Partial<AgentFields>): string {
+  const lines = [question]
+  for (const key of ['name', 'engine', 'model'] as const) {
+    if (after[key] === undefined || (key === 'name' && !before)) continue
+    lines.push(before ? `${key}: ${shown(key, before[key])} → ${shown(key, after[key])}` : `${key}: ${shown(key, after[key])}`)
+  }
+  if (after.style !== undefined) {
+    const changed = styleChanges(before?.style ?? null, after.style)
+    const count = before
+      ? `+${changed.filter((l) => l.startsWith('+')).length} -${changed.filter((l) => l.startsWith('-')).length} lines`
+      : `${changed.length} lines`
+    lines.push(`style: ${count}, which an owner or admin reads on the card`)
+  }
+  return lines.join('\n')
+}
