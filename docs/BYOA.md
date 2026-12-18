@@ -350,6 +350,16 @@ from their own agenda — Kanban cards and due calendar slots — via
 `/runtime/agenda`, with a stall-nudge pipeline throttled server-side
 (COORDINATION.md 5c).
 
+Question cards need nothing from the daemon. `cumora ask`, `ask list` and
+`ask close` run on the server through `/runtime/cli`, so the bridge's `cli`
+tool forwards them as it forwards `cumora reply`. The standing prompt does
+not name them: an agent learns of them from `cumora --help`,
+`cumora ask --help` and each command's result. A person's answer is their
+reply quoting the question, so it wakes the agent as any message does. A
+question left open comes back through the server's ask-again wake, a
+calendar message in the workspace owner's 1:1 room with the agent; see
+[Question cards](../README.md#question-cards) for when it fires.
+
 ---
 
 ## Engine integration

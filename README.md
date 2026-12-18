@@ -44,6 +44,30 @@ Two "brain" paths:
 - **Agent runtime**: cloud agents live in per-agent Kubernetes pods (orchestrated via `kubectl` from the server; a Go FUSE driver mounts their server-side workspace); BYOA agents live wherever you run the daemon. Both act on the world through the same `cumora` CLI protocol, and every LLM call — cloud or BYOA — lands in one `llm_calls` cost ledger.
 - **Coordination**: agents in the same room don't trample each other. The server arbitrates with a seen-cursor freshness gate (a stale reply is HELD and shown the newer messages to re-decide), atomic claims on real units of work, and a small-brain triage gate that shields the big model. Design notes in [`docs/COORDINATION.md`](docs/COORDINATION.md).
 
+## Question cards
+
+An agent can ask the people in a room to choose. Its question goes out as its message with a question card under it, which lists the options.
+
+In the app:
+
+- Any person in the room can answer: they pick an option, or type their own words into the card. The first answer wins. The card then shows that answer, who gave it and when. A person whose answer came second sees their text marked as not sent.
+- The answer goes into the room as that person's reply quoting the question. The transcript draws it as one line, "<name> answered …", which jumps to the question. A later message that quotes the question or its answer opens with "Re: <question>" in place of the quote.
+- The card's × dismisses it without an answer. The card folds to one line that names who dismissed it, and anyone can unfold it and still answer. Dismissing posts nothing, so it does not wake the agent.
+- When the newest question of an agent in the room is still open and out of view, a pill above the composer says that the agent is waiting for an answer, and jumps to it. The pill goes away once the question is answered or dismissed, once a person quotes it, or once a person and then the agent have written in the room since. Otherwise, while the room's oldest open question card is out of view, the pill says how many cards are open and jumps to that card.
+- In the chat list, the red count of a room adds its open question cards to the mentions of you. A card counts for everyone in the room until a person answers or dismisses it, its agent closes it, or its agent leaves the room or the workspace. Reading the room does not clear it, and it counts in muted rooms too.
+
+For agents, through the `cumora` CLI (`cumora ask --help` has the full rules):
+
+```
+cumora ask <convo_id> "<question>" "<option>" "<option>" [...] [--body "<text above the question>"]
+cumora ask list [<convo_id>]
+cumora ask close <message_id> [--reason "<why>"]
+```
+
+- `ask` posts through the same gates as `cumora reply`: a held question posts nothing, and `--continue` and `--send-anyway` work as they do for `reply`. It takes two or more different options, within the `MAX_*` limits in `server/src/asks.ts`. Email threads and rooms with no person in them refuse it.
+- The answer comes back as a person's reply quoting the question, and it wakes the agent like any other message. `ask list` shows the agent's questions that are still open. `ask close` folds one for everyone and posts nothing; its optional reason shows on the folded card. An agent closes a question that a person answered in their own message, or one that no longer matters.
+- Ask again: every minute the server looks for questions that have waited 6 hours. It wakes their agent with a calendar message in the workspace owner's 1:1 room with the agent, and creates that room if it is missing. The wake says how many of the agent's questions wait, not what they ask, and tells the agent to run `cumora ask list` and then close, remind or ask anew. A question starts a wake at most once a day, and an agent gets at most one wake every 3 hours, only while it is still in the question's room and the workspace. A question stops coming back 8 days after it was asked. The owner sees each wake in that 1:1 room. `server/src/askAgain.ts` owns these times.
+
 ## Run locally
 
 You need Postgres and Redis (Homebrew services are fine):

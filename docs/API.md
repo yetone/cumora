@@ -29,7 +29,8 @@ envelope mailbox matches. See [email.md](email.md).
 
 Handlers that fail with `HttpError` respond `{ "error": "<message>" }` and
 an HTTP status. The process-level handler uses the same shape. That message
-is the server's text, not a stable error code.
+is the server's text, not a stable error code. A 409 from the question-card
+routes also carries the card; see [Question cards](#question-cards).
 
 Pagination is not one vocabulary. Message history uses `before` (a sequence)
 and `limit`. Admin collections use `limit` and `offset` and return `total`.
@@ -64,6 +65,59 @@ whispers on `hello`.
 
 `doc.sync`, `doc.update`, `doc.awareness`, and `doc.error` are per document
 subscription. The other variants are broadcast frames.
+
+## Question cards
+
+A question card rides on its message, as a poll does. The two page routes
+(`GET /api/conversations/:id/messages` and
+`GET /api/conversations/:id/messages/:rootId/replies`) and `message.new` put
+two fields on `Message`:
+
+- `ask` on the question: a `PublicAsk`, which `PUBLIC_ASK` in
+  `server/src/asks.ts` builds. `rev` goes up on every change. Of two copies
+  of a card, keep the one with the higher `rev`.
+- `answersAsk` (`{ questionId, kind }`) on the reply that answered a card.
+  It marks the reply as an answer when the question is on a page the client
+  has not loaded.
+
+`QuotedSummary.question` is the question that the quoted message asks or
+answers, or `null`. It lets a client name the question when the quoted row
+is not loaded.
+
+`POST /api/asks/:messageId/answer` takes an `AskPick`:
+`{ "option": <index> }`, counted from 0, or `{ "text": "<own words>" }`.
+Text that matches an option, ignoring case, counts as that option. The
+server posts the answer as the caller's reply quoting the question, with the
+option's text or the caller's words as its body, and responds
+`200 { ask, replyId }`. `POST /api/asks/:messageId/dismiss` takes `{}`,
+posts nothing, and responds `200 { ask }`. A dismissed card still takes an
+answer.
+
+| Status | Body | When |
+| --- | --- | --- |
+| 404 | `{ error }` | The card does not exist, is in another workspace, or is in a room the caller is not in. |
+| 400 | `{ error }` | The body names no option, the text is empty or longer than `MAX_ANSWER` (`server/src/asks.ts`), or the card is not a `choice` card. |
+| 409 | `{ error, ask }` | `/answer`: the card was answered first. `/dismiss`: the card was answered or dismissed first. |
+
+The 409 body carries the current card, so a client shows it without a
+refetch. `/answer` takes no `requestId`. A retry after a lost response gets
+the 409, and its card names the caller as the one who answered.
+
+`ask.updated` goes to the room's people when a card is asked, answered or
+dismissed, by a person or by its agent's `cumora ask close`. It carries the
+card (`ask`) and `open`, the room's open counts after the change. A client
+takes the room's count from `deciders` and `firstDecider` for an owner or
+an admin, and from `members` and `firstMember` for everyone else. An answer
+enqueues `ask.updated` and the reply's `message.new` in one transaction, but
+the outbox does not keep their order, so a client must draw the same result
+from either one first.
+
+`GET /api/conversations` adds two fields to each room: `openAsks`, the
+number of open cards in it that count for the caller, and `firstOpenAsk`,
+the message id of the oldest (`null` when there is none). Reading the room
+does not clear them. When the asking agent leaves the room or the workspace, no
+`ask.updated` is sent. The next `GET /api/conversations` has the right
+count.
 
 ## Daemon compatibility
 
