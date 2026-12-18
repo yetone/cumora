@@ -192,9 +192,10 @@ export const env = {
    * boot refuses to start on this default when NODE_ENV=production
    * (see the production-secret gate below). The default is public
    * source, so a prod deploy left on it would let anyone forge runtime
-   * JWTs and impersonate any agent/tenant.
+   * JWTs and impersonate any agent/tenant. An empty or blank value counts
+   * as unset: a key anyone can derive is no better than the default.
    */
-  AGENT_RUNTIME_SECRET: process.env.AGENT_RUNTIME_SECRET ?? DEV_AGENT_RUNTIME_SECRET,
+  AGENT_RUNTIME_SECRET: process.env.AGENT_RUNTIME_SECRET?.trim() ? process.env.AGENT_RUNTIME_SECRET : DEV_AGENT_RUNTIME_SECRET,
   /**
    * Full URL the agent-runner pod uses to reach the cumora server's
    * `/runtime` API (note the trailing path). From OrbStack K8s a pod
@@ -491,7 +492,7 @@ export const env = {
 if (env.NODE_ENV === 'production') {
   if (env.AGENT_RUNTIME_SECRET === DEV_AGENT_RUNTIME_SECRET) {
     console.error(
-      '[env] AGENT_RUNTIME_SECRET is still the dev default in production. ' +
+      '[env] AGENT_RUNTIME_SECRET is unset, empty or still the dev default in production. ' +
       'Set it to a high-entropy secret (e.g. `openssl rand -hex 32`) — refusing to start.',
     )
     process.exit(1)
