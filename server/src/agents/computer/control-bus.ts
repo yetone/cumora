@@ -24,6 +24,11 @@ interface Subscriber {
 const subscribers = new Map<string, Set<Subscriber>>()
 let redisSubscriberInstalled = false
 
+/** Ends every local control stream, as `closeWakeStreams` does for wakes. */
+export function closeComputerControlStreams(): void {
+  for (const set of [...subscribers.values()]) for (const s of [...set]) s.revoke()
+}
+
 async function deliverTo(subscriber: Subscriber, event: ComputerControlEvent): Promise<void> {
   if (subscriber.closed) return
   if (subscriber.authorize) {

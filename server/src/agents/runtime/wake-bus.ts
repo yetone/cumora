@@ -255,6 +255,12 @@ export function listLocalSubscribedAgents(): string[] {
   return out
 }
 
+/** Ends every local wake stream, so a server that is shutting down stops
+ *  holding the daemons' connections and each daemon reconnects elsewhere. */
+export function closeWakeStreams(): void {
+  for (const set of [...subs.values()]) for (const s of [...set]) s.revoke()
+}
+
 /**
  * Hook a long-poll SSE response onto the bus. Sends an immediate
  * `ready` event so the Pod knows the stream is alive, then keeps the
