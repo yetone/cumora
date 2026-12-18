@@ -1047,7 +1047,9 @@ export function MessageList({ convoId, bottomInset, find, phone, latest }: {
 
   useEffect(() => {
     if (!pendingJump || getRoute().id !== convoId) return
-    const index = items.findIndex((it) => rowMessages(it).some((m) => m.id === pendingJump))
+    const sent = rawRef.current.find((m) => m.id === pendingJump)?.answersAsk
+    const target = sent?.kind === 'secret' ? sent.questionId : pendingJump
+    const index = items.findIndex((it) => rowMessages(it).some((m) => m.id === target))
     if (index < 0 || !ref.current) return
     const targetId = rowMessages(items[index])[0].id
     // Let Virtuoso apply the prepend. Jump straight to a distant, unmounted
