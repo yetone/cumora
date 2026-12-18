@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import type { AttachmentDescriptor } from '../../shared/attachments.js'
+import type { AskKind } from './asks.js'
 import { CH_MESSAGE_NEW, type MessageNewEvent } from './redis.js'
 import { enqueueBroadcast } from './realtime-outbox.js'
 import { dispatchMessagePush } from './push.js'
@@ -9,9 +10,9 @@ export class HttpError extends Error {
   constructor(public status: number, message: string) { super(message) }
 }
 
-export const questionAskedOrAnsweredBy = (messageId: string) => `COALESCE(
-  (SELECT qa.question FROM message_asks qa WHERE qa.message_id = ${messageId}),
-  (SELECT qa.question FROM message_asks qa WHERE qa.answer_message_id = ${messageId}))`
+export const askedOrAnsweredBy = (column: 'question' | 'kind', messageId: string) => `COALESCE(
+  (SELECT qa.${column} FROM message_asks qa WHERE qa.message_id = ${messageId}),
+  (SELECT qa.${column} FROM message_asks qa WHERE qa.answer_message_id = ${messageId}))`
 
 export interface TextMessageDraft {
   conversationId: string
@@ -64,7 +65,7 @@ export async function insertTextMessage(
   const attachment = attachments[0] ?? null
   let quotedSummary: {
     id: string; authorId: string; authorName: string; kind: string;
-    body: string; sequence: number; question: string | null
+    body: string; sequence: number; question: string | null; questionKind: AskKind | null
   } | null = null
   let resolvedQuotedId: string | null = null
   const proposedMessageId = `m-${randomUUID()}`
@@ -74,11 +75,12 @@ export async function insertTextMessage(
   if (quotedMessageId) {
     const { rows: qr } = await client.query<{
       id: string; author_id: string; author_name: string; kind: string;
-      body: string; sequence: number; question: string | null
+      body: string; sequence: number; question: string | null; question_kind: AskKind | null
     }>(
       `SELECT m.id, m.author_id,
               COALESCE(p.name, u.display_name, m.author_id) AS author_name,
-              m.kind, m.body, m.sequence, ${questionAskedOrAnsweredBy('m.id')} AS question
+              m.kind, m.body, m.sequence, ${askedOrAnsweredBy('question', 'm.id')} AS question,
+              ${askedOrAnsweredBy('kind', 'm.id')} AS question_kind
          FROM messages m
          LEFT JOIN participants p ON p.id = m.author_id AND p.company_id = $3
          LEFT JOIN users u ON u.id = m.author_id
@@ -95,6 +97,7 @@ export async function insertTextMessage(
         body: qr[0].body.slice(0, 240),
         sequence: qr[0].sequence,
         question: qr[0].question,
+        questionKind: qr[0].question_kind,
       }
     }
   }

@@ -29,7 +29,7 @@ import {
 } from '../asks.js'
 import {
   HttpError, afterTextMessageCommitted, announceTextMessage, insertTextMessage, lockAuthorAndRoom,
-  questionAskedOrAnsweredBy, type InsertedTextMessage, type TextMessageDraft,
+  askedOrAnsweredBy, type InsertedTextMessage, type TextMessageDraft,
 } from '../messages.js'
 import { CAPPED_LIST_ORDER } from '../calendar.js'
 import { env } from '../env.js'
@@ -4174,7 +4174,8 @@ api.get('/conversations/:id/messages', async (req, res) => {
               'kind', qm.kind,
               'body', LEFT(qm.body, 240),
               'sequence', qm.sequence,
-              'question', ${questionAskedOrAnsweredBy('qm.id')}
+              'question', ${askedOrAnsweredBy('question', 'qm.id')},
+              'questionKind', ${askedOrAnsweredBy('kind', 'qm.id')}
             )
               FROM messages qm
               LEFT JOIN participants qp ON qp.id = qm.author_id AND qp.company_id = $2
@@ -5019,7 +5020,8 @@ api.get('/conversations/:id/messages/:rootId/replies', async (req, res) => {
               'kind', qm.kind,
               'body', LEFT(qm.body, 240),
               'sequence', qm.sequence,
-              'question', ${questionAskedOrAnsweredBy('qm.id')}
+              'question', ${askedOrAnsweredBy('question', 'qm.id')},
+              'questionKind', ${askedOrAnsweredBy('kind', 'qm.id')}
             )
               FROM messages qm
               LEFT JOIN participants qp ON qp.id = qm.author_id AND qp.company_id = $3

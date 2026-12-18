@@ -119,6 +119,7 @@ export interface MessageNewEvent extends TenantTagged {
       body: string
       sequence: number
       question: string | null
+      questionKind: AskKind | null
     }
     ask?: PublicAsk
     answersAsk?: { questionId: string; kind: AskKind }

@@ -19,10 +19,10 @@ import type { CliAttachmentRead, CliResult, CliSideEffect } from './cli-result.j
 import { fetchImageBytes } from './image-fetcher.js'
 import { stripLoneSurrogates } from './text-safety.js'
 import { dispatchMessagePush } from '../push.js'
-import { HttpError, questionAskedOrAnsweredBy } from '../messages.js'
+import { HttpError, askedOrAnsweredBy } from '../messages.js'
 import {
   closeAsk, createAsk, MAX_OPTION, MAX_OPTIONS, MAX_QUESTION, MAX_REASON, openQuestions,
-  type OpenQuestion, type PublicAsk,
+  type AskKind, type OpenQuestion, type PublicAsk,
 } from '../asks.js'
 import {
   asMemorySource,
@@ -2238,7 +2238,8 @@ async function cmdReply(
   // fix the call rather than ship a silently-quoteless reply.
   let resolvedQuotedId: string | null = null
   let quotedSummary: {
-    id: string; authorId: string; authorName: string; body: string; sequence: number; question: string | null
+    id: string; authorId: string; authorName: string; body: string; sequence: number
+    question: string | null; questionKind: AskKind | null
   } | null = null
   if (quotedMessageId) {
     // Resolve the quoted author's DISPLAY NAME, not just the id. The author can
@@ -2247,11 +2248,12 @@ async function cmdReply(
     // raw id like `u-f92aa4ac-...` instead of the person's name.
     const { rows: qr } = await pool.query<{
       id: string; author_id: string; author_name: string | null; body: string; sequence: number
-      question: string | null
+      question: string | null; question_kind: AskKind | null
     }>(
       `SELECT m.id, m.author_id, m.body, m.sequence,
               COALESCE(p.name, u.display_name) AS author_name,
-              ${questionAskedOrAnsweredBy('m.id')} AS question
+              ${askedOrAnsweredBy('question', 'm.id')} AS question,
+              ${askedOrAnsweredBy('kind', 'm.id')} AS question_kind
          FROM messages m
          LEFT JOIN participants p ON p.id = m.author_id
          LEFT JOIN users u ON u.id = m.author_id
@@ -2269,6 +2271,7 @@ async function cmdReply(
       body: qr[0].body.slice(0, 240),
       sequence: qr[0].sequence,
       question: qr[0].question,
+      questionKind: qr[0].question_kind,
     }
   }
 
@@ -2472,6 +2475,7 @@ async function cmdReply(
               body: quotedSummary.body,
               sequence: quotedSummary.sequence,
               question: quotedSummary.question,
+              questionKind: quotedSummary.questionKind,
             }
           : undefined,
         ask,
