@@ -194,13 +194,13 @@
 .nx-msg[data-mine] .nx-msg__col { align-items: flex-end; }
 /* Someone else's later times sit right of the bubble, so on a narrow screen a
    bubble leaves room for the avatar column and for its time there. The time
-   then ends inside the row, and its 4px tap target inside the row's 16px
+   then ends inside the row, and its 4px tap target inside the row's
    padding: anything past the transcript's edge would scroll it sideways.
    Wider screens hit the column's cap first. */
 @media (pointer: fine) {
   .nx-msg { --nx-time-extra: var(--nx-copy-step); }
 }
-.nx-chat .nx-msg:not([data-mine]) > .nx-msg__col { max-width: min(var(--nx-col-cap), calc(100% - var(--nx-gutter-room) - var(--nx-time-room))); }
+:is(.nx-chat, .nx-thread__list) .nx-msg:not([data-mine]) > .nx-msg__col { max-width: min(var(--nx-col-cap), calc(100% - var(--nx-gutter-room) - var(--nx-time-room))); }
 .nx-msg__name {
   display: flex;
   align-items: baseline;
