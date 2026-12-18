@@ -2,6 +2,7 @@ import { memo, useEffect, useRef, useState } from 'react'
 import { api, ApiError, refusalOf, type AgentChangeRefusal } from '@/api/client'
 import { useLocale, useT, type MessageKey } from '@/lib/i18n'
 import { useMe } from '@/stores/auth'
+import { useConversations } from '@/stores/conversations'
 import { answerAsk, approveAsk, dismissAsk, newerAsk, rejectAsk, sendSecret } from '@/stores/messages'
 import { useParticipants } from '@/stores/participants'
 import type { AskPick, PublicAsk } from '@/types'
@@ -417,6 +418,8 @@ function AgentRequest({ card: row }: { card: PublicAsk }) {
     try {
       const outcome = approve ? await approveAsk(card.messageId) : await rejectAsk(card.messageId, why)
       setReturned(outcome.ask)
+      const applied = approve && (outcome.lost ? outcome.refusal?.code === 'rejected_while_applying' : !outcome.refusal)
+      if (applied) void Promise.all([useParticipants.getState().refresh(), useConversations.getState().reload()])
       if (outcome.lost) {
         if (outcome.ask.answer?.by !== me || outcome.refusal?.code === 'rejected_while_applying') {
           setLost({ refusal: outcome.refusal ?? null, reason: approve ? null : why || null })
