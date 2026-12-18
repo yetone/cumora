@@ -857,6 +857,14 @@ export async function dismissAsk(messageId: string): Promise<AskOutcome> {
   return applyOutcome(await api.dismissAsk(messageId))
 }
 
+export async function approveAsk(messageId: string): Promise<AskOutcome> {
+  return applyOutcome(await api.approveAsk(messageId))
+}
+
+export async function rejectAsk(messageId: string, reason: string): Promise<AskOutcome> {
+  return applyOutcome(await api.rejectAsk(messageId, reason))
+}
+
 // Bound once; workspace switches reset the per-conversation message
 // caches so old-tenant message arrays don't linger past a remount.
 let wsBound = false
