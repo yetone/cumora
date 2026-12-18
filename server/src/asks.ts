@@ -170,7 +170,7 @@ async function findAsk({ messageId, companyId, personId }: AskAction) {
   return rows[0]
 }
 
-async function inAskTransaction<T>(
+export async function inAskTransaction<T>(
   { messageId, companyId, personId }: AskAction,
   conversationId: string,
   write: (client: PoolClient, locked: PublicAsk) => Promise<T>,
