@@ -143,9 +143,10 @@ async function sentCard(value: string, minutesAgo = 0): Promise<string> {
   return messageId
 }
 
-async function take(messageId: string, agentId = AGENT) {
+async function take(messageId: string, agentId = AGENT, readFor: string | null = messageId) {
   const key = encodeURIComponent(askSecretAttachmentKey(messageId))
-  const res = await fetch(`${baseUrl}/runtime/attachment?key=${key}&messageId=${encodeURIComponent(messageId)}`, {
+  const query = readFor === null ? '' : `&messageId=${encodeURIComponent(readFor)}`
+  const res = await fetch(`${baseUrl}/runtime/attachment?key=${key}${query}`, {
     headers: { authorization: `Bearer ${await token(agentId)}` },
     redirect: 'manual',
   })
@@ -168,8 +169,10 @@ async function askEvents(messageId: string) {
   return rows.map((r) => r.payload)
 }
 
-async function assertRefused(messageId: string, value: string, agentId: string, status: number, code?: string) {
-  const got = await take(messageId, agentId)
+async function assertRefused(
+  messageId: string, value: string, agentId: string, status: number, code?: string, readFor: string | null = messageId,
+) {
+  const got = await take(messageId, agentId, readFor)
   assert.equal(got.status, status)
   if (code) assert.equal(got.code, code)
   assert.ok(!got.bytes.includes(value))
@@ -208,6 +211,17 @@ test('[integration] fix 2: the first take sets taken_at and sends ask.updated, a
   assert.deepEqual(await card(id), taken)
   assert.equal((await askEvents(id)).length, 1)
   assert.ok(await redis.pttl(entry(id)) <= left)
+
+  await redis.pexpire(entry(id), SECRET_TTL_MS)
+  assert.equal((await take(id)).status, 200)
+  assert.ok(await redis.pttl(entry(id)) <= left, 'a retry re-anchors an entry whose shortening was lost')
+})
+
+test('[integration] a read for another message, or for none, does not take the secret', async () => {
+  const value = `sk-test-${randomUUID()}`
+  const id = await sentCard(value)
+  await assertRefused(id, value, AGENT, 404, 'not_found', `m-row-${randomUUID()}`)
+  await assertRefused(id, value, AGENT, 404, 'not_found', null)
 })
 
 test('[integration] fix 2: a take after the window answers 410 while the entry is still in Redis', async () => {
@@ -291,7 +305,7 @@ test('[integration] fix 3: a rolled-back send leaves no entry, and its undo spar
   assert.equal(openSecret((await redis.get(entry(raced)))!, raced)?.toString('utf8'), value)
 })
 
-test('[integration] fix 5: a cloud computer, an old daemon and an unsandboxed computer cannot take; 0.18.9 sandboxed can', async () => {
+test('[integration] fix 5: a cloud computer, an old daemon and an unsandboxed computer cannot take; 0.18.10 sandboxed can', async () => {
   const value = `sk-test-${randomUUID()}`
   const id = await sentCard(value)
   const computerId = `cmp-${AGENT}`
@@ -307,12 +321,12 @@ test('[integration] fix 5: a cloud computer, an old daemon and an unsandboxed co
   await assertRefused(id, value, AGENT, 403, 'cloud_computer')
   await pool.query(`UPDATE participants SET computer_id = $2 WHERE id = $1`, [AGENT, computerId])
 
-  for (const version of ['0.18.8', null, 'dev']) {
+  for (const version of ['0.18.9', null, 'dev']) {
     await pool.query(`UPDATE computers SET daemon_version = $2 WHERE id = $1`, [computerId, version])
     await assertRefused(id, value, AGENT, 403, 'old_daemon')
   }
 
-  await pool.query(`UPDATE computers SET daemon_version = '0.18.9', unsandboxed_active = true WHERE id = $1`, [computerId])
+  await pool.query(`UPDATE computers SET daemon_version = '0.18.10', unsandboxed_active = true WHERE id = $1`, [computerId])
   await assertRefused(id, value, AGENT, 403, 'unsandboxed')
 
   await pool.query(`UPDATE computers SET unsandboxed_active = false WHERE id = $1`, [computerId])

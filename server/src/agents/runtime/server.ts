@@ -246,7 +246,7 @@ runtimeRouter.get('/attachment', withAgent(async (c, req, res) => {
   if (key.startsWith(ASK_SECRET_KEY_PREFIX)) {
     try {
       const bytes = await takeSecret({
-        companyId: c.companyId, agentId: c.sub, messageId: key.slice(ASK_SECRET_KEY_PREFIX.length),
+        companyId: c.companyId, agentId: c.sub, messageId: key.slice(ASK_SECRET_KEY_PREFIX.length), readFor: messageId,
       })
       res.writeHead(200, {
         'Content-Type': 'application/octet-stream',

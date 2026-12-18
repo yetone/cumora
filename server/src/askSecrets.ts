@@ -9,7 +9,7 @@ import { CH_ASKS, redis } from './redis.js'
 
 const DEV_AGENT_RUNTIME_SECRET ='dev-agent-runtime-secret-do-not-use-in-prod'
 export const ASK_SECRET_KEY_PREFIX = 'attachments/ask-secret/'
-export const MIN_SECRET_DAEMON = '0.18.9'
+export const MIN_SECRET_DAEMON = '0.18.10'
 
 export type SecretCode =
   | 'secrets_disabled' | 'not_found' | 'wrong_kind' | 'not_asker' | 'departed' | 'not_member'
@@ -21,6 +21,7 @@ export class SecretError extends HttpError {
 
 const disabled = () => new SecretError(503, 'secrets_disabled', 'secret requests are disabled on this server')
 const expired = () => new SecretError(410, 'expired', 'this secret expired or was already taken')
+const missing = () => new SecretError(404, 'not_found', 'no such secret request')
 
 export const askSecretAttachmentKey = (messageId: string) => `${ASK_SECRET_KEY_PREFIX}${messageId}`
 const entryKey = (messageId: string) => `cumora:ask-secret:${messageId}`
@@ -129,7 +130,7 @@ export async function takeRefusal(
       WHERE a.message_id = $1 AND a.company_id = $2`,
     [messageId, companyId, agentId],
   )
-  if (!row) return new SecretError(404, 'not_found', 'no such secret request')
+  if (!row) return missing()
   const { ask } = row
   if (ask.kind !== 'secret') return new SecretError(400, 'wrong_kind', 'that card is not a secret request')
   if (ask.agentId !== agentId) return new SecretError(403, 'not_asker', 'only the agent that asked can take this secret')
@@ -145,18 +146,24 @@ export async function takeRefusal(
 }
 
 /** The runtime attachment route's work for `attachments/ask-secret/<messageId>`:
- *  the secret's bytes for an agent that may take it. The first take marks the
- *  card taken and leaves the entry for SECRET_TAKE_WINDOW_MS, so a failed
- *  download can retry. */
+ *  the secret's bytes for an agent that may take it. `readFor` is the message
+ *  the daemon reads attachments of; only a read for the card itself (the
+ *  `messageId` of `secret take`'s attachmentReads entry) takes, never a read
+ *  of another row that names the key. The first take marks the card taken;
+ *  every take leaves the entry until SECRET_TAKE_WINDOW_MS after the first,
+ *  so a failed download can retry. */
 export async function takeSecret(
-  { companyId, agentId, messageId }: { companyId: string; agentId: string; messageId: string },
+  { companyId, agentId, messageId, readFor }: {
+    companyId: string; agentId: string; messageId: string; readFor: string | undefined
+  },
 ): Promise<Buffer> {
   if (!secretsEnabled()) throw disabled()
+  if (readFor !== messageId) throw missing()
   const { rows: [card] } = await pool.query<{ conversation_id: string }>(
     `SELECT conversation_id FROM message_asks WHERE message_id = $1 AND company_id = $2`,
     [messageId, companyId],
   )
-  if (!card) throw new SecretError(404, 'not_found', 'no such secret request')
+  if (!card) throw missing()
   const conversationId = card.conversation_id
   const taken = await inAskTransaction({ messageId, companyId, personId: agentId }, conversationId, async (client, locked) => {
     const refusal = await takeRefusal(client, { companyId, agentId, messageId })
@@ -164,7 +171,7 @@ export async function takeSecret(
     const sealed = await redis.get(entryKey(messageId))
     const value = sealed === null ? null : openSecret(sealed, messageId)
     if (!value) throw expired()
-    if (locked.takenAt) return { value, first: false }
+    if (locked.takenAt) return { value, takenAt: locked.takenAt }
     const { rows: [{ ask }] } = await client.query<{ ask: PublicAsk }>(
       `UPDATE message_asks a SET taken_at = NOW(), rev = a.rev + 1
         WHERE a.message_id = $1
@@ -174,8 +181,9 @@ export async function takeSecret(
     await enqueueBroadcast(client, CH_ASKS, {
       type: 'ask.updated', companyId, conversationId, messageId, ask, open: await openCounts(client, conversationId),
     })
-    return { value, first: true }
+    return { value, takenAt: ask.takenAt! }
   })
-  if (taken.first) await redis.pexpire(entryKey(messageId), SECRET_TAKE_WINDOW_MS)
+  const windowLeft = Date.parse(taken.takenAt) + SECRET_TAKE_WINDOW_MS - Date.now()
+  await redis.pexpire(entryKey(messageId), Math.max(1, windowLeft))
   return taken.value
 }

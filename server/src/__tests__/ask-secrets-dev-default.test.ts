@@ -21,5 +21,5 @@ test('fix 1: the development default AGENT_RUNTIME_SECRET refuses to seal, open,
   assert.throws(() => openSecret('AAAA', 'm-1'), disabled)
   const untouched = { query: async () => { throw new Error('no query may run') } }
   await assert.rejects(storeSentSecret(untouched, 'm-1', 'sk-live-123'), disabled)
-  await assert.rejects(takeSecret({ companyId: 'c-1', agentId: 'a-1', messageId: 'm-1' }), disabled)
+  await assert.rejects(takeSecret({ companyId: 'c-1', agentId: 'a-1', messageId: 'm-1', readFor: 'm-1' }), disabled)
 })
