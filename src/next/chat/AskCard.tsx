@@ -300,7 +300,7 @@ function Secret({ card: row }: { card: PublicAsk }) {
     <div className="nx-ask__secret">
       <div className="nx-ask__field">
         <textarea
-          className="nx-input"
+          className="nx-input ph-no-capture"
           rows={1}
           enterKeyHint={coarse ? 'enter' : 'send'}
           data-masked={!shown || undefined}
