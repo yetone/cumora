@@ -149,6 +149,16 @@ export interface ApiMessage extends Message {
   reactions?: Array<{ emoji: string; count: number; mine?: boolean; users?: string[] }>
 }
 
+/** A room's open question cards after a change: `members` counts the ones
+ *  every member sees, `deciders` adds the ones only owners and admins decide,
+ *  and each `first` is the message id of the oldest card its count holds. */
+export interface OpenAsks {
+  members: number
+  deciders: number
+  firstMember: string | null
+  firstDecider: string | null
+}
+
 export interface ApiConversation {
   id: string
   kind: 'group' | 'direct' | 'whisper' | 'email'
@@ -173,6 +183,8 @@ export interface ApiConversation {
   /** The room's open question cards the viewer can act on: `ask.updated`'s
    *  `open.deciders` for owners and admins, `open.members` for everyone else. */
   openAsks: number
+  /** The message id of the oldest card `openAsks` counts; null when it is 0. */
+  firstOpenAsk: string | null
   lastMessage: {
     id: string
     authorId: string
@@ -1623,9 +1635,7 @@ export type WsEvent =
       conversationId: string
       messageId: string
       ask: PublicAsk
-      /** The room's open cards after this change: `members` counts the ones
-       *  every member sees, `deciders` adds the ones only owners and admins decide. */
-      open: { members: number; deciders: number }
+      open: OpenAsks
     }
   | {
       type: 'workspace.membership'

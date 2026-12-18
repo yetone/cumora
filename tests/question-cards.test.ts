@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import type { Message, PublicAsk } from '../src/types.ts'
 import {
-  answerReplies, cardOf, isAnswer, NO_ANSWER_REPLIES, questionOf, roomTalk, unsentAnswer, waitingQuestion, type RoomTalk,
+  answerReplies, cardOf, isAnswer, NO_ANSWER_REPLIES, questionOf, roomPill, roomTalk, unsentAnswer, waitingQuestion, type RoomTalk,
 } from '../src/next/chat/cardAnswers.ts'
 import { buildItems } from '../src/next/chat/model.ts'
 import { MAX_ANSWER } from '../src/next/chat/limits.ts'
@@ -138,6 +138,20 @@ test('an agent that spoke after a person wrote past its question no longer waits
   assert.equal(waits(asked, said('u1', 3), said('bot', 4, { kind: 'tool' })), asked.ask, 'a work row of the turn that asked')
   assert.equal(waits(asked, said('u1', 3), said('bot', 4, { kind: 'system' })), asked.ask, 'a runtime notice under the bot')
   assert.equal(waits(asked, said('u1', 3, { kind: 'system' }), said('bot', 4)), asked.ask, 'a membership line under the person')
+})
+
+test('with no waiting question to show, the pill points at the oldest open card the red count holds', () => {
+  const said = (authorId: string, n: number, over: Partial<Message> = {}) => msg(`m-${authorId}-${n}`, authorId, n, over)
+  const pill = (room: Message[], open: number, first?: string) =>
+    roomPill(waitingQuestion(room, roomTalk(room, (id) => id === 'u1'), here)?.messageId ?? null, open, first)
+  const asked = question('m-q1')
+  const quoting = said('u1', 3, { quotedMessageId: 'm-q1' })
+  assert.deepEqual(pill([said('u1', 5), said('bot', 6)], 1, 'm-q1'), { messageId: 'm-q1', open: 1 }, 'the only open card is not loaded')
+  assert.deepEqual(pill([asked, quoting], 1, 'm-q1'), { messageId: 'm-q1', open: 1 }, 'a person quoted it')
+  assert.deepEqual(pill([asked, said('u1', 3), said('bot', 4)], 1, 'm-q1'), { messageId: 'm-q1', open: 1 }, 'the agent spoke past it')
+  assert.deepEqual(pill([question('m-r2', { kind: 'agent', options: [] })], 1, 'm-r2'), { messageId: 'm-r2', open: 1 }, 'an agent request never waits')
+  assert.deepEqual(pill([asked, quoting, question('m-q4')], 2, 'm-q1'), { messageId: 'm-q4', open: null }, 'a waiting question wins')
+  assert.equal(pill([asked, quoting], 0, undefined), null, 'nothing open')
 })
 
 test('someone else answering first keeps what I tried or typed, and my own answer never counts as unsent', () => {

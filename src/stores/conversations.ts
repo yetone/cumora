@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { api, ws, type ApiConversation, type ApiMessage } from '@/api/client'
+import { api, ws, type ApiConversation, type ApiMessage, type OpenAsks } from '@/api/client'
 import type { Conversation } from '@/types'
 import { bySidebarOrder, lastMessageFromWs } from '@/lib/conversationRow'
 import { commitIfContextCurrent, useAuth } from '@/stores/auth'
@@ -31,7 +31,7 @@ interface ConversationsState {
   ) => boolean
   /** Clear a row's badge without waiting for the server round trip. */
   markLocallyRead: (conversationId: string) => void
-  setOpenAsks: (conversationId: string, open: { members: number; deciders: number }) => void
+  setOpenAsks: (conversationId: string, open: OpenAsks) => void
 }
 
 /** Render a system-row JSON payload as a human-readable preview line.
@@ -164,6 +164,7 @@ function fromApi(c: ApiConversation): Conversation {
     unread: c.unreadCount > 0 ? c.unreadCount : undefined,
     unreadMentions: c.unreadMentions > 0 ? c.unreadMentions : undefined,
     openAsks: c.openAsks > 0 ? c.openAsks : undefined,
+    firstOpenAsk: c.firstOpenAsk ?? undefined,
     lastMessageId: last?.id ?? null,
     lastAtIso: last?.createdAt ?? c.updatedAt,
     preview: previewOf(last),
@@ -279,10 +280,12 @@ export const useConversations = create<ConversationsState>((set, get) => ({
   setOpenAsks(conversationId, open) {
     const { companies, activeCompanyId } = useAuth.getState()
     const role = companies.find((c) => c.id === activeCompanyId)?.role
-    const n = (role === 'owner' || role === 'admin' ? open.deciders : open.members) || undefined
+    const decides = role === 'owner' || role === 'admin'
+    const n = (decides ? open.deciders : open.members) || undefined
+    const first = (decides ? open.firstDecider : open.firstMember) ?? undefined
     const room = get().list.find((c) => c.id === conversationId)
-    if (!room || room.openAsks === n) return
-    set((s) => ({ list: s.list.map((c) => (c.id === conversationId ? { ...c, openAsks: n } : c)) }))
+    if (!room || (room.openAsks === n && room.firstOpenAsk === first)) return
+    set((s) => ({ list: s.list.map((c) => (c.id === conversationId ? { ...c, openAsks: n, firstOpenAsk: first } : c)) }))
   },
 }))
 

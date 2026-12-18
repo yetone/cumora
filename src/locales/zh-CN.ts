@@ -1117,6 +1117,8 @@ export const zhCN: Record<keyof typeof en, string> = {
   'ask.answered': '{name} 回答：',
   'ask.re': '回复：{question}',
   'ask.waiting': '{agent} 正在等待回答',
+  'ask.openOne': '{n} 个待回答的问题',
+  'ask.openOther': '{n} 个待回答的问题',
   'msgview.copyCode': '复制',
   'msgview.codeCopied': '已复制',
   'msgview.diagramLoading': '正在绘制图表',

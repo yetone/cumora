@@ -184,6 +184,8 @@ export const en = {
   'ask.answered': '{name} answered',
   'ask.re': 'Re: {question}',
   'ask.waiting': '{agent} is waiting for an answer',
+  'ask.openOne': '{n} open question',
+  'ask.openOther': '{n} open questions',
   'msgview.copyCode': 'Copy',
   'msgview.codeCopied': 'Copied',
   'msgview.diagramLoading': 'Drawing the diagram',

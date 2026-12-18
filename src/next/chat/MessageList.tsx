@@ -38,7 +38,7 @@ import { Avatar } from '../ui/Avatar'
 import { IconButton, INERT, Menu, Spinner, useCoarse, useMenu, useTooltip, type MenuEntry } from '../ui/primitives'
 import { IAlert, IArrowDown, IArrowUp, ICheck, ICode, ICopy, IDownload, IFile, IMore, IReply, ISpark, IThread, IWhisper, IChevronRight } from '../ui/icons'
 import { AskCard } from './AskCard'
-import { answerReplies, cardOf, isAnswer, NO_ANSWER_REPLIES, questionOf, roomTalk, waitingQuestion } from './cardAnswers'
+import { answerReplies, cardOf, isAnswer, NO_ANSWER_REPLIES, questionOf, roomPill, roomTalk, waitingQuestion } from './cardAnswers'
 import { failureDetail, failureReason, failureText } from './failures'
 import { buildItems, floatingDay, listAnchor, loadOlderUntilShown, rowMessages, TALK_KINDS, type DayPill, type Item, type Pos, type Stamp } from './model'
 import { holdsRows, NoticeRun, openedStarts } from './NoticeRun'
@@ -874,6 +874,8 @@ export function MessageList({ convoId, bottomInset, find, phone, latest }: {
   const scroller = useRef<HTMLElement | null>(null)
 
   const members = useConversations((s) => s.list.find((c) => c.id === convoId)?.members)
+  const openAsks = useConversations((s) => s.list.find((c) => c.id === convoId)?.openAsks)
+  const firstOpenAsk = useConversations((s) => s.list.find((c) => c.id === convoId)?.firstOpenAsk)
   const talk = useMemo(() => roomTalk(raw, (id) => byId[id]?.kind === 'human'), [raw, byId])
   const waiting = useMemo(
     () => waitingQuestion(raw, talk, (id) => !!members?.includes(id) && !byId[id]?.departedAt),
@@ -881,9 +883,11 @@ export function MessageList({ convoId, bottomInset, find, phone, latest }: {
   )
   const waitingId = waiting && items.some((it) => it.type === 'msg' && it.msg.id === waiting.messageId) ? waiting.messageId : null
   const waitingAgent = waiting ? byId[waiting.agentId] : undefined
+  const pill = roomPill(waitingId, openAsks, firstOpenAsk)
+  const pillId = pill?.messageId ?? null
   const range = useRef<ListRange | null>(null)
-  const [away, recheckAway] = useAway(scroller, waitingId, () => {
-    const index = itemsRef.current.findIndex((it) => it.type === 'msg' && it.msg.id === waitingId)
+  const [away, recheckAway] = useAway(scroller, pillId, () => {
+    const index = itemsRef.current.findIndex((it) => it.type === 'msg' && it.msg.id === pillId)
     return range.current !== null && index + firstRef.current > range.current.endIndex
   }, bottomInset)
 
@@ -1213,17 +1217,21 @@ export function MessageList({ convoId, bottomInset, find, phone, latest }: {
         {unseen > 0 && <span>{t('msg.newCount', { n: unseen })}</span>}
         <IArrowDown />
       </button>
-      {waitingId && (
+      {pill && (
         <button
           type="button"
           className="nx-waiting"
           data-show={away !== null || undefined}
           {...(away === null ? INERT : {})}
           style={floating}
-          onClick={() => useApp.getState().jumpToMessage(waitingId)}
+          onClick={() => useApp.getState().jumpToMessage(pill.messageId)}
         >
           {away === 'down' ? <IArrowDown aria-hidden /> : <IArrowUp aria-hidden />}
-          <span>{t('ask.waiting', { agent: waitingAgent ? nameOf(t, waitingAgent) : t('mclist.fallbackAgent') })}</span>
+          <span>
+            {pill.open === null
+              ? t('ask.waiting', { agent: waitingAgent ? nameOf(t, waitingAgent) : t('mclist.fallbackAgent') })
+              : t(pill.open === 1 ? 'ask.openOne' : 'ask.openOther', { n: pill.open })}
+          </span>
         </button>
       )}
     </div>

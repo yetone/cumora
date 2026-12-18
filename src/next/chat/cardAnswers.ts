@@ -71,6 +71,13 @@ export function waitingQuestion(messages: readonly Message[], talk: RoomTalk, pr
   return newest?.ask
 }
 
+export function roomPill(
+  waitingId: string | null, openAsks = 0, firstOpenAsk?: string,
+): { messageId: string; open: number | null } | null {
+  if (waitingId) return { messageId: waitingId, open: null }
+  return openAsks > 0 && firstOpenAsk ? { messageId: firstOpenAsk, open: openAsks } : null
+}
+
 export interface RoomTalk {
   quoted: ReadonlySet<string>
   heard: ReadonlyMap<string, number>

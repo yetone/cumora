@@ -33,7 +33,7 @@ const apiRow = (over: Partial<ApiConversation>): ApiConversation => ({
   pinned: false, muted: false, mutedUntil: null, tag: null, pulledBy: null,
   projectId: null, projectName: null, projectColor: null,
   createdAt: '2026-03-01T09:00:00.000Z', updatedAt: '2026-03-01T09:00:00.000Z',
-  unreadCount: 0, unreadMentions: 0, openAsks: 0, lastMessage: null, ...over,
+  unreadCount: 0, unreadMentions: 0, openAsks: 0, firstOpenAsk: null, lastMessage: null, ...over,
 })
 
 let listed: ApiConversation[] = []
@@ -117,58 +117,66 @@ test('reading the room clears it, whether the message lands in view or the room 
   assert.equal(room()?.unreadMentions, undefined)
 })
 
+const open = () => [room()?.openAsks, room()?.firstOpenAsk]
+const setOpen = (members: number, deciders: number, firstMember: string | null = null, firstDecider: string | null = null, id = 'g-1') =>
+  conversations.getState().setOpenAsks(id, { members, deciders, firstMember, firstDecider })
+
 const asMember = (role: string) =>
   auth.setState({ companies: [{ id: 'w1', name: 'W', slug: 'w', role }, { id: 'w2', name: 'P', slug: 'p', role: 'owner' }] })
 
-test('the list maps the open cards, and zero reads as none', async () => {
-  listed = [apiRow({ openAsks: 2 })]
+test('the list maps the open cards and the oldest of them, and zero reads as none', async () => {
+  listed = [apiRow({ openAsks: 2, firstOpenAsk: 'm-q1' })]
   await conversations.getState().load()
-  assert.equal(room()?.openAsks, 2)
+  assert.deepEqual(open(), [2, 'm-q1'])
   listed = [apiRow({})]
   await conversations.getState().load()
-  assert.equal(room()?.openAsks, undefined)
+  assert.deepEqual(open(), [undefined, undefined])
 })
 
-test('ask.updated sets the open cards by the viewer\'s role in the current workspace, never adds to them', () => {
-  const set = (members: number, deciders: number) => conversations.getState().setOpenAsks('g-1', { members, deciders })
+test('ask.updated sets the open cards and the oldest of them by the viewer\'s role in the current workspace, never adds to them', () => {
   asMember('owner')
-  set(1, 3)
-  assert.equal(room()?.openAsks, 3)
-  set(1, 2)
-  assert.equal(room()?.openAsks, 2)
+  setOpen(1, 3, 'm-q', 'm-r')
+  assert.deepEqual(open(), [3, 'm-r'])
+  setOpen(1, 2, 'm-q', 'm-q')
+  assert.deepEqual(open(), [2, 'm-q'])
   asMember('admin')
-  set(2, 4)
-  assert.equal(room()?.openAsks, 4)
+  setOpen(2, 4, 'm-q', 'm-r')
+  assert.deepEqual(open(), [4, 'm-r'])
   asMember('member')
-  set(2, 4)
-  assert.equal(room()?.openAsks, 2)
-  set(0, 1)
-  assert.equal(room()?.openAsks, undefined)
+  setOpen(2, 4, 'm-q', 'm-r')
+  assert.deepEqual(open(), [2, 'm-q'])
+  setOpen(2, 4, 'm-q2', 'm-r')
+  assert.deepEqual(open(), [2, 'm-q2'], 'a new oldest card under the same count')
+  setOpen(0, 1, null, 'm-r')
+  assert.deepEqual(open(), [undefined, undefined])
 })
 
 test('reading the room clears mentions and keeps the open cards', () => {
-  conversations.getState().setOpenAsks('g-1', { members: 1, deciders: 1 })
+  setOpen(1, 1, 'm-q', 'm-q')
   arrive({ body: `@${ME} hi` })
   conversations.getState().markLocallyRead('g-1')
-  assert.deepEqual([room()?.unread, room()?.unreadMentions, room()?.openAsks], [undefined, undefined, 1])
+  assert.deepEqual([room()?.unread, room()?.unreadMentions, ...open()], [undefined, undefined, 1, 'm-q'])
   arrive({ body: `@${ME} in view` }, true)
-  assert.deepEqual([room()?.unread, room()?.unreadMentions, room()?.openAsks], [undefined, undefined, 1])
+  assert.deepEqual([room()?.unread, room()?.unreadMentions, ...open()], [undefined, undefined, 1, 'm-q'])
 })
 
 test('an ask.updated for a room not in the list changes nothing', () => {
   const before = conversations.getState().list
-  conversations.getState().setOpenAsks('g-elsewhere', { members: 2, deciders: 2 })
+  setOpen(2, 2, 'm-q', 'm-q', 'g-elsewhere')
   assert.equal(conversations.getState().list, before)
-  conversations.getState().setOpenAsks('g-1', { members: 0, deciders: 0 })
+  setOpen(0, 0)
   assert.equal(conversations.getState().list, before, 'an unchanged count keeps the list as it is')
 })
 
 test('the store\'s own socket listener applies ask.updated to a room whose messages are not loaded', () => {
-  const updated = { type: 'ask.updated', conversationId: 'g-1', messageId: 'm-q', ask: { messageId: 'm-q' }, open: { members: 1, deciders: 2 } }
+  const updated = {
+    type: 'ask.updated', conversationId: 'g-1', messageId: 'm-q', ask: { messageId: 'm-q' },
+    open: { members: 1, deciders: 2, firstMember: 'm-q', firstDecider: 'm-r' },
+  }
   asMember('member')
   socket?.(updated)
-  assert.equal(room()?.openAsks, 1)
+  assert.deepEqual(open(), [1, 'm-q'])
   asMember('owner')
   socket?.(updated)
-  assert.equal(room()?.openAsks, 2)
+  assert.deepEqual(open(), [2, 'm-r'])
 })

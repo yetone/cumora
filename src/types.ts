@@ -157,6 +157,7 @@ export interface Conversation {
    *  as a red count in place of the unread dot. */
   unreadMentions?: number
   openAsks?: number
+  firstOpenAsk?: string
   /** Latest persisted message id from the conversation list payload. Used to
    *  detect when the sidebar preview has advanced past the open transcript. */
   lastMessageId?: string | null

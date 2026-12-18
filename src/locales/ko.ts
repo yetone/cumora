@@ -858,6 +858,8 @@ export const ko: Record<keyof typeof en, string> = {
   'ask.answered': '{name} 답변:',
   'ask.re': 'Re: {question}',
   'ask.waiting': '{agent}에게 답변이 필요해요',
+  'ask.openOne': '답변이 필요한 질문 {n}개',
+  'ask.openOther': '답변이 필요한 질문 {n}개',
   'msgview.copyCode': '복사',
   'msgview.codeCopied': '복사됨',
   'msgview.diagramLoading': '다이어그램을 그리는 중',
