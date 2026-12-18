@@ -102,6 +102,7 @@ interface ConversationRow {
   unreadCount: number
   unreadMentions: number
   openAsks: number
+  firstOpenAsk: string | null
   lastMessage: { id: string; kind: string; body: string; email: { subject: string } | null } | null
 }
 
@@ -248,50 +249,59 @@ async function seedAskRooms(companyId: string, rooms: Record<string, string[]>, 
 let askSeq = 0
 async function insertAsk(
   companyId: string, roomId: string, agentId: string,
-  { kind = 'choice', state = 'open' }: { kind?: 'choice' | 'secret' | 'agent'; state?: 'open' | 'answered' | 'dismissed' } = {},
-): Promise<void> {
+  { kind = 'choice', state = 'open', ago = 0 }: {
+    kind?: 'choice' | 'secret' | 'agent'; state?: 'open' | 'answered' | 'dismissed'; ago?: number
+  } = {},
+): Promise<string> {
   askSeq += 1
+  const messageId = `m-ask-${askSeq}`
   await pool.query(
     `INSERT INTO message_asks (message_id, company_id, conversation_id, agent_id, kind, question, options, change_request,
-                               answered_by, answered_at, dismissed_by, dismissed_at)
+                               answered_by, answered_at, dismissed_by, dismissed_at, created_at)
      VALUES ($1, $2, $3, $4, $5, 'Ship it?', $6::jsonb, $7::jsonb,
              $8, CASE WHEN $8::text IS NULL THEN NULL ELSE NOW() END,
-             $9, CASE WHEN $9::text IS NULL THEN NULL ELSE NOW() END)`,
-    [`m-ask-${askSeq}`, companyId, roomId, agentId, kind,
+             $9, CASE WHEN $9::text IS NULL THEN NULL ELSE NOW() END,
+             NOW() - $10 * interval '1 minute')`,
+    [messageId, companyId, roomId, agentId, kind,
       JSON.stringify(kind === 'choice' ? ['Yes', 'No'] : []),
       kind === 'agent' ? JSON.stringify({ action: 'create', after: { name: 'Builder' } }) : null,
       state === 'answered' ? OTHER_USER_ID : null,
-      state === 'dismissed' ? OTHER_USER_ID : null],
+      state === 'dismissed' ? OTHER_USER_ID : null,
+      ago],
   )
+  return messageId
 }
 
 async function setMyRole(companyId: string, role: 'owner' | 'admin' | 'member'): Promise<void> {
   await pool.query(`UPDATE company_members SET role = $3 WHERE company_id = $1 AND user_id = $2`, [companyId, ME_USER_ID, role])
 }
 
-test('[integration] openAsks counts a room\'s open cards for the viewer: agent requests only for owners and admins', async () => {
+test('[integration] openAsks counts a room\'s open cards for the viewer and firstOpenAsk names the oldest: agent requests only for owners and admins', async () => {
   const companyId = 'c-list-asks'
   const room = 'g-asks-open'
   const [asker, left, gone] = ['ag-asker', 'ag-left', 'ag-gone']
   await seedAskRooms(companyId, { [room]: [ME_USER_ID, OTHER_USER_ID, asker, left, gone] }, [asker, left, gone])
-  await insertAsk(companyId, room, asker)
-  await insertAsk(companyId, room, asker, { kind: 'agent' })
-  await insertAsk(companyId, room, asker, { state: 'answered' })
-  await insertAsk(companyId, room, asker, { state: 'dismissed' })
-  await insertAsk(companyId, room, asker, { kind: 'agent', state: 'answered' })
-  await insertAsk(companyId, room, left)
-  await insertAsk(companyId, room, gone, { kind: 'agent' })
-  const openAsks = async () => (await listConversations(companyId)).find((r) => r.id === room)?.openAsks
+  await insertAsk(companyId, room, asker, { state: 'answered', ago: 70 })
+  await insertAsk(companyId, room, asker, { state: 'dismissed', ago: 65 })
+  await insertAsk(companyId, room, asker, { kind: 'agent', state: 'answered', ago: 60 })
+  const leftQuestion = await insertAsk(companyId, room, left, { ago: 50 })
+  await insertAsk(companyId, room, gone, { kind: 'agent', ago: 45 })
+  const request = await insertAsk(companyId, room, asker, { kind: 'agent', ago: 40 })
+  const question = await insertAsk(companyId, room, asker, { ago: 30 })
+  const open = async () => {
+    const row = (await listConversations(companyId)).find((r) => r.id === room)
+    return [row?.openAsks, row?.firstOpenAsk]
+  }
 
-  assert.equal(await openAsks(), 4, 'precondition: the leaving and departing agents still count while they are here')
+  assert.deepEqual(await open(), [4, leftQuestion], 'precondition: the leaving and departing agents still count while they are here')
   await pool.query(`DELETE FROM conversation_members WHERE conversation_id = $1 AND participant_id = $2`, [room, left])
   await pool.query(`UPDATE participants SET departed_at = NOW() WHERE id = $1`, [gone])
 
-  assert.equal(await openAsks(), 2, 'owner: the open question and the open agent request')
+  assert.deepEqual(await open(), [2, request], 'owner: the open question and the older open agent request')
   await setMyRole(companyId, 'admin')
-  assert.equal(await openAsks(), 2, 'admin: the same as the owner')
+  assert.deepEqual(await open(), [2, request], 'admin: the same as the owner')
   await setMyRole(companyId, 'member')
-  assert.equal(await openAsks(), 1, 'member: the open question only')
+  assert.deepEqual(await open(), [1, question], 'member: the open question only')
 })
 
 test('[integration] reading a room clears its unread count but keeps its open cards', async () => {
@@ -339,6 +349,23 @@ test('[integration] a room list of several rooms counts their open cards in one 
     Object.fromEntries(rows.map((r) => [r.id, r.openAsks])),
     { 'g-batch-1': 1, 'g-batch-2': 2, 'g-batch-3': 3, 'g-batch-none': 0 },
   )
+})
+
+test('[integration] an empty room list runs no open-card query', async () => {
+  const companyId = 'c-list-asks-empty'
+  await seedAskRooms(companyId, {}, [])
+
+  const spy = mock.method(pool, 'query')
+  let rows: ConversationRow[]
+  try {
+    rows = await listConversations(companyId)
+  } finally {
+    spy.mock.restore()
+  }
+  const sql = spy.mock.calls.map((c) => String(c.arguments[0]))
+  assert.deepEqual(rows, [])
+  assert.equal(sql.filter((s) => /FROM conversations c\b/.test(s)).length, 1, 'the spy sees the route\'s own list query')
+  assert.equal(sql.filter((s) => /FROM message_asks a\b/.test(s)).length, 0)
 })
 
 test('[integration] an email lastMessage still carries its envelope', async () => {

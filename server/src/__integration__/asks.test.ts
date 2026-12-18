@@ -100,17 +100,18 @@ async function ask(opts: {
   companyId?: string
   agentId?: string
   withMessage?: boolean
+  ago?: number
 } = {}): Promise<string> {
   const {
-    kind = 'choice', options = ['Deploy', 'Wait'], roomId = ROOM, companyId = COMPANY, agentId = AGENT, withMessage = true,
+    kind = 'choice', options = ['Deploy', 'Wait'], roomId = ROOM, companyId = COMPANY, agentId = AGENT, withMessage = true, ago = 0,
   } = opts
   const messageId = `m-ask-${randomUUID()}`
   if (withMessage) await addMessage(messageId, roomId, companyId, agentId, 'Ship it today?')
   await pool.query(
-    `INSERT INTO message_asks (message_id, company_id, conversation_id, agent_id, kind, question, options, change_request)
-     VALUES ($1, $2, $3, $4, $5, 'Ship it today?', $6::jsonb, $7::jsonb)`,
+    `INSERT INTO message_asks (message_id, company_id, conversation_id, agent_id, kind, question, options, change_request, created_at)
+     VALUES ($1, $2, $3, $4, $5, 'Ship it today?', $6::jsonb, $7::jsonb, NOW() - $8 * interval '1 minute')`,
     [messageId, companyId, roomId, agentId, kind, JSON.stringify(kind === 'choice' ? options : []),
-      kind === 'agent' ? JSON.stringify({ action: 'create', after: { name: 'Builder' } }) : null],
+      kind === 'agent' ? JSON.stringify({ action: 'create', after: { name: 'Builder' } }) : null, ago],
   )
   return messageId
 }
@@ -183,7 +184,7 @@ const messageEvents = (messageId: string) => outbox('cumora:msg.new', `payload->
 
 test('[integration] an answer posts one reply by the person quoting the question, with ask.updated and message.new from its transaction', async () => {
   const questionId = await ask()
-  await ask()
+  const otherId = await ask()
 
   const picked = await answer(ME, questionId, { option: 1 })
   assert.equal(picked.status, 200, JSON.stringify(picked.body))
@@ -198,7 +199,7 @@ test('[integration] an answer posts one reply by the person quoting the question
   const [messageEvent, ...extraMessage] = await messageEvents(replyId)
   assert.ok(askEvent && messageEvent && extraAsk.length === 0 && extraMessage.length === 0, 'one event of each')
   assert.deepEqual(askEvent.payload.ask, answered)
-  assert.deepEqual(askEvent.payload.open, { members: 1, deciders: 1 }, 'the other question is still open')
+  assert.deepEqual(askEvent.payload.open, { members: 1, deciders: 1, firstMember: otherId, firstDecider: otherId }, 'the other question is still open')
   assert.equal(askEvent.payload.conversationId, ROOM)
   assert.deepEqual(messageEvent.payload.message.answersAsk, { questionId, kind: 'choice' })
   assert.equal(messageEvent.payload.message.quotedMessageId, questionId)
@@ -292,7 +293,7 @@ test('[integration] the asking agent gets an answer the way it gets a typed quot
 
 test('[integration] a person dismisses an open question once, nothing is posted, and it still takes an answer', async () => {
   const questionId = await ask()
-  await ask()
+  const otherId = await ask()
   const before = (await pool.query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM messages`)).rows[0].n
 
   const first = await dismiss(ME, questionId)
@@ -301,7 +302,7 @@ test('[integration] a person dismisses an open question once, nothing is posted,
   const [event, ...extra] = await askEvents(questionId)
   assert.ok(event && extra.length === 0)
   assert.deepEqual(event.payload.ask, first.body.ask)
-  assert.deepEqual(event.payload.open, { members: 1, deciders: 1 })
+  assert.deepEqual(event.payload.open, { members: 1, deciders: 1, firstMember: otherId, firstDecider: otherId })
 
   const again = await dismiss(PEER, questionId)
   assert.equal(again.status, 409)
@@ -361,7 +362,7 @@ test('[integration] an answer that cannot quote its question rolls back with 500
   assert.equal((await pool.query(`SELECT 1 FROM realtime_outbox`)).rowCount, 0)
 })
 
-test('[integration] open counts take cards that are neither answered nor dismissed and whose agent is still in the room', async () => {
+test('[integration] open counts take cards that are neither answered nor dismissed and whose agent is still in the room, and name the oldest for each audience', async () => {
   const leftAgent = `a-left-${run}`
   const departedAgent = `a-departed-${run}`
   await addAgent(leftAgent, COMPANY)
@@ -372,24 +373,29 @@ test('[integration] open counts take cards that are neither answered nor dismiss
     [ROOM, COMPANY, leftAgent, departedAgent],
   )
 
-  await ask()
-  await ask({ kind: 'secret' })
-  await ask({ kind: 'agent' })
-  const answeredId = await ask()
-  const dismissedId = await ask()
+  const answeredId = await ask({ ago: 70 })
+  const dismissedId = await ask({ ago: 65 })
   await pool.query(`UPDATE message_asks SET answered_by = $2, answered_at = NOW() WHERE message_id = $1`, [answeredId, ME])
   await pool.query(`UPDATE message_asks SET dismissed_by = $2, dismissed_at = NOW() WHERE message_id = $1`, [dismissedId, ME])
-  await ask({ agentId: leftAgent })
-  await ask({ agentId: departedAgent })
-  await ask({ roomId: OTHER_ROOM, companyId: OTHER, agentId: OTHER_AGENT })
+  const leftId = await ask({ agentId: leftAgent, ago: 60 })
+  const departedId = await ask({ agentId: departedAgent, ago: 55 })
+  const requestId = await ask({ kind: 'agent', ago: 50 })
+  const questionId = await ask({ ago: 40 })
+  await ask({ kind: 'secret', ago: 30 })
+  const otherId = await ask({ roomId: OTHER_ROOM, companyId: OTHER, agentId: OTHER_AGENT })
 
-  assert.deepEqual(await openCounts(pool, ROOM), { members: 4, deciders: 5 }, 'precondition: every agent is in the room')
+  assert.deepEqual(
+    await openCounts(pool, ROOM),
+    { members: 4, deciders: 5, firstMember: leftId, firstDecider: leftId },
+    'precondition: every agent is in the room',
+  )
   await pool.query(`DELETE FROM conversation_members WHERE conversation_id = $1 AND participant_id = $2`, [ROOM, leftAgent])
+  assert.deepEqual(await openCounts(pool, ROOM), { members: 3, deciders: 4, firstMember: departedId, firstDecider: departedId })
   await pool.query(`UPDATE participants SET departed_at = NOW() WHERE id = $1`, [departedAgent])
 
-  assert.deepEqual(await openCounts(pool, ROOM), { members: 2, deciders: 3 })
-  assert.deepEqual(await openCounts(pool, OTHER_ROOM), { members: 1, deciders: 1 })
-  assert.deepEqual(await openCounts(pool, `g-empty-${run}`), { members: 0, deciders: 0 })
+  assert.deepEqual(await openCounts(pool, ROOM), { members: 2, deciders: 3, firstMember: questionId, firstDecider: requestId })
+  assert.deepEqual(await openCounts(pool, OTHER_ROOM), { members: 1, deciders: 1, firstMember: otherId, firstDecider: otherId })
+  assert.deepEqual(await openCounts(pool, `g-empty-${run}`), { members: 0, deciders: 0, firstMember: null, firstDecider: null })
 })
 
 test('[integration] a page of messages carries the card on the question and answersAsk on the reply', async () => {

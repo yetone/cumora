@@ -3620,14 +3620,20 @@ api.get('/conversations', async (req, res) => {
   if (rows.length === CONVERSATION_LIST_LIMIT) {
     console.warn(`[conversations] ${tenant} hit the ${CONVERSATION_LIST_LIMIT}-row sidebar ceiling; older rows are being withheld`)
   }
+  if (rows.length === 0) {
+    res.json([])
+    return
+  }
   const { rows: open } = await pool.query<OpenAskCounts & { conversationId: string; decides: boolean }>(
     `SELECT o.*, me.role = ANY($2::text[]) AS decides
        FROM (${OPEN_ASK_COUNTS_SQL}) o
        JOIN company_members me ON me.company_id = $3 AND me.user_id = $4`,
     [rows.map((r) => r.id), [...PRIVILEGED_ROLES], tenant, me],
   )
-  const openAsks = new Map(open.map((o) => [o.conversationId, o.decides ? o.deciders : o.members]))
-  res.json(rows.map((r) => ({ ...r, openAsks: openAsks.get(r.id) ?? 0 })))
+  const openAsks = new Map(open.map((o) => [o.conversationId, o.decides
+    ? { openAsks: o.deciders, firstOpenAsk: o.firstDecider }
+    : { openAsks: o.members, firstOpenAsk: o.firstMember }]))
+  res.json(rows.map((r) => ({ ...r, ...(openAsks.get(r.id) ?? { openAsks: 0, firstOpenAsk: null }) })))
 })
 
 /**

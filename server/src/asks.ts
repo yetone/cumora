@@ -27,6 +27,8 @@ export interface PublicAsk {
 export interface OpenAskCounts {
   members: number
   deciders: number
+  firstMember: string | null
+  firstDecider: string | null
 }
 
 export interface OpenQuestion {
@@ -70,7 +72,10 @@ export const ASK_ROW_JOINS = `LEFT JOIN message_asks a ON a.message_id = m.id
 export const OPEN_ASK_COUNTS_SQL = `
 SELECT a.conversation_id AS "conversationId",
        (COUNT(*) FILTER (WHERE a.kind IN ('choice', 'secret')))::int AS members,
-       COUNT(*)::int AS deciders
+       COUNT(*)::int AS deciders,
+       (array_agg(a.message_id ORDER BY a.created_at, a.message_id)
+          FILTER (WHERE a.kind IN ('choice', 'secret')))[1] AS "firstMember",
+       (array_agg(a.message_id ORDER BY a.created_at, a.message_id))[1] AS "firstDecider"
   FROM message_asks a
   JOIN conversation_members cm
     ON cm.conversation_id = a.conversation_id
@@ -87,8 +92,13 @@ SELECT a.conversation_id AS "conversationId",
  GROUP BY a.conversation_id`
 
 export async function openCounts(db: Queryable, conversationId: string): Promise<OpenAskCounts> {
-  const { rows } = await db.query<OpenAskCounts>(OPEN_ASK_COUNTS_SQL, [[conversationId]])
-  return { members: rows[0]?.members ?? 0, deciders: rows[0]?.deciders ?? 0 }
+  const { rows: [open] } = await db.query<OpenAskCounts>(OPEN_ASK_COUNTS_SQL, [[conversationId]])
+  return {
+    members: open?.members ?? 0,
+    deciders: open?.deciders ?? 0,
+    firstMember: open?.firstMember ?? null,
+    firstDecider: open?.firstDecider ?? null,
+  }
 }
 
 export const OPEN_QUESTION_COLUMNS = `a.message_id AS "messageId", a.conversation_id AS "conversationId",

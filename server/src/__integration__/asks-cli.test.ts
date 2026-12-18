@@ -122,7 +122,7 @@ test('[integration] ask posts one message with its card in one transaction', asy
   assert.ok(messageEvent && askEvent && extraMessages.length === 0 && extraAsks.length === 0, 'one event of each')
   assert.deepEqual(messageEvent.payload.message.ask, ask)
   assert.deepEqual(askEvent.payload.ask, ask)
-  assert.deepEqual(askEvent.payload.open, { members: 1, deciders: 1 })
+  assert.deepEqual(askEvent.payload.open, { members: 1, deciders: 1, firstMember: id, firstDecider: id })
   assert.equal(askEvent.created_at.getTime(), messageEvent.created_at.getTime(), 'both rows carry one transaction time')
 
   const plain = await cli(AGENT, 'reply', PAIR, 'a plain reply')
@@ -237,7 +237,7 @@ test('[integration] ask close folds only the caller\'s own open choice, stores a
   const events = await askEvents(id)
   assert.equal(events.length, 2, 'one ask.updated for the question, one for the close')
   assert.deepEqual(events[1].payload.ask, folded)
-  assert.deepEqual(events[1].payload.open, { members: 0, deciders: 0 })
+  assert.deepEqual(events[1].payload.open, { members: 0, deciders: 0, firstMember: null, firstDecider: null })
 
   const again = await cli(AGENT, 'ask', 'close', id, '--reason', 'second reason')
   assert.equal(again.ok, true, 'closing twice ends where the agent wanted')
