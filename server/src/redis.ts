@@ -21,10 +21,15 @@ export const redis = new IORedis(env.REDIS_URL, {
   lazyConnect,
 })
 
+/** Options of the SUBSCRIBE connection. ioredis sends a SUBSCRIBE made before
+ *  its ready check finishes at once; the check's INFO then fails in subscriber
+ *  mode, ioredis reconnects, and a connection that was never ready
+ *  resubscribes nothing. So this connection skips the ready check. */
+export const SUBSCRIBER_OPTIONS = { maxRetriesPerRequest: null, enableReadyCheck: false } as const
+
 /** Separate connection for blocking SUBSCRIBE — required by the Redis protocol. */
 export const sub = new IORedis(env.REDIS_URL, {
-  maxRetriesPerRequest: null,
-  enableReadyCheck: true,
+  ...SUBSCRIBER_OPTIONS,
   lazyConnect,
 })
 
