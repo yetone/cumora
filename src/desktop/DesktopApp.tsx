@@ -41,6 +41,7 @@ function ConversationsLayout() {
   const { width, onResizeStart } = useResizableWidth('sidebar:conversations', 320, { min: 240, max: 520 })
   return (
     <div
+      data-conversations-layout
       className="grid h-full overflow-hidden"
       style={{ gridTemplateColumns: rightOpen ? `${width}px minmax(0, 1fr) ${rightColumn}` : `${width}px minmax(0, 1fr)` }}
     >

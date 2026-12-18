@@ -120,7 +120,7 @@ export function ThreadDrawer() {
       className="border-l border-ink-100 overflow-hidden relative flex flex-col"
       style={{ background: 'var(--chrome-pane)' }}
     >
-      <header className="flex items-center justify-between px-4 pt-4 pb-3 border-b border-ink-100">
+      <header className="flex items-center justify-between px-4 shrink-0 h-[var(--chat-header-height,65px)] border-b border-ink-100">
         <div>
           <div className="text-[10.5px] font-bold uppercase tracking-[0.14em] text-ink-400">{t('thread.title')}</div>
           <div className="text-[13px] text-ink-700 font-semibold mt-0.5">

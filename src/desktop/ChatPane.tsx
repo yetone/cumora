@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso'
 import { useApp } from '@/stores/app'
 import { EMPTY_DRAFT, type ComposerDraft } from '@/stores/composerDrafts'
@@ -122,6 +122,27 @@ function ChatHeader({
   const [titleDraft, setTitleDraft] = useState('')
   const [membersAnchor, setMembersAnchor] = useState<DOMRect | null>(null)
   const [showConveneSoon, setShowConveneSoon] = useState(false)
+  const headerRef = useRef<HTMLDivElement>(null)
+  const threadOpen = useApp((s) => s.openThread !== null)
+
+  // Topic and title editing can add height. Keep the drawer aligned to the
+  // actual border box without changing the chat layout when it opens.
+  useLayoutEffect(() => {
+    const header = headerRef.current
+    const layout = header?.closest<HTMLElement>('[data-conversations-layout]')
+    if (!threadOpen || !header || !layout) return
+    const syncHeight = () => {
+      layout.style.setProperty('--chat-header-height', `${header.getBoundingClientRect().height}px`)
+    }
+    syncHeight()
+    const observer = new ResizeObserver(syncHeight)
+    observer.observe(header, { box: 'border-box' })
+    return () => {
+      observer.disconnect()
+      layout.style.removeProperty('--chat-header-height')
+    }
+  }, [threadOpen, convoId])
+
   const memberStackRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
@@ -192,7 +213,7 @@ function ChatHeader({
   }
 
   return (
-    <div className="py-2.5 pl-[22px] pr-6 border-b border-ink-100 flex items-center gap-4">
+    <div ref={headerRef} className="py-2.5 pl-[22px] pr-6 border-b border-ink-100 flex items-center gap-4">
       <div className="flex-1 min-w-0">
         <h2 className="font-display font-medium text-[19px] tracking-tight leading-[1.35] flex items-center gap-2 min-w-0">
           <span className="text-gold text-[14px] shrink-0">★</span>
@@ -1964,7 +1985,7 @@ export function ChatPane() {
   return (
     <main
       className={cn(
-        'grid overflow-hidden',
+        'grid grid-cols-1 overflow-hidden',
         searchOpen
           ? 'grid-rows-[auto_auto_minmax(0,1fr)_auto]'
           : 'grid-rows-[auto_minmax(0,1fr)_auto]',
