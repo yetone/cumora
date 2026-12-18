@@ -2,12 +2,11 @@ import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:
 import { SECRET_TAKE_WINDOW_MS, SECRET_TTL_MS, secretState } from '../../shared/askSecret.js'
 import { inAskTransaction, openCounts, PUBLIC_ASK, type PublicAsk } from './asks.js'
 import { pool } from './db/pool.js'
-import { env } from './env.js'
+import { DEV_AGENT_RUNTIME_SECRET, env } from './env.js'
 import { HttpError } from './messages.js'
 import { enqueueBroadcast, type Queryable } from './realtime-outbox.js'
 import { CH_ASKS, redis } from './redis.js'
 
-const DEV_AGENT_RUNTIME_SECRET ='dev-agent-runtime-secret-do-not-use-in-prod'
 export const ASK_SECRET_KEY_PREFIX = 'attachments/ask-secret/'
 export const MIN_SECRET_DAEMON = '0.18.10'
 
@@ -27,7 +26,8 @@ export const askSecretAttachmentKey = (messageId: string) => `${ASK_SECRET_KEY_P
 const entryKey = (messageId: string) => `cumora:ask-secret:${messageId}`
 
 export function secretsEnabled(): boolean {
-  return env.AGENT_RUNTIME_SECRET !== DEV_AGENT_RUNTIME_SECRET
+  const key = env.AGENT_RUNTIME_SECRET
+  return key.trim() !== '' && key !== DEV_AGENT_RUNTIME_SECRET
 }
 
 function sealingKey(): Buffer {
