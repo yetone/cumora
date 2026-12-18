@@ -170,6 +170,9 @@ export interface ApiConversation {
   unreadCount: number
   /** The unread messages that @-mention the viewer (`shared/mentions.ts`). */
   unreadMentions: number
+  /** The room's open question cards the viewer can act on: `ask.updated`'s
+   *  `open.deciders` for owners and admins, `open.members` for everyone else. */
+  openAsks: number
   lastMessage: {
     id: string
     authorId: string

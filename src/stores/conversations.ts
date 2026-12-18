@@ -31,6 +31,7 @@ interface ConversationsState {
   ) => boolean
   /** Clear a row's badge without waiting for the server round trip. */
   markLocallyRead: (conversationId: string) => void
+  setOpenAsks: (conversationId: string, open: { members: number; deciders: number }) => void
 }
 
 /** Render a system-row JSON payload as a human-readable preview line.
@@ -162,6 +163,7 @@ function fromApi(c: ApiConversation): Conversation {
     mutedUntil: c.mutedUntil,
     unread: c.unreadCount > 0 ? c.unreadCount : undefined,
     unreadMentions: c.unreadMentions > 0 ? c.unreadMentions : undefined,
+    openAsks: c.openAsks > 0 ? c.openAsks : undefined,
     lastMessageId: last?.id ?? null,
     lastAtIso: last?.createdAt ?? c.updatedAt,
     preview: previewOf(last),
@@ -274,6 +276,14 @@ export const useConversations = create<ConversationsState>((set, get) => ({
       list: s.list.map((c) => (c.id === conversationId ? { ...c, unread: undefined, unreadMentions: undefined } : c)),
     }))
   },
+  setOpenAsks(conversationId, open) {
+    const { companies, activeCompanyId } = useAuth.getState()
+    const role = companies.find((c) => c.id === activeCompanyId)?.role
+    const n = (role === 'owner' || role === 'admin' ? open.deciders : open.members) || undefined
+    const room = get().list.find((c) => c.id === conversationId)
+    if (!room || room.openAsks === n) return
+    set((s) => ({ list: s.list.map((c) => (c.id === conversationId ? { ...c, openAsks: n } : c)) }))
+  },
 }))
 
 // WS bindings are attached once for the page lifetime; data reload runs
@@ -310,6 +320,10 @@ export function bootConversations() {
       if (watching) {
         void api.markRead(e.conversationId).catch(() => { /* retried on next view */ })
       }
+      return
+    }
+    if (e.type === 'ask.updated') {
+      useConversations.getState().setOpenAsks(e.conversationId, e.open)
       return
     }
     if (e.type === 'group.pulled') {

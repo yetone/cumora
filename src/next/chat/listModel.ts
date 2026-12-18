@@ -40,9 +40,13 @@ export function unreadOf(rooms: Conversation[]): number {
   return rooms.reduce((n, c) => n + (isMuted(c) ? 0 : (c.unread ?? 0)), 0)
 }
 
-/** Mentions count in muted rooms too: a mute quiets the room, not the person's name. */
-export function mentionsOf(rooms: Conversation[]): number {
-  return rooms.reduce((n, c) => n + (c.unreadMentions ?? 0), 0)
+export function alertsIn(c: Conversation): number {
+  return (c.unreadMentions ?? 0) + (c.openAsks ?? 0)
+}
+
+/** The red count counts in muted rooms too: a mute quiets the room, not the person's name or a question to them. */
+export function alertsOf(rooms: Conversation[]): number {
+  return rooms.reduce((n, c) => n + alertsIn(c), 0)
 }
 
 export interface RoomGroup {

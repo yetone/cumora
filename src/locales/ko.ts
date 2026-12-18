@@ -575,7 +575,7 @@ export const ko: Record<keyof typeof en, string> = {
   'chats.moveRight': '오른쪽으로 옮기기',
   'chats.moveTo': '옮기기',
   'chats.markRead': '읽음으로 표시',
-  'chats.mentionCount': '나를 멘션한 메시지 {n}개',
+  'chats.alertCount': '나를 멘션한 메시지와 답변이 필요한 질문 {n}개',
   'chats.markAllRead': '모두 읽음으로 표시',
   'chats.leave': '대화 나가기',
   'chats.leaveWarning': '이 대화의 새 메시지를 더 이상 받지 않아요.',

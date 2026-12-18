@@ -156,6 +156,7 @@ export interface Conversation {
   /** Unread messages that mention this user by name. The chat list shows them
    *  as a red count in place of the unread dot. */
   unreadMentions?: number
+  openAsks?: number
   /** Latest persisted message id from the conversation list payload. Used to
    *  detect when the sidebar preview has advanced past the open transcript. */
   lastMessageId?: string | null
