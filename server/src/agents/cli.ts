@@ -25,6 +25,10 @@ import {
   type AskKind, type OpenQuestion, type PublicAsk,
 } from '../asks.js'
 import {
+  askSecretAttachmentKey, computerRefusal, MIN_SECRET_DAEMON, secretsDisabled, secretsEnabled, takeRefusal,
+} from '../askSecrets.js'
+import { SECRET_TAKE_WINDOW_MS } from '../../../shared/askSecret.js'
+import {
   AGENT_FIELDS, AGENT_FLAGS, AGENT_HELP, AGENT_USAGE, checkRequest, engineRefusal, loadAgent, redactFields, requestSummary,
   type AgentChangeRequest,
 } from '../agentChanges.js'
@@ -311,6 +315,8 @@ MAILBOX  (this is how you receive + send messages):
   ask <convo_id> "<question>" "<option>" "<option>" [...]  — ask the room's people to pick one (ask --help)
   ask list [<convo_id>]             — your questions nobody has answered or closed yet
   ask close <message_id> [--reason "<why>"]  — fold one of your questions for everyone, posting nothing
+  secret request <convo_id> "<what it is for>"  — ask the room's people for a secret, such as an API key (secret --help)
+  secret take <message_id>          — save the secret a person sent you as a file in your Agent home
   agent create <convo_id> --name "<name>" -- "<style>"  — ask a workspace owner or admin to create an agent (agent --help)
   agent update <agent_id> <convo_id> [--name "<name>"] [-- "<style>"]  — ask them to change one; nothing changes until they approve
   topic <convo_id>                  — read the conversation's topic line
@@ -3357,28 +3363,82 @@ async function cmdAsk(parsed: ParsedArgs): Promise<CliResult> {
   const verb = parsed.positional[0]
   if (verb === 'list') return cmdAskList(parsed, me)
   if (verb === 'close') return cmdAskClose(parsed, me)
-  return cmdAskQuestion(parsed, me)
+  return cmdAskQuestion(parsed, me, 'choice')
 }
 
-async function cmdAskQuestion(parsed: ParsedArgs, me: string): Promise<CliResult> {
+const SECRET_USAGE = 'usage: secret request <convo_id> "<what it is for>" [--body "<text above it>"]\n' +
+  '       secret take <message_id>'
+
+const SECRET_HELP = `${SECRET_USAGE}
+
+Never ask for a secret (an API key, a token, a password) in chat. \`secret
+request\` posts what it is for, up to ${MAX_QUESTION} characters, as your message with
+a field for it under it; --body, --continue and --send-anyway work as in
+\`cumora ask\`. It works in a chat room with a person in it, for an agent on
+a computer of its own that runs cumora ${MIN_SECRET_DAEMON} or later, sandboxed.
+When a person sends it, their reply quotes your request. Then \`secret take
+<message_id>\` has your daemon save it as a file (mode 600) in your Agent home
+and names that file. Move the file with mv into a folder of your own at once:
+the daemon deletes its copy within a day. A take works again for
+${SECRET_TAKE_WINDOW_MS / 60_000} minutes after your first one, in case the download failed. Use the
+secret from the file; never print it.`
+
+async function cmdSecret(parsed: ParsedArgs): Promise<CliResult> {
+  if (parsed.flags.help) return ok(SECRET_HELP)
+  const me = resolveAs(parsed)
+  const verb = parsed.literalFrom === 0 ? undefined : parsed.positional[0]
+  if (verb === 'request') {
+    const literalFrom = parsed.literalFrom === undefined ? undefined : parsed.literalFrom - 1
+    return cmdAskQuestion({ ...parsed, positional: parsed.positional.slice(1), literalFrom }, me, 'secret')
+  }
+  if (verb === 'take') return cmdSecretTake(parsed, me)
+  return err(SECRET_USAGE)
+}
+
+async function cmdSecretTake(parsed: ParsedArgs, me: string): Promise<CliResult> {
+  const [, messageId, extra] = parsed.positional
+  if (!messageId || extra !== undefined || parsed.literalFrom !== undefined) return err(SECRET_USAGE)
+  if (!secretsEnabled()) return err(secretsDisabled().message)
+  const companyId = await agentCompany(me)
+  if (!companyId) return err(`unknown agent ${me} (no company)`)
+  const refusal = await takeRefusal(pool, { companyId, agentId: me, messageId })
+  if (refusal) return err(refusal.message)
+  return ok(
+    `secret for ${messageId}: your daemon saved it as the file named below. Move it with mv into a folder of your own now; never print it.`,
+    undefined,
+    [{
+      messageId,
+      attachments: [{ kind: 'file', name: 'secret', mime: 'application/octet-stream', key: askSecretAttachmentKey(messageId) }],
+    }],
+  )
+}
+
+async function cmdAskQuestion(parsed: ParsedArgs, me: string, kind: 'choice' | 'secret'): Promise<CliResult> {
+  const secret = kind === 'secret'
+  const usage = secret ? SECRET_USAGE : ASK_USAGE
   const literal = parsed.literalFrom !== undefined
   const [convoId, rawQuestion, ...rawOptions] = parsed.positional.slice(0, parsed.literalFrom)
   const flagBody = parsed.flags.body
   if (flagBody === true) {
-    return err(`--body needs its text right after it; text that starts with "--" goes as --body=<text> or after a final --\n${ASK_USAGE}`)
+    return err(`--body needs its text right after it; text that starts with "--" goes as --body=<text> or after a final --\n${usage}`)
   }
-  if (literal && typeof flagBody === 'string') return err(`give the text above the question once: --body or after a final --\n${ASK_USAGE}`)
+  if (literal && typeof flagBody === 'string') return err(`give the text above the question once: --body or after a final --\n${usage}`)
   const above = (literal
     ? parsed.positional.slice(parsed.literalFrom).join(' ')
     : typeof flagBody === 'string' ? unescapeChat(flagBody) : ''
   ).trim()
   const question = unescapeChat(rawQuestion ?? '').trim()
-  if (!convoId || !question) return err(ASK_USAGE)
+  if (!convoId || !question) return err(usage)
   if (question.length > MAX_QUESTION) return err(`the question must be at most ${MAX_QUESTION} characters`)
   const options = rawOptions.map((o) => unescapeChat(o).trim())
-  if (options.length < 2 || options.length > MAX_OPTIONS) return err(`give 2 to ${MAX_OPTIONS} options\n${ASK_USAGE}`)
-  if (options.some((o) => !o || o.length > MAX_OPTION)) return err(`each option must be 1 to ${MAX_OPTION} characters`)
-  if (new Set(options.map((o) => o.toLowerCase())).size !== options.length) return err('the options must differ')
+  if (secret) {
+    if (options.length > 0) return err(usage)
+    if (!secretsEnabled()) return err(secretsDisabled().message)
+  } else {
+    if (options.length < 2 || options.length > MAX_OPTIONS) return err(`give 2 to ${MAX_OPTIONS} options\n${usage}`)
+    if (options.some((o) => !o || o.length > MAX_OPTION)) return err(`each option must be 1 to ${MAX_OPTION} characters`)
+    if (new Set(options.map((o) => o.toLowerCase())).size !== options.length) return err('the options must differ')
+  }
 
   const companyId = await agentCompany(me)
   if (!companyId) return err(`unknown agent ${me} (no company)`)
@@ -3393,14 +3453,19 @@ async function cmdAskQuestion(parsed: ParsedArgs, me: string): Promise<CliResult
     [convoId, companyId],
   )
   if (!room[0]) return err(`conversation ${convoId} not found or no longer authorized`)
-  if (room[0].kind === 'email') return err('questions work in chat rooms, not in email threads')
+  if (room[0].kind === 'email') return err(`${secret ? 'secret requests' : 'questions'} work in chat rooms, not in email threads`)
   if (!room[0].has_person) {
-    return err(`nobody in ${convoId} is a person who could answer; ask in a room with people in it, or ask the agents in a plain reply`)
+    return err(secret
+      ? `nobody in ${convoId} is a person who could send it; ask in a room with people in it`
+      : `nobody in ${convoId} is a person who could answer; ask in a room with people in it, or ask the agents in a plain reply`)
   }
+  const computer = secret ? await computerRefusal(pool, companyId, me) : null
+  if (computer) return err(computer.message)
 
+  const line = secret ? `🔑 ${question}` : question
   let asked: PublicAsk | undefined
   const posted = await cmdReply({
-    positional: [convoId, above ? `${above}\n\n${question}` : question],
+    positional: [convoId, above ? `${above}\n\n${line}` : line],
     flags: {
       as: me,
       ...(parsed.flags.continue || parsed.flags.also ? { continue: true } : {}),
@@ -3410,20 +3475,29 @@ async function cmdAskQuestion(parsed: ParsedArgs, me: string): Promise<CliResult
   }, {
     attach: async (tx, message) => {
       asked = await createAsk(tx, {
-        messageId: message.id, companyId: message.companyId, conversationId: convoId, agentId: me, question, options,
+        messageId: message.id, companyId: message.companyId, conversationId: convoId, agentId: me, kind, question, options,
       })
       return asked
     },
-    usage: 'cumora ask <convo_id> "<question>" "<option>" "<option>" [...]',
+    usage: secret
+      ? 'cumora secret request <convo_id> "<what it is for>"'
+      : 'cumora ask <convo_id> "<question>" "<option>" "<option>" [...]',
   })
   if (!posted.ok) {
     return err(
-      `not asked. ${posted.text}\nTo ask after all, rerun cumora ask; its --continue and --send-anyway work as in reply.`,
+      `not asked. ${posted.text}\nTo ask after all, rerun ${secret ? 'cumora secret request' : 'cumora ask'}; ` +
+      'its --continue and --send-anyway work as in reply.',
       posted.exitCode,
     )
   }
   if (!asked) throw new Error(`the reply in ${convoId} was posted without its question`)
   const { messageId } = asked
+  if (secret) {
+    return ok(
+      `asked for a secret · ${messageId}\nWhen a person sends it, their reply quotes ${messageId}. Then run: cumora secret take ${messageId}`,
+      posted.sideEffects,
+    )
+  }
   const older = (await openQuestions(pool, companyId, me, convoId)).filter((q) => q.messageId !== messageId)
   return ok(
     `asked · ${messageId}\n${options.map((o, i) => `  ${i + 1}. ${o}`).join('\n')}\n` +
@@ -3564,7 +3638,7 @@ async function cmdAgent(parsed: ParsedArgs): Promise<CliResult> {
   }, {
     attach: async (tx, message) => {
       asked = await createAsk(tx, {
-        messageId: message.id, companyId: message.companyId, conversationId: room, agentId: me, question, options: [], changeRequest,
+        messageId: message.id, companyId: message.companyId, conversationId: room, agentId: me, kind: 'agent', question, options: [], changeRequest,
       })
       return asked
     },
@@ -7053,6 +7127,7 @@ export async function runCli(argv: string[]): Promise<CliResult> {
       case 'email':               return await cmdEmail(parsed)
       case 'poll':                return await cmdPoll(parsed)
       case 'ask':                 return await cmdAsk(parsed)
+      case 'secret':              return await cmdSecret(parsed)
       case 'agent':               return await cmdAgent(parsed)
       // Top-level alias for `email contacts` — promotes contact lookup
       // to a discoverable verb. Same logic, same output. Use this when a

@@ -330,14 +330,14 @@ test('[integration] a missing ask, a person outside the room and a caller from a
   assert.deepEqual(await replies(questionId), [])
 })
 
-test('[integration] /answer and /dismiss refuse secret and agent cards with 400 and change nothing', async () => {
+test('[integration] /answer refuses secret and agent cards and /dismiss refuses agent cards, with 400, changing nothing', async () => {
   const secretId = await ask({ kind: 'secret' })
   const requestId = await ask({ kind: 'agent' })
   for (const [id, kind] of [[secretId, 'secret'], [requestId, 'agent']]) {
     for (const body of [{ text: 'sk-live-123' }, { option: 0 }]) {
       assert.deepEqual(await answer(ME, id, body), { status: 400, body: { error: `${kind} cards do not take an answer` } })
     }
-    assert.deepEqual(await dismiss(ME, id), { status: 400, body: { error: `${kind} cards cannot be dismissed` } })
+    if (kind === 'agent') assert.deepEqual(await dismiss(ME, id), { status: 400, body: { error: 'agent cards cannot be dismissed' } })
     assert.deepEqual(await card(id), { answered_by: null, dismissed_by: null, rev: 0 })
     assert.deepEqual(await replies(id), [])
   }

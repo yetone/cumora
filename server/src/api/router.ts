@@ -27,6 +27,7 @@ import { createPoll, castVote, closePoll, PollError } from '../polls.js'
 import {
   ASK_ROW_COLUMNS, ASK_ROW_JOINS, AskConflict, OPEN_ASK_COUNTS_SQL, answerAsk, dismissAsk, type OpenAskCounts,
 } from '../asks.js'
+import { SecretError, sendSecret } from '../askSecrets.js'
 import {
   DecisionError, agentRequestStyle, approveAgentChange, asDecisionError, rejectAgentChange, type Decider,
 } from '../agentChanges.js'
@@ -4522,6 +4523,16 @@ api.post('/asks/:messageId/answer', async (req, res) => {
 api.post('/asks/:messageId/dismiss', async (req, res) => {
   const { userId, companyId } = await requireCompany(req)
   await sendAskResult(res, dismissAsk({ messageId: req.params.messageId, companyId, personId: userId }))
+})
+
+api.post('/asks/:messageId/secret', async (req, res) => {
+  const { userId, companyId } = await requireCompany(req)
+  try {
+    res.json(await sendSecret({ messageId: req.params.messageId, companyId, personId: userId }, req.body))
+  } catch (e) {
+    if (!(e instanceof SecretError)) throw e
+    res.status(e.status).json(e.body)
+  }
 })
 
 async function requireAskDecider(req: Request & AuthedRequest): Promise<Decider> {

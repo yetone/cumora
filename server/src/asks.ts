@@ -218,8 +218,8 @@ async function announceAsk(client: PoolClient, companyId: string, ask: PublicAsk
 
 export async function createAsk(
   client: PoolClient,
-  { messageId, companyId, conversationId, agentId, question, options, changeRequest }: {
-    messageId: string; companyId: string; conversationId: string; agentId: string; question: string; options: string[]
+  { messageId, companyId, conversationId, agentId, kind, question, options, changeRequest }: {
+    messageId: string; companyId: string; conversationId: string; agentId: string; kind: AskKind; question: string; options: string[]
     changeRequest?: AgentChangeRequest
   },
 ): Promise<PublicAsk> {
@@ -227,7 +227,7 @@ export async function createAsk(
     `INSERT INTO message_asks AS a (message_id, company_id, conversation_id, agent_id, kind, question, options, change_request)
      VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb)
      RETURNING ${PUBLIC_ASK} AS ask`,
-    [messageId, companyId, conversationId, agentId, changeRequest ? 'agent' : 'choice', question, JSON.stringify(options),
+    [messageId, companyId, conversationId, agentId, kind, question, JSON.stringify(options),
       changeRequest ? JSON.stringify(changeRequest) : null],
   )
   const { ask } = rows[0]
@@ -235,7 +235,7 @@ export async function createAsk(
   return ask
 }
 
-function replyDraft(action: AskAction, conversationId: string, body: string): TextMessageDraft {
+export function replyDraft(action: AskAction, conversationId: string, body: string): TextMessageDraft {
   return {
     conversationId,
     companyId: action.companyId,
@@ -255,7 +255,7 @@ async function insertReply(client: PoolClient, action: AskAction, draft: TextMes
   return written
 }
 
-async function postAnswer(
+export async function postAnswer(
   client: PoolClient,
   action: AskAction,
   draft: TextMessageDraft,
@@ -312,7 +312,7 @@ export async function decideAgentAsk(
 
 export async function dismissAsk(action: AskAction): Promise<{ ask: PublicAsk }> {
   const { ask: target } = await findAsk(action)
-  if (target.kind !== 'choice') throw new HttpError(400, `${target.kind} cards cannot be dismissed`)
+  if (target.kind === 'agent') throw new HttpError(400, 'agent cards cannot be dismissed')
   return inAskTransaction(action, target.conversationId, async (client, locked) => {
     if (locked.answer || locked.dismissed) throw new AskConflict('it was answered or dismissed first', locked)
     return { ask: await markDismissed(client, action, null) }
