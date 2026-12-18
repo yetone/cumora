@@ -441,39 +441,42 @@ test('[integration] a thread carries the card on a question and answersAsk on it
   assert.deepEqual([question.id, question.ask, question.answersAsk, question.quoted.question],
     [questionId, answered.body.ask, null, null])
   const [reply] = await thread(questionId)
-  assert.deepEqual([reply.id, reply.ask, reply.answersAsk, reply.quoted.question],
-    [answered.body.replyId, null, { questionId, kind: 'choice' }, 'Ship it today?'])
+  assert.deepEqual([reply.id, reply.ask, reply.answersAsk, reply.quoted.question, reply.quoted.questionKind],
+    [answered.body.replyId, null, { questionId, kind: 'choice' }, 'Ship it today?', 'choice'])
 })
 
-test('[integration] a message quoting a question or its answer carries the question in quoted, from the route and from cumora reply', async () => {
+test('[integration] a message quoting a card or its answer carries its question and kind in quoted, from the route, cumora reply, a page and a thread', async () => {
   const questionId = await ask()
   const answered = await answer(ME, questionId, { option: 0 })
   assert.equal(answered.status, 200, JSON.stringify(answered.body))
   const { replyId } = answered.body
+  const requestId = await ask({ kind: 'agent' })
 
-  const posted: string[] = []
-  for (const quotedMessageId of [questionId, replyId]) {
+  const posted: Array<[string, 'choice' | 'agent']> = []
+  for (const [quotedMessageId, kind] of [[questionId, 'choice'], [replyId, 'choice'], [requestId, 'agent']] as const) {
     const typed = await post(PEER, `/conversations/${ROOM}/messages`, { body: `re ${quotedMessageId}`, quotedMessageId })
     assert.equal(typed.status, 202, JSON.stringify(typed.body))
-    assert.equal(typed.body.quoted.question, 'Ship it today?')
+    assert.deepEqual([typed.body.quoted.question, typed.body.quoted.questionKind], ['Ship it today?', kind])
     const [event] = await messageEvents(typed.body.id)
-    assert.equal(event.payload.message.quoted.question, 'Ship it today?')
-    posted.push(typed.body.id)
+    assert.deepEqual([event.payload.message.quoted.question, event.payload.message.quoted.questionKind], ['Ship it today?', kind])
+    posted.push([typed.body.id, kind])
   }
-  for (const [agentId, quotedMessageId] of [[AGENT_PEER, questionId], [AGENT, replyId]]) {
-    const sent = await runCli(['--as', agentId, 'reply', ROOM, `noted ${quotedMessageId}`, '--quote', quotedMessageId])
+  for (const [agentId, quotedMessageId, kind] of [[AGENT_PEER, questionId, 'choice'], [AGENT, replyId, 'choice'], [AGENT, requestId, 'agent']] as const) {
+    const sent = await runCli(['--as', agentId, 'reply', ROOM, `noted ${quotedMessageId}`, '--quote', quotedMessageId, '--continue'])
     assert.equal(sent.ok, true, sent.text)
     const id = sent.text.match(/sent \((m-[^,]+),/)?.[1]
     assert.ok(id, sent.text)
     const [event] = await messageEvents(id)
-    assert.equal(event.payload.message.quoted.question, 'Ship it today?')
-    posted.push(id)
+    assert.deepEqual([event.payload.message.quoted.question, event.payload.message.quoted.questionKind], ['Ship it today?', kind])
+    posted.push([id, kind])
   }
 
-  const plain = await post(PEER, `/conversations/${ROOM}/messages`, { body: 'plain quote', quotedMessageId: posted[0] })
-  assert.equal(plain.body.quoted.question, null, 'a quote of a message that is neither')
+  const plain = await post(PEER, `/conversations/${ROOM}/messages`, { body: 'plain quote', quotedMessageId: posted[0][0] })
+  assert.deepEqual([plain.body.quoted.question, plain.body.quoted.questionKind], [null, null], 'a quote of a message that is neither')
 
   const rows = await page()
-  for (const id of posted) assert.equal(row(rows, id).quoted.question, 'Ship it today?')
-  assert.equal(row(rows, plain.body.id).quoted.question, null)
+  for (const [id, kind] of posted) assert.deepEqual([row(rows, id).quoted.question, row(rows, id).quoted.questionKind], ['Ship it today?', kind])
+  assert.deepEqual([row(rows, plain.body.id).quoted.question, row(rows, plain.body.id).quoted.questionKind], [null, null])
+  const quotingRequest = await thread(requestId)
+  assert.deepEqual(quotingRequest.map((m) => m.quoted.questionKind), ['agent', 'agent'], 'a thread under an agent card')
 })

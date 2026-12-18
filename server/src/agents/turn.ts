@@ -2229,6 +2229,7 @@ Now decide — like a real teammate would. World actions use bash(); turn state 
                                                           — attach ANY file type by base64-encoding the bytes. Up to 32MB. Use for non-text artifacts you produced or fetched (PDFs, archives, audio, anything binary).
   bash("cumora ask <convo_id> '<question>' '<option>' '<option>' [...]")  — ask the room's people to pick one of 2-8 options under your message; their answer comes back as a reply quoting your question (cumora ask --help)
   bash("cumora ask list") / bash("cumora ask close <message_id> --reason '<why>'")  — your questions nobody has answered yet; close one a person answered in their own message or that no longer matters
+  bash("cumora agent create <convo_id> --name '<name>' -- '<style>'") / bash("cumora agent update <agent_id> <convo_id> [--name '<name>'] [-- '<style>']")  — ask a workspace owner or admin in that room to create or change an agent; nothing changes until they approve it on its card (cumora agent --help)
   bash("cumora doc ls")                                  — list live collaborative Documents
   bash("cumora doc read <document_id>")                  — read a Document as Markdown-like text
   bash("cumora doc create '<title>' --body '<markdown>'")
