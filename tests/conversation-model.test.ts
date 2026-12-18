@@ -103,6 +103,24 @@ describe('authors and lines', () => {
   })
 })
 
+describe('ask-again wakes', () => {
+  const wake = (minute: number) => msg('calendar', minute, {
+    kind: 'system', body: JSON.stringify({ kind: 'calendar_event', eventKind: 'questions', title: '1 open question' }),
+  })
+  const routine = (minute: number) => msg('calendar', minute, {
+    kind: 'system', body: JSON.stringify({ kind: 'calendar_event', eventKind: 'agent_task', eventId: 'ce-1', title: 'Standup' }),
+  })
+
+  it('draws no row for a wake, so a room of wakes alone draws nothing', () => {
+    assert.deepEqual(build([wake(0), wake(24 * 60)]), [])
+  })
+
+  it('leaves the rows around a wake as if it were not there, and keeps a routine\'s line', () => {
+    assert.deepEqual(shape(build([msg('a', 0), wake(1), msg('a', 2)])), ['a:first:turn', 'a:last:hidden'])
+    assert.deepEqual(shape(build([msg('a', 0), routine(1), msg('a', 2)])), ['a:single:turn', 'line:system', 'a:single:turn'])
+  })
+})
+
 describe('answer lines', () => {
   it('draws the reply that answered a card as a line that ends the turn, only when asked to', () => {
     const answer = msg('me', 1)

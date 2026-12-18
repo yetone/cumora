@@ -7,6 +7,7 @@ import { useMessages } from '@/stores/messages'
 import { useParticipants } from '@/stores/participants'
 import { isWindowAttentive } from '@/lib/windowAttention'
 import { dropRoom, roomInView, selectedRoom } from '@/next/router'
+import { isAskAgainWake } from '@/next/chat/model'
 import { mentions } from '../../shared/mentions'
 
 interface ConversationsState {
@@ -242,6 +243,7 @@ export const useConversations = create<ConversationsState>((set, get) => ({
     // A conversation we've never seen — a group just created, or one we were
     // added to. There is no row to patch, so fall back to a fetch.
     if (!existing) { void get().reload(); return false }
+    if (isAskAgainWake(message)) return true
 
     const last = lastMessageFromWs(message)
     // The server counts unread as `author_id <> me AND created_at > last_read`.
