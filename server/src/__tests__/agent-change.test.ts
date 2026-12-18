@@ -1,8 +1,16 @@
-import { test } from 'node:test'
+import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { type AgentFields, checkRequest, MAX_STYLE_BYTES, requestSummary, secretShape, styleChanges } from '../agentChanges.js'
+import { pool } from '../db/pool.js'
 import { diffLines } from '../diff.js'
 import { redact } from '../redact.js'
+
+after(async () => {
+  await pool.end().catch(() => {})
+  const { redis, sub } = await import('../redis.js')
+  redis.disconnect()
+  sub.disconnect()
+})
 
 const STYLE = 'Short answers.\nKind to people.'
 const TOKEN = 'ghp_0123456789abcdefghijABCDEFGHIJ012345'
