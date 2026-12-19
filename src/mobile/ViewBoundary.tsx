@@ -46,21 +46,12 @@ export class ViewBoundary extends Component<Props, State> {
       const locale = useLocaleStore.getState().locale
       const t = (k: MessageKey, vars?: Record<string, string | number>) => translate(locale, k, vars)
       return (
-        <div className="absolute inset-0 grid place-items-center bg-paper p-8 text-center">
-          <div className="max-w-[280px]">
-            <div className="font-display text-[18px] text-ink-900 mb-2">
-              {t('viewBoundary.hitASnag', { name: this.props.name })}
-            </div>
-            <div className="font-display italic text-[13px] text-ink-500 leading-snug mb-5">
-              {this.state.error.message || t('viewBoundary.fallbackMsg')}
-            </div>
-            <button
-              type="button"
-              onClick={() => this.setState({ error: null })}
-              className="h-10 px-5 rounded-[10px] text-[13px] font-semibold text-white"
-              style={{ background: 'var(--skype)' }}
-            >{t('viewBoundary.tryAgain')}</button>
-          </div>
+        <div className="nx-snag" role="alert">
+          <b>{t('viewBoundary.hitASnag', { name: this.props.name })}</b>
+          <p>{this.state.error.message || t('viewBoundary.fallbackMsg')}</p>
+          <button type="button" className="nx-btn nx-btn--primary" onClick={() => this.setState({ error: null })}>
+            {t('viewBoundary.tryAgain')}
+          </button>
         </div>
       )
     }

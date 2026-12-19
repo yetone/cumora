@@ -62,7 +62,7 @@ export const useShipping = create<ShippingState>((set, get) => ({
       const detail = await api.getShippingFeature(id)
       set((state) => ({ details: { ...state.details, [id]: detail } }))
     } catch (error) {
-      set({ error: message(error) })
+      if (get().selectedId === id) set({ error: message(error) })
     } finally {
       set((state) => ({ loadingFeatureId: state.loadingFeatureId === id ? null : state.loadingFeatureId }))
     }
@@ -76,9 +76,9 @@ export const useShipping = create<ShippingState>((set, get) => ({
       const [detail, overview] = await Promise.all([api.getShippingFeature(id), api.getShippingOverview()])
       set((state) => ({ details: { ...state.details, [id]: detail }, overview }))
     } catch (error) {
-      set({ error: message(error) })
+      if (get().selectedId === id) set({ error: message(error) })
     } finally {
-      set({ loadingFeatureId: null })
+      set((state) => ({ loadingFeatureId: state.loadingFeatureId === id ? null : state.loadingFeatureId }))
     }
   },
 

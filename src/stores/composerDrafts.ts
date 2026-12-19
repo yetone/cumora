@@ -33,7 +33,7 @@ export interface ComposerDraft {
   attachments: DraftAttachment[]
 }
 
-/** Keyed by composer SCOPE, not conversation: the desktop thread drawer is a
+/** Keyed by composer SCOPE, not conversation: a thread in the room panel is a
  *  separate composer over the same conversation (`<id>::thread::<rootId>`) and
  *  must not share text with the main one. Mobile has one composer per
  *  conversation, so its scope is just the conversation id. */

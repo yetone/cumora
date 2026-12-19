@@ -3,6 +3,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 interface Options {
   min?: number
   max?: number
+  /** -1 for a column on the right, which grows as its grip moves left. */
+  dir?: 1 | -1
 }
 
 /** Drives a draggable sidebar: returns the current width (px) and a
@@ -11,7 +13,7 @@ interface Options {
 export function useResizableWidth(
   storageKey: string,
   defaultWidth: number,
-  { min = 220, max = 560 }: Options = {},
+  { min = 220, max = 560, dir = 1 }: Options = {},
 ) {
   const clamp = useCallback(
     (v: number) => Math.max(min, Math.min(max, Math.round(v))),
@@ -40,7 +42,7 @@ export function useResizableWidth(
     e.preventDefault()
     const startX = e.clientX
     const startW = widthRef.current
-    const onMove = (ev: MouseEvent) => setWidth(clamp(startW + (ev.clientX - startX)))
+    const onMove = (ev: MouseEvent) => setWidth(clamp(startW + dir * (ev.clientX - startX)))
     const onUp = () => {
       window.removeEventListener('mousemove', onMove)
       window.removeEventListener('mouseup', onUp)
@@ -53,7 +55,7 @@ export function useResizableWidth(
     document.body.style.userSelect = 'none'
     window.addEventListener('mousemove', onMove)
     window.addEventListener('mouseup', onUp)
-  }, [clamp])
+  }, [clamp, dir])
 
   return { width, onResizeStart }
 }

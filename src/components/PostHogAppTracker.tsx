@@ -1,9 +1,13 @@
 import { useEffect, useMemo } from 'react'
 import { usePostHog } from 'posthog-js/react'
-import { useApp } from '@/stores/app'
 import { useAuth } from '@/stores/auth'
 import { getAnalyticsSurface, isPostHogConfigured } from '@/lib/observability'
 import { isElectron, isNotificationWindow } from '@/lib/runtime'
+import { useIsMobile } from '@/lib/utils'
+import { chatLayer, useRoute, type Section } from '@/next/router'
+
+/** Pageviews keep the screen names they were first recorded under. */
+const VIEW_NAME: Partial<Record<Section, string>> = { chats: 'conversations', docs: 'documents' }
 
 function currentUrlForAnalytics(view: string): string {
   if (isElectron) return `cumora://${view}`
@@ -16,8 +20,9 @@ export function PostHogAppTracker() {
   const user = useAuth((s) => s.user)
   const ready = useAuth((s) => s.ready)
   const companyId = useAuth((s) => s.activeCompanyId)
-  const view = useApp((s) => s.view)
-  const mobileStack = useApp((s) => s.mobileStack)
+  const route = useRoute()
+  const view = VIEW_NAME[route.section] ?? route.section
+  const layer = chatLayer(route, useIsMobile())
 
   const surface = useMemo(() => getAnalyticsSurface(), [])
   const enabled = isPostHogConfigured() && !isNotificationWindow
@@ -50,11 +55,11 @@ export function PostHogAppTracker() {
       $current_url: currentUrlForAnalytics(view),
       app_surface: surface,
       app_view: view,
-      mobile_stack: mobileStack,
+      mobile_stack: layer,
       signed_in: Boolean(user),
       company_id: companyId ?? null,
     })
-  }, [companyId, enabled, mobileStack, posthog, surface, user, view])
+  }, [companyId, enabled, layer, posthog, surface, user, view])
 
   return null
 }

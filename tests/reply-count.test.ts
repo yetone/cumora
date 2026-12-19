@@ -10,10 +10,11 @@
  * `loaded.has(id)`, so leaving and re-entering the conversation does not
  * refetch, and only a full reload repaired it.
  *
- * At zero that is not a wrong number, it is a missing door. `Message.tsx` gates
- * the app's ONLY `openThreadView` call site on `(msg.replyCount ?? 0) > 0`, so
- * the person who wrote a thread's first reply could not open the thread they
- * had just created. Their teammates could.
+ * At zero that is not a wrong number, it is a missing door. The conversation
+ * shows the "N replies" link only while the count is above zero, and on a phone
+ * that link is the only way into a thread, so the person who wrote a thread's
+ * first reply could not open the thread they had just created. Their teammates
+ * could.
  */
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -113,11 +114,11 @@ describe('the three places that have to agree', () => {
       'a discarded reply leaves a phantom count on its root, and a retry would count twice')
   })
 
-  it('the thread drawer is still gated on the count', async () => {
+  it('the replies link is still gated on the count', async () => {
     // If this ever stops being true the bug above stops being a missing door
     // and becomes a wrong number — worth knowing which one we are fixing.
-    const source = await readFile(new URL('../src/components/Message.tsx', import.meta.url), 'utf8')
-    assert.match(source, /\(msg\.replyCount \?\? 0\) > 0/)
-    assert.match(source, /openThreadView\(msg\.conversationId, msg\.id\)/)
+    const source = await readFile(new URL('../src/next/chat/MessageList.tsx', import.meta.url), 'utf8')
+    assert.match(source, /const replies = [^\n]*msg\.replyCount \?\? 0/)
+    assert.match(source, /\{replies > 0 && \(\s*<button[^>]*onClick=\{thread\}/)
   })
 })

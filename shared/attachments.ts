@@ -121,37 +121,3 @@ export function normalizeAttachments(value: unknown): readonly AttachmentDescrip
   const parsed = validateAttachmentInput(value)
   return parsed.ok ? parsed.attachments : []
 }
-
-export function attachmentTotalBytes(attachments: readonly AttachmentDescriptor[]): number {
-  return attachments.reduce((total, attachment) => total + (attachment.size ?? 0), 0)
-}
-
-export type AttachmentSelectionCheck =
-  | { readonly ok: true }
-  | {
-      readonly ok: false
-      readonly reason: 'too-many-files' | 'file-too-large' | 'total-too-large'
-      readonly maxFiles?: number
-      readonly maxBytes?: number
-    }
-
-/** Pure pre-upload check for the composer. Existing attachments are included
- * because aggregate policy applies to the whole send, not one picker action. */
-export function checkAttachmentSelection(
-  current: readonly AttachmentDescriptor[],
-  incoming: readonly AttachmentDescriptor[],
-): AttachmentSelectionCheck {
-  const all = [...current, ...incoming]
-  if (all.length > ATTACHMENT_MAX_FILES) {
-    return { ok: false, reason: 'too-many-files', maxFiles: ATTACHMENT_MAX_FILES }
-  }
-  for (const attachment of incoming) {
-    if (attachment.size !== undefined && attachment.size > ATTACHMENT_MAX_FILE_BYTES) {
-      return { ok: false, reason: 'file-too-large', maxBytes: ATTACHMENT_MAX_FILE_BYTES }
-    }
-  }
-  if (attachmentTotalBytes(all) > ATTACHMENT_MAX_TOTAL_BYTES) {
-    return { ok: false, reason: 'total-too-large', maxBytes: ATTACHMENT_MAX_TOTAL_BYTES }
-  }
-  return { ok: true }
-}

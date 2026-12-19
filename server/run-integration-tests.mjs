@@ -76,6 +76,7 @@ if (!LIVE_RESEND) {
 }
 
 if (!process.env.EMAIL_INBOUND_HMAC_SECRET) process.env.EMAIL_INBOUND_HMAC_SECRET = 'integration-test-secret'
+if (!process.env.AGENT_RUNTIME_SECRET) process.env.AGENT_RUNTIME_SECRET = 'integration-test-agent-runtime-secret'
 
 // Forward to node --import tsx --test against the integration suite.
 // tsx handles TypeScript; node:test handles the test runner.

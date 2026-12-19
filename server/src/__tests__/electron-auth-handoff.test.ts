@@ -18,7 +18,7 @@
  * itself — was unreachable for this case.
  *
  * Reaching it is ordinary: `armAuthHandoff` "supersedes any previous unused
- * nonce", and AuthScreen re-arms on window focus. Click sign-in, click back
+ * nonce", and the sign-in screen re-arms on window focus. Click sign-in, click back
  * into Cumora, click sign-in again, then finish the FIRST tab.
  *
  * Second half: `consumeAuthNonce` cleared the armed nonce before validating, so

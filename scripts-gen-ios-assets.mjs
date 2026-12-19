@@ -145,10 +145,8 @@ async function main() {
   }
   fs.writeFileSync(path.join(SPLASH, 'Contents.json'), buildSplashContentsJson())
 
-  // Standalone LaunchLogo — a transparent-background cloud sized to
-  // match the AuthScreen's CloudLogo (64pt = 192px @3x). Used by
-  // LaunchScreen.storyboard so the launch logo doesn't visibly jump
-  // when React mounts and shows its own cloud.
+  // Standalone LaunchLogo — a transparent-background cloud, 64pt
+  // (192px @3x), used by LaunchScreen.storyboard.
   const launchSizes = [
     { name: 'LaunchLogo@1x.png', px: 64 },
     { name: 'LaunchLogo@2x.png', px: 128 },

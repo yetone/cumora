@@ -1,0 +1,791 @@
+/* Schedule section. Type scale, 4px steps and one elevation only. Agent
+   tasks and personal events differ by tint plus the mark at their start
+   (assignee face vs. calendar glyph), never by a colored edge. Tints mix in
+   oklab: the card color has no hue, and an oklch mix would swing the
+   primary's hue toward pink on the way to it. */
+
+.nx-calendar {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+  background: var(--card);
+}
+.nx-calendar[data-dock] { grid-template-columns: minmax(0, 1fr) 360px; }
+.nx-calendar__dock { min-width: 0; min-height: 0; border-left: 1px solid var(--border); }
+
+.nx-calendar__main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  background: var(--card);
+}
+.nx-calendar__view {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  animation: nx-fade var(--duration-fast) var(--ease-smooth-out) both;
+}
+.nx-calendar__view > * { flex: 1; min-height: 0; }
+.nx-calendar__busy {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--muted-foreground);
+  pointer-events: none;
+}
+
+/* ── Section bar: title, tabs, New event ───────────────────────────── */
+.nx-calendar__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  flex: none;
+  min-height: 56px;
+  padding: 8px 12px 8px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.nx-calendar__grow { flex: 1; }
+.nx-calendar__tabs { flex-basis: 100%; }
+.nx-calendar__tabs .nx-seg { display: flex; width: 100%; }
+.nx-calendar__tabs .nx-seg__tab { flex: 1; justify-content: center; }
+
+/* ── Calendar toolbar ──────────────────────────────────────────────── */
+.nx-calendar__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  min-height: 56px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.nx-calendar__nav { display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0; }
+.nx-calendar__nav h2 {
+  min-width: 0;
+  margin: 0 0 0 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-title);
+  font-weight: 600;
+}
+.nx-calendar__head[data-stack] { flex-wrap: wrap; }
+.nx-calendar__head[data-stack] .nx-calendar__nav h2 { flex: 1; margin: 0; text-align: center; }
+.nx-calendar__head[data-stack] .nx-seg { display: flex; width: 100%; }
+.nx-calendar__head[data-stack] .nx-seg__tab { flex: 1; justify-content: center; }
+
+/* ── Kind mark ─────────────────────────────────────────────────────── */
+.nx-calendar-mark {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border-radius: 999px;
+  color: var(--muted-foreground);
+  background: var(--muted);
+}
+.nx-calendar-mark[data-kind="agent_task"] { color: var(--primary); background: var(--selected); }
+.nx-calendar-mark svg { width: 62%; height: 62%; }
+
+/* ── Event chips (all-day lanes, month cells) ──────────────────────── */
+.nx-calendar-chip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 20px;
+  padding: 0 4px;
+  border-radius: 4px;
+  color: var(--foreground);
+  background: color-mix(in oklab, var(--foreground) 7%, var(--card));
+  font-size: var(--text-micro);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color var(--duration-quick), opacity var(--duration-quick);
+}
+@media (hover: hover) {
+  .nx-calendar-chip:hover { background: color-mix(in oklab, var(--foreground) 11%, var(--card)); }
+}
+.nx-calendar-chip[data-kind="agent_task"] { background: color-mix(in oklab, var(--primary) 16%, var(--card)); }
+@media (hover: hover) {
+  .nx-calendar-chip[data-kind="agent_task"]:hover { background: color-mix(in oklab, var(--primary) 24%, var(--card)); }
+}
+.nx-calendar-chip[aria-current="true"] { box-shadow: 0 0 0 2px var(--ring); }
+.nx-calendar-chip[data-paused] { opacity: 0.55; }
+.nx-calendar-chip > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.nx-calendar-chip time { flex: none; color: var(--muted-foreground); }
+
+/* A day's agent runs: one count in the agents' tint, never a block per run. */
+.nx-calendar-runs {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  height: 20px;
+  margin: 0 2px;
+  padding: 0 4px;
+  overflow: hidden;
+  border-radius: 4px;
+  color: var(--primary);
+  background: color-mix(in oklab, var(--primary) 10%, var(--card));
+  font-size: var(--text-micro);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color var(--duration-quick);
+}
+@media (hover: hover) {
+  .nx-calendar-runs:hover { background: color-mix(in oklab, var(--primary) 16%, var(--card)); }
+}
+.nx-calendar-runs { container-type: inline-size; }
+.nx-calendar-runs__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* A narrow day shows the number alone. */
+@container (max-width: 120px) {
+  .nx-calendar-runs .nx-calendar-runs__word { display: none; }
+}
+
+/* ── Time grid (day, week) ─────────────────────────────────────────── */
+.nx-calendar-grid { --gutter: 52px; position: relative; }
+/* Korean hour labels ("오전 10시") are wider than "10 AM". */
+html.nx:lang(ko) .nx-calendar-grid { --gutter: 64px; }
+.nx-calendar-grid__top {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+}
+.nx-calendar-grid__heads,
+.nx-calendar-grid__body {
+  display: grid;
+  grid-template-columns: var(--gutter) repeat(var(--days), minmax(0, 1fr));
+}
+.nx-calendar-grid__zone {
+  align-self: end;
+  padding: 0 8px 8px 4px;
+  font-size: var(--text-micro);
+  color: var(--muted-foreground);
+  text-align: right;
+}
+.nx-calendar-grid__head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 4px;
+  border-radius: var(--radius-sm);
+  color: var(--foreground);
+  text-decoration: none;
+  transition: background-color var(--duration-quick);
+}
+@media (hover: hover) {
+  a.nx-calendar-grid__head:hover { background: var(--accent); }
+}
+.nx-calendar-grid__wd { font-size: var(--text-micro); color: var(--muted-foreground); }
+.nx-calendar-grid__num {
+  display: grid;
+  place-items: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 4px;
+  border-radius: 999px;
+  font-size: var(--text-title);
+  font-weight: 600;
+}
+.nx-calendar-grid__head[data-today] .nx-calendar-grid__wd { color: var(--primary); }
+.nx-calendar-grid__head[data-today] .nx-calendar-grid__num { background: var(--primary); color: var(--primary-foreground); }
+
+.nx-calendar-grid__allday {
+  display: grid;
+  grid-template-columns: var(--gutter) minmax(0, 1fr);
+  border-top: 1px solid var(--border);
+}
+.nx-calendar-grid__label {
+  padding: 8px 8px 8px 4px;
+  font-size: var(--text-micro);
+  color: var(--muted-foreground);
+  text-align: right;
+}
+/* Dense auto-placement packs multi-day chips into the first free lane. A
+   spare lane under the last one keeps every day's slot in reach, since
+   each day with agent runs fills the first lane. */
+.nx-calendar-grid__lanes {
+  --lane: 20px;
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--days), minmax(0, 1fr));
+  grid-auto-flow: row dense;
+  align-content: start;
+  gap: 2px 0;
+  min-height: 32px;
+  padding: 4px 0 calc(var(--lane) + 4px);
+}
+.nx-calendar-grid__slots {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(var(--days), minmax(0, 1fr));
+}
+.nx-calendar-grid__slot {
+  border: 0;
+  border-left: 1px solid var(--border);
+  background: transparent;
+  transition: background-color var(--duration-quick);
+}
+@media (hover: hover) {
+  .nx-calendar-grid__slot:hover { background: var(--accent); }
+}
+/* Positioned so they paint above the absolutely placed slots. */
+.nx-calendar-grid__lanes > .nx-calendar-chip { position: relative; margin: 0 2px; }
+
+.nx-calendar-grid__body { position: relative; height: calc(24 * var(--hour)); -webkit-touch-callout: none; user-select: none; }
+.nx-calendar-grid__rules { position: absolute; inset: 0 0 0 var(--gutter); pointer-events: none; }
+.nx-calendar-grid__rules i { position: absolute; left: 0; right: 0; height: 1px; background: var(--border); }
+.nx-calendar-grid__gutter { position: relative; }
+.nx-calendar-grid__gutter span {
+  position: absolute;
+  right: 8px;
+  transform: translateY(-50%);
+  font-size: var(--text-micro);
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+.nx-calendar-grid__col {
+  position: relative;
+  min-width: 0;
+  border-left: 1px solid var(--border);
+  cursor: pointer;
+}
+.nx-calendar-grid__col[data-today] { background: color-mix(in oklab, var(--primary) 3%, transparent); }
+
+.nx-calendar-ev {
+  position: absolute;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 4px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  color: var(--foreground);
+  background: color-mix(in oklab, var(--foreground) 7%, var(--card));
+  /* A card-colored hairline keeps side-by-side blocks apart. */
+  box-shadow: 0 0 0 1px var(--card);
+  font-size: var(--text-micro);
+  line-height: 1.3;
+  text-decoration: none;
+  transition: background-color var(--duration-quick), transform var(--duration-quick) var(--ease-smooth-out), opacity var(--duration-quick);
+}
+@media (hover: hover) {
+  .nx-calendar-ev:hover { background: color-mix(in oklab, var(--foreground) 11%, var(--card)); }
+}
+.nx-calendar-ev:active { transform: scale(0.98); }
+.nx-calendar-ev[data-kind="agent_task"] { background: color-mix(in oklab, var(--primary) 16%, var(--card)); }
+@media (hover: hover) {
+  .nx-calendar-ev[data-kind="agent_task"]:hover { background: color-mix(in oklab, var(--primary) 24%, var(--card)); }
+}
+.nx-calendar-ev[aria-current="true"] { z-index: 2; box-shadow: 0 0 0 2px var(--ring); }
+.nx-calendar-ev[data-paused] { opacity: 0.55; }
+.nx-calendar-ev[data-short] { justify-content: center; padding: 0 4px; }
+.nx-calendar-ev__title { display: flex; align-items: flex-start; gap: 4px; min-width: 0; font-weight: 500; }
+.nx-calendar-ev__title > span:last-child {
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.nx-calendar-ev[data-short] .nx-calendar-ev__title { align-items: center; }
+.nx-calendar-ev[data-short] .nx-calendar-ev__title > span:last-child { display: block; white-space: nowrap; text-overflow: ellipsis; }
+.nx-calendar-ev__time { overflow: hidden; color: var(--muted-foreground); text-overflow: ellipsis; white-space: nowrap; }
+
+.nx-calendar-grid__now {
+  position: absolute;
+  z-index: 2;
+  height: 2px;
+  margin-top: -1px;
+  background: var(--destructive);
+  pointer-events: none;
+}
+.nx-calendar-grid__now::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--destructive);
+}
+.nx-calendar-grid__draft {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  z-index: 2;
+  padding: 4px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: color-mix(in oklab, var(--primary) 16%, transparent);
+  box-shadow: inset 0 0 0 1px var(--primary);
+  color: var(--primary);
+  font-size: var(--text-micro);
+  pointer-events: none;
+}
+
+/* ── Month (wide) ──────────────────────────────────────────────────── */
+.nx-calendar-month { display: flex; flex-direction: column; }
+.nx-calendar-month__wk {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  flex: none;
+  border-bottom: 1px solid var(--border);
+}
+.nx-calendar-month__wk span { padding: 8px; font-size: var(--text-micro); color: var(--muted-foreground); }
+.nx-calendar-month__grid {
+  flex: 1 0 auto;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--border);
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.nx-calendar-month__cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  min-height: 0;
+  padding: 4px;
+  overflow: hidden;
+  background: var(--card);
+  cursor: pointer;
+  transition: background-color var(--duration-quick);
+}
+.nx-calendar-month__cell[data-out] { background: var(--background); }
+.nx-calendar-month__cell[data-picked] { background: var(--selected); }
+.nx-calendar-month__top { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.nx-calendar-month__num {
+  display: grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 4px;
+  border-radius: 999px;
+  color: var(--foreground);
+  font-size: var(--text-caption);
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color var(--duration-quick);
+}
+@media (hover: hover) {
+  .nx-calendar-month__num:hover { background: var(--accent); }
+}
+.nx-calendar-month__cell[data-out] .nx-calendar-month__num { color: var(--muted-foreground); }
+.nx-calendar-month__cell .nx-calendar-month__num[data-today] { background: var(--primary); color: var(--primary-foreground); }
+.nx-calendar-month__runs {
+  min-width: 0;
+  padding: 0 4px;
+  overflow: hidden;
+  border-radius: 4px;
+  font-size: var(--text-micro);
+  color: var(--muted-foreground);
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: background-color var(--duration-quick), color var(--duration-quick);
+}
+@media (hover: hover) {
+  .nx-calendar-month__runs:hover { background: var(--accent); color: var(--primary); }
+}
+.nx-calendar-month__more {
+  align-self: flex-start;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: var(--text-micro);
+  color: var(--muted-foreground);
+  text-decoration: none;
+}
+@media (hover: hover) {
+  .nx-calendar-month__more:hover { background: var(--accent); color: var(--foreground); }
+}
+
+/* ── Month (phone) ─────────────────────────────────────────────────── */
+.nx-calendar-mini { display: flex; flex-direction: column; }
+.nx-calendar-mini .nx-calendar-month__wk { border-bottom: 0; padding: 0 8px; }
+.nx-calendar-mini .nx-calendar-month__wk span { padding: 8px 0 4px; text-align: center; }
+.nx-calendar-mini__grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  flex: none;
+  padding: 0 8px;
+}
+.nx-calendar-mini__day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 4px 0;
+  border-radius: var(--radius);
+  color: var(--foreground);
+  text-decoration: none;
+  transition: background-color var(--duration-quick);
+}
+@media (hover: hover) {
+  .nx-calendar-mini__day:hover { background: var(--accent); }
+}
+.nx-calendar-mini__day[aria-current="date"] { background: var(--selected); }
+.nx-calendar-mini__day[data-out] { color: var(--muted-foreground); }
+.nx-calendar-mini__num {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  font-size: var(--text-body);
+  font-weight: 500;
+}
+.nx-calendar-mini__day[data-today] .nx-calendar-mini__num { background: var(--primary); color: var(--primary-foreground); font-weight: 600; }
+/* A ring per personal event; the agents' runs are a number below. */
+.nx-calendar-mini__dots { display: flex; gap: 2px; height: 6px; }
+.nx-calendar-mini__dots i { width: 6px; height: 6px; border-radius: 999px; box-shadow: inset 0 0 0 1.5px var(--muted-foreground); }
+.nx-calendar-mini__runs { height: 14px; font-size: var(--text-micro); line-height: 14px; color: var(--muted-foreground); }
+.nx-calendar-mini__list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+  padding: 12px 0 16px;
+  border-top: 1px solid var(--border);
+}
+.nx-calendar-mini__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 16px 4px; }
+.nx-calendar-mini__head h2 { margin: 0; font-size: var(--text-title); font-weight: 600; }
+.nx-calendar-mini__empty { margin: 0; padding: 16px; text-align: center; font-size: var(--text-caption); color: var(--muted-foreground); }
+
+/* ── Agenda rows ───────────────────────────────────────────────────── */
+.nx-calendar-agenda__day {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 16px 4px;
+  background: var(--card);
+  font-size: var(--text-caption);
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
+.nx-calendar-agenda__day b { font-weight: 600; color: var(--foreground); }
+.nx-calendar-agenda__day[data-today] b { color: var(--primary); }
+.nx-calendar-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  margin: 0 8px;
+  padding: 8px;
+  border-radius: var(--radius);
+  color: var(--foreground);
+  text-decoration: none;
+  transition: background-color var(--duration-quick);
+}
+@media (hover: hover) {
+  .nx-calendar-row:hover { background: var(--accent); }
+}
+.nx-calendar-row[aria-current="true"] { background: var(--selected); }
+.nx-calendar-row[data-paused] > :not(.nx-chip) { opacity: 0.55; }
+.nx-calendar-row__time { display: flex; flex: none; flex-direction: column; gap: 2px; width: 64px; font-size: var(--text-caption); }
+.nx-calendar-row__time b { font-weight: 500; }
+.nx-calendar-row__time span { font-size: var(--text-micro); color: var(--muted-foreground); }
+.nx-calendar-row__main { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
+.nx-calendar-row__title,
+.nx-calendar-row__sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-calendar-row__title { font-weight: 500; }
+.nx-calendar-row__sub { font-size: var(--text-caption); color: var(--muted-foreground); }
+.nx-calendar-row__lock { display: grid; flex: none; place-items: center; color: var(--muted-foreground); }
+.nx-calendar-row__lock svg { width: 14px; height: 14px; }
+.nx-calendar-row--skel { pointer-events: none; }
+/* The selected day's agent runs, above its events on the phone's month. */
+.nx-calendar-row--runs { min-height: 44px; color: var(--primary); font-size: var(--text-caption); }
+
+/* ── Agent jobs ────────────────────────────────────────────────────── */
+/* One row per job; the list switches to the phone layout by its own width,
+   so a desktop with the detail docked and a phone read the same. */
+.nx-jobs { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; container-type: inline-size; }
+.nx-jobs-list { flex: 1; min-height: 0; }
+.nx-jobs-empty { padding: 16px; }
+
+.nx-jobs-top { display: flex; flex: none; flex-direction: column; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+.nx-jobs-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.nx-jobs-day { display: flex; align-items: center; gap: 4px; }
+.nx-jobs-day h2 { margin: 0 0 0 4px; font-size: var(--text-title); font-weight: 600; white-space: nowrap; }
+.nx-jobs-summary { margin: 0; font-size: var(--text-caption); color: var(--muted-foreground); }
+.nx-jobs-summary .nx-mono { color: var(--foreground); }
+.nx-jobs-summary .nx-spinner { margin-left: 8px; vertical-align: middle; }
+.nx-jobs-cap {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in oklab, var(--warn) 14%, var(--card));
+  font-size: var(--text-caption);
+}
+
+/* Runs per hour. Bars grow by transform; the outline of a pending move is
+   static, so it may use height. */
+.nx-jobs-load { --bar: color-mix(in oklab, var(--primary) 32%, var(--card)); }
+/* The dark card is near black, so the tint needs more of the primary to read as a bar. */
+html.nx.dark .nx-jobs-load { --bar: color-mix(in oklab, var(--primary) 52%, var(--card)); }
+.nx-jobs-load__bars { display: flex; align-items: stretch; gap: 2px; height: 56px; border-bottom: 1px solid var(--border); }
+.nx-jobs-load__bar { position: relative; flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; cursor: pointer; }
+.nx-jobs-load__bar:disabled { cursor: default; }
+.nx-jobs-load__bar i {
+  position: absolute;
+  inset: 0;
+  border-radius: 2px 2px 0 0;
+  background: var(--bar);
+  transform-origin: bottom;
+  transition: transform var(--duration-fast) var(--ease-smooth-out), background-color var(--duration-quick);
+}
+@media (hover: hover) {
+  .nx-jobs-load__bar:hover:not(:disabled) i { background: color-mix(in oklab, var(--primary) 56%, var(--card)); }
+}
+.nx-jobs-load__bar[aria-pressed="true"] i { background: var(--primary); }
+.nx-jobs-load__bar s {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  border: 2px solid var(--foreground);
+  border-bottom: 0;
+  border-radius: 2px 2px 0 0;
+  pointer-events: none;
+}
+.nx-jobs-load__bar[aria-current="time"]::after {
+  content: "";
+  position: absolute;
+  bottom: -8px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 999px;
+  background: var(--destructive);
+}
+.nx-jobs-load__bar:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.nx-jobs-load__axis { position: relative; height: 12px; margin-top: 8px; }
+.nx-jobs-load__axis span { position: absolute; font-size: var(--text-micro); line-height: 12px; color: var(--muted-foreground); white-space: nowrap; }
+.nx-jobs-load__legend { margin: 4px 0 0; font-size: var(--text-micro); color: var(--muted-foreground); }
+
+.nx-jobs-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.nx-jobs-chips { display: flex; flex: 1 1 auto; align-items: center; gap: 8px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.nx-jobs-chips > * { flex: none; }
+.nx-jobs-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--input);
+  color: var(--foreground);
+  font: 500 var(--text-caption) / 1 var(--font-sans);
+  white-space: nowrap;
+  transition: background-color var(--duration-quick), color var(--duration-quick);
+}
+.nx-jobs-chip span { color: var(--muted-foreground); }
+@media (hover: hover) {
+  .nx-jobs-chip:hover { background: var(--accent); }
+}
+.nx-jobs-chip[aria-pressed="true"] { background: var(--foreground); box-shadow: none; color: var(--background); }
+.nx-jobs-chip[aria-pressed="true"] span { color: inherit; opacity: 0.7; }
+.nx-jobs-search { position: relative; flex: 0 1 280px; min-width: 160px; }
+.nx-jobs-search svg { position: absolute; top: 50%; left: 8px; width: 16px; height: 16px; color: var(--muted-foreground); translate: 0 -50%; pointer-events: none; }
+.nx-jobs-search .nx-input { padding-left: 32px; }
+.nx-jobs[data-stack] .nx-jobs-search { flex-basis: 100%; order: -1; }
+
+.nx-jobs-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 16px 4px;
+  background: var(--card);
+  font-size: var(--text-caption);
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
+.nx-jobs-group b { font-weight: 600; color: var(--foreground); }
+
+.nx-jobs-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  min-height: 52px;
+  margin: 0 8px;
+  padding: 8px;
+  border-radius: var(--radius);
+  transition: background-color var(--duration-quick);
+}
+@media (hover: hover) {
+  .nx-jobs-row:hover { background: var(--accent); }
+}
+.nx-jobs-row:has(> [aria-current="true"]),
+.nx-jobs-row[data-picked] { background: var(--selected); }
+.nx-jobs-row__check { grid-column: 1; width: 16px; height: 16px; margin: 0 12px 0 0; accent-color: var(--primary); }
+.nx-jobs-row__open {
+  grid-column: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1.2fr) 128px;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+.nx-jobs-row__open:focus-visible { outline: 2px solid var(--ring); outline-offset: 4px; border-radius: var(--radius-sm); }
+.nx-jobs-row[data-paused] .nx-jobs-row__open { opacity: 0.55; }
+.nx-jobs-row__name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.nx-jobs-row__title,
+.nx-jobs-row__sub,
+.nx-jobs-row__when { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-jobs-row__title { font-weight: 500; }
+.nx-jobs-row__sub,
+.nx-jobs-row__when { font-size: var(--text-caption); color: var(--muted-foreground); }
+.nx-jobs-row__sub--narrow { display: none; }
+.nx-jobs-row__next { font-size: var(--text-caption); text-align: right; white-space: nowrap; }
+.nx-jobs-row__end { grid-column: 3; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; max-width: 200px; margin-left: 12px; }
+.nx-jobs-row__end:empty { margin-left: 0; }
+.nx-jobs-row__end .nx-routine__error { flex-basis: 100%; margin: 0; text-align: right; }
+
+/* A day on 24 hours: a tick per run, the past ones dimmer, a line at now. */
+.nx-jobs-strip { position: relative; display: block; height: 20px; overflow: hidden; border-radius: 4px; background: color-mix(in oklab, var(--foreground) 5%, var(--card)); }
+.nx-jobs-strip i { position: absolute; top: 4px; bottom: 4px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--primary); }
+.nx-jobs-strip i[data-past] { opacity: 0.35; }
+.nx-jobs-strip i[data-off] { background: var(--muted-foreground); opacity: 0.4; }
+.nx-jobs-strip b { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--destructive); }
+
+@container (max-width: 720px) {
+  .nx-jobs-row { align-items: start; }
+  .nx-jobs-row__check { align-self: center; }
+  .nx-jobs-row__open { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .nx-jobs-row__when,
+  .nx-jobs-row__next,
+  .nx-jobs-row__sub--wide { display: none; }
+  .nx-jobs-row__sub--narrow { display: block; }
+}
+
+/* What is picked, and what to do with it, floating over the list. */
+.nx-jobs-pick {
+  position: absolute;
+  right: 0;
+  bottom: 16px;
+  left: 0;
+  z-index: 4;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  margin: 0 auto;
+  padding: 4px 4px 4px 12px;
+  border-radius: var(--radius-lg);
+  background: var(--popover);
+  box-shadow: var(--shadow-float);
+  animation: nx-rise var(--duration-fast) var(--ease-smooth-out) both;
+}
+.nx-jobs-pick__count { margin-right: 4px; font-size: var(--text-caption); font-weight: 500; white-space: nowrap; }
+/* A time never breaks from its "PM" ("오후"). */
+.nx-job__times { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.nx-job__times span { white-space: nowrap; }
+.nx-jobs-pick .nx-field__error { flex-basis: 100%; margin: 0; padding: 0 8px 4px 0; }
+.nx-jobs[data-stack] .nx-jobs-pick { bottom: 8px; }
+
+/* ── Detail ────────────────────────────────────────────────────────── */
+.nx-calendar-detail {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--sidebar);
+}
+.nx-calendar-detail__bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  height: 56px;
+  padding: 0 12px 0 8px;
+  border-bottom: 1px solid var(--border);
+}
+.nx-calendar-detail__grow { flex: 1; }
+.nx-calendar-detail__body { display: flex; flex: 1; flex-direction: column; gap: 12px; min-height: 0; padding: 16px; }
+.nx-calendar-detail__body > * { flex: none; }
+.nx-calendar-detail .nx-rows { border-radius: var(--radius); background: var(--card); box-shadow: 0 0 0 1px var(--border); }
+.nx-calendar-detail__title { display: flex; align-items: flex-start; gap: 12px; }
+.nx-calendar-detail__title h2 { margin: 0; font-size: var(--text-title); font-weight: 600; overflow-wrap: anywhere; text-wrap: balance; }
+.nx-calendar-detail__title p { margin: 2px 0 0; font-size: var(--text-caption); color: var(--muted-foreground); }
+.nx-calendar-detail__text .nx-group-label,
+.nx-calendar-detail__label.nx-group-label,
+.nx-calendar-detail .nx-routine-runs__head { padding: 0 0 4px; }
+.nx-calendar-detail .nx-text-edit .nx-group-label { padding: 0; }
+.nx-calendar-detail__title > div { flex: 1; min-width: 0; }
+.nx-calendar-detail__text p {
+  margin: 0;
+  padding: 12px;
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: 0 0 0 1px var(--border);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.nx-calendar-detail__meta { margin: 0; font-size: var(--text-micro); color: var(--muted-foreground); }
+.nx-calendar-detail__gone { flex: 1; }
+
+/* ── Phone: the detail pushed over the tab ─────────────────────────── */
+.nx-calendar-stack { position: relative; height: 100%; overflow: hidden; }
+.nx-calendar-stack__base,
+.nx-calendar-stack__pushed { position: absolute; inset: 0; background: var(--card); }
+.nx-calendar-stack__pushed { box-shadow: -8px 0 24px rgb(0 0 0 / 0.08); }
+.nx-calendar-stack .nx-calendar__top { padding: calc(6px + var(--safe-top)) 12px 8px; }
+.nx-calendar-stack .nx-calendar-detail__bar { height: calc(56px + var(--safe-top)); padding-top: var(--safe-top); }
+.nx-calendar-stack .nx-calendar-detail__body { padding-bottom: calc(16px + var(--safe-bottom)); }
+
+/* ── Touch ─────────────────────────────────────────────────────────── */
+@media (pointer: coarse) {
+  .nx-calendar-chip,
+  .nx-calendar-runs { height: 24px; }
+  .nx-calendar-grid__num { min-width: 32px; height: 32px; }
+  .nx-calendar-grid__lanes { --lane: 24px; min-height: 44px; }
+  .nx-calendar-month__num { min-width: 32px; height: 32px; }
+  .nx-calendar-mini__day { min-height: 52px; }
+  .nx-calendar-row { min-height: 56px; }
+  .nx-calendar-row__title { font-size: var(--text-title); }
+  .nx-jobs-load__bars { height: 64px; }
+  .nx-jobs-chip { height: 36px; }
+  .nx-jobs-chip::before { content: ""; position: absolute; inset: -4px 0; }
+  .nx-jobs-search .nx-input { height: 44px; font-size: 16px; }
+  .nx-jobs-row { min-height: 56px; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+  .nx-jobs-row:not([data-picking]) .nx-jobs-row__check { display: none; }
+  .nx-jobs-row__check { width: 20px; height: 20px; }
+  .nx-jobs-row__title { font-size: var(--text-title); }
+  .nx-jobs-row__end .nx-switch { margin: 8px 0; }
+  .nx-jobs-pick .nx-btn,
+  .nx-jobs-pick .nx-icon-btn { min-width: 44px; height: 44px; }
+  .nx-jobs-pick .nx-btn { padding: 0 8px; }
+}

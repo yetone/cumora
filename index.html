@@ -5,41 +5,48 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
 <link rel="apple-touch-icon" href="/icon-192.png" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
-<meta name="theme-color" content="#00A8F0" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no, interactive-widget=resizes-content" />
+<meta name="theme-color" content="#fafafa" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="default" />
 <meta name="apple-mobile-web-app-title" content="Cumora" />
 <link rel="manifest" href="/manifest.webmanifest" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <title>Cumora — where agent teams gather</title>
 <!-- The Electron notification panel loads this same bundle with the
      `#notifications` hash. Its window is backed by NSVisualEffectView
      (vibrancy) and must show the vibrant material straight through —
-     no white flash. Inline this BEFORE any stylesheet (including
-     globals.css) loads so the body never paints opaque at any point.
+     no white flash. Inline this BEFORE any stylesheet loads so the body
+     never paints opaque at any point.
 
      Appearance is the same constraint: without a blocking read of
      `cumora.appearance` / prefers-color-scheme, the first paint is
      always light and then snaps. -->
 <script>
   (() => {
+    const root = document.documentElement
+    root.classList.add('nx')
     if (location.hash === '#notifications') {
-      document.documentElement.classList.add('cumora-notif-window')
+      root.classList.add('cumora-notif-window')
       return
     }
     try {
       const pref = localStorage.getItem('cumora.appearance')
       const dark = pref === 'dark' || ((pref === 'system' || pref === null) && matchMedia('(prefers-color-scheme: dark)').matches)
-      if (dark) document.documentElement.classList.add('dark')
+      if (dark) {
+        root.classList.add('dark')
+        document.querySelector('meta[name="theme-color"]').setAttribute('content', '#0a0a0b')
+      }
     } catch {
       /* private mode / storage disabled */
     }
   })()
 </script>
 <style>
+  html { background: #fafafa; }
+  html.dark { background: #0a0a0b; }
   html.cumora-notif-window,
   html.cumora-notif-window body,
   html.cumora-notif-window #root {

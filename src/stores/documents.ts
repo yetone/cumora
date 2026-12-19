@@ -6,8 +6,6 @@ import { commitIfContextCurrent } from '@/stores/auth'
 interface DocumentsState {
   list: ApiDocument[]
   loaded: boolean
-  selectedId: string | null
-  select: (id: string | null) => void
   load: () => Promise<void>
   reload: () => Promise<void>
   /** Wipe local state — used when switching company/workspace so the
@@ -22,8 +20,6 @@ interface DocumentsState {
 export const useDocuments = create<DocumentsState>((set, get) => ({
   list: [],
   loaded: false,
-  selectedId: null,
-  select: (id) => set({ selectedId: id }),
   load: async () => {
     if (get().loaded) return
     await commitIfContextCurrent(
@@ -34,14 +30,10 @@ export const useDocuments = create<DocumentsState>((set, get) => ({
   reload: async () => {
     await commitIfContextCurrent(
       () => api.listDocuments(),
-      ({ documents }) => set((s) => ({
-        list: documents,
-        loaded: true,
-        selectedId: s.selectedId && documents.some((d) => d.id === s.selectedId) ? s.selectedId : null,
-      })),
+      ({ documents }) => set({ list: documents, loaded: true }),
     )
   },
-  reset: () => set({ list: [], loaded: false, selectedId: null }),
+  reset: () => set({ list: [], loaded: false }),
   create: async (input) => {
     const normalized = input ?? {}
     const retry = pendingCreateRequestId('document', {
@@ -51,7 +43,7 @@ export const useDocuments = create<DocumentsState>((set, get) => ({
     try {
       const doc = await api.createDocument({ ...normalized, requestId: retry.requestId })
       retry.complete()
-      set((s) => ({ list: [doc, ...s.list.filter((d) => d.id !== doc.id)], selectedId: doc.id }))
+      set((s) => ({ list: [doc, ...s.list.filter((d) => d.id !== doc.id)] }))
       return doc
     } catch (err) {
       retry.fail(err)
@@ -66,10 +58,7 @@ export const useDocuments = create<DocumentsState>((set, get) => ({
   },
   remove: async (id) => {
     await api.deleteDocument(id)
-    set((s) => ({
-      list: s.list.filter((d) => d.id !== id),
-      selectedId: s.selectedId === id ? null : s.selectedId,
-    }))
+    set((s) => ({ list: s.list.filter((d) => d.id !== id) }))
   },
 }))
 

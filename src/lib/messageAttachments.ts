@@ -47,17 +47,6 @@ export function previewAttachmentsFromMessage(message: AttachmentWireMessage): r
   })
 }
 
-export function descriptorFromApiAttachment(attachment: ApiAttachment): AttachmentDescriptor {
-  return {
-    name: attachment.name,
-    kind: attachment.kind,
-    ...(attachment.url ? { url: attachment.url } : {}),
-    ...(attachment.key ? { key: attachment.key } : {}),
-    ...(attachment.mime ? { mime: attachment.mime } : {}),
-    ...(attachment.size ? { size: attachment.size } : {}),
-  }
-}
-
 export function apiAttachmentsFromMessage(message: AttachmentWireMessage): ApiAttachment[] {
   return attachmentsFromMessage(message).map((attachment) => ({
     url: attachment.url ?? '',

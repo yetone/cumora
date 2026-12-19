@@ -1,12 +1,10 @@
 import { create } from 'zustand'
-import type { Message, ReactionEntry } from '@/types'
+import type { AskPick, Message, PublicAsk, ReactionEntry } from '@/types'
 import { applyReplyCountDelta } from '@/lib/replyCount'
-import { api, ApiError, ws, type ApiAttachment, type WsEvent, type ApiMessage } from '@/api/client'
+import { api, ApiError, ws, type ApiAttachment, type AskOutcome, type WsEvent, type ApiMessage } from '@/api/client'
 import { attachmentsFromMessage, apiAttachmentsFromMessage } from '@/lib/messageAttachments'
-import { useApp } from '@/stores/app'
+import { dropRoom, selectedRoom } from '@/next/router'
 import { getMeId } from '@/stores/auth'
-
-const EMPTY_MESSAGES: Message[] = []
 
 /** Default page size for both initial load and "load older". Matches the
  *  server's default cap; keep these in sync. */
@@ -237,7 +235,7 @@ function restoreMessageReactions(
   })
 }
 
-function fromApi(m: ApiMessage): Message {
+export function fromApi(m: ApiMessage): Message {
   // Always render local HH:MM. If `at` came back as an ISO timestamp, reformat;
   // if `at` is missing, derive from createdAt; if neither, use now.
   let at: string
@@ -259,6 +257,8 @@ function fromApi(m: ApiMessage): Message {
     email?: Message['email'] | null
     poll?: Message['poll'] | null
     pollTallies?: Message['pollTallies'] | null
+    ask?: PublicAsk | null
+    answersAsk?: Message['answersAsk'] | null
     clientId?: string | null
   }
   const out: Message = {
@@ -268,6 +268,7 @@ function fromApi(m: ApiMessage): Message {
     kind: m.kind as Message['kind'],
     body: m.body,
     at,
+    createdAt: m.createdAt ?? (m.at && ISO_RE.test(m.at) ? m.at : undefined),
     reactions: deriveMineForReactions(m.reactions),
     tool: raw.tool ?? undefined,
     attachments: attachmentsFromMessage(m),
@@ -278,10 +279,27 @@ function fromApi(m: ApiMessage): Message {
     email: raw.email ?? undefined,
     poll: raw.poll ?? undefined,
     pollTallies: raw.pollTallies ?? undefined,
+    ask: raw.ask ?? undefined,
+    answersAsk: raw.answersAsk ?? undefined,
     clientId: raw.clientId ?? undefined,
   }
   ;(out as Message & { sequence?: number }).sequence = m.sequence
   return out
+}
+
+export function newerAsk(held: PublicAsk | undefined, incoming: PublicAsk | undefined): PublicAsk | undefined {
+  return incoming && (!held || incoming.rev > held.rev) ? incoming : held
+}
+
+function withAsk(s: MessagesState, ask: PublicAsk): Partial<MessagesState> {
+  const list = s.byConvo[ask.conversationId] ?? []
+  const at = list.findIndex((m) => m.id === ask.messageId)
+  if (at < 0) return {}
+  const kept = newerAsk(list[at].ask, ask)
+  if (kept === list[at].ask) return {}
+  const next = [...list]
+  next[at] = { ...list[at], ask: kept }
+  return { byConvo: { ...s.byConvo, [ask.conversationId]: next } }
 }
 
 function sequenceOf(m: Message): number | null {
@@ -313,7 +331,9 @@ function mergeFetchedMessages(current: Message[] | undefined, incoming: Message[
     const prev = currentById.get(m.id)
     // Keep the local optimistic key stable after a fetch returns the same
     // persisted row. Older servers may omit clientId from the snapshot.
-    return prev?.clientId && !m.clientId ? { ...m, clientId: prev.clientId } : m
+    const row = prev?.clientId && !m.clientId ? { ...m, clientId: prev.clientId } : m
+    const ask = newerAsk(prev?.ask, m.ask)
+    return ask === row.ask ? row : { ...row, ask }
   })
 
   for (const m of current) {
@@ -420,9 +440,7 @@ export const useMessages = create<MessagesState>((set, get) => ({
         set((s) => ({
           loading: new Set([...s.loading].filter((x) => x !== id)),
         }))
-        if (useApp.getState().selectedConversationId === id) {
-          useApp.getState().selectConversation(null)
-        }
+        dropRoom(id)
         return
       }
       set((s) => ({
@@ -540,7 +558,9 @@ export const useMessages = create<MessagesState>((set, get) => ({
         // Carry the optimistic clientId onto the server echo so the React
         // list key (m.clientId ?? m.id) stays stable across the replacement
         // — otherwise the row remounts and re-animates.
-        const merged: Message = prior?.clientId ? { ...m, clientId: prior.clientId } : m
+        let merged: Message = prior?.clientId ? { ...m, clientId: prior.clientId } : m
+        const ask = newerAsk(prior?.ask, m.ask)
+        if (ask !== merged.ask) merged = { ...merged, ask }
         if (prior?.clientId) {
           console.info('[message-delivery]', {
             phase: 'client.confirmed', via: 'ws', status: 'sent',
@@ -637,26 +657,12 @@ export const useMessages = create<MessagesState>((set, get) => ({
         )
         return { byConvo: { ...s.byConvo, [e.conversationId]: next } }
       })
+    } else if (e.type === 'ask.updated') {
+      set((s) => withAsk(s, e.ask))
     }
   },
 }))
 
-export const messagesFor = (s: MessagesState, convoId: string | null): Message[] => {
-  if (!convoId) return EMPTY_MESSAGES
-  const base = s.byConvo[convoId] ?? EMPTY_MESSAGES
-  const streaming = Object.entries(s.streaming)
-    .filter(([id, x]) => x.conversationId === convoId && !base.some((m) => m.id === id))
-    .map(([id, x]) => ({
-      id,
-      conversationId: convoId,
-      authorId: x.authorId,
-      kind: 'text' as const,
-      body: x.body,
-      at: timeFromIso(),
-    }))
-  if (streaming.length === 0) return base
-  return [...base, ...streaming]
-}
 
 function newTempId(): string {
   const rnd =
@@ -720,6 +726,7 @@ export async function sendUserMessage(
     kind: 'text',
     body: v,
     at: timeFromIso(),
+    createdAt: new Date().toISOString(),
     attachments: attachments.map((attachment) => ({
       name: attachment.name,
       kind: attachment.kind,
@@ -837,6 +844,31 @@ export async function toggleReaction(messageId: string, emoji: string): Promise<
   }
 }
 
+function applyOutcome(outcome: AskOutcome): AskOutcome {
+  useMessages.setState((s) => withAsk(s, outcome.ask))
+  return outcome
+}
+
+export async function answerAsk(messageId: string, pick: AskPick): Promise<AskOutcome> {
+  return applyOutcome(await api.answerAsk(messageId, pick))
+}
+
+export async function dismissAsk(messageId: string): Promise<AskOutcome> {
+  return applyOutcome(await api.dismissAsk(messageId))
+}
+
+export async function approveAsk(messageId: string): Promise<AskOutcome> {
+  return applyOutcome(await api.approveAsk(messageId))
+}
+
+export async function rejectAsk(messageId: string, reason: string): Promise<AskOutcome> {
+  return applyOutcome(await api.rejectAsk(messageId, reason))
+}
+
+export async function sendSecret(messageId: string, value: string): Promise<AskOutcome> {
+  return applyOutcome(await api.sendSecret(messageId, value))
+}
+
 // Bound once; workspace switches reset the per-conversation message
 // caches so old-tenant message arrays don't linger past a remount.
 let wsBound = false
@@ -866,7 +898,7 @@ export function bootMessagesStream() {
       // the rest so they refetch on next view instead of serving stale
       // cache from before the gap. Also clear streaming/typing in case we
       // missed their terminal events and they're stuck.
-      const active = useApp.getState().selectedConversationId
+      const active = selectedRoom()
       clearAllTypingExpiries()
       useMessages.setState({ streaming: {}, typing: {} })
       useMessages.setState((s) => ({

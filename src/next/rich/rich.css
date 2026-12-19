@@ -1,0 +1,321 @@
+/* Message Markdown (RichBody), its chips, hover cards, code blocks, diagrams,
+   artifact cards and system lines. An own message sits on the primary color,
+   so inside `.nx-msg[data-mine]` every accent turns to the bubble's text. */
+
+.nx-md { line-height: 1.55; }
+.nx-md :where(*) + :where(p, ul, ol, blockquote, hr, .nx-md__table, .nx-code, .nx-mermaid) { margin-top: 8px; }
+.nx-md :where(*) + :where(h1, h2, h3, h4, h5, h6) { margin-top: 12px; }
+.nx-md :where(h1, h2, h3, h4, h5, h6) + :where(*) { margin-top: 4px; }
+.nx-md :is(h1, h2, h3, h4, h5, h6) { font-weight: 600; line-height: 1.4; }
+.nx-md :is(h1, h2) { font-size: var(--text-title); font-weight: 700; }
+.nx-md :is(h5, h6) { color: var(--muted-foreground); }
+.nx-md :is(ul, ol) { padding-left: 20px; }
+.nx-md ul { list-style: disc; }
+.nx-md ol { list-style: decimal; }
+.nx-md li + li,
+.nx-md li > :is(ul, ol) { margin-top: 2px; }
+.nx-md li::marker { color: var(--muted-foreground); }
+.nx-md li:has(> input[type="checkbox"]) { list-style: none; }
+.nx-md input[type="checkbox"] { display: inline-block; margin: 0 6px 0 0; vertical-align: -0.1em; accent-color: var(--primary); }
+.nx-md blockquote { padding: 4px 12px; border-radius: var(--radius-sm); background: var(--muted); color: var(--muted-foreground); }
+.nx-md hr { border-top: 1px solid color-mix(in oklch, currentColor 15%, transparent); }
+.nx-md strong { font-weight: 600; }
+.nx-md em { font-style: italic; }
+.nx-md del { text-decoration: line-through; opacity: 0.6; }
+.nx-md a:not(.nx-artlink) {
+  color: var(--primary-ink);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklch, currentColor 40%, transparent);
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+  transition: text-decoration-color var(--duration-quick);
+}
+@media (hover: hover) {
+  .nx-md a:not(.nx-artlink):hover { text-decoration-color: currentColor; }
+}
+.nx-md__muted { color: var(--muted-foreground); }
+.nx-md__code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: color-mix(in oklch, var(--foreground) 6%, transparent);
+  font-family: var(--font-mono);
+  font-size: var(--text-caption);
+}
+.nx-md__img {
+  display: block;
+  width: 100%;
+  max-width: 420px;
+  max-height: 360px;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+.nx-md__img img { width: 100%; height: 100%; object-fit: contain; }
+.nx-md__table { max-width: 100%; overflow-x: auto; }
+.nx-md table { border-collapse: collapse; font-size: var(--text-body); line-height: 1.45; }
+.nx-md :is(th, td) { padding: 4px 8px; border: 1px solid color-mix(in oklch, currentColor 14%, transparent); vertical-align: top; }
+.nx-md th { font-weight: 600; white-space: nowrap; background: color-mix(in oklch, currentColor 5%, transparent); }
+
+.nx-msg[data-mine] .nx-md :is(blockquote, .nx-md__code) { background: color-mix(in oklch, black 14%, transparent); color: inherit; }
+.nx-msg[data-mine] .nx-md a:not(.nx-artlink) { color: inherit; text-decoration-color: currentColor; }
+.nx-msg[data-mine] .nx-md :is(.nx-md__muted, h5, h6) { color: inherit; opacity: 0.75; }
+.nx-msg[data-mine] .nx-md li::marker { color: inherit; }
+.nx-msg[data-mine] .nx-md input[type="checkbox"] { accent-color: var(--primary-foreground); }
+
+/* @mentions, `#N` references and artifact links: a chip in the accent of
+   what it names (agents and references in the primary hue, people and @all
+   in the red one). The composer builds the same chip (RichInput). */
+:where(html.nx) { --chip-mix: 10%; }
+:where(html.nx.dark) { --chip-mix: 20%; }
+.nx-mention,
+.nx-artlink {
+  --chip-ink: var(--primary-ink);
+  --chip-wash: color-mix(in oklch, var(--primary) var(--chip-mix), transparent);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--chip-wash);
+  color: var(--chip-ink);
+  font-weight: 600;
+  line-height: 16px;
+  vertical-align: -0.15em;
+  transition: background-color var(--duration-quick);
+}
+.nx-mention:is([data-mention="human"], [data-mention="all"]) {
+  --chip-ink: var(--destructive-ink);
+  --chip-wash: color-mix(in oklch, var(--destructive) var(--chip-mix), transparent);
+}
+.nx-mention--ref { vertical-align: -0.05em; }
+.nx-mention:is([data-mention="agent"], [data-mention="human"]):not([data-self]),
+.nx-mention--ref { cursor: pointer; }
+@media (hover: hover) {
+  .nx-mention:is([data-mention="agent"], [data-mention="human"], [data-mention="ref"]):not([data-self]):hover,
+  .nx-artlink:hover { --chip-wash: color-mix(in oklch, var(--chip-ink) 18%, transparent); }
+}
+.nx-mention__label { display: inline-flex; align-items: center; height: 16px; line-height: 1; }
+.nx-mention__face { flex: none; width: 16px; height: 16px; border-radius: 999px; object-fit: cover; }
+.nx-mention[contenteditable="false"] { -webkit-user-select: none; user-select: none; }
+.nx-artlink { gap: 6px; max-width: min(260px, 100%); padding: 2px 8px; font-size: var(--text-body); text-decoration: none; vertical-align: -0.16em; }
+.nx-artlink svg { flex: none; width: 14px; height: 14px; }
+.nx-artlink > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-msg[data-mine] :is(.nx-mention, .nx-artlink) { --chip-ink: var(--primary-foreground); --chip-wash: color-mix(in oklch, black 16%, transparent); }
+
+/* The cards a mention or a `#N` reference shows on hover. */
+.nx-hovercard {
+  position: fixed;
+  z-index: 85;
+  padding: 12px;
+  border-radius: var(--radius);
+  background: var(--popover);
+  color: var(--foreground);
+  box-shadow: var(--shadow-float);
+  pointer-events: none;
+  animation: nx-pop var(--duration-quick) var(--ease-smooth-out);
+}
+.nx-hovercard--person { display: flex; align-items: flex-start; gap: 12px; min-width: 240px; max-width: 300px; }
+.nx-hovercard__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.nx-hovercard__text b { overflow: hidden; font-size: var(--text-title); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.nx-hovercard__text span { overflow: hidden; font-size: var(--text-caption); color: var(--muted-foreground); text-overflow: ellipsis; white-space: nowrap; }
+.nx-hovercard__text p,
+.nx-hovercard__body {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  margin-top: 4px;
+  font-size: var(--text-caption);
+  line-height: 1.45;
+  color: var(--muted-foreground);
+}
+.nx-hovercard__who { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.nx-hovercard__who .nx-avatar { align-self: center; }
+.nx-hovercard__who b { overflow: hidden; font-size: var(--text-caption); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.nx-hovercard__who span { overflow: hidden; font-size: var(--text-micro); color: var(--muted-foreground); text-overflow: ellipsis; white-space: nowrap; }
+.nx-hovercard__body { -webkit-line-clamp: 5; margin-top: 8px; color: var(--foreground); overflow-wrap: anywhere; }
+
+/* Fenced code and Mermaid diagrams share one frame. */
+.nx-code,
+.nx-mermaid {
+  max-width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: color-mix(in oklch, var(--foreground) 3%, transparent);
+}
+.nx-code__bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 4px 0 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--text-micro);
+  color: var(--muted-foreground);
+}
+.nx-code__copy {
+  position: relative;
+  margin-left: auto;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-micro);
+  font-weight: 500;
+  color: var(--muted-foreground);
+  transition: background-color var(--duration-quick), color var(--duration-quick);
+}
+.nx-code__copy[data-done] { color: var(--foreground); }
+@media (hover: hover) {
+  .nx-code__copy:hover { background: var(--accent); color: var(--foreground); }
+}
+@media (pointer: coarse) {
+  .nx-code__copy::before { content: ""; position: absolute; inset: -12px -4px; }
+}
+.nx-code__pre {
+  margin: 0;
+  padding: 8px 12px;
+  overflow-x: auto;
+  font: var(--text-caption) / 1.6 var(--font-mono);
+  white-space: pre;
+  color: var(--foreground);
+}
+.nx-mermaid { display: grid; place-items: center; min-height: 72px; }
+.nx-mermaid svg { max-width: 100%; height: auto; }
+.nx-msg[data-mine] :is(.nx-code, .nx-mermaid) { border-color: transparent; background: color-mix(in oklch, black 14%, transparent); }
+.nx-msg[data-mine] :is(.nx-code__bar, .nx-code__copy, .nx-code__pre) { border-color: color-mix(in oklch, currentColor 20%, transparent); color: inherit; }
+
+/* Syntax colours (highlight.js classes). */
+.nx-code {
+  --code-keyword: var(--primary-ink);
+  --code-string: var(--destructive-ink);
+  --code-number: oklch(0.52 0.13 62);
+  --code-title: var(--primary-ink);
+  --code-comment: var(--muted-foreground);
+  --code-meta: var(--muted-foreground);
+  --code-variable: var(--foreground);
+  --code-built-in: var(--primary-ink);
+  --code-add: oklch(0.45 0.12 162);
+}
+html.nx.dark .nx-code {
+  --code-keyword: #c678dd;
+  --code-string: #98c379;
+  --code-number: #d19a66;
+  --code-title: #61afef;
+  --code-comment: #5c6370;
+  --code-meta: #5c6370;
+  --code-variable: #e06c75;
+  --code-built-in: #56b6c2;
+  --code-add: #98c379;
+}
+html.nx.dark .nx-code__pre { color: #abb2bf; }
+.nx-code .hljs-keyword,
+.nx-code .hljs-selector-tag,
+.nx-code .hljs-tag,
+.nx-code .hljs-name { color: var(--code-keyword); font-weight: 600; }
+.nx-code .hljs-built_in { color: var(--code-built-in); font-weight: 600; }
+.nx-code .hljs-literal { color: var(--code-number); font-weight: 600; }
+.nx-code .hljs-string,
+.nx-code .hljs-regexp,
+.nx-code .hljs-symbol,
+.nx-code .hljs-template-tag,
+.nx-code .hljs-template-variable { color: var(--code-string); }
+.nx-code .hljs-number,
+.nx-code .hljs-attr,
+.nx-code .hljs-attribute { color: var(--code-number); }
+.nx-code .hljs-title,
+.nx-code .hljs-class .hljs-title,
+.nx-code .hljs-function .hljs-title,
+.nx-code .hljs-type,
+.nx-code .hljs-section { color: var(--code-title); font-weight: 600; }
+.nx-code .hljs-comment,
+.nx-code .hljs-quote { color: var(--code-comment); font-style: italic; }
+.nx-code .hljs-meta,
+.nx-code .hljs-meta .hljs-keyword,
+.nx-code .hljs-doctag,
+.nx-code .hljs-operator,
+.nx-code .hljs-punctuation { color: var(--code-meta); }
+.nx-code .hljs-variable,
+.nx-code .hljs-property,
+.nx-code .hljs-params { color: var(--code-variable); }
+.nx-code .hljs-bullet,
+.nx-code .hljs-link { color: var(--code-title); }
+.nx-code .hljs-emphasis { font-style: italic; }
+.nx-code .hljs-strong { font-weight: 700; }
+.nx-code .hljs-addition { background: color-mix(in oklch, var(--live) 14%, transparent); color: var(--code-add); }
+.nx-code .hljs-deletion { background: color-mix(in oklch, var(--destructive) 14%, transparent); color: var(--code-string); }
+.nx-msg[data-mine] .nx-code [class^="hljs-"] { color: inherit; background: none; }
+
+/* The cards under a message for the documents, boards, cards and events it names. */
+.nx-artifact {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  max-width: min(100%, 580px);
+  margin-top: 4px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+  color: var(--foreground);
+  text-align: left;
+  transition: background-color var(--duration-quick);
+}
+@media (hover: hover) {
+  .nx-artifact:hover { background: color-mix(in oklch, var(--card) 96%, var(--foreground)); }
+}
+.nx-artifact__glyph {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-sm);
+  background: var(--muted);
+  color: var(--muted-foreground);
+}
+.nx-artifact__glyph svg { width: 20px; height: 20px; }
+.nx-artifact__day { font-size: var(--text-title); font-weight: 600; color: var(--primary-ink); font-variant-numeric: tabular-nums; }
+.nx-artifact__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.nx-artifact__title { overflow: hidden; font-size: var(--text-body); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.nx-artifact__meta { display: flex; min-width: 0; overflow: hidden; font-size: var(--text-caption); color: var(--muted-foreground); white-space: nowrap; }
+.nx-artifact__meta > * { flex: none; }
+.nx-artifact__meta > :last-child { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+.nx-artifact__meta > * + *::before { content: "·"; margin: 0 6px; }
+.nx-artifact__here { color: var(--primary-ink); }
+.nx-artifact__status { text-transform: capitalize; }
+.nx-artifact__go {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: var(--text-caption);
+  font-weight: 500;
+  color: var(--primary-ink);
+}
+.nx-artifact__go svg { width: 14px; height: 14px; }
+
+/* System lines inside `.nx-line`: notices, a calendar event that fired, and
+   who joined, left or was removed. */
+.nx-sys { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; min-width: 0; }
+.nx-sys--notice,
+.nx-sys--event {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  max-width: min(100%, 540px);
+  padding: 4px 12px;
+  border-radius: var(--radius-sm);
+  line-height: 1.45;
+}
+.nx-sys--notice { background: color-mix(in oklch, var(--destructive) 8%, transparent); color: var(--destructive-ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.nx-sys--event { flex-wrap: wrap; align-items: center; background: color-mix(in oklch, var(--primary) 8%, transparent); color: var(--primary-ink); }
+.nx-sys > svg { flex: none; width: 14px; height: 14px; margin-top: 2px; }
+.nx-sys--event > svg { margin-top: 0; }
+.nx-sys__who { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--muted-foreground); transition: color var(--duration-quick); }
+.nx-sys__who:disabled { cursor: default; }
+@media (hover: hover) {
+  .nx-sys__who:not(:disabled):hover { color: var(--primary-ink); }
+}

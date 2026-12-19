@@ -5,7 +5,7 @@
  * `conversations.title` can only ever be correct for one viewer. The API must
  * return a viewer-specific title based on the other member instead.
  */
-import { test, before, beforeEach, after } from 'node:test'
+import { test, before, beforeEach, after, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer, type Server } from 'node:http'
 import {
@@ -100,6 +100,9 @@ test('[integration] GET /search uses the same perspective-specific direct title'
 interface ConversationRow {
   id: string
   unreadCount: number
+  unreadMentions: number
+  openAsks: number
+  firstOpenAsk: string | null
   lastMessage: { id: string; kind: string; body: string; email: { subject: string } | null } | null
 }
 
@@ -169,6 +172,200 @@ test('[integration] lastMessage and unreadCount survive the correlated-subquery 
 
   // Exactly one row per conversation: a join that fanned out would duplicate.
   assert.equal(rows.length, new Set(rows.map((r) => r.id)).size)
+})
+
+test('[integration] unreadMentions counts unread messages from others that name the viewer', async () => {
+  const companyId = 'c-list-mentions'
+  const agentId = 'nova-12'
+  await pool.query(
+    `INSERT INTO companies (id, name, slug, owner_user_id)
+     VALUES ($1, 'Mentions Co', 'mentions-co', $2)`,
+    [companyId, ME_USER_ID],
+  )
+  await seedUserMembership(ME_USER_ID, companyId, { displayName: 'Me' })
+  await seedUserMembership(OTHER_USER_ID, companyId, { displayName: 'Ada' })
+
+  const readRoom = 'g-mentions-read'
+  const neverRead = 'g-mentions-never-read'
+  for (const id of [readRoom, neverRead]) {
+    await pool.query(
+      `INSERT INTO conversations (id, kind, title, members, company_id)
+       VALUES ($1, 'group', $1, $2::jsonb, $3)`,
+      [id, JSON.stringify([ME_USER_ID, OTHER_USER_ID]), companyId],
+    )
+  }
+  await pool.query(
+    `INSERT INTO conversation_reads (user_id, conversation_id, last_read_at)
+     VALUES ($1, $2, '2026-01-01T12:00:00Z')`,
+    [ME_USER_ID, readRoom],
+  )
+  const rows: Array<[room: string, author: string, kind: string, body: string, at: string]> = [
+    [readRoom, OTHER_USER_ID, 'text', `before the marker @${ME_USER_ID}`, '2026-01-01T11:00:00Z'],
+    [readRoom, OTHER_USER_ID, 'text', `@${ME_USER_ID} after the marker`, '2026-01-01T13:00:00Z'],
+    [readRoom, agentId, 'text', `done, @${ME_USER_ID.toUpperCase()}.`, '2026-01-01T13:01:00Z'],
+    [readRoom, ME_USER_ID, 'text', `my own note to @${ME_USER_ID}`, '2026-01-01T13:02:00Z'],
+    [readRoom, OTHER_USER_ID, 'text', `a longer id @${ME_USER_ID}2, mail x@${ME_USER_ID}, @all, @${OTHER_USER_ID}`, '2026-01-01T13:03:00Z'],
+    [readRoom, agentId, 'system', JSON.stringify({ kind: 'calendar_event', title: `@${ME_USER_ID}` }), '2026-01-01T13:04:00Z'],
+    [neverRead, OTHER_USER_ID, 'text', `hi @${ME_USER_ID}`, '2026-01-01T10:00:00Z'],
+  ]
+  for (const [i, [room, author, kind, body, at]] of rows.entries()) {
+    await pool.query(
+      `INSERT INTO messages (id, conversation_id, author_id, kind, body, sequence, company_id, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [`m-mention-${i}`, room, author, kind, body, i + 1, companyId, at],
+    )
+  }
+
+  const byId = new Map((await listConversations(companyId)).map((r) => [r.id, r]))
+  // After the marker and not mine: Ada's, the agent's (any case), the near
+  // misses, the system row. Two of those name me.
+  assert.equal(byId.get(readRoom)?.unreadCount, 4)
+  assert.equal(byId.get(readRoom)?.unreadMentions, 2)
+  assert.equal(byId.get(neverRead)?.unreadMentions, 1, 'a room never read counts from the start')
+})
+
+async function seedAskRooms(companyId: string, rooms: Record<string, string[]>, agents: string[]): Promise<void> {
+  await pool.query(
+    `INSERT INTO companies (id, name, slug, owner_user_id) VALUES ($1, $1, $1, $2)`,
+    [companyId, ME_USER_ID],
+  )
+  await seedUserMembership(ME_USER_ID, companyId, { displayName: 'Me' })
+  await seedUserMembership(OTHER_USER_ID, companyId, { displayName: 'Ada' })
+  for (const agentId of agents) {
+    await pool.query(
+      `INSERT INTO participants (id, company_id, kind, name, role, initial, avatar_bg, status, system_prompt)
+       VALUES ($1, $2, 'agent', $1, 'ops', 'A', '#abcdef', 'avail', 'test')`,
+      [agentId, companyId],
+    )
+  }
+  for (const [roomId, members] of Object.entries(rooms)) {
+    await pool.query(
+      `INSERT INTO conversations (id, kind, title, members, company_id) VALUES ($1, 'group', $1, $2::jsonb, $3)`,
+      [roomId, JSON.stringify(members), companyId],
+    )
+  }
+}
+
+let askSeq = 0
+async function insertAsk(
+  companyId: string, roomId: string, agentId: string,
+  { kind = 'choice', state = 'open', ago = 0 }: {
+    kind?: 'choice' | 'secret' | 'agent'; state?: 'open' | 'answered' | 'dismissed'; ago?: number
+  } = {},
+): Promise<string> {
+  askSeq += 1
+  const messageId = `m-ask-${askSeq}`
+  await pool.query(
+    `INSERT INTO message_asks (message_id, company_id, conversation_id, agent_id, kind, question, options, change_request,
+                               answered_by, answered_at, dismissed_by, dismissed_at, created_at)
+     VALUES ($1, $2, $3, $4, $5, 'Ship it?', $6::jsonb, $7::jsonb,
+             $8, CASE WHEN $8::text IS NULL THEN NULL ELSE NOW() END,
+             $9, CASE WHEN $9::text IS NULL THEN NULL ELSE NOW() END,
+             NOW() - $10 * interval '1 minute')`,
+    [messageId, companyId, roomId, agentId, kind,
+      JSON.stringify(kind === 'choice' ? ['Yes', 'No'] : []),
+      kind === 'agent' ? JSON.stringify({ action: 'create', after: { name: 'Builder' } }) : null,
+      state === 'answered' ? OTHER_USER_ID : null,
+      state === 'dismissed' ? OTHER_USER_ID : null,
+      ago],
+  )
+  return messageId
+}
+
+async function setMyRole(companyId: string, role: 'owner' | 'admin' | 'member'): Promise<void> {
+  await pool.query(`UPDATE company_members SET role = $3 WHERE company_id = $1 AND user_id = $2`, [companyId, ME_USER_ID, role])
+}
+
+test('[integration] openAsks counts a room\'s open cards for the viewer and firstOpenAsk names the oldest: agent requests only for owners and admins', async () => {
+  const companyId = 'c-list-asks'
+  const room = 'g-asks-open'
+  const [asker, left, gone] = ['ag-asker', 'ag-left', 'ag-gone']
+  await seedAskRooms(companyId, { [room]: [ME_USER_ID, OTHER_USER_ID, asker, left, gone] }, [asker, left, gone])
+  await insertAsk(companyId, room, asker, { state: 'answered', ago: 70 })
+  await insertAsk(companyId, room, asker, { state: 'dismissed', ago: 65 })
+  await insertAsk(companyId, room, asker, { kind: 'agent', state: 'answered', ago: 60 })
+  const leftQuestion = await insertAsk(companyId, room, left, { ago: 50 })
+  await insertAsk(companyId, room, gone, { kind: 'agent', ago: 45 })
+  const request = await insertAsk(companyId, room, asker, { kind: 'agent', ago: 40 })
+  const question = await insertAsk(companyId, room, asker, { ago: 30 })
+  const open = async () => {
+    const row = (await listConversations(companyId)).find((r) => r.id === room)
+    return [row?.openAsks, row?.firstOpenAsk]
+  }
+
+  assert.deepEqual(await open(), [4, leftQuestion], 'precondition: the leaving and departing agents still count while they are here')
+  await pool.query(`DELETE FROM conversation_members WHERE conversation_id = $1 AND participant_id = $2`, [room, left])
+  await pool.query(`UPDATE participants SET departed_at = NOW() WHERE id = $1`, [gone])
+
+  assert.deepEqual(await open(), [2, request], 'owner: the open question and the older open agent request')
+  await setMyRole(companyId, 'admin')
+  assert.deepEqual(await open(), [2, request], 'admin: the same as the owner')
+  await setMyRole(companyId, 'member')
+  assert.deepEqual(await open(), [1, question], 'member: the open question only')
+})
+
+test('[integration] reading a room clears its unread count but keeps its open cards', async () => {
+  const companyId = 'c-list-asks-read'
+  const room = 'g-asks-read'
+  const asker = 'ag-reader'
+  await seedAskRooms(companyId, { [room]: [ME_USER_ID, asker] }, [asker])
+  await pool.query(
+    `INSERT INTO messages (id, conversation_id, author_id, kind, body, sequence, company_id, created_at)
+     VALUES ('m-asks-read', $1, $2, 'text', $3, 1, $4, NOW() - interval '1 minute')`,
+    [room, asker, `@${ME_USER_ID} ship it?`, companyId],
+  )
+  await insertAsk(companyId, room, asker)
+  const before = (await listConversations(companyId)).find((r) => r.id === room)
+  assert.deepEqual([before?.unreadCount, before?.unreadMentions, before?.openAsks], [1, 1, 1])
+
+  const res = await fetch(`${baseUrl}/api/conversations/${room}/read`, { method: 'POST', headers: { 'x-company-id': companyId } })
+  assert.equal(res.status, 200)
+
+  const after = (await listConversations(companyId)).find((r) => r.id === room)
+  assert.deepEqual([after?.unreadCount, after?.unreadMentions, after?.openAsks], [0, 0, 1])
+})
+
+test('[integration] a room list of several rooms counts their open cards in one query', async () => {
+  const companyId = 'c-list-asks-batch'
+  const asker = 'ag-batch'
+  const rooms = { 'g-batch-1': [ME_USER_ID, asker], 'g-batch-2': [ME_USER_ID, asker], 'g-batch-3': [ME_USER_ID, asker], 'g-batch-none': [ME_USER_ID, asker] }
+  await seedAskRooms(companyId, rooms, [asker])
+  await insertAsk(companyId, 'g-batch-1', asker)
+  await insertAsk(companyId, 'g-batch-2', asker)
+  await insertAsk(companyId, 'g-batch-2', asker, { kind: 'secret' })
+  for (let i = 0; i < 3; i++) await insertAsk(companyId, 'g-batch-3', asker)
+
+  const spy = mock.method(pool, 'query')
+  let rows: ConversationRow[]
+  try {
+    rows = await listConversations(companyId)
+  } finally {
+    spy.mock.restore()
+  }
+  const sql = spy.mock.calls.map((c) => String(c.arguments[0]))
+  assert.equal(sql.filter((s) => /FROM conversations c\b/.test(s)).length, 1, 'the spy sees the route\'s own list query')
+  assert.equal(sql.filter((s) => /FROM message_asks a\b/.test(s)).length, 1)
+  assert.deepEqual(
+    Object.fromEntries(rows.map((r) => [r.id, r.openAsks])),
+    { 'g-batch-1': 1, 'g-batch-2': 2, 'g-batch-3': 3, 'g-batch-none': 0 },
+  )
+})
+
+test('[integration] an empty room list runs no open-card query', async () => {
+  const companyId = 'c-list-asks-empty'
+  await seedAskRooms(companyId, {}, [])
+
+  const spy = mock.method(pool, 'query')
+  let rows: ConversationRow[]
+  try {
+    rows = await listConversations(companyId)
+  } finally {
+    spy.mock.restore()
+  }
+  const sql = spy.mock.calls.map((c) => String(c.arguments[0]))
+  assert.deepEqual(rows, [])
+  assert.equal(sql.filter((s) => /FROM conversations c\b/.test(s)).length, 1, 'the spy sees the route\'s own list query')
+  assert.equal(sql.filter((s) => /FROM message_asks a\b/.test(s)).length, 0)
 })
 
 test('[integration] an email lastMessage still carries its envelope', async () => {

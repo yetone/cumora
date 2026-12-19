@@ -14,7 +14,6 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { describe, it } from 'node:test'
 import { evaluateAttention, type AttentionEnv } from '../src/lib/windowAttention'
-import { isWatchingConversation, type WatchInputs } from '../src/lib/watching'
 
 function env(over: Partial<AttentionEnv> = {}): AttentionEnv {
   return { visibility: 'visible', electron: false, nativeFocused: true, hasFocus: true, ...over }
@@ -56,54 +55,6 @@ describe('evaluateAttention', () => {
   it('a focused, visible window is attentive on both platforms', () => {
     assert.equal(evaluateAttention(env()), true)
     assert.equal(evaluateAttention(env({ electron: true })), true)
-  })
-})
-
-describe('isWatchingConversation', () => {
-  function w(over: Partial<WatchInputs> = {}): WatchInputs {
-    return {
-      conversationId: 'g-1',
-      selectedConversationId: 'g-1',
-      view: 'conversations',
-      mobileStack: 'chat',
-      attentive: true,
-      ...over,
-    }
-  }
-
-  it('the ordinary case: selected, on screen, app in front', () => {
-    assert.equal(isWatchingConversation(w()), true)
-  })
-
-  it('a message for another conversation is never being watched', () => {
-    assert.equal(isWatchingConversation(w({ selectedConversationId: 'g-other' })), false)
-    assert.equal(isWatchingConversation(w({ selectedConversationId: null })), false)
-  })
-
-  it('an app in the background is not watching, however it is navigated', () => {
-    // The everyday case: cumora is on screen behind a browser, socket alive,
-    // messages arriving, nobody reading them.
-    assert.equal(isWatchingConversation(w({ attentive: false })), false)
-  })
-
-  it('desktop is not watching once the view leaves conversations', () => {
-    // DesktopApp mounts views conditionally, so ChatPane is unmounted here —
-    // the thread is not merely unfocused, it is not rendered at all.
-    for (const view of ['boards', 'documents', 'calendar', 'agents', 'me', 'shipping']) {
-      assert.equal(isWatchingConversation(w({ view })), false, `view=${view}`)
-    }
-  })
-
-  it('mobile is not watching from the list or the info overlay', () => {
-    // Swiping back only moves mobileStack; selectedConversationId stays put.
-    assert.equal(isWatchingConversation(w({ mobileStack: 'list' })), false)
-    assert.equal(isWatchingConversation(w({ mobileStack: 'info' })), false)
-  })
-
-  it('needs every condition at once, not just one of them', () => {
-    // Guard against the predicate degrading into "selected" again.
-    assert.equal(isWatchingConversation(w({ attentive: false, view: 'boards' })), false)
-    assert.equal(isWatchingConversation(w({ mobileStack: 'list', attentive: false })), false)
   })
 })
 
@@ -161,8 +112,8 @@ describe('subscribeWindowAttention', () => {
 })
 
 describe('the callers that depend on it', () => {
-  // Both predicates above are pure: every test so far passes just as well
-  // against a build where the read path never calls them. These read the
+  // The predicate above is pure: every test so far passes just as well
+  // against a build where the read path never calls it. These read the
   // source, because the defect was never in the predicate — it was in who asked.
 
   it('an arriving message is only read when the user is watching', async () => {
@@ -170,7 +121,7 @@ describe('the callers that depend on it', () => {
     const handler = source.slice(source.indexOf("e.type === 'message.new'"))
     const block = handler.slice(0, handler.indexOf("e.type === 'group.pulled'"))
 
-    assert.match(block, /isWatchingConversation\(/,
+    assert.match(block, /roomInView\(\) === e\.conversationId/,
       'incoming messages are marked read on selection alone again — an off-screen or backgrounded thread will silently clear its own badge')
     assert.match(block, /isWindowAttentive\(\)/,
       'the read decision no longer consults window attention')
@@ -189,7 +140,7 @@ describe('the callers that depend on it', () => {
   })
 
   it('desktop toasts still ask the same question', async () => {
-    const source = await readFile(new URL('../src/components/NotificationToasts.tsx', import.meta.url), 'utf8')
+    const source = await readFile(new URL('../src/next/notify/Toasts.tsx', import.meta.url), 'utf8')
     assert.match(source, /isWindowAttentive\(\)/)
     assert.match(source, /setNativeAppFocused/,
       'the Electron focus bridge no longer feeds the shared cache, so attention is stuck at its default')

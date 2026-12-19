@@ -2,8 +2,8 @@
  * Renders a single classic Skype emoticon as an animated CSS sprite.
  *
  * The PNG behind the scenes is a vertical strip of N transparent
- * frames; we drive a `background-position` step animation via the
- * `.skype-emoji-anim` class in globals.css and per-instance CSS vars.
+ * frames; the `.nx-skype` class (next/styles/chat.css) steps through
+ * them with per-instance CSS vars.
  * Result: real animation + true alpha + no GIF compromise.
  *
  * Audio: when `autoPlaySound` is on (the default — used by message
@@ -42,9 +42,6 @@ export function skypeAnimStyle(key: string, frames: number, size: number): CSSPr
     width: size,
     height: size,
     marginBottom: 1,
-    // Consumed by the `.skype-emoji-anim::before` frame strip in globals.css.
-    // (URL goes through a var so the pseudo-element can pick it up; the window
-    // element itself paints nothing.)
     ['--skype-url' as string]: `url(${skypeEmojiUrl(key)})`,
     ['--skype-cycle-frames' as string]: frames,
     ['--skype-cycle-y' as string]: `-${size * frames}px`,
@@ -93,8 +90,8 @@ export function SkypeEmoji({ name, size = 20, className, autoPlaySound = true }:
         className={className}
         style={{
           fontSize: Math.max(11, Math.round(size * 0.55)),
-          fontFamily: 'var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace)',
-          color: 'var(--ink-500)',
+          fontFamily: 'var(--font-mono)',
+          color: 'var(--muted-foreground)',
           display: 'inline-block',
           verticalAlign: 'text-bottom',
         }}
@@ -116,7 +113,7 @@ export function SkypeEmoji({ name, size = 20, className, autoPlaySound = true }:
       title={meta.label}
       data-skype-emoji={meta.key}
       data-skype-frames={meta.frames}
-      className={(className ? className + ' ' : '') + 'skype-emoji-anim'}
+      className={(className ? className + ' ' : '') + 'nx-skype'}
       style={{
         ...skypeAnimStyle(meta.key, meta.frames, size),
         cursor: autoPlaySound ? 'pointer' : 'default',

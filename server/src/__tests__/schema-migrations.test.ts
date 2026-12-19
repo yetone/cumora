@@ -26,6 +26,8 @@ const { agentNativeFastModeChecksum } = await import('../db/migrations/0011-agen
 const { messageAttachmentsChecksum } = await import('../db/migrations/0012-message-attachments.js')
 const { attachmentGrantsChecksum } = await import('../db/migrations/0013-attachment-grants.js')
 const { computerUnsandboxedModeChecksum } = await import('../db/migrations/0014-computer-unsandboxed-mode.js')
+const { mergePhonePreferenceKeysChecksum } = await import('../db/migrations/0015-merge-phone-preference-keys.js')
+const { messageAsksChecksum } = await import('../db/migrations/0016-message-asks.js')
 const { verifySchemaCompatibility } = await import('../db/schema-version.js')
 type SchemaVersionQueryable = import('../db/schema-version.js').SchemaVersionQueryable
 
@@ -85,6 +87,14 @@ test('the attachment grants migration matches its immutable manifest checksum', 
 
 test('the Computer unsandboxed mode migration matches its immutable manifest checksum', () => {
   assert.equal(computerUnsandboxedModeChecksum(), SCHEMA_MIGRATIONS[13].checksum)
+})
+
+test('the phone preference key migration matches its immutable manifest checksum', () => {
+  assert.equal(mergePhonePreferenceKeysChecksum(), SCHEMA_MIGRATIONS[14].checksum)
+})
+
+test('the message asks migration matches its immutable manifest checksum', () => {
+  assert.equal(messageAsksChecksum(), SCHEMA_MIGRATIONS[15].checksum)
 })
 
 test('the migration owner accepts an exact prefix and reports its pending suffix', () => {

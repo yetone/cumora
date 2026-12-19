@@ -1,0 +1,404 @@
+/* Next redesign: a room's panel (panel/RightPanel.tsx), the desktop's right
+   column and the phone's sheet. */
+
+.nx-panel {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  border-left: 1px solid var(--border);
+  background: var(--sidebar);
+}
+/* The column scrolls as one, the tabs with it. */
+.nx-panel__scroll {
+  height: 100%;
+  padding: 8px 12px 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* The grip straddles the left border; it lights up the border while it is
+   hovered or dragged. */
+.nx-panel__grip {
+  position: absolute;
+  inset: 0 auto 0 -4px;
+  z-index: 2;
+  width: 8px;
+  cursor: col-resize;
+}
+.nx-panel__grip::after { content: ""; position: absolute; inset: 0 auto 0 3px; width: 2px; transition: background-color var(--duration-quick); }
+.nx-panel__grip:hover::after,
+.nx-panel__grip:active::after { background: var(--ring); }
+.nx-panel__bar { display: flex; justify-content: flex-end; min-height: 32px; }
+/* Below 1280px the panel floats over the chat (chat/ChatsLayout.tsx). */
+.nx-panel-scrim { position: absolute; inset: 0; z-index: 29; }
+.nx-panel-pop {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  bottom: 8px;
+  z-index: 30;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-float);
+  animation: nx-pop-in var(--duration-fast) var(--ease-smooth-out);
+}
+.nx-panel-pop .nx-panel { border-left: 0; }
+@keyframes nx-pop-in { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: none; } }
+
+.nx-room-panel { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.nx-panel__who { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
+.nx-panel__room { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 999px; background: var(--muted); color: var(--muted-foreground); }
+.nx-panel__room svg { width: 20px; height: 20px; }
+/* The name stays centred; the gear sits right after it. */
+.nx-panel__name {
+  --nx-gear: 28px;
+  display: grid;
+  grid-template-columns: minmax(var(--nx-gear), 1fr) minmax(0, max-content) minmax(var(--nx-gear), 1fr);
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  margin-top: 8px;
+}
+.nx-panel__name b { grid-column: 2; min-width: 0; overflow: hidden; font-size: var(--text-title); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.nx-panel__name .nx-icon-btn { justify-self: start; color: var(--muted-foreground); }
+.nx-panel__count { font-size: var(--text-caption); color: var(--muted-foreground); }
+.nx-panel__topic { max-width: 100%; margin-top: 4px; padding: 0; overflow: hidden; border: 0; background: none; color: var(--foreground); font: inherit; font-size: var(--text-caption); text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.nx-panel__topic[data-empty] { color: var(--muted-foreground); }
+@media (hover: hover) {
+  .nx-panel__topic:hover { text-decoration: underline; text-underline-offset: 2px; }
+}
+/* The tabs share the panel's width evenly. */
+.nx-room-panel > .nx-seg { display: flex; width: 100%; }
+.nx-room-panel > .nx-seg .nx-seg__tab { flex: 1; justify-content: center; padding: 0 4px; }
+.nx-room-panel .nx-group-label { padding: 8px 4px 0; }
+@media (pointer: coarse) {
+  .nx-panel__name { --nx-gear: 40px; }
+}
+
+/* ── Members ───────────────────────────────────────────────────────── */
+.nx-person--add .nx-room-glyph { width: 32px; height: 32px; }
+.nx-people__search { margin-bottom: 6px; }
+.nx-people__none { margin: 0; padding: 16px 8px; color: var(--muted-foreground); font-size: var(--text-caption); text-align: center; }
+
+/* ── Routines ──────────────────────────────────────────────────────── */
+.nx-routines { display: flex; flex-direction: column; gap: 8px; }
+/* Every list in the tab and in what it opens is one card. */
+.nx-routines .nx-rows,
+.nx-job .nx-rows { border-radius: var(--radius); background: var(--card); box-shadow: 0 0 0 1px var(--border); }
+/* Rows get a hover wash, so the list clips it to its corners. */
+.nx-routine-list { overflow: hidden; }
+/* One row per job or time. Its link stretches over the whole row and the
+   switch sits above that, so a tap anywhere but the switch opens the row. */
+.nx-routine { position: relative; flex-wrap: wrap; padding: 6px 12px; }
+.nx-routine__open { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; color: inherit; text-decoration: none; }
+.nx-routine__open::after { content: ""; position: absolute; inset: 0; }
+.nx-routine__open:focus-visible { outline: none; }
+html.nx:not([data-input="pointer"]) .nx-routine:has(.nx-routine__open:focus-visible) { outline: 2px solid var(--ring); outline-offset: -2px; }
+.nx-routine__open > svg,
+.nx-routine > svg { flex: none; width: 16px; height: 16px; color: var(--muted-foreground); }
+.nx-routine .nx-switch,
+.nx-routine .nx-spinner { position: relative; z-index: 1; }
+.nx-routine[data-paused] .nx-routine__open { opacity: 0.6; }
+.nx-routine__title { overflow-wrap: anywhere; }
+.nx-routine__state { flex: 1; min-width: 0; font-size: var(--text-caption); color: var(--primary); }
+.nx-routine__error { flex-basis: 100%; margin: 0 0 4px; }
+@media (hover: hover) {
+  .nx-routine:hover { background: var(--accent); }
+}
+
+/* A job or an event opened in place of the list. */
+.nx-job { display: flex; flex-direction: column; gap: 8px; animation: nx-rise var(--duration-fast) var(--ease-smooth-out) both; }
+.nx-job__bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 32px; }
+/* A failed Run now wraps its error under the bar. */
+.nx-job__bar .nx-field__error { flex-basis: 100%; margin: 0; }
+.nx-job__bar h3 { flex: 1; min-width: 0; margin: 0; font-size: var(--text-title); font-weight: 600; overflow-wrap: anywhere; }
+.nx-job__who { display: flex; align-items: center; gap: 8px; margin: 0; padding: 0 4px; font-size: var(--text-caption); color: var(--muted-foreground); }
+/* A row that holds a select. On touch the select is as tall as the row, so the row pads it off its neighbour. */
+.nx-job__pick { padding: 6px 12px; }
+/* The two selects share one width, whatever their longest option is. */
+.nx-job__select { flex: none; width: 66%; }
+.nx-job__plan { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-top: 1px solid var(--border); animation: nx-rise var(--duration-fast) var(--ease-smooth-out) both; }
+.nx-job__plan p { margin: 0; }
+.nx-job__plan .nx-mono { font-size: var(--text-caption); line-height: 1.6; word-spacing: 4px; }
+.nx-job__actions { display: flex; justify-content: flex-end; gap: 8px; }
+.nx-job__prompt { margin: 0; padding: 12px; border-radius: var(--radius); background: var(--card); box-shadow: 0 0 0 1px var(--border); font-size: var(--text-caption); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* An event: its switch, its facts as label and value, its actions and runs. */
+/* The paused hint wraps to two lines, so the row needs its own padding. */
+.nx-routine-status { padding: 8px 12px; }
+.nx-routine-status__error { margin: 0; padding: 0 12px 12px; }
+.nx-routine-kv { align-items: flex-start; gap: 12px; padding: 12px; }
+.nx-routine-kv__label { flex: none; width: 80px; font-size: var(--text-caption); line-height: 1.6; color: var(--muted-foreground); }
+.nx-routine-kv__value { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.nx-routine-kv__zone { font-size: var(--text-micro); color: var(--muted-foreground); }
+.nx-routine-kv__link { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; color: var(--foreground); text-decoration: none; transition: color var(--duration-quick); }
+.nx-routine-kv__link svg { flex: none; width: 16px; height: 16px; color: var(--muted-foreground); }
+@media (hover: hover) {
+  .nx-routine-kv__link:hover { color: var(--primary); }
+}
+/* What edits in place (RoutineEvent.tsx): a fact row, the title, the prompt
+   and the notes. A click on it opens its controls; its pencil shows on
+   hover, on focus and always on touch. */
+.nx-edit-pencil { flex: none; color: var(--muted-foreground); opacity: 0; transition: opacity var(--duration-quick); }
+.nx-editable:focus-within .nx-edit-pencil { opacity: 1; }
+@media (hover: hover) {
+  .nx-editable:hover .nx-edit-pencil { opacity: 1; }
+}
+@media (pointer: coarse) {
+  .nx-edit-pencil { opacity: 1; }
+}
+.nx-kv-edit { cursor: pointer; transition: background-color var(--duration-quick); }
+.nx-rows > .nx-kv-edit:first-child { border-top-left-radius: var(--radius); border-top-right-radius: var(--radius); }
+.nx-rows > .nx-kv-edit:last-child { border-bottom-left-radius: var(--radius); border-bottom-right-radius: var(--radius); }
+.nx-kv-edit > .nx-edit-pencil { margin: -4px -4px -4px 0; }
+@media (hover: hover) {
+  .nx-kv-edit:hover { background: var(--accent); }
+}
+.nx-kv-form { display: flex; flex-direction: column; gap: 12px; padding: 12px; outline: none; animation: nx-rise var(--duration-fast) var(--ease-smooth-out) both; }
+.nx-kv-form > * { flex-shrink: 0; }
+.nx-kv-form .nx-seg { align-self: flex-start; }
+.nx-rows > .nx-kv-form:not(:first-child),
+.nx-rows > .nx-kv-form + * { border-top: 1px solid var(--border); }
+.nx-kv-form__head { display: flex; align-items: baseline; gap: 8px; }
+.nx-kv-form__actions { display: flex; justify-content: flex-end; gap: 8px; }
+.nx-kv-form .nx-field__error,
+.nx-text-edit .nx-field__error { margin: 0; }
+/* The prompt and the notes: text in a card that turns into a text box. */
+.nx-text-edit { display: flex; flex-direction: column; gap: 4px; }
+.nx-text-edit__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.nx-text-edit__head .nx-edit-pencil { margin: -6px -4px -6px 0; }
+.nx-text-edit__show {
+  padding: 12px;
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: 0 0 0 1px var(--border);
+  color: var(--foreground);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  transition: background-color var(--duration-quick);
+}
+.nx-text-edit__show[data-empty] { color: var(--muted-foreground); }
+@media (hover: hover) {
+  .nx-text-edit__show:hover { background: color-mix(in oklch, var(--card) 96%, var(--foreground)); }
+}
+.nx-job .nx-text-edit__show { font-size: var(--text-caption); }
+.nx-text-edit textarea { resize: vertical; }
+.nx-text-edit .nx-kv-form__actions { padding-top: 4px; }
+/* The title: a heading that turns into a field without moving its text. */
+.nx-title-edit { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; min-width: 0; }
+.nx-job__bar > .nx-title-edit { flex: 1; }
+.nx-title-edit > .nx-title-edit__show {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: -2px -6px;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background-color var(--duration-quick);
+}
+@media (hover: hover) {
+  .nx-title-edit > .nx-title-edit__show:hover { background: var(--accent); }
+}
+.nx-title-edit > .nx-edit-pencil { margin: -2px 0; }
+.nx-title-edit[data-editing] > :is(h2, h3) { flex: 1; min-width: 0; }
+.nx-title-edit__input {
+  display: block;
+  box-sizing: border-box;
+  width: calc(100% + 12px);
+  margin: -2px -6px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--ring);
+  color: inherit;
+  font: inherit;
+  outline: none;
+}
+.nx-title-edit__error { flex-basis: 100%; }
+.nx-routine-event__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.nx-routine-event__actions .nx-field__error { flex-basis: 100%; margin: 0; }
+.nx-routine-event__meta { margin: 0; padding: 0 4px; font-size: var(--text-micro); color: var(--muted-foreground); }
+.nx-routine-runs { display: flex; flex-direction: column; gap: 4px; }
+.nx-routine-runs__head { display: flex; align-items: center; gap: 8px; }
+.nx-routine-runs__wait { display: grid; place-items: center; min-height: 64px; color: var(--muted-foreground); }
+.nx-routine-runs__none { margin: 0; padding: 0 4px; font-size: var(--text-caption); color: var(--muted-foreground); }
+.nx-routine-runs__error { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 4px; font-size: var(--text-caption); color: var(--destructive); }
+.nx-routine-runs__list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; border-radius: var(--radius); background: var(--card); box-shadow: 0 0 0 1px var(--border); }
+.nx-routine-run { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 12px; }
+.nx-routine-run + .nx-routine-run { border-top: 1px solid var(--border); }
+.nx-routine-run__icon { display: grid; flex: none; place-items: center; width: 16px; height: 16px; color: var(--muted-foreground); }
+.nx-routine-run__icon svg { width: 14px; height: 14px; }
+.nx-routine-run[data-status="dispatched"] .nx-routine-run__icon { color: var(--live); }
+.nx-routine-run[data-status="failed"] .nx-routine-run__icon { color: var(--destructive); }
+.nx-routine-run__dot { width: 6px; height: 6px; border-radius: 999px; background: currentColor; }
+.nx-routine-run__text { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; font-size: var(--text-caption); }
+.nx-routine-run__time { font-size: var(--text-micro); color: var(--muted-foreground); }
+.nx-routine-run__err { font-size: var(--text-micro); color: var(--destructive); overflow-wrap: anywhere; }
+
+/* The panel beside a room that stacks what messages point at
+   (panel/PanelStack.tsx), and the same stack as a phone sheet
+   (panel/PanelSheet.tsx). */
+.nx-stack {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  border-left: 1px solid var(--border);
+  background: var(--sidebar);
+  outline: none;
+}
+.nx-stack__head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 56px;
+  padding: 0 8px 0 12px;
+  border-bottom: 1px solid var(--border);
+}
+.nx-stack__head[data-back] { padding-left: 4px; }
+.nx-stack__who { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.nx-stack__titles { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.nx-stack__titles > b { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.nx-stack__titles > b > span { font-weight: 400; color: var(--muted-foreground); }
+.nx-stack__kind { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 999px; background: var(--muted); color: var(--muted-foreground); }
+.nx-stack__kind svg { width: 16px; height: 16px; }
+.nx-stack__title-input {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  outline: none;
+}
+.nx-stack__title-input:focus-visible { box-shadow: 0 0 0 2px var(--ring); }
+.nx-stack__trail {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--text-micro);
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+.nx-stack__trail button {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nx-stack__crumb { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+@media (hover: hover) {
+  .nx-stack__trail button:hover { color: var(--foreground); text-decoration: underline; }
+}
+.nx-stack__acts { display: flex; align-items: center; gap: 4px; flex: none; }
+.nx-stack__body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  animation: nx-stack-in var(--duration-fast) var(--ease-smooth-out);
+}
+.nx-stack__body[data-dir="back"] { animation-name: nx-stack-back; }
+@keyframes nx-stack-in { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: none; } }
+@keyframes nx-stack-back { from { opacity: 0; transform: translateX(-16px); } to { opacity: 1; transform: none; } }
+.nx-stack__scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.nx-stack__doc { flex: 1; min-height: 0; }
+.nx-stack__gone { flex: 1; justify-content: center; }
+.nx-stack__you {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 16px 16px 0;
+  padding: 12px;
+  border-radius: var(--radius);
+  background: var(--muted);
+  font-size: var(--text-caption);
+  color: var(--muted-foreground);
+}
+.nx-stack .nx-calendar-detail { flex: 1; min-height: 0; background: none; }
+
+.nx-sheet-layer { position: absolute; inset: 0; z-index: 40; padding-top: var(--safe-top); pointer-events: none; }
+.nx-stack--sheet {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  border-left: 0;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  box-shadow: var(--shadow-float);
+  pointer-events: auto;
+}
+.nx-stack__grip {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: none;
+  touch-action: none;
+}
+.nx-stack__grip::before { content: ""; width: 36px; height: 4px; border-radius: 999px; background: var(--input); }
+.nx-stack__drag { touch-action: none; }
+@media (pointer: coarse) {
+  .nx-stack__trail button { position: relative; }
+  .nx-stack__trail button::after { content: ""; position: absolute; inset: -12px -4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nx-stack__body { animation: none; }
+}
+
+/* A reply thread in the panel (panel/ThreadView.tsx). */
+.nx-thread { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.nx-thread__list {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  padding: 8px 0 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.nx-thread__list .nx-msg { padding: 4px 12px; }
+.nx-thread__list .nx-msg__col { --nx-col-cap: min(88%, calc(100% - var(--nx-time-room))); }
+.nx-thread__list .nx-msg__col > :is(.nx-ask, .nx-linkcard, .nx-artifacts) { max-width: calc(100% + var(--nx-time-room)); }
+.nx-thread__list .nx-msg__col > .nx-artifacts { width: max-content; }
+.nx-thread__list .nx-group-label { padding: 12px 16px 4px; }
+.nx-thread__list > .nx-empty { padding: 16px; }
+.nx-thread__root { padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+.nx-thread__lost { display: flex; flex-direction: column; gap: 8px; padding: 8px 16px 12px; font-size: var(--text-caption); color: var(--muted-foreground); }
+.nx-thread__lost > p { margin: 0; }
+.nx-thread__wait { padding: 16px; }
+.nx-thread__composer { flex: none; padding: 8px 12px calc(12px + var(--safe-bottom)); }
+body.keyboard-open .nx-thread__composer { padding-bottom: calc(8px + var(--nx-kb)); }
+
+/* A board in the panel (panel/BoardPeek.tsx). */
+.nx-board { flex: 1; min-height: 0; padding-bottom: 16px; overflow-y: auto; overscroll-behavior: contain; }
+.nx-board__line { margin: 0; padding: 12px 16px 0; font-size: var(--text-caption); color: var(--muted-foreground); }
+.nx-board__desc { margin: 0; padding: 8px 16px 0; line-height: 1.5; overflow-wrap: anywhere; }
+.nx-board__cols { display: flex; align-items: flex-start; gap: 8px; padding: 12px 16px 0; overflow-x: auto; overscroll-behavior-x: contain; }
+.nx-board__col { flex: none; display: flex; flex-direction: column; width: 220px; border-radius: var(--radius-lg); background: var(--muted); }
+.nx-stack--sheet .nx-board__col { width: 280px; }
+.nx-board__col-head { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 12px; }
+.nx-board__col-head b { flex: 1; min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.nx-board__col-head span { font-size: var(--text-micro); color: var(--muted-foreground); }
+.nx-board__cards { display: flex; flex-direction: column; gap: 8px; padding: 4px 8px 8px; }

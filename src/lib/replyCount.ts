@@ -1,8 +1,8 @@
 /**
- * The "N replies" link under a message is driven by `replyCount`, and it is the
- * only way into the thread drawer — `Message.tsx` gates the app's single
- * `openThreadView` call site on `(msg.replyCount ?? 0) > 0`. So a root whose
- * count is one short does not merely display a wrong number: at zero it hides
+ * The "N replies" link under a message is driven by `replyCount`, and on a
+ * phone it is the only way into a thread — the conversation
+ * (`src/next/chat/MessageList.tsx`) shows it only while the count is above
+ * zero. So a root whose count is one short does not merely display a wrong number: at zero it hides
  * the entrance entirely, and the person who wrote the reply cannot open the
  * thread they just started.
  *

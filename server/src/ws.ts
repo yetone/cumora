@@ -3,7 +3,7 @@ import type { Server } from 'node:http'
 import {
   sub,
   CH_MESSAGE_NEW, CH_MESSAGE_DELTA, CH_TYPING,
-  CH_STATUS, CH_REACTIONS, CH_POLLS,
+  CH_STATUS, CH_REACTIONS, CH_POLLS, CH_ASKS,
   CH_GROUP_PULLED, CH_CONVO_UPDATED, CH_CONVENE,
   CH_BOARDS, CH_DOCS, CH_CALENDAR_REMINDER, CH_CALENDAR_EVENTS, CH_DOC_MENTION,
   CH_WORKSPACES,
@@ -22,6 +22,7 @@ import {
   type DocSubscriber,
 } from './documents/rooms.js'
 import { Semaphore } from './concurrency.js'
+import { listWhispers, WHISPER_MESSAGE_COLUMNS, type WhisperRow } from './whispers.js'
 import { randomUUID } from 'node:crypto'
 
 interface AuthedSocket {
@@ -285,6 +286,66 @@ export async function resolveWsEventRecipientUserIds(
     [conversationId, companyId, durableMessageId],
   )
   return new Set(rows.map((row) => row.user_id))
+}
+
+export interface WhisperFrame {
+  type: 'whisper.message'
+  companyId: string
+  whisper: WhisperRow
+  message: Record<string, unknown>
+}
+
+export async function resolveWhisperFrame(
+  event: RoutedRedisEvent,
+): Promise<{ userIds: Set<string>; frame: WhisperFrame } | null> {
+  if (event.type !== 'message.new') return null
+  const companyId = typeof event.companyId === 'string' ? event.companyId : ''
+  const conversationId = typeof event.conversationId === 'string' ? event.conversationId : ''
+  const messageId = typeof event.message?.id === 'string' ? event.message.id : ''
+  if (!companyId || !conversationId || !messageId) return null
+  const [whisper] = await listWhispers(companyId, conversationId)
+  if (!whisper) return null
+  const [owners, message] = await Promise.all([
+    pool.query<{ user_id: string }>(
+      `SELECT cm.user_id
+         FROM company_members cm
+         JOIN users u ON u.id = cm.user_id AND u.deleted_at IS NULL
+         JOIN participants p
+           ON p.id = cm.user_id
+          AND p.company_id = cm.company_id
+          AND p.kind = 'human'
+          AND p.departed_at IS NULL
+        WHERE cm.company_id = $1 AND cm.role = 'owner'`,
+      [companyId],
+    ),
+    pool.query<Record<string, unknown>>(
+      `SELECT ${WHISPER_MESSAGE_COLUMNS} FROM messages WHERE id = $1 AND conversation_id = $2`,
+      [messageId, conversationId],
+    ),
+  ])
+  if (owners.rows.length === 0 || !message.rows[0]) return null
+  return {
+    userIds: new Set(owners.rows.map((row) => row.user_id)),
+    frame: { type: 'whisper.message', companyId, whisper, message: message.rows[0] },
+  }
+}
+
+function sendFanoutFrame(c: AuthedSocket, frame: string): void {
+  if (c.ws.readyState !== c.ws.OPEN) return
+  // Backpressure guard (OOM fix): `ws.send()` buffers unsent frames in
+  // process memory when a socket can't drain (slow/stuck client). Under a
+  // high broadcast rate that buffer grows UNBOUNDED across clients → the pod
+  // OOMs. If a socket is backed up past the cap it isn't keeping up — drop
+  // this frame for it; if it's wildly backed up, terminate it to reclaim the
+  // memory (it reconnects and re-syncs via REST). Bounds WS memory to
+  // ~WS_MAX_BUFFERED_BYTES per client.
+  const buffered = c.ws.bufferedAmount
+  if (buffered > WS_TERMINATE_BUFFERED_BYTES) {
+    try { c.ws.terminate() } catch { /* ignore */ }
+    return
+  }
+  if (buffered > WS_MAX_BUFFERED_BYTES) return // skip frame; let it drain
+  try { c.ws.send(frame) } catch { /* ignore */ }
 }
 
 /** Look up a doc + verify the caller's tenant membership in one shot.
@@ -1341,7 +1402,7 @@ export function attachWebSocket(httpServer: Server) {
   // be filtered by doc-subscription, not just company.
   sub.subscribe(
     CH_MESSAGE_NEW, CH_MESSAGE_DELTA, CH_TYPING,
-    CH_STATUS, CH_REACTIONS, CH_POLLS,
+    CH_STATUS, CH_REACTIONS, CH_POLLS, CH_ASKS,
     CH_GROUP_PULLED, CH_CONVO_UPDATED, CH_CONVENE,
     CH_BOARDS, CH_DOCS, CH_CALENDAR_REMINDER, CH_CALENDAR_EVENTS, CH_DOC_MENTION, CH_WORKSPACES,
   ).then((count) => {
@@ -1378,24 +1439,12 @@ export function attachWebSocket(httpServer: Server) {
     const previous = redisFanoutQueues.get(routeKey) ?? Promise.resolve()
     const current = previous.catch(() => {}).then(async () => {
       const recipients = await resolveWsEventRecipientUserIds(event)
-      for (const c of clients) {
-        if (!recipients.has(c.userId)) continue
-        if (c.ws.readyState !== c.ws.OPEN) continue
-        // Backpressure guard (OOM fix): `ws.send()` buffers unsent frames in
-        // process memory when a socket can't drain (slow/stuck client). Under a
-        // high broadcast rate that buffer grows UNBOUNDED across clients → the pod
-        // OOMs. If a socket is backed up past the cap it isn't keeping up — drop
-        // this frame for it; if it's wildly backed up, terminate it to reclaim the
-        // memory (it reconnects and re-syncs via REST). Bounds WS memory to
-        // ~WS_MAX_BUFFERED_BYTES per client.
-        const buffered = c.ws.bufferedAmount
-        if (buffered > WS_TERMINATE_BUFFERED_BYTES) {
-          try { c.ws.terminate() } catch { /* ignore */ }
-          continue
-        }
-        if (buffered > WS_MAX_BUFFERED_BYTES) continue // skip frame; let it drain
-        try { c.ws.send(payload) } catch { /* ignore */ }
-      }
+      for (const c of clients) if (recipients.has(c.userId)) sendFanoutFrame(c, payload)
+      if (recipients.size > 0) return
+      const whisper = await resolveWhisperFrame(event)
+      if (!whisper) return
+      const frame = JSON.stringify(whisper.frame)
+      for (const c of clients) if (whisper.userIds.has(c.userId)) sendFanoutFrame(c, frame)
     })
     redisFanoutQueues.set(routeKey, current)
     void current.catch((error) => {

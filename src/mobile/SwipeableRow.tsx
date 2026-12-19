@@ -74,20 +74,20 @@ export function SwipeableRow({ actions, children, className }: SwipeableRowProps
   }
 
   return (
-    <div className={`relative ${className ?? ''}`}>
+    <div className={className ? `nx-swiperow ${className}` : 'nx-swiperow'}>
       {/* Action tiles — rendered first so they're underneath; the
           row drags over them. They sit flush to the right edge of
           the container and consume the area uncovered as the row
           slides left. */}
       <div
-        className="absolute inset-y-0 right-0 flex"
+        className="nx-swiperow__actions"
         style={{ width: -fullReveal }}
         aria-hidden={!revealed}
       >
         {actions.map((a, i) => {
           const tileStyle: CSSProperties = {
             width: ACTION_WIDTH,
-            background: a.background ?? 'var(--ink-200)',
+            background: a.background ?? 'var(--muted-foreground)',
             color: a.color ?? '#FFFFFF',
           }
           return (
@@ -100,10 +100,10 @@ export function SwipeableRow({ actions, children, className }: SwipeableRowProps
                 a.onClick()
                 snapClosed()
               }}
-              className="flex flex-col items-center justify-center gap-1 text-[12px] font-semibold active:brightness-90"
+              className="nx-swiperow__action"
               style={tileStyle}
             >
-              {a.icon && <span className="opacity-90">{a.icon}</span>}
+              {a.icon && <span className="nx-swiperow__icon">{a.icon}</span>}
               <span>{a.label}</span>
             </button>
           )
@@ -135,7 +135,7 @@ export function SwipeableRow({ actions, children, className }: SwipeableRowProps
           if (info.offset.x < fullReveal * COMMIT_FRACTION) snapOpen()
           else snapClosed()
         }}
-        className="relative bg-paper"
+        className="nx-swiperow__row"
       >
         {children}
         {/* Tap-shield: when the row is revealed, this overlay
@@ -145,8 +145,7 @@ export function SwipeableRow({ actions, children, className }: SwipeableRowProps
             so normal interactions pass through. */}
         {revealed && (
           <div
-            className="absolute inset-0"
-            style={{ touchAction: 'manipulation' }}
+            className="nx-swiperow__shield"
             onPointerDownCapture={(e) => {
               e.stopPropagation()
               snapClosed()

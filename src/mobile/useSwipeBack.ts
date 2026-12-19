@@ -38,9 +38,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { animate, useMotionValue, type MotionValue } from 'framer-motion'
 
-const COMMIT_FRACTION = 1 / 3
-const COMMIT_VELOCITY = 500 // px/s
-const DIRECTION_THRESHOLD = 8 // px before direction commits
+export const COMMIT_FRACTION = 1 / 3
+export const COMMIT_VELOCITY = 500 // px/s
+export const DIRECTION_THRESHOLD = 8 // px before direction commits
 
 export interface SwipeBackBundle {
   /** Bind to the SAME motion.div this hook controls. Tracks the
@@ -160,7 +160,7 @@ export function useSwipeBackProps(onBack: () => void): SwipeBackBundle {
       // Cancel — spring back to rest, seeded with the user's release
       // velocity so a flick that didn't quite commit pings back
       // snappily, while a slow drag oozes back. Tuning kept in sync
-      // with MobileApp's slideTransition (critically damped — no
+      // with SPRING_PUSH in next/ui/primitives.tsx (critically damped — no
       // overshoot past x:0 on the return).
       animate(x, 0, {
         type: 'spring',

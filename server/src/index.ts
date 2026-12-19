@@ -31,6 +31,7 @@ import { startEmailGcWorker, stopEmailGcWorker } from './email-gc.js'
 import { startDbGcWorker, stopDbGcWorker } from './db-gc.js'
 import { startCalendarScheduler, stopCalendarScheduler } from './calendar.js'
 import { startPollExpirationSweeper, stopPollExpirationSweeper } from './polls.js'
+import { startAskAgainSweeper, stopAskAgainSweeper } from './askAgain.js'
 import { startLlmRollupRefresher, stopLlmRollupRefresher } from './agents/llm-rollup.js'
 import { startTrialSweepWorker, stopTrialSweepWorker } from './trial-sweep.js'
 import { seedAdmins } from './admin.js'
@@ -321,6 +322,8 @@ async function main() {
   // bails idempotently.
   startPollExpirationSweeper(env.POLL_SWEEP_INTERVAL_MS)
 
+  startAskAgainSweeper()
+
   // Observability pre-aggregation refresher — keeps llm_calls_rollup current
   // so the admin Observability page reads ~30k hourly buckets (~230ms) instead
   // of scanning the whole 470k-row llm_calls table 6× per load (5-25s). First
@@ -405,6 +408,7 @@ async function main() {
     stopDbGcWorker()
     stopCalendarScheduler()
     stopPollExpirationSweeper()
+    stopAskAgainSweeper()
     stopLlmRollupRefresher()
     stopTrialSweepWorker()
     for (const socket of wss.clients) {

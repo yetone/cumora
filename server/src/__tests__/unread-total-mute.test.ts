@@ -56,8 +56,8 @@ test('no unread total reads the raw muted flag', () => {
 test('isMuted is still the shared helper, and is still used', () => {
   // If the helper is renamed or the call sites migrate elsewhere, the check
   // above quietly becomes vacuous. Anchor on both.
-  const store = readFileSync(join(SRC, 'stores', 'conversations.ts'), 'utf8')
-  assert.match(store, /export function isMuted\(/)
+  const helpers = readFileSync(join(SRC, 'lib', 'conversationRow.ts'), 'utf8')
+  assert.match(helpers, /export function isMuted\(/)
   const callers = walk(SRC).filter((f) => /\bisMuted\(/.test(readFileSync(f, 'utf8')))
   assert.ok(callers.length >= 6, `expected isMuted to be widely used, found ${callers.length} files`)
 })

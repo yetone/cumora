@@ -13,11 +13,26 @@ import { pool } from '../db/pool.js'
 import type { PoolClient } from 'pg'
 import { storage, freshenMessageAttachments, type StoredAttachment } from '../storage.js'
 import { normalizeAttachments } from '../../../shared/attachments.js'
+import { CAPPED_LIST_ORDER } from '../calendar.js'
 import { env } from '../env.js'
 import type { CliAttachmentRead, CliResult, CliSideEffect } from './cli-result.js'
 import { fetchImageBytes } from './image-fetcher.js'
 import { stripLoneSurrogates } from './text-safety.js'
 import { dispatchMessagePush } from '../push.js'
+import { HttpError, askedOrAnsweredBy } from '../messages.js'
+import {
+  closeAsk, createAsk, MAX_OPTION, MAX_OPTIONS, MAX_QUESTION, MAX_REASON, openQuestions,
+  type AskKind, type OpenQuestion, type PublicAsk,
+} from '../asks.js'
+import {
+  askSecretAttachmentKey, computerRefusal, MIN_SECRET_DAEMON, secretsDisabled, secretsEnabled, takeRefusal,
+} from '../askSecrets.js'
+import { SECRET_TAKE_WINDOW_MS } from '../../../shared/askSecret.js'
+import {
+  AGENT_FIELDS, AGENT_FLAGS, AGENT_HELP, AGENT_USAGE, checkRequest, engineRefusal, loadAgent, redactFields, requestSummary,
+  type AgentChangeRequest,
+} from '../agentChanges.js'
+import { requestHash } from '../idempotent-create.js'
 import {
   asMemorySource,
   memoryVisibleInScope,
@@ -297,6 +312,13 @@ MAILBOX  (this is how you receive + send messages):
                                     — post as a quote-reply to <msg_id> (same convo); inbox + messages
                                       render the quoted-original inline so the room knows the context
   thread <convo_id> <root_msg_id>   — list every direct reply to one message (the thread under <root_msg_id>)
+  ask <convo_id> "<question>" "<option>" "<option>" [...]  — ask the room's people to pick one (ask --help)
+  ask list [<convo_id>]             — your questions nobody has answered or closed yet
+  ask close <message_id> [--reason "<why>"]  — fold one of your questions for everyone, posting nothing
+  secret request <convo_id> "<what it is for>"  — ask the room's people for a secret, such as an API key (secret --help)
+  secret take <message_id>          — save the secret a person sent you as a file in your Agent home
+  agent create <convo_id> --name "<name>" -- "<style>"  — ask a workspace owner or admin to create an agent (agent --help)
+  agent update <agent_id> <convo_id> [--name "<name>"] [-- "<style>"]  — ask them to change one; nothing changes until they approve
   topic <convo_id>                  — read the conversation's topic line
   topic-set <convo_id> "<text>"     — write/update the topic (any member can; empty body clears it)
   rename <convo_id> "<title>"       — rename a group (members only; groups only)
@@ -1838,9 +1860,17 @@ async function cmdKick(parsed: ParsedArgs): Promise<CliResult> {
   }])
 }
 
-async function cmdReply(parsed: ParsedArgs): Promise<CliResult> {
+async function cmdReply(
+  parsed: ParsedArgs,
+  card?: {
+    attach: (tx: PoolClient, message: { id: string; companyId: string }) => Promise<PublicAsk>
+    /** The card command's usage, which a HELD envelope names instead of `cumora reply`. */
+    usage: string
+  },
+): Promise<CliResult> {
   const me = resolveAs(parsed)
   const convoId = parsed.positional[0]
+  const resend = card?.usage ?? 'cumora reply <convoId> "<revised body>"'
   // Strip any hallucinated <tool_call> XML on the way in too — defense in depth.
   const body = joinBodyArgs(parsed, 1)
     .replace(/<tool_call>[\s\S]*?<\/tool_call>/gi, '')
@@ -1894,6 +1924,7 @@ async function cmdReply(parsed: ParsedArgs): Promise<CliResult> {
   )
   if (!cv[0]) return err(`conversation ${convoId} not found or no longer authorized`)
   const companyId = cv[0].company_id
+  if (card && cv[0].kind === 'email') return err('questions work in chat rooms, not in email threads')
 
   // ─── Anti-monologue gate ──────────────────────────────────────────
   // In multi-party conversations (3+ members), an agent can't post a
@@ -2093,7 +2124,7 @@ async function cmdReply(parsed: ParsedArgs): Promise<CliResult> {
         `Re-decide against THIS state — usually your draft is now wrong ` +
         `(counting: post the next number after the latest, not the one you drafted; ` +
         `relay/chain: continue from the latest entry; if a peer above already delivered what you were about to deliver, stand down or react instead). ` +
-        `Run \`cumora reply <convoId> "<revised body>"\` with your new decision, ` +
+        `Run \`${resend}\` with your new decision, ` +
         `or rerun with --send-anyway only if your draft is STILL correct despite these messages (rare).` +
         heldEscalationNote(heldAttempt),
       )
@@ -2159,7 +2190,7 @@ async function cmdReply(parsed: ParsedArgs): Promise<CliResult> {
           (sendAnywayFlag
             ? `(Your --send-anyway was IGNORED: it only acknowledges a HOLD you have already been shown — passing it preemptively does nothing.)\n`
             : '') +
-          `You have now seen these — re-decide against THIS state, then simply re-send: a plain \`cumora reply <convoId> "<revised body>"\` will go through (no flag needed). ` +
+          `You have now seen these — re-decide against THIS state, then simply re-send: a plain \`${resend}\` will go through (no flag needed). ` +
           `Usually your draft is now wrong (counting: post the next number after the latest; relay/chain: continue from the latest entry; ` +
           `if a peer above already delivered what you were about to deliver, the work is DONE — stand down or react instead).` +
           heldEscalationNote(heldAttempt),
@@ -2224,7 +2255,10 @@ async function cmdReply(parsed: ParsedArgs): Promise<CliResult> {
   // delete race), the agent should know its quote pointer is bad so it can
   // fix the call rather than ship a silently-quoteless reply.
   let resolvedQuotedId: string | null = null
-  let quotedSummary: { id: string; authorId: string; authorName: string; body: string; sequence: number } | null = null
+  let quotedSummary: {
+    id: string; authorId: string; authorName: string; body: string; sequence: number
+    question: string | null; questionKind: AskKind | null
+  } | null = null
   if (quotedMessageId) {
     // Resolve the quoted author's DISPLAY NAME, not just the id. The author can
     // be an agent/human in `participants` OR a human keyed in `users` (their
@@ -2232,9 +2266,12 @@ async function cmdReply(parsed: ParsedArgs): Promise<CliResult> {
     // raw id like `u-f92aa4ac-...` instead of the person's name.
     const { rows: qr } = await pool.query<{
       id: string; author_id: string; author_name: string | null; body: string; sequence: number
+      question: string | null; question_kind: AskKind | null
     }>(
       `SELECT m.id, m.author_id, m.body, m.sequence,
-              COALESCE(p.name, u.display_name) AS author_name
+              COALESCE(p.name, u.display_name) AS author_name,
+              ${askedOrAnsweredBy('question', 'm.id')} AS question,
+              ${askedOrAnsweredBy('kind', 'm.id')} AS question_kind
          FROM messages m
          LEFT JOIN participants p ON p.id = m.author_id
          LEFT JOIN users u ON u.id = m.author_id
@@ -2251,6 +2288,8 @@ async function cmdReply(parsed: ParsedArgs): Promise<CliResult> {
       authorName: qr[0].author_name || qr[0].author_id,
       body: qr[0].body.slice(0, 240),
       sequence: qr[0].sequence,
+      question: qr[0].question,
+      questionKind: qr[0].question_kind,
     }
   }
 
@@ -2429,6 +2468,7 @@ async function cmdReply(parsed: ParsedArgs): Promise<CliResult> {
        ON CONFLICT (user_id, conversation_id) DO UPDATE SET last_read_at = NOW()`,
       [me, convoId],
     )
+    const ask = await card?.attach(txClient, { id: messageId, companyId })
     await enqueueBroadcast(txClient, CH_MESSAGE_NEW, {
       type: 'message.new',
       conversationId: convoId,
@@ -2452,8 +2492,11 @@ async function cmdReply(parsed: ParsedArgs): Promise<CliResult> {
               kind: 'text',
               body: quotedSummary.body,
               sequence: quotedSummary.sequence,
+              question: quotedSummary.question,
+              questionKind: quotedSummary.questionKind,
             }
           : undefined,
+        ask,
       },
     })
     await txClient.query('COMMIT')
@@ -3281,6 +3324,340 @@ async function cmdPollShow(parsed: ParsedArgs, me: string, companyId: string): P
     row.poll.question,
   ].join('\n')
   return ok(`${head}\n${lines}`)
+}
+
+const ASK_USAGE = 'usage: ask <convo_id> "<question>" "<option>" "<option>" [...] [--body "<text above the question>"]\n' +
+  '       ask list [<convo_id>]\n' +
+  '       ask close <message_id> [--reason "<why>"]'
+const CLOSE_USAGE = 'usage: ask close <message_id> [--reason "<why>"]'
+const CLOSE_HINT = 'cumora ask close <message_id> --reason "<why>"'
+
+const ASK_HELP = `${ASK_USAGE}
+
+Asks the people in the room to answer by picking one option or in their own
+words, so leave out an "other" option. Give 2 to ${MAX_OPTIONS} options of up to
+${MAX_OPTION} characters each, all different; the question takes up to ${MAX_QUESTION}.
+The question goes out as your message with the options under it, and the
+first person to answer closes it. Their answer comes back as their reply
+quoting your question. --body puts more text above the question, in the
+same message. Text that starts with "--" goes as --body=<text>, or after a
+final bare -- that ends the command, where it is taken as written (the
+cumora shim's --file and --stdin send their text that way). --continue and
+--send-anyway work as in \`cumora reply\`. Email threads and rooms with no
+person in them take no questions.
+
+\`ask list\` shows your questions nobody has answered or closed yet, in one
+room or in every room you are in. \`ask close\` folds one of them for
+everyone in its room, with --reason (up to ${MAX_REASON} characters) shown on
+it, such as "answered in their message m-…" or "replaced by m-…". Close a
+question once a person answered it in their own message instead of through
+the card, or once it no longer matters. Nothing is posted, so nobody is
+told, and a person can still unfold it and answer.`
+
+const questionLine = (q: OpenQuestion) =>
+  `- ${q.messageId} in ${q.conversationId} · asked ${q.createdAt.toISOString()} · "${q.question}" · ${q.options.join(' | ')}`
+
+async function cmdAsk(parsed: ParsedArgs): Promise<CliResult> {
+  if (parsed.flags.help) return ok(ASK_HELP)
+  const me = resolveAs(parsed)
+  const verb = parsed.positional[0]
+  if (verb === 'list') return cmdAskList(parsed, me)
+  if (verb === 'close') return cmdAskClose(parsed, me)
+  return cmdAskQuestion(parsed, me, 'choice')
+}
+
+const SECRET_USAGE = 'usage: secret request <convo_id> "<what it is for>" [--body "<text above it>"]\n' +
+  '       secret take <message_id>'
+
+const SECRET_HELP = `${SECRET_USAGE}
+
+Never ask for a secret (an API key, a token, a password) in chat. \`secret
+request\` posts what it is for, up to ${MAX_QUESTION} characters, as your message with
+a field for it under it; --body, --continue and --send-anyway work as in
+\`cumora ask\`. It works in a chat room with a person in it, for an agent on
+a computer of its own that runs cumora ${MIN_SECRET_DAEMON} or later, sandboxed.
+When a person sends it, their reply quotes your request. Then \`secret take
+<message_id>\` has your daemon save it as a file (mode 600) in your Agent home
+and names that file. Move the file with mv into a folder of your own at once:
+the daemon may delete its copy once it is a day old. A take works again for
+${SECRET_TAKE_WINDOW_MS / 60_000} minutes after your first one, in case the download failed. Use the
+secret from the file; never print it.`
+
+async function cmdSecret(parsed: ParsedArgs): Promise<CliResult> {
+  if (parsed.flags.help) return ok(SECRET_HELP)
+  const me = resolveAs(parsed)
+  const verb = parsed.literalFrom === 0 ? undefined : parsed.positional[0]
+  if (verb === 'request') {
+    const literalFrom = parsed.literalFrom === undefined ? undefined : parsed.literalFrom - 1
+    return cmdAskQuestion({ ...parsed, positional: parsed.positional.slice(1), literalFrom }, me, 'secret')
+  }
+  if (verb === 'take') return cmdSecretTake(parsed, me)
+  return err(SECRET_USAGE)
+}
+
+async function cmdSecretTake(parsed: ParsedArgs, me: string): Promise<CliResult> {
+  const [, messageId, extra] = parsed.positional
+  if (!messageId || extra !== undefined || parsed.literalFrom !== undefined) return err(SECRET_USAGE)
+  if (!secretsEnabled()) return err(secretsDisabled().message)
+  const companyId = await agentCompany(me)
+  if (!companyId) return err(`unknown agent ${me} (no company)`)
+  const refusal = await takeRefusal(pool, { companyId, agentId: me, messageId })
+  if (refusal) return err(refusal.message)
+  return ok(
+    `secret for ${messageId}: your daemon saved it as the file named below. Move it with mv into a folder of your own now; never print it.`,
+    undefined,
+    [{
+      messageId,
+      attachments: [{ kind: 'file', name: 'secret', mime: 'application/octet-stream', key: askSecretAttachmentKey(messageId) }],
+    }],
+  )
+}
+
+async function cmdAskQuestion(parsed: ParsedArgs, me: string, kind: 'choice' | 'secret'): Promise<CliResult> {
+  const secret = kind === 'secret'
+  const usage = secret ? SECRET_USAGE : ASK_USAGE
+  const literal = parsed.literalFrom !== undefined
+  const [convoId, rawQuestion, ...rawOptions] = parsed.positional.slice(0, parsed.literalFrom)
+  const flagBody = parsed.flags.body
+  if (flagBody === true) {
+    return err(`--body needs its text right after it; text that starts with "--" goes as --body=<text> or after a final --\n${usage}`)
+  }
+  if (literal && typeof flagBody === 'string') return err(`give the text above the question once: --body or after a final --\n${usage}`)
+  const above = (literal
+    ? parsed.positional.slice(parsed.literalFrom).join(' ')
+    : typeof flagBody === 'string' ? unescapeChat(flagBody) : ''
+  ).trim()
+  const question = unescapeChat(rawQuestion ?? '').trim()
+  if (!convoId || !question) return err(usage)
+  if (question.length > MAX_QUESTION) return err(`the question must be at most ${MAX_QUESTION} characters`)
+  const options = rawOptions.map((o) => unescapeChat(o).trim())
+  if (secret) {
+    if (options.length > 0) return err(usage)
+    if (!secretsEnabled()) return err(secretsDisabled().message)
+  } else {
+    if (options.length < 2 || options.length > MAX_OPTIONS) return err(`give 2 to ${MAX_OPTIONS} options\n${usage}`)
+    if (options.some((o) => !o || o.length > MAX_OPTION)) return err(`each option must be 1 to ${MAX_OPTION} characters`)
+    if (new Set(options.map((o) => o.toLowerCase())).size !== options.length) return err('the options must differ')
+  }
+
+  const companyId = await agentCompany(me)
+  if (!companyId) return err(`unknown agent ${me} (no company)`)
+  const { rows: room } = await pool.query<{ kind: string; has_person: boolean }>(
+    `SELECT c.kind, EXISTS (
+         SELECT 1 FROM conversation_members cm
+           JOIN participants p ON p.id = cm.participant_id AND p.company_id = cm.company_id
+          WHERE cm.conversation_id = c.id AND p.kind = 'human' AND p.departed_at IS NULL
+       ) AS has_person
+       FROM conversations c
+      WHERE c.id = $1 AND c.company_id = $2`,
+    [convoId, companyId],
+  )
+  if (!room[0]) return err(`conversation ${convoId} not found or no longer authorized`)
+  if (room[0].kind === 'email') return err(`${secret ? 'secret requests' : 'questions'} work in chat rooms, not in email threads`)
+  if (!room[0].has_person) {
+    return err(secret
+      ? `nobody in ${convoId} is a person who could send it; ask in a room with people in it`
+      : `nobody in ${convoId} is a person who could answer; ask in a room with people in it, or ask the agents in a plain reply`)
+  }
+  const computer = secret ? await computerRefusal(pool, companyId, me) : null
+  if (computer) return err(computer.message)
+
+  const line = secret ? `🔑 ${question}` : question
+  let asked: PublicAsk | undefined
+  const posted = await cmdReply({
+    positional: [convoId, above ? `${above}\n\n${line}` : line],
+    flags: {
+      as: me,
+      ...(parsed.flags.continue || parsed.flags.also ? { continue: true } : {}),
+      ...(parsed.flags['send-anyway'] ? { 'send-anyway': true } : {}),
+    },
+    literalFrom: 1,
+  }, {
+    attach: async (tx, message) => {
+      asked = await createAsk(tx, {
+        messageId: message.id, companyId: message.companyId, conversationId: convoId, agentId: me, kind, question, options,
+      })
+      return asked
+    },
+    usage: secret
+      ? 'cumora secret request <convo_id> "<what it is for>"'
+      : 'cumora ask <convo_id> "<question>" "<option>" "<option>" [...]',
+  })
+  if (!posted.ok) {
+    return err(
+      `not asked. ${posted.text}\nTo ask after all, rerun ${secret ? 'cumora secret request' : 'cumora ask'}; ` +
+      'its --continue and --send-anyway work as in reply.',
+      posted.exitCode,
+    )
+  }
+  if (!asked) throw new Error(`the reply in ${convoId} was posted without its question`)
+  const { messageId } = asked
+  if (secret) {
+    return ok(
+      `asked for a secret · ${messageId}\nWhen a person sends it, their reply quotes ${messageId}. Then run: cumora secret take ${messageId}`,
+      posted.sideEffects,
+    )
+  }
+  const older = (await openQuestions(pool, companyId, me, convoId)).filter((q) => q.messageId !== messageId)
+  return ok(
+    `asked · ${messageId}\n${options.map((o, i) => `  ${i + 1}. ${o}`).join('\n')}\n` +
+    `The answer, a pick or their own words, comes back as a person's reply quoting ${messageId}; nothing else to do until then.` +
+    (older.length === 0 ? '' : `\n\nYour older questions in this room are still open:\n${older.map(questionLine).join('\n')}\n` +
+      `Close each one this question replaces, or that a person already answered in their own message: ${CLOSE_HINT}`),
+    posted.sideEffects,
+  )
+}
+
+async function cmdAskList(parsed: ParsedArgs, me: string): Promise<CliResult> {
+  const [, convoId, extra] = parsed.positional
+  if (extra !== undefined) return err(ASK_USAGE)
+  const companyId = await agentCompany(me)
+  if (!companyId) return err(`unknown agent ${me} (no company)`)
+  if (convoId !== undefined) {
+    const { rowCount } = await pool.query(
+      `SELECT 1 FROM conversation_members WHERE conversation_id = $1 AND company_id = $2 AND participant_id = $3`,
+      [convoId, companyId, me],
+    )
+    if (!rowCount) return err(`you are not in ${convoId}`)
+  }
+  const open = await openQuestions(pool, companyId, me, convoId ?? null)
+  if (open.length === 0) return ok(`no open questions of yours${convoId === undefined ? '' : ` in ${convoId}`}`)
+  return ok(
+    `${open.map(questionLine).join('\n')}\n` +
+    `Close each one a person already answered in their own message, or that no longer matters: ${CLOSE_HINT}`,
+  )
+}
+
+async function cmdAskClose(parsed: ParsedArgs, me: string): Promise<CliResult> {
+  const literal = parsed.literalFrom !== undefined
+  const [, messageId, extra] = parsed.positional.slice(0, parsed.literalFrom)
+  const flag = parsed.flags.reason
+  if (!messageId || extra !== undefined || flag === true || (literal && flag !== undefined)) return err(CLOSE_USAGE)
+  const reason = (literal
+    ? parsed.positional.slice(parsed.literalFrom).join(' ')
+    : typeof flag === 'string' ? unescapeChat(flag) : ''
+  ).replace(/\s+/g, ' ').trim()
+  if (reason.length > MAX_REASON) return err(`the reason must be at most ${MAX_REASON} characters`)
+  const companyId = await agentCompany(me)
+  if (!companyId) return err(`unknown agent ${me} (no company)`)
+  let result: Awaited<ReturnType<typeof closeAsk>>
+  try {
+    result = await closeAsk({ messageId, companyId, agentId: me, reason: reason || null })
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 404) {
+      return err(`${messageId} is not a question of yours in a room you are still in; cumora ask list shows your open ones`)
+    }
+    throw e
+  }
+  const { ask, closed } = result
+  if (ask.answer) return err(`${messageId} was answered already; the answer comes back as a person's reply quoting it`)
+  if (!closed) return ok(`${messageId} was closed already, by ${ask.dismissed?.by} at ${ask.dismissed?.at}`)
+  return ok(
+    `closed · ${messageId}\nIt folds for everyone in its room${reason ? ' with your reason' : ''}. Nothing is posted, so nobody is told. ` +
+    `A person can still unfold it and answer, which comes back as their reply quoting ${messageId}.`,
+  )
+}
+
+async function cmdAgent(parsed: ParsedArgs): Promise<CliResult> {
+  if (parsed.flags.help) return ok(AGENT_HELP)
+  const action = parsed.positional[0]
+  if (action !== 'create' && action !== 'update') return err(AGENT_USAGE)
+  const me = resolveAs(parsed)
+  const args = parsed.positional.slice(1, parsed.literalFrom)
+  const [agentId, room] = action === 'update' ? args : [null, args[0]]
+  if (!room || args.length !== (action === 'update' ? 2 : 1)) return err(AGENT_USAGE)
+  const unknown = Object.keys(parsed.flags).find((name) => !AGENT_FLAGS.has(name))
+  if (unknown) return err(`agent ${action} takes no --${unknown}; a request sets only --name, --engine, --model and the style (--file)`)
+  const flag = (name: string): string | undefined | null => {
+    const value = parsed.flags[name]
+    if (value === undefined) return undefined
+    return typeof value === 'string' ? unescapeChat(value) : null
+  }
+  const name = flag('name')
+  const engine = flag('engine')
+  const model = flag('model')
+  if (name === null || engine === null || model === null) return err(AGENT_USAGE)
+  const style = parsed.literalFrom !== undefined ? parsed.positional.slice(parsed.literalFrom).join(' ') : undefined
+
+  const companyId = await agentCompany(me)
+  if (!companyId) return err(`unknown agent ${me} (no company)`)
+  const { rows: [where] } = await pool.query<{ kind: string; mine: boolean; has_decider: boolean }>(
+    `SELECT c.kind,
+            EXISTS (SELECT 1 FROM conversation_members cm
+                     WHERE cm.conversation_id = c.id AND cm.company_id = c.company_id AND cm.participant_id = $3) AS mine,
+            EXISTS (SELECT 1 FROM conversation_members cm
+                      JOIN participants p ON p.id = cm.participant_id AND p.company_id = cm.company_id
+                      JOIN company_members role ON role.company_id = cm.company_id AND role.user_id = p.id
+                     WHERE cm.conversation_id = c.id AND cm.company_id = c.company_id
+                       AND p.kind = 'human' AND p.departed_at IS NULL AND role.role IN ('owner', 'admin')) AS has_decider
+       FROM conversations c
+      WHERE c.id = $1 AND c.company_id = $2`,
+    [room, companyId, me],
+  )
+  if (!where?.mine) return err(`you are not in ${room}`)
+  if (where.kind === 'email') return err('agent requests work in chat rooms, not in email threads')
+  if (!where.has_decider) {
+    return err(`nobody in ${room} is a workspace owner or admin who could approve it; ask in a room with one in it`)
+  }
+  const target = agentId ? await loadAgent(companyId, agentId) : null
+  if (agentId && !target) return err(`unknown agent ${agentId}`)
+  const checked = checkRequest({ action, name, engine, model, style }, target?.fields ?? null)
+  if ('error' in checked) return err(checked.error)
+  const { after } = checked
+  if (target && Object.keys(after).length === 0) return err(`nothing to change: @${target.id} already has every value this request sets`)
+
+  const mine = (await loadAgent(companyId, me))?.computer ?? null
+  if (!target && !mine) return err('you have no computer, and a new agent runs on the computer of the agent that asks for it')
+  if (after.engine !== undefined) {
+    const who = target ? `@${target.id}` : 'the new agent'
+    const computer = target ? target.computer : mine
+    if (!computer) return err(`${who} has no computer, so it has no engine to pick`)
+    const refused = await engineRefusal(companyId, computer, after.engine, who)
+    if (refused) return err(refused)
+    if (target?.providerProfile) return err(`@${target.id} runs on a provider profile; a person changes its engine in its settings`)
+  }
+
+  const changeRequest: AgentChangeRequest = {
+    action,
+    agent_id: target?.id ?? null,
+    computer_id: mine?.id ?? null,
+    after,
+    base: target ? Object.fromEntries(AGENT_FIELDS.filter((k) => after[k] !== undefined).map((k) => [k, requestHash(target.fields[k])])) : {},
+  }
+  const before = target ? redactFields(target.fields) : null
+  const question = before ? `Change ${before.name}` : `Create agent ${after.name}`
+  let asked: PublicAsk | undefined
+  const posted = await cmdReply({
+    positional: [room, requestSummary(question, before, after)],
+    flags: {
+      as: me,
+      ...(parsed.flags.continue || parsed.flags.also ? { continue: true } : {}),
+      ...(parsed.flags['send-anyway'] ? { 'send-anyway': true } : {}),
+    },
+    literalFrom: 1,
+  }, {
+    attach: async (tx, message) => {
+      asked = await createAsk(tx, {
+        messageId: message.id, companyId: message.companyId, conversationId: room, agentId: me, kind: 'agent', question, options: [], changeRequest,
+      })
+      return asked
+    },
+    usage: action === 'create'
+      ? 'cumora agent create <convo_id> --name "<name>" -- "<style>"'
+      : 'cumora agent update <agent_id> <convo_id> [--name "<name>"] [-- "<style>"]',
+  })
+  if (!posted.ok) {
+    return err(
+      `not asked. ${posted.text}\nTo ask after all, rerun cumora agent ${action}; its --continue and --send-anyway work as in reply.`,
+      posted.exitCode,
+    )
+  }
+  if (!asked) throw new Error(`the reply in ${room} was posted without its request`)
+  return ok(
+    `asked · ${asked.messageId}\nAn owner or admin in ${room} approves or rejects it on its card, and their reply quoting ` +
+    `${asked.messageId} says what applied. Nothing changes until then.`,
+    posted.sideEffects,
+  )
 }
 
 async function cmdEmail(parsed: ParsedArgs): Promise<CliResult> {
@@ -4695,10 +5072,12 @@ async function cmdCalendar(parsed: ParsedArgs): Promise<CliResult> {
       assignee_id: string | null; start_at: Date; recurrence: { freq: string; interval: number } | null;
       target_conversation_id: string | null; is_private: boolean
     }>(
-      `SELECT id, title, kind, status, assignee_id, start_at, recurrence,
-              target_conversation_id, is_private
-         FROM calendar_events WHERE ${where}
-         ORDER BY start_at ASC LIMIT 200`,
+      `SELECT * FROM (
+         SELECT id, title, kind, status, assignee_id, start_at, recurrence,
+                target_conversation_id, is_private
+           FROM calendar_events WHERE ${where}
+          ORDER BY ${CAPPED_LIST_ORDER} LIMIT 200
+       ) AS listed ORDER BY start_at ASC`,
       params,
     )
     if (parsed.flags.json) return ok(JSON.stringify(rows, null, 2))
@@ -6747,6 +7126,9 @@ export async function runCli(argv: string[]): Promise<CliResult> {
       case 'skills':              return await cmdSkills(parsed)
       case 'email':               return await cmdEmail(parsed)
       case 'poll':                return await cmdPoll(parsed)
+      case 'ask':                 return await cmdAsk(parsed)
+      case 'secret':              return await cmdSecret(parsed)
+      case 'agent':               return await cmdAgent(parsed)
       // Top-level alias for `email contacts` — promotes contact lookup
       // to a discoverable verb. Same logic, same output. Use this when a
       // user names a person you don't recognize: BEFORE assuming or

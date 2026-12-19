@@ -19,7 +19,7 @@ const config: CapacitorConfig = {
   webDir: 'dist',
   ios: {
     contentInset: 'never',
-    backgroundColor: '#FAFCFE',
+    backgroundColor: '#fafafa',
     scrollEnabled: true,
     limitsNavigationsToAppBoundDomains: false,
     // Leave `handleApplicationNotifications` at its default (TRUE) so
@@ -36,7 +36,7 @@ const config: CapacitorConfig = {
     // separate UIApplicationDelegate hook unaffected by this flag.
   },
   android: {
-    backgroundColor: '#FAFCFE',
+    backgroundColor: '#fafafa',
     allowMixedContent: false,
   },
   plugins: {
@@ -52,28 +52,28 @@ const config: CapacitorConfig = {
     },
     SplashScreen: {
       // Hide as soon as the WebView is ready — the launch storyboard
-      // already shows the cloud at AuthScreen's position, so there's
+      // already shows the cloud near the sign-in screen's mark, so there's
       // no value in re-presenting another splash image. Keeping a tiny
       // (200ms) window prevents a flash of white between storyboard
       // and React mount.
       launchAutoHide: true,
       launchShowDuration: 200,
       launchFadeOutDuration: 100,
-      backgroundColor: '#FAFCFE',
+      backgroundColor: '#fafafa',
       showSpinner: false,
     },
     StatusBar: {
       style: 'LIGHT',
-      backgroundColor: '#FAFCFE',
+      backgroundColor: '#fafafa',
       overlaysWebView: false,
     },
     Keyboard: {
       // 'none' = the WebView is NOT resized by the OS when the keyboard shows
       // (which on iOS lands late/un-animated and makes the composer snap up
       // after the keyboard is already in place). Instead we lift the composer
-      // ourselves via `--kb-height` + a transition matched to the keyboard
-      // curve (see `.kb-aware` in globals.css), driven by `keyboardWillShow`
-      // which fires as the keyboard animation begins — so they ride up in sync.
+      // ourselves via `--kb-height` (read as `--nx-kb` in
+      // src/next/styles/tokens.css), set by `keyboardWillShow` as the keyboard
+      // animation begins — so they ride up in sync.
       resize: 'none',
     },
   },

@@ -1,0 +1,171 @@
+/* Notifications and the desktop update (src/next/notify/, src/next/updater.tsx). */
+
+/* ── Toasts ────────────────────────────────────────────────────────── */
+.nx-toasts {
+  position: fixed;
+  top: calc(12px + var(--safe-top));
+  right: 16px;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(340px, calc(100vw - 32px));
+  pointer-events: none;
+}
+/* The desktop app drags its window by the 44px strip at the top. */
+body.electron .nx-toasts { top: 52px; }
+/* The notification window is the stack itself: no backdrop, newest at the bottom. */
+.nx-toasts.nx-toasts--window { inset: 0 0 auto 0; width: auto; align-items: flex-end; padding: 8px 8px 0 0; }
+.nx-toasts--window > * { width: min(340px, 100%); }
+.nx-toast {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--popover);
+  box-shadow: var(--shadow-float);
+  color: var(--foreground);
+  text-align: left;
+  cursor: pointer;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+  animation: nx-rise var(--duration-fast) var(--ease-smooth-out) both;
+}
+/* One window holds the whole stack: a hairline keeps the toasts apart. */
+.nx-toasts--window .nx-toast { box-shadow: 0 0 0 1px var(--border); animation: none; }
+.nx-toast__icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  background: var(--selected);
+  color: var(--primary);
+}
+.nx-toast__icon svg { width: 16px; height: 16px; }
+.nx-toast__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.nx-toast__head { display: flex; align-items: center; gap: 6px; min-width: 0; padding-right: 24px; }
+.nx-toast__head b { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.nx-toast__head small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); font-size: var(--text-caption); }
+.nx-toast__count {
+  flex: none;
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--selected);
+  color: var(--primary);
+  font-size: var(--text-micro);
+  line-height: 18px;
+}
+.nx-toast__body {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.nx-toast__close.nx-icon-btn { position: absolute; top: 8px; right: 8px; }
+@media (hover: hover) {
+  .nx-toast__close.nx-icon-btn { opacity: 0; transition: opacity var(--duration-quick); }
+  .nx-toast:hover .nx-toast__close,
+  .nx-toast:focus-within .nx-toast__close { opacity: 1; }
+}
+/* The time left before it closes, draining right to left. */
+.nx-toast__drain {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  background: color-mix(in oklch, var(--primary) 40%, transparent);
+  transform-origin: left center;
+}
+@keyframes nx-drain {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+
+/* ── Update banner and dialog ─────────────────────────────────────── */
+.nx-update {
+  position: fixed;
+  top: calc(var(--safe-top) + 52px);
+  left: 50%;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  min-height: 44px;
+  padding: 0 8px 0 12px;
+  border-radius: var(--radius);
+  background: var(--popover);
+  box-shadow: var(--shadow-float);
+  font-size: var(--text-caption);
+  translate: -50% 0;
+  animation: nx-rise var(--duration-fast) var(--ease-smooth-out) both;
+  -webkit-app-region: no-drag;
+}
+.nx-update > svg { flex: none; width: 16px; height: 16px; color: var(--primary); }
+.nx-update b { font-weight: 600; white-space: nowrap; }
+.nx-update__muted { color: var(--muted-foreground); }
+.nx-update__grow { flex: 1; min-width: 8px; }
+.nx-update__bar {
+  display: block;
+  flex: none;
+  width: 120px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--muted);
+}
+.nx-update__bar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--primary);
+  transform: scaleX(var(--nx-progress, 0));
+  transform-origin: left center;
+  transition: transform var(--duration-fast) var(--ease-smooth-out);
+}
+.nx-update__bar.nx-update__bar--wide { width: 100%; }
+.nx-update__line { margin: 0; color: var(--muted-foreground); }
+.nx-update__versions { margin: 0; }
+.nx-update__versions span { color: var(--muted-foreground); }
+.nx-update__label { margin: 0 0 4px; color: var(--muted-foreground); font-size: var(--text-caption); font-weight: 500; }
+.nx-update__split { display: flex; justify-content: space-between; gap: 8px; }
+.nx-update__box {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 176px;
+  overflow-y: auto;
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--muted);
+  line-height: 1.5;
+}
+.nx-update__box b { font-weight: 600; }
+.nx-update__box b:not(:first-child) { margin-top: 4px; }
+.nx-update__item::before { content: '•'; margin-right: 8px; color: var(--muted-foreground); }
+.nx-update__gap { height: 4px; }
+.nx-update__ok { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--live); }
+.nx-update__ok svg { flex: none; width: 16px; height: 16px; }
+.nx-update__error {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in oklch, var(--destructive) 8%, transparent);
+  color: var(--destructive);
+  font-size: var(--text-caption);
+  overflow-wrap: anywhere;
+}
+.nx-update__foot { display: flex; justify-content: flex-end; gap: 8px; }
+
+@media (pointer: coarse) {
+  .nx-toast__close.nx-icon-btn { top: 2px; right: 2px; }
+}

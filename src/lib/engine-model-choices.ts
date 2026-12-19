@@ -1,5 +1,5 @@
 /**
- * Option list for the per-computer engine model pickers (Me page and AgentEditor).
+ * Option list for the per-computer engine model pickers (Settings and the agent editor).
  *
  * The catalog comes from the daemon on that computer (the only process that
  * knows which models its CLI login can actually reach), so the picker shows

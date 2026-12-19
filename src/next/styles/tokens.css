@@ -1,0 +1,477 @@
+/*
+ * Design tokens and base rules. Every rule is gated on `html.nx`, which
+ * index.html sets before the first paint on every page. Component classes use
+ * the `nx-` prefix.
+ */
+
+/* Hangul in the system's Korean face (Apple SD Gothic Neo, Malgun Gothic or
+   Noto Sans CJK KR) and Han in its Chinese face (PingFang SC, Microsoft YaHei
+   or Noto Sans CJK SC), whatever the interface language. Each family covers
+   only its script's ranges and comes before the system face in --font-sans:
+   WebKit's -apple-system claims every character and never passes Han or
+   Hangul to a later family (the iOS 26 simulator draws them as boxes). */
+@font-face {
+  font-family: "Cumora Hangul";
+  font-weight: 400;
+  src: local("AppleSDGothicNeo-Regular"), local("Apple SD Gothic Neo Regular"), local("Malgun Gothic"), local("MalgunGothic"), local("NotoSansCJKkr-Regular"), local("Noto Sans CJK KR Regular"), local("NotoSansKR-Regular");
+  unicode-range: U+1100-11FF, U+3130-318F, U+A960-A97F, U+AC00-D7AF, U+D7B0-D7FF;
+}
+@font-face {
+  font-family: "Cumora Hangul";
+  font-weight: 500;
+  src: local("AppleSDGothicNeo-Medium"), local("Apple SD Gothic Neo Medium"), local("Malgun Gothic"), local("MalgunGothic"), local("NotoSansCJKkr-Medium"), local("Noto Sans CJK KR Medium"), local("NotoSansKR-Medium");
+  unicode-range: U+1100-11FF, U+3130-318F, U+A960-A97F, U+AC00-D7AF, U+D7B0-D7FF;
+}
+@font-face {
+  font-family: "Cumora Hangul";
+  font-weight: 600;
+  src: local("AppleSDGothicNeo-SemiBold"), local("Apple SD Gothic Neo SemiBold"), local("Malgun Gothic Bold"), local("MalgunGothicBold"), local("NotoSansCJKkr-Bold"), local("Noto Sans CJK KR Bold"), local("NotoSansKR-SemiBold");
+  unicode-range: U+1100-11FF, U+3130-318F, U+A960-A97F, U+AC00-D7AF, U+D7B0-D7FF;
+}
+@font-face {
+  font-family: "Cumora Hangul";
+  font-weight: 700;
+  src: local("AppleSDGothicNeo-Bold"), local("Apple SD Gothic Neo Bold"), local("Malgun Gothic Bold"), local("MalgunGothicBold"), local("NotoSansCJKkr-Bold"), local("Noto Sans CJK KR Bold"), local("NotoSansKR-Bold");
+  unicode-range: U+1100-11FF, U+3130-318F, U+A960-A97F, U+AC00-D7AF, U+D7B0-D7FF;
+}
+@font-face {
+  font-family: "Cumora Han";
+  font-weight: 400;
+  src: local("PingFangSC-Regular"), local("PingFang SC Regular"), local("Microsoft YaHei"), local("MicrosoftYaHei"), local("NotoSansCJKsc-Regular"), local("Noto Sans CJK SC Regular"), local("NotoSansSC-Regular");
+  unicode-range: U+2E80-2FDF, U+3000-303F, U+3190-319F, U+31C0-31EF, U+3200-33FF, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF, U+20000-2FA1F;
+}
+@font-face {
+  font-family: "Cumora Han";
+  font-weight: 500;
+  src: local("PingFangSC-Medium"), local("PingFang SC Medium"), local("Microsoft YaHei"), local("MicrosoftYaHei"), local("NotoSansCJKsc-Medium"), local("Noto Sans CJK SC Medium"), local("NotoSansSC-Medium");
+  unicode-range: U+2E80-2FDF, U+3000-303F, U+3190-319F, U+31C0-31EF, U+3200-33FF, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF, U+20000-2FA1F;
+}
+@font-face {
+  font-family: "Cumora Han";
+  font-weight: 600;
+  src: local("PingFangSC-Semibold"), local("PingFang SC Semibold"), local("Microsoft YaHei Bold"), local("MicrosoftYaHei-Bold"), local("NotoSansCJKsc-Bold"), local("Noto Sans CJK SC Bold"), local("NotoSansSC-SemiBold");
+  unicode-range: U+2E80-2FDF, U+3000-303F, U+3190-319F, U+31C0-31EF, U+3200-33FF, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF, U+20000-2FA1F;
+}
+@font-face {
+  font-family: "Cumora Han";
+  font-weight: 700;
+  src: local("PingFangSC-Semibold"), local("PingFang SC Semibold"), local("Microsoft YaHei Bold"), local("MicrosoftYaHei-Bold"), local("NotoSansCJKsc-Bold"), local("Noto Sans CJK SC Bold"), local("NotoSansSC-Bold");
+  unicode-range: U+2E80-2FDF, U+3000-303F, U+3190-319F, U+31C0-31EF, U+3200-33FF, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF, U+20000-2FA1F;
+}
+
+html.nx {
+  color-scheme: light;
+  --background: oklch(0.985 0 0);
+  --sidebar: oklch(0.985 0 0);
+  --card: oklch(1 0 0);
+  --popover: oklch(1 0 0);
+  --foreground: oklch(0.169 0.002 286.177);
+  --muted-foreground: oklch(0.551 0.023 264.364);
+  --primary: oklch(0.567 0.159 275.206);
+  --primary-foreground: oklch(1 0 0);
+  --accent: oklch(0 0 0 / 3.5%);
+  --muted: oklch(0 0 0 / 3.5%);
+  --border: oklch(0 0 0 / 8%);
+  --input: oklch(0 0 0 / 12%);
+  --ring: oklch(0.567 0.159 275.206);
+  --destructive: oklch(0.577 0.245 27.325);
+  --destructive-foreground: oklch(1 0 0);
+  /* Text in the primary and destructive hues (links, mentions, code), dark
+     enough to read on the card, the page and a bubble. */
+  --primary-ink: oklch(0.5 0.17 275);
+  --destructive-ink: oklch(0.5 0.19 27);
+  /* Status colors: live/streaming = emerald, attention = amber. */
+  --live: oklch(0.696 0.17 162.48);
+  --warn: oklch(0.769 0.188 70.08);
+  --selected: color-mix(in oklch, var(--primary) 10%, transparent);
+  --bubble: oklch(0 0 0 / 5%);
+  --scrim: oklch(0 0 0 / 32%);
+  --glass: color-mix(in oklch, var(--card) 82%, transparent);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.04);
+  /* Floating layers (menus, sheets) sit on the same single elevation plus a
+     hairline; the design system allows no heavier shadow. */
+  --shadow-float: 0 0 0 1px var(--border), var(--shadow-card);
+
+  /* Hangul and Han first (they cover only their own ranges), then Latin in the
+     system face: SF, Segoe UI, Roboto, Noto Sans on Linux. The named CJK faces
+     after it catch what "Cumora Hangul" and "Cumora Han" find no face for. */
+  --font-sans: "Cumora Hangul", "Cumora Han", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  /* Hangul and Han in a mono run take the sans faces, so a time like
+     "오후 12:31" matches the text beside it; they come before ui-monospace,
+     which WebKit lets claim every character. */
+  --font-mono: "JetBrains Mono", "Cumora Hangul", "Cumora Han", ui-monospace, SFMono-Regular, var(--font-sans);
+  --text-kpi: 24px;
+  --text-title: 14px;
+  --text-body: 13px;
+  --text-caption: 12px;
+  --text-micro: 11px;
+  --radius: 10px;
+  --radius-sm: 6px;
+  --radius-lg: 14px;
+
+  /* transitions-dev motion tokens */
+  --duration-stagger: 40ms;
+  --duration-quick: 150ms;
+  --duration-fast: 250ms;
+  --duration-medium: 350ms;
+  --duration-slow: 400ms;
+  --duration-very-slow: 500ms;
+  --ease-smooth-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-bounce: cubic-bezier(0.34, 1.36, 0.64, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+
+  /* Safe areas + how far the soft keyboard covers the layout. */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --nx-kb: 0px;
+}
+/* lib/native publishes the keyboard height as --kb-height. Android's WebView
+   already shrinks the layout viewport around the keyboard, so lifting by that
+   height too would push the composer to the top of the screen; only iOS
+   (Capacitor `resize: 'none'`) keeps a full-height page under the keyboard. */
+html.nx body.native-ios.keyboard-open { --nx-kb: var(--kb-height, 0px); }
+
+html.nx.dark {
+  color-scheme: dark;
+  --background: oklch(0.145 0.002 286.131);
+  --sidebar: oklch(0.145 0.002 286.131);
+  --card: oklch(0.192 0.004 286.018);
+  --popover: oklch(0.192 0.004 286.018);
+  --foreground: oklch(0.947 0.003 286.349);
+  --muted-foreground: oklch(0.649 0.015 262.359);
+  --accent: oklch(1 0 0 / 5%);
+  --muted: oklch(1 0 0 / 5%);
+  --border: oklch(1 0 0 / 8%);
+  --input: oklch(1 0 0 / 12%);
+  --primary-ink: oklch(0.74 0.12 275);
+  --destructive-ink: oklch(0.74 0.13 22);
+  --selected: color-mix(in oklch, var(--primary) 14%, transparent);
+  --bubble: oklch(1 0 0 / 7%);
+  --scrim: oklch(0 0 0 / 55%);
+  /* `none` would break the comma-joined box-shadow lists below. */
+  --shadow-card: 0 0 #0000;
+}
+
+
+
+:where(html.nx),
+:where(html.nx) *,
+:where(html.nx) ::before,
+:where(html.nx) ::after {
+  box-sizing: border-box;
+  border-width: 0;
+  border-style: solid;
+  border-color: var(--border);
+}
+:where(html.nx) {
+  line-height: 1.5;
+  font-family: var(--font-sans);
+  /* iOS enlarges text after a rotation without it. */
+  -webkit-text-size-adjust: 100%;
+  tab-size: 4;
+  -webkit-tap-highlight-color: transparent;
+}
+:where(html.nx) hr {
+  height: 0;
+  color: inherit;
+  border-top-width: 1px;
+}
+:where(html.nx) abbr:where([title]) {
+  -webkit-text-decoration: underline dotted;
+  text-decoration: underline dotted;
+}
+:where(html.nx) :is(h1, h2, h3, h4, h5, h6) {
+  font-size: inherit;
+  font-weight: inherit;
+}
+:where(html.nx) a {
+  color: inherit;
+  text-decoration: inherit;
+}
+:where(html.nx) :is(b, strong) {
+  font-weight: bolder;
+}
+:where(html.nx) :is(code, kbd, samp, pre) {
+  font-family: var(--font-mono);
+  font-feature-settings: normal;
+  font-variation-settings: normal;
+  font-size: 1em;
+}
+:where(html.nx) small {
+  font-size: 80%;
+}
+:where(html.nx) :is(sub, sup) {
+  font-size: 75%;
+  line-height: 0;
+  position: relative;
+  vertical-align: baseline;
+}
+:where(html.nx) sub {
+  bottom: -0.25em;
+}
+:where(html.nx) sup {
+  top: -0.5em;
+}
+:where(html.nx) table {
+  text-indent: 0;
+  border-color: inherit;
+  border-collapse: collapse;
+}
+:where(html.nx) :is(button, input, optgroup, select, textarea) {
+  font: inherit;
+  font-feature-settings: inherit;
+  font-variation-settings: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  margin: 0;
+  padding: 0;
+}
+:where(html.nx) :is(button, select) {
+  text-transform: none;
+}
+:where(html.nx) :is(button, input:where([type="button"], [type="reset"], [type="submit"])) {
+  -webkit-appearance: button;
+  background-color: transparent;
+  background-image: none;
+}
+:where(html.nx) progress {
+  vertical-align: baseline;
+}
+:where(html.nx) ::-webkit-inner-spin-button,
+:where(html.nx) ::-webkit-outer-spin-button {
+  height: auto;
+}
+:where(html.nx) [type="search"] {
+  -webkit-appearance: textfield;
+  outline-offset: -2px;
+}
+:where(html.nx) ::-webkit-search-decoration {
+  -webkit-appearance: none;
+}
+:where(html.nx) ::-webkit-file-upload-button {
+  -webkit-appearance: button;
+  font: inherit;
+}
+:where(html.nx) summary {
+  display: list-item;
+}
+:where(html.nx) :is(blockquote, dl, dd, h1, h2, h3, h4, h5, h6, hr, figure, p, pre, fieldset) {
+  margin: 0;
+}
+:where(html.nx) :is(fieldset, legend, dialog) {
+  padding: 0;
+}
+:where(html.nx) :is(ol, ul, menu) {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+:where(html.nx) textarea {
+  resize: vertical;
+}
+/* Firefox dims placeholders unless their opacity is set. */
+:where(html.nx) :is(input, textarea)::placeholder {
+  opacity: 1;
+  color: #9ca3af;
+}
+:where(html.nx) button,
+:where(html.nx) [role="button"] {
+  cursor: pointer;
+}
+:where(html.nx) :disabled {
+  cursor: default;
+}
+:where(html.nx) :is(img, svg, video, canvas, audio, iframe, embed, object) {
+  display: block;
+  vertical-align: middle;
+}
+:where(html.nx) :is(img, video) {
+  max-width: 100%;
+  height: auto;
+}
+:where(html.nx) [hidden]:where(:not([hidden="until-found"])) {
+  display: none;
+}
+:where(html.nx) :is(input, textarea, button):focus {
+  outline: none;
+}
+:where(html.nx) ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+:where(html.nx) ::-webkit-scrollbar-track {
+  background: transparent;
+}
+:where(html.nx) ::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background: var(--border);
+}
+:where(html.nx.dark) ::-webkit-scrollbar-thumb {
+  background: var(--input);
+}
+:where(html.nx) ::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in oklch, var(--foreground) 18%, transparent);
+}
+
+/* Native app: no page-wide text selection, and no iOS callout on a long press
+   (it opens a row's menu), except in messages and text fields. */
+:where(html.nx) body.native {
+  -webkit-text-size-adjust: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+:where(html.nx) body.native [id^="m-"],
+:where(html.nx) body.native [id^="m-"] * {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+:where(html.nx) body.native input,
+:where(html.nx) body.native textarea,
+:where(html.nx) body.native [contenteditable] {
+  -webkit-user-select: text;
+  user-select: text;
+}
+:where(html.nx) body.native button,
+:where(html.nx) body.native [role="button"],
+:where(html.nx) body.native nav,
+:where(html.nx) body.native header {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+html.nx body {
+  margin: 0;
+  font-family: var(--font-sans);
+  background: var(--background);
+  color: var(--foreground);
+  font-size: var(--text-body);
+  line-height: 1.45;
+  font-feature-settings: normal;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  /* The app scrolls inside its regions; the page itself never rubber-bands. */
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+/* Korean breaks lines between any two syllables by default, which splits words
+   ("일 / 은 없어요"). Korean apps break at spaces; overflow-wrap still breaks a
+   word too long for its line. */
+html.nx:lang(ko) body {
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+html.nx,
+html.nx body,
+html.nx #root {
+  height: 100%;
+}
+
+html.nx ::selection {
+  background: color-mix(in oklch, var(--primary) 24%, transparent);
+}
+
+/* Text fields show focus with their own caret and border. */
+html.nx *:focus-visible:not(input, textarea, [contenteditable="true"]) {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+/* Browsers ring the focused control on any key press, Shift and ⌘ included,
+   so a row clicked before ⌘⇧4 got a ring. After a click or a tap, rings wait
+   for Tab or an arrow key (`data-input`, NextApp.tsx). */
+html.nx[data-input="pointer"] *:focus-visible:not(input, textarea, [contenteditable="true"]) {
+  outline: none;
+}
+
+html.nx button:not(:disabled),
+html.nx [role="button"]:not([aria-disabled="true"]) {
+  cursor: pointer;
+}
+
+html.nx button:disabled {
+  cursor: not-allowed;
+}
+
+/* Touch: no grey tap flash, no double-tap zoom delay. */
+html.nx button,
+html.nx a,
+html.nx [role="button"] {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+/* Thin, quiet scrollbars on fine pointers; touch keeps the native overlay. */
+@media (pointer: fine) {
+  html.nx .nx-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklch, var(--foreground) 18%, transparent) transparent;
+  }
+}
+
+html.nx .nx-scroll {
+  overflow: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+html.nx .nx-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.nx *,
+  html.nx *::before,
+  html.nx *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}
+
+/* Shared keyframes. */
+@keyframes nx-rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes nx-pop {
+  from { opacity: 0; transform: scale(0.96); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes nx-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes nx-breathe {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(1.06); }
+}
+
+@keyframes nx-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes nx-dot {
+  0%, 80%, 100% { opacity: 0.3; transform: none; }
+  40% { opacity: 1; transform: translateY(-2px); }
+}
+
+@keyframes nx-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+
+@keyframes nx-word-in {
+  from { opacity: 0; filter: blur(2px); transform: translateY(2px); }
+  to { opacity: 1; filter: none; transform: none; }
+}

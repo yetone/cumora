@@ -26,6 +26,7 @@ async function findOrCreateDirect(
   topic: string | null,
   aName: string,
   bName: string,
+  listedAt: Date | null,
 ): Promise<string> {
   const { rows } = await client.query<{ id: string }>(
     `SELECT c.id FROM conversations c
@@ -64,6 +65,8 @@ async function findOrCreateDirect(
      VALUES ($1, 'direct', $2, $3::jsonb, $4, $5)`,
     [id, `${aName} ↔ ${bName}`, JSON.stringify([aId, bId]), companyId, topic ?? null],
   )
+  // The insert's member trigger (migration 0002) sets updated_at to NOW(), so a listing time goes on after it.
+  if (listedAt) await client.query(`UPDATE conversations SET updated_at = $2 WHERE id = $1`, [id, listedAt])
   return id
 }
 
@@ -88,6 +91,8 @@ export async function ensureDirectConversation(args: {
   firstId: string
   secondId: string
   topic?: string | null
+  /** For a room this call creates: the time chat lists sort and show it by, instead of now. */
+  listedAt?: Date | null
 }): Promise<string> {
   if (args.firstId === args.secondId) throw new Error('cannot open a DM with yourself')
   const participantIds = [args.firstId, args.secondId].sort()
@@ -123,6 +128,7 @@ export async function ensureDirectConversation(args: {
       args.topic ?? null,
       names.get(args.firstId) ?? args.firstId,
       names.get(args.secondId) ?? args.secondId,
+      args.listedAt ?? null,
     )
     await client.query(
       `INSERT INTO conversation_counters (conversation_id, next_sequence)
@@ -199,6 +205,7 @@ export async function startPrivateChat(args: {
       topic || null,
       names.get(instigatorId) ?? instigatorId,
       names.get(partnerId) ?? partnerId,
+      null,
     )
     sequence = await nextConversationSequence(client, conversationId)
     await client.query(

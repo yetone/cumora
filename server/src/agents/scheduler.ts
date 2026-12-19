@@ -38,6 +38,7 @@ import { recipientsForRoute, routeMessage, routeUnaddressedMessage } from './rou
 import { electLineup, type ElectionCandidate } from './routing-election.js'
 import { claimPrimary, loadElectionCandidates, startRoutingClaimSweeperIfEnabled } from './routing-claims.js'
 import { BUSY_STATUS_LEASE_MS } from '../status.js'
+import { mentions } from '../../../shared/mentions.js'
 import { Semaphore } from '../concurrency.js'
 
 /** Bounds how many recipients the wake fan-out triages + wakes at once
@@ -1005,10 +1006,6 @@ async function wake(payload: MessageNewEvent): Promise<void> {
   )
 }
 
-function escapeRegex(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
 /** Muted rooms are genuinely absent from an agent's delivery stream. The
  * only intentional escape hatches are a direct conversation, an explicit
  * @agent-id token, or a reply to one of that agent's messages. Exported so
@@ -1021,8 +1018,7 @@ export function shouldDeliverToMutedAgent(args: {
 }): boolean {
   if (args.conversationKind === 'direct') return true
   if (args.quotedAuthorId === args.agentId) return true
-  const mention = new RegExp(`(^|[^\\w@])@${escapeRegex(args.agentId)}(?![\\w-])`, 'i')
-  return mention.test(args.body)
+  return mentions(args.body, args.agentId)
 }
 
 /** Which of `agentMemberIds` this message explicitly @-mentions.
@@ -1042,8 +1038,7 @@ export function shouldDeliverToMutedAgent(args: {
  *  Exported for tests. */
 export function mentionedAgentIds(body: string, agentMemberIds: readonly string[]): string[] {
   if (!body) return []
-  return agentMemberIds.filter((id) =>
-    new RegExp(`(^|[^\\w@])@${escapeRegex(id)}(?![\\w-])`, 'i').test(body))
+  return agentMemberIds.filter((id) => mentions(body, id))
 }
 
 /** Render a small-brain inbox verdict into the note attached to the wake. */

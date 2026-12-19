@@ -100,7 +100,7 @@ async function applyNativeAppearance(resolved: 'light' | 'dark'): Promise<void> 
   if (!isNativePlatform()) return
   await StatusBar.setStyle({ style: resolved === 'dark' ? Style.Dark : Style.Light })
   if (nativePlatform() === 'android') {
-    await StatusBar.setBackgroundColor({ color: resolved === 'dark' ? '#21252b' : '#FAFCFE' })
+    await StatusBar.setBackgroundColor({ color: resolved === 'dark' ? '#0a0a0b' : '#fafafa' })
   }
 }
 
@@ -136,11 +136,8 @@ export async function bootNative(): Promise<void> {
   try {
     Keyboard.addListener('keyboardWillShow', (info) => {
       // --kb-height on <html> (inherited everywhere); the `keyboard-open` class
-      // MUST go on <body> because the CSS selector is `body.keyboard-open`
-      // (and `.native` already lives on <body>). It was previously added to
-      // <html>, so `body.keyboard-open .kb-aware` never matched and the
-      // composer only moved via the native webview resize — which is why it
-      // stopped moving at all once we switched to `resize: 'none'`.
+      // MUST go on <body>, where `.native` lives, because the CSS selectors
+      // are `body.keyboard-open` (tokens.css turns the height into --nx-kb).
       document.documentElement.style.setProperty('--kb-height', `${info.keyboardHeight}px`)
       document.body.classList.add('keyboard-open')
     })
@@ -152,12 +149,13 @@ export async function bootNative(): Promise<void> {
     console.warn('[native] keyboard listener failed', err)
   }
 
-  // Hardware Android back button — let the renderer intercept first.
+  // Hardware Android back button: the renderer answers it (src/next/router.ts),
+  // and a press it leaves alone on the chat list closes the app.
   try {
-    App.addListener('backButton', ({ canGoBack }) => {
+    App.addListener('backButton', () => {
       const ev = new CustomEvent('cumora:hardware-back', { cancelable: true })
       const handled = !window.dispatchEvent(ev)
-      if (!handled && !canGoBack) void App.exitApp()
+      if (!handled) void App.exitApp()
     })
   } catch (err) {
     console.warn('[native] back-button listener failed', err)

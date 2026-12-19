@@ -16,6 +16,7 @@
     "eventTypes": [
       "hello",
       "message.new",
+      "whisper.message",
       "message.delta",
       "typing",
       "participants.status",
@@ -37,8 +38,9 @@
       "calendar.reminder",
       "calendar.changed",
       "poll.updated",
+      "ask.updated",
       "workspace.membership"
     ],
-    "clientDeclaresCompanyId": ["participants.added", "workspace.membership"]
+    "clientDeclaresCompanyId": ["whisper.message", "participants.added", "workspace.membership"]
   }
 }

@@ -36,8 +36,8 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund --prefer-offline
 
 # ─── stage 2: build the web SPA bundle ──────────────────────────────
-# Separate stage with FULL devDeps installed so vite + tsc + tailwind +
-# postcss are available. The output (dist/) is copied into the runtime
+# Separate stage with FULL devDeps installed so vite and tsc are
+# available. The output (dist/) is copied into the runtime
 # image; nothing from this stage's node_modules makes it through.
 #
 # VITE_CUMORA_API_BASE is intentionally NOT baked here — the SPA serves
@@ -57,7 +57,7 @@ COPY package.json package-lock.json ./
 # --ignore-scripts: electron-icon-builder transitively pulls
 # phantomjs-prebuilt, whose postinstall extracts a bz2 tarball — but
 # the slim base image has no `bzip2` binary, so the install dies with
-# `tar (child): bzip2: Cannot exec`. Vite/tsc/tailwind/postcss don't
+# `tar (child): bzip2: Cannot exec`. Vite and tsc don't
 # need any postinstall (esbuild's platform native lands via
 # optionalDependencies, not a script), so skipping all postinstall
 # scripts is safe in this stage AND faster than apt-get'ing bzip2.
@@ -69,8 +69,6 @@ COPY index.html ./
 COPY vite.config.ts ./
 COPY tsconfig.json ./
 COPY tsconfig.node.json ./
-COPY postcss.config.js ./
-COPY tailwind.config.ts ./
 RUN npm run build
 
 # ─── stage 3: kubectl ──────────────────────────────────────────────

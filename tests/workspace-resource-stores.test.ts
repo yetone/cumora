@@ -85,7 +85,6 @@ for (const path of ['documents.load', 'documents.reload', 'boards.loadList', 'ca
         if (!beforeNewResult) {
           requestB.resolve(response('current'))
           await newLoad
-          if (isDocuments) documents.getState().select('current')
         }
         const expected = store.getState()
         if (outcome.startsWith('failure')) requestA.reject(new Error('old workspace failed'))

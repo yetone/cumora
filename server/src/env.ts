@@ -27,7 +27,7 @@ const DEFAULT_SUPPORT_MODEL = process.env.OPENAI_MODEL_SUPPORT ?? 'gpt-5.4-mini'
 // Public-source dev default for the runtime-JWT secret. Safe for a single
 // dev machine; a production deploy left on it lets anyone who read the
 // (open-source) code forge runtime tokens, so boot refuses it below.
-const DEV_AGENT_RUNTIME_SECRET = 'dev-agent-runtime-secret-do-not-use-in-prod'
+export const DEV_AGENT_RUNTIME_SECRET = 'dev-agent-runtime-secret-do-not-use-in-prod'
 
 export const env = {
   PORT: Number(process.env.PORT ?? 5181),

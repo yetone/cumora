@@ -1,0 +1,759 @@
+/* The app shell: desktop title strip and section rail, phone tab bar. */
+
+.nx-app {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  width: 100%;
+  /* A hidden box still scrolls when focus reveals something past its edge;
+     a clipped one never does. iOS 15 has no `clip` and keeps `hidden`. */
+  overflow: hidden;
+  overflow: clip;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+}
+.nx-app__body { flex: 1; min-height: 0; display: flex; }
+.nx-main { position: relative; display: grid; flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: var(--card); }
+.nx-chats { position: relative; display: grid; height: 100%; overflow: hidden; }
+
+/* ── Phone screens ─────────────────────────────────────────────────── */
+.nx-phone { position: relative; z-index: 10; display: flex; flex-direction: column; width: 100vw; height: 100dvh; background: var(--background); }
+.nx-phone__main { position: relative; flex: 1; overflow: hidden; }
+.nx-phone__screen { position: absolute; inset: 0; }
+.nx-phone__base { position: absolute; inset: 0; z-index: 0; isolation: isolate; will-change: transform; }
+.nx-phone__pushed { position: absolute; inset: 0; z-index: 1; background: var(--background); }
+
+/* ── Desktop title strip ───────────────────────────────────────────── */
+/* 44px matches the traffic-light position and the Windows overlay height
+   that electron/main.cjs sets. */
+.nx-titlestrip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 44px;
+  padding-right: 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--sidebar);
+  -webkit-app-region: drag;
+  user-select: none;
+}
+.nx-titlestrip__menu {
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--muted-foreground);
+  font: 500 var(--text-caption) / 1 var(--font-sans);
+  -webkit-app-region: no-drag;
+}
+@media (hover: hover) {
+  .nx-titlestrip__menu:hover { background: var(--accent); color: var(--foreground); }
+}
+
+/* ── Desktop section rail ──────────────────────────────────────────── */
+.nx-rail {
+  flex: none;
+  width: 56px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 0;
+  border-right: 1px solid var(--border);
+  background: var(--sidebar);
+}
+/* The full rail width, not the 40px of its items: a scroller clips both
+   axes, and the badges stand out past the right edge of their item. */
+.nx-rail__items {
+  flex: 1;
+  align-self: stretch;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.nx-rail__ws {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font: 600 var(--text-title) / 1 var(--font-sans);
+}
+.nx-rail__item {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--muted-foreground);
+  transition: background-color var(--duration-quick), color var(--duration-quick);
+}
+.nx-rail__item svg { width: 20px; height: 20px; }
+@media (hover: hover) {
+  .nx-rail__item:hover { background: var(--accent); color: var(--foreground); }
+}
+.nx-rail__item[aria-current="page"] { background: var(--selected); color: var(--primary); }
+.nx-rail__badge {
+  position: absolute;
+  top: 2px;
+  right: -2px;
+  box-shadow: 0 0 0 2px var(--sidebar);
+}
+
+/* ── Own avatar (MeAvatar.tsx), top left of every top-level screen ─── */
+.nx-self {
+  position: relative;
+  display: grid;
+  flex: none;
+  margin-right: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  box-shadow: 0 0 0 1px var(--border), var(--shadow-card);
+  transition: transform var(--duration-quick) var(--ease-smooth-out);
+}
+/* A 44px touch target around the 32px avatar. */
+.nx-self::before { content: ''; position: absolute; inset: -6px; }
+.nx-self:active { transform: scale(0.92); }
+.nx-self[aria-current="page"] { box-shadow: 0 0 0 2px var(--primary); }
+.nx-self__alert {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--warn);
+  box-shadow: 0 0 0 2px var(--sidebar);
+}
+
+/* ── Phone tab bar ─────────────────────────────────────────────────── */
+/* Glass from glisse (TabBar.tsx), floating over the screen: its bar is 60px,
+   52px tabs inside a 4px inset, and the round More button matches it. */
+html.nx {
+  --nx-dock-gap: max(12px, calc(var(--safe-bottom) - 8px));
+  /* What a screen under the bar leaves free below its last row. */
+  --nx-dock: calc(60px + var(--nx-dock-gap) + 8px);
+}
+.nx-tabbar {
+  position: absolute;
+  right: 0;
+  bottom: var(--nx-dock-gap);
+  left: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 0 16px;
+  pointer-events: none;
+  --lg-fill: var(--primary);
+  --lg-foreground: var(--foreground);
+  /* No iOS magnifier or Copy callout on a long press over the bar. */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.nx-tabbar > * { pointer-events: auto; }
+.nx-tabbar .lg-tab-bar[data-icons] { --lg-tab-width: min(96px, calc((100vw - 32px - 60px - 12px - 8px) / 3)); }
+.nx-tabbar .lg-tab-icon svg,
+.nx-tabbar__more svg { width: 22px; height: 22px; }
+.nx-tabbar__more { --lg-control-size: 60px; }
+.nx-tabbar__icon { position: relative; display: grid; place-items: center; }
+.nx-tabbar__badge { position: absolute; top: -4px; left: 14px; }
+.nx-sidebar__dock { height: var(--nx-dock); }
+
+/* ── Short forms in dialogs ────────────────────────────────────────── */
+.nx-form { display: flex; flex-direction: column; gap: 12px; }
+.nx-form__error { margin: 0; font-size: var(--text-caption); color: var(--destructive); overflow-wrap: anywhere; }
+.nx-form__actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* ── Chat list (chat/Sidebar.tsx) ──────────────────────────────────── */
+.nx-sidebar {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  border-right: 1px solid var(--border);
+  background: var(--sidebar);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+}
+.nx-sidebar[data-phone] { border-right: 0; padding-top: var(--safe-top); }
+.nx-sidebar__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 56px;
+  padding: 0 12px 0 16px;
+  flex: none;
+}
+/* The phone's header is no bar: its avatar and ring buttons float over the
+   list, whose rows start below them and scroll away under them. */
+.nx-sidebar[data-phone] .nx-sidebar__head {
+  position: absolute;
+  top: var(--safe-top);
+  right: 0;
+  left: 0;
+  z-index: 20;
+  padding-left: 12px;
+  pointer-events: none;
+}
+.nx-sidebar[data-phone] .nx-sidebar__head > * { pointer-events: auto; }
+.nx-sidebar__clear { height: 56px; }
+/* The active View filter, removable in one tap. */
+.nx-sidebar__filter { flex: none; display: flex; padding: 0 16px 8px; }
+.nx-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 8px 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--selected);
+  color: var(--primary);
+  font: 500 var(--text-caption) / 1 var(--font-sans);
+}
+.nx-filter-chip svg { width: 14px; height: 14px; }
+/* A 44px touch target around the small chip, without growing the header. */
+@media (pointer: coarse) {
+  .nx-filter-chip { position: relative; }
+  .nx-filter-chip::before { content: ''; position: absolute; inset: -8px -4px; }
+}
+.nx-dot { flex: none; width: 8px; height: 8px; margin: 0 4px; border-radius: 999px; }
+/* In a browser: the desktop app on offer until closed (chat/GetAppLine.tsx). */
+.nx-getapp {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 8px 8px;
+  padding: 12px;
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: 0 0 0 1px var(--border), var(--shadow-card);
+  font-size: var(--text-caption);
+}
+.nx-getapp__head,
+.nx-getapp__acts { display: flex; align-items: center; gap: 8px; margin: 0; }
+.nx-getapp__head > svg { flex: none; width: 16px; height: 16px; color: var(--primary); }
+.nx-getapp__head b { flex: 1; min-width: 0; font-weight: 600; }
+.nx-sidebar__body { position: relative; flex: 1; min-height: 0; }
+.nx-sidebar__scroll { height: 100%; }
+.nx-sidebar__item { padding: 0 8px; }
+.nx-sidebar__foot { height: 12px; }
+/* One item of the virtualized list. A room dragged over a group lights every
+   item of that group. */
+.nx-item { border-radius: var(--radius); transition: background-color var(--duration-quick); }
+.nx-item[data-drop] { background: var(--accent); }
+
+.nx-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(60px, 1fr));
+  gap: 4px;
+  padding: 0 0 8px;
+  border-radius: var(--radius);
+  transition: background-color var(--duration-quick);
+}
+.nx-tiles[data-drop] { background: var(--accent); }
+.nx-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 4px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--foreground);
+  text-decoration: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  transition: background-color var(--duration-quick), transform var(--duration-quick) var(--ease-smooth-out);
+}
+@media (hover: hover) {
+  .nx-tile:hover { background: var(--accent); }
+}
+.nx-tile:active { transform: scale(0.95); }
+.nx-tile[aria-current="page"] { background: var(--selected); }
+.nx-tile__face { position: relative; display: grid; place-items: center; }
+.nx-tile__badge { position: absolute; top: -4px; right: -8px; box-shadow: 0 0 0 2px var(--sidebar); }
+.nx-tile__badge.nx-badge--dot { top: 0; right: 0; width: 10px; height: 10px; }
+.nx-tile__name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-caption);
+}
+/* The pin target floats over the top of the list while a room is dragged and
+   no tile slot can take it. It overlays the list, so no row moves. */
+.nx-pin-drop { position: absolute; z-index: 2; top: 0; left: 8px; right: 8px; }
+.nx-pin-drop__zone {
+  padding: 12px 8px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  background: var(--popover);
+  box-shadow: var(--shadow-float);
+  text-align: center;
+  font-size: var(--text-caption);
+  color: var(--muted-foreground);
+  animation: nx-fade var(--duration-quick) var(--ease-smooth-out);
+  transition: background-color var(--duration-quick), color var(--duration-quick);
+}
+/* Opaque even when lit: the zone floats over rows that must not show through. */
+.nx-pin-drop__zone[data-drop] { background: color-mix(in oklch, var(--foreground) 4%, var(--popover)); color: var(--foreground); }
+/* The Pin slot a room drag adds to the free space on the tile row's last line.
+   The row underneath takes the drop, so the slot only shows it. */
+.nx-tile--slot { color: var(--muted-foreground); pointer-events: none; animation: nx-fade var(--duration-quick) var(--ease-smooth-out); }
+.nx-tile--slot .nx-tile__face {
+  width: 40px;
+  height: 40px;
+  border: 1px dashed var(--input);
+  border-radius: 999px;
+  transition: border-color var(--duration-quick);
+}
+.nx-tile--slot .nx-tile__face svg { width: 16px; height: 16px; }
+.nx-tiles[data-drop] .nx-tile--slot { color: var(--primary); }
+.nx-tiles[data-drop] .nx-tile--slot .nx-tile__face { border-color: var(--primary); }
+/* Where a dragged tile or category header lands: a line drawn outside the
+   flow, so nothing under the pointer moves while it follows the pointer. */
+.nx-tile[data-drop-side]::after,
+.nx-group__head[data-drop-side]::after {
+  content: '';
+  position: absolute;
+  border-radius: 2px;
+  background: var(--primary);
+  pointer-events: none;
+}
+.nx-tile[data-drop-side]::after { top: 8px; bottom: 8px; width: 2px; }
+.nx-tile[data-drop-side="before"]::after { left: -3px; }
+.nx-tile[data-drop-side="after"]::after { right: -3px; }
+
+/* Room groups: a custom category or Other. */
+.nx-group__head { position: relative; margin: 0; }
+.nx-group__head[data-drop-side]::after { left: 8px; right: 8px; height: 2px; }
+.nx-group__head[data-drop-side="before"]::after { top: 4px; }
+.nx-group__head[data-drop-side="after"]::after { bottom: -2px; }
+.nx-group__toggle[data-dragging] { opacity: 0.4; }
+.nx-group__hidden { flex: none; width: 12px; height: 12px; }
+.nx-group__toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 12px 8px 4px;
+  border: 0;
+  background: none;
+  color: var(--muted-foreground);
+  font: 500 var(--text-caption) / 1.2 var(--font-sans);
+  text-align: left;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.nx-group__label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-group__chev {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  transition: transform var(--duration-fast) var(--ease-smooth-out);
+}
+.nx-group__toggle[data-collapsed] .nx-group__chev { transform: rotate(-90deg); }
+.nx-group__empty {
+  margin: 0 8px 4px;
+  padding: 12px 8px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  text-align: center;
+  font-size: var(--text-caption);
+  color: var(--muted-foreground);
+}
+.nx-room[data-dragging],
+.nx-tile[data-dragging] { opacity: 0.4; }
+.nx-group-new {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 12px 8px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  font-size: var(--text-caption);
+  color: var(--muted-foreground);
+  transition: background-color var(--duration-quick), color var(--duration-quick);
+}
+.nx-group-new svg { width: 14px; height: 14px; }
+.nx-group-new[data-drop] { background: var(--accent); color: var(--foreground); }
+.nx-group-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin: 0 0 4px;
+  padding: 8px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font: 500 var(--text-caption) / 1.4 var(--font-sans);
+  text-align: left;
+}
+/* The foot row that counts hidden categories and opens them below itself. */
+.nx-hidden-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin: 8px 0 0;
+  padding: 8px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--muted-foreground);
+  font: 500 var(--text-caption) / 1.2 var(--font-sans);
+  text-align: left;
+  transition: background-color var(--duration-quick), color var(--duration-quick);
+}
+.nx-hidden-row svg { flex: none; width: 14px; height: 14px; }
+.nx-hidden-row__label { flex: 1; min-width: 0; }
+.nx-hidden-row__chev { transition: transform var(--duration-fast) var(--ease-smooth-out); }
+.nx-hidden-row[aria-expanded="true"] .nx-hidden-row__chev { transform: rotate(180deg); }
+.nx-category-form { display: flex; flex-direction: column; gap: 12px; }
+.nx-category-form__actions { display: flex; justify-content: flex-end; gap: 8px; }
+.nx-category-form__error { margin: 0; font-size: var(--text-caption); color: var(--destructive); }
+@media (hover: hover) {
+  .nx-hidden-row:hover { background: var(--accent); color: var(--foreground); }
+  .nx-group__toggle:hover { color: var(--foreground); }
+  .nx-group-error:hover { color: var(--foreground); }
+}
+@media (pointer: coarse) {
+  .nx-hidden-row, .nx-group-error { min-height: 44px; }
+  .nx-group__toggle { min-height: 44px; padding-top: 16px; }
+}
+
+.nx-group-label {
+  margin: 0;
+  padding: 12px 8px 4px;
+  font-size: var(--text-caption);
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+
+.nx-room {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 8px;
+  border-radius: var(--radius);
+  color: var(--foreground);
+  text-decoration: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  transition: background-color var(--duration-quick);
+}
+@media (hover: hover) {
+  .nx-room:hover { background: var(--accent); }
+}
+.nx-room:active { background: var(--muted); }
+.nx-room[aria-current="page"] { background: var(--selected); }
+html.nx .nx-room:focus-visible { outline-offset: -2px; }
+.nx-room__main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.nx-room__top,
+.nx-room__bottom { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.nx-room__title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.nx-room[data-unread] .nx-room__title { font-weight: 600; }
+.nx-room__time { flex: none; font-size: var(--text-micro); color: var(--muted-foreground); }
+.nx-room__muted { flex: none; display: inline-grid; color: var(--muted-foreground); }
+.nx-room__muted svg { width: 12px; height: 12px; }
+/* Teammate and freshly-pulled tags: a long agent name gives way to the title. */
+.nx-room__tag { flex: 0 1 auto; min-width: 0; max-width: 50%; overflow: hidden; text-overflow: ellipsis; }
+.nx-room__tag[data-fresh] { background: var(--selected); color: var(--primary); }
+.nx-room__preview {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-caption);
+  color: var(--muted-foreground);
+}
+.nx-room[data-unread] .nx-room__preview { color: var(--foreground); }
+.nx-room--skel { pointer-events: none; }
+.nx-room--skel .nx-room__main { gap: 6px; }
+.nx-badge--fresh { background: var(--primary); color: var(--primary-foreground); }
+
+.nx-room-glyph {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  background: var(--muted);
+  color: var(--muted-foreground);
+}
+.nx-room-glyph svg { width: 16px; height: 16px; }
+.nx-room-glyph--faces { background: transparent; }
+
+@media (pointer: coarse) {
+  .nx-room { padding: 10px 8px; }
+  .nx-room__title { font-size: var(--text-title); }
+  .nx-room__preview { font-size: var(--text-body); }
+}
+
+/* ── People and confirmations in the list's dialogs ────────────────── */
+.nx-people { display: flex; flex-direction: column; gap: 2px; }
+.nx-person {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 4px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--foreground);
+  text-align: left;
+}
+@media (hover: hover) {
+  button.nx-person:hover:not(:disabled) { background: var(--accent); }
+}
+.nx-person[data-done] { opacity: 0.6; }
+.nx-person__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.nx-person__text b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-person__text span { font-size: var(--text-caption); color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-person__act { flex: none; width: 16px; height: 16px; color: var(--muted-foreground); }
+.nx-person[aria-pressed="true"] { background: var(--selected); }
+@media (hover: hover) {
+  button.nx-person[aria-pressed="true"]:hover:not(:disabled) { background: var(--selected); }
+}
+.nx-person__pick { display: grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--input); color: var(--primary-foreground); }
+.nx-person[aria-pressed="true"] .nx-person__pick { box-shadow: none; background: var(--primary); }
+.nx-person__pick svg { width: 14px; height: 14px; stroke-width: 2.5; }
+@media (pointer: coarse) {
+  .nx-person { min-height: 44px; }
+}
+/* Room titles can be one 80-character word, so the text breaks anywhere. */
+.nx-confirm__text { min-width: 0; margin: 0; line-height: 1.6; overflow-wrap: anywhere; }
+.nx-btn.nx-confirm__go { background: var(--destructive); color: var(--primary-foreground); }
+@media (hover: hover) {
+  .nx-btn.nx-confirm__go:hover:not(:disabled) { background: color-mix(in oklch, var(--destructive) 88%, black); }
+}
+.nx-confirm__actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* ── Palette (chat/Palette.tsx) ────────────────────────────────────── */
+.nx-palette-layer { display: flex; justify-content: center; align-items: flex-start; padding: 12vh 16px 16px; }
+.nx-palette {
+  position: relative;
+  z-index: 1;
+  width: min(560px, 100%);
+  max-height: min(560px, 76dvh);
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-lg);
+  background: var(--popover);
+  box-shadow: var(--shadow-float);
+  overflow: hidden;
+  color: var(--foreground);
+  font-family: var(--font-sans);
+}
+.nx-palette__field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted-foreground);
+}
+.nx-palette__field > svg { width: 16px; height: 16px; flex: none; }
+.nx-palette__field input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font: 400 var(--text-title) / 1 var(--font-sans);
+  color: var(--foreground);
+}
+/* The whole palette is the focus context; a ring on the input would box it in. */
+html.nx .nx-palette__field input:focus-visible { outline: none; }
+.nx-palette__list { padding: 4px 8px 8px; }
+.nx-palette__error { padding: 8px 8px 0; }
+.nx-palette__item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--foreground);
+  text-align: left;
+}
+.nx-palette__item[aria-selected="true"] { background: var(--accent); }
+.nx-palette__item .nx-room-glyph { width: 28px; height: 28px; }
+.nx-palette__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.nx-palette__title, .nx-palette__sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-palette__title { font-weight: 500; }
+.nx-palette__sub { font-size: var(--text-caption); color: var(--muted-foreground); }
+.nx-mark { border-radius: 2px; background: color-mix(in oklch, var(--warn) 32%, transparent); color: inherit; }
+@media (pointer: coarse) {
+  .nx-palette-layer { padding: calc(8px + var(--safe-top)) 8px 8px; }
+  .nx-palette { max-height: calc(100dvh - 16px - var(--safe-top) - var(--nx-kb)); }
+  .nx-palette__field input { font-size: 16px; }
+}
+
+/* ── Recent rooms (chat/RecentRooms.tsx) ───────────────────────────── */
+/* Holds the phone's chat list and, on touch screens, the panel a swipe to the
+   left slides in over its right side. A strip on the left stays for a tap
+   that closes it. */
+.nx-recent-host { position: relative; display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; }
+.nx-recent-host__list { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+.nx-recent-host__list > .nx-sidebar { flex: 1; }
+/* Sideways moves never start a native scroll, so the swipe can still claim
+   the first one that crosses its threshold. */
+@media (pointer: coarse) {
+  .nx-recent-host .nx-sidebar__item,
+  .nx-recent__list { touch-action: pan-y; }
+}
+.nx-recent { position: absolute; inset: 0; z-index: 3; overflow: hidden; }
+/* Closed, the panel rests past the list's right edge, where the clip hides it. */
+.nx-recent[data-phase="closed"] { visibility: hidden; pointer-events: none; }
+.nx-recent[data-phase="closing"] { pointer-events: none; }
+.nx-recent__panel {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  width: min(360px, calc(100% - 48px));
+  padding-top: var(--safe-top);
+  background: var(--sidebar);
+  box-shadow: var(--shadow-float);
+}
+.nx-recent__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 56px;
+  padding: 0 12px 0 16px;
+  flex: none;
+}
+.nx-recent__head h2 { flex: 1; margin: 0; font-size: var(--text-title); font-weight: 600; }
+.nx-recent__list { flex: 1; min-height: 0; padding: 0 8px 12px; }
+.nx-rooms { display: flex; flex-direction: column; }
+
+/* ── Column resize grip (components/ResizeHandle.tsx) ─────────────── */
+.nx-resize {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 20;
+  width: 6px;
+  height: 100%;
+  translate: 50% 0;
+  cursor: col-resize;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.nx-resize::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  translate: -50% 0;
+  background: transparent;
+  transition: background-color var(--duration-quick);
+}
+@media (hover: hover) {
+  .nx-resize:hover::after { background: color-mix(in oklch, var(--primary) 40%, transparent); }
+}
+.nx-resize:active::after { background: var(--primary); }
+
+/* ── Phone chat list: pull to refresh and swipe actions
+   (mobile/PullToRefresh.tsx, mobile/SwipeableRow.tsx) ───────────────── */
+.nx-ptr { position: relative; height: 100%; }
+.nx-ptr__indicator { position: absolute; top: 0; left: 0; right: 0; z-index: 10; display: flex; justify-content: center; pointer-events: none; }
+.nx-ptr__badge {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  background: var(--popover);
+  box-shadow: var(--shadow-float);
+  color: var(--foreground);
+}
+.nx-ptr__badge svg { width: 16px; height: 16px; }
+.nx-ptr__scroller { height: 100%; overflow-y: auto; }
+.nx-swiperow { position: relative; }
+.nx-swiperow__actions { position: absolute; top: 0; bottom: 0; right: 0; display: flex; }
+.nx-swiperow__action {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: var(--text-caption);
+  font-weight: 600;
+  transition: filter var(--duration-quick);
+}
+.nx-swiperow__action:active { filter: brightness(0.9); }
+.nx-swiperow__icon { opacity: 0.9; }
+.nx-swiperow__row { position: relative; background: var(--sidebar); }
+.nx-swiperow__shield { position: absolute; inset: 0; touch-action: manipulation; }
+
+/* ── A phone screen that crashed (mobile/ViewBoundary.tsx) ─────────── */
+.nx-snag {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px;
+  background: var(--background);
+  text-align: center;
+}
+.nx-snag b { max-width: 280px; font-size: var(--text-title); font-weight: 600; }
+.nx-snag p { max-width: 280px; margin-bottom: 8px; font-size: var(--text-body); line-height: 1.45; color: var(--muted-foreground); overflow-wrap: anywhere; }

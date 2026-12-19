@@ -153,10 +153,14 @@ export interface Conversation {
   /** ISO timestamp when the mute auto-expires; null/undefined = forever. */
   mutedUntil?: string | null
   unread?: number
+  /** Unread messages that mention this user by name. The chat list shows them
+   *  as a red count in place of the unread dot. */
+  unreadMentions?: number
+  openAsks?: number
+  firstOpenAsk?: string
   /** Latest persisted message id from the conversation list payload. Used to
    *  detect when the sidebar preview has advanced past the open transcript. */
   lastMessageId?: string | null
-  lastAt: string
   /** Raw ISO timestamp the row was last touched (last message time, or
    *  the conversation's own updatedAt when there are no messages yet).
    *  Server returns the list in this order; we keep the raw value so any
@@ -199,6 +203,26 @@ export interface PollTally {
   /** participant ids of voters who picked this option, sorted ASC. */
   voterIds: string[]
 }
+
+export type AskKind = 'choice' | 'secret' | 'agent'
+
+/** PUBLIC_ASK in server/src/asks.ts. */
+export interface PublicAsk {
+  messageId: string
+  conversationId: string
+  agentId: string
+  kind: AskKind
+  question: string
+  options: string[]
+  createdAt: string
+  answer: { by: string; at: string; option: number | null; text: string | null; messageId: string } | null
+  dismissed: { by: string; at: string; reason: string | null } | null
+  takenAt: string | null
+  /** The server bumps it on every change: the higher one is the newer copy. */
+  rev: number
+}
+
+export type AskPick = { option: number } | { text: string }
 
 /** Headers + transport status for a single email message. Populated by the
  *  server's `/conversations/:id/messages` LEFT JOIN against `email_messages`,
@@ -258,6 +282,10 @@ export interface QuotedSummary {
   kind: MessageKind
   body: string
   sequence: number
+  /** The question the quoted message asks or answers; null when it is neither. */
+  question?: string | null
+  /** The kind of that question's card; null when it is neither. */
+  questionKind?: AskKind | null
 }
 
 export interface Message {
@@ -267,6 +295,9 @@ export interface Message {
   kind: MessageKind
   body: string
   at: string
+  /** When the message was written, as an ISO timestamp: the server's time,
+   *  or the send time on a message still on its way. */
+  createdAt?: string
   reactions?: ReactionEntry[]
   /** for tool messages */
   tool?: {
@@ -296,6 +327,8 @@ export interface Message {
   /** Per-option aggregated tallies for kind === 'poll'. Empty array for
    *  any other message kind. Updated in place by `poll.updated` WS events. */
   pollTallies?: PollTally[]
+  ask?: PublicAsk
+  answersAsk?: { questionId: string; kind: AskKind }
   /** Reply-to / quote pointer: the id of another message in this same
    *  conversation that this one is quoting. Null for non-reply messages. */
   quotedMessageId?: string
@@ -304,7 +337,7 @@ export interface Message {
    *  when the original was deleted — bubble renders "[deleted]". */
   quoted?: QuotedSummary
   /** Number of OTHER messages quoting this one. Drives the "N 条回复" link
-   *  under the bubble that opens the thread drawer. Server-computed on
+   *  under the bubble that opens the thread in the room panel. Server-computed on
    *  fetch; 0 / undefined means no replies. */
   replyCount?: number
   /** Optimistic-render flags. Only set on locally-inserted messages awaiting
@@ -315,10 +348,6 @@ export interface Message {
   unconfirmed?: boolean
   /** Stable idempotency key that also survives the temp-id → real-id rename. */
   clientId?: string
-}
-
-export interface ViewKey {
-  view: 'conversations' | 'whispers' | 'convene' | 'agents' | 'boards' | 'calendar' | 'documents' | 'shipping' | 'observability' | 'me' | 'library'
 }
 
 /* ============== Calendar (AI-native shared schedule) ============== */

@@ -30,6 +30,32 @@ records it.
 | Calendar recurrence walk | 5000 indexes (`server/src/recurrence.ts`) | Past the cap, the series is treated as finished. |
 | Migration DDL | `lock_timeout = 5s` while old pods are still serving | See `server/src/db/migrations/README.md`. |
 
+## Question cards
+
+| Limit | Ceiling | Over the ceiling |
+| --- | --- | --- |
+| Question, and what a secret request is for | 280 characters (`MAX_QUESTION`, `server/src/asks.ts`) | `cumora ask` or `cumora secret request` refuses; nothing is posted |
+| Options | 2 to 8 (`MAX_OPTIONS`), each at most 120 characters (`MAX_OPTION`), `server/src/asks.ts` | `cumora ask` refuses |
+| An answer in a person's own words, and a rejection's reason | 4000 characters (`MAX_ANSWER`, `server/src/asks.ts`) | 400 |
+| `cumora ask close --reason` | 200 characters (`MAX_REASON`, `server/src/asks.ts`) | The CLI refuses |
+| Agent request style | 100,000 bytes (`MAX_STYLE_BYTES`, `server/src/agentChanges.ts`) | `cumora agent create` or `update` refuses |
+| Approval's call to the agent editor | 60 s (`EDITOR_TIMEOUT_MS`, `server/src/agentChanges.ts`) | 502 `editor_refused`; the card stays open |
+| Secret | 16 KiB, counted after trimming (`MAX_SECRET_BYTES`, `shared/askSecret.ts`) | 400 `too_long` |
+| Sent secret waits for its first take | 24 h (`SECRET_TTL_MS`, `shared/askSecret.ts`) | The card reads expired; a take answers 410 |
+| Takes after the first | 10 min from the first take (`SECRET_TAKE_WINDOW_MS`, `shared/askSecret.ts`) | 410; the sealed value is gone |
+| Daemon that may take a secret | 0.18.10 or later (`MIN_SECRET_DAEMON`, `server/src/askSecrets.ts`) | `cumora secret request` and `secret take` refuse; `/runtime/attachment` answers 403 |
+| Taken secret file in the agent home | Removed once unused for 24 h, or oldest first above 1 GiB of cached files (`ATTACHMENT_CACHE_MAX_AGE_MS`, `ATTACHMENT_CACHE_MAX_BYTES`, `server/src/agents/computer/attachment-cache.ts`) | Removed at the next cleanup: at the end of a turn, before a download, and when the agent's runner stops |
+
+Ask again (`server/src/askAgain.ts`):
+
+| Timing | Value |
+| --- | --- |
+| Sweep | Every 60 s (`SWEEP_MS`) |
+| First wake for a question | After it waited 6 h (`FIRST_MS`) |
+| Next wake for the same question | 24 h later at the earliest (`AGAIN_MS`) |
+| Wakes for one agent | At most one every 3 h (`GAP_MS`); 10 min after a failed post (`RETRY_MS`) |
+| Last wake | Questions older than 8 days (`STALE_MS` + `AGAIN_MS`) no longer come back |
+
 ## What is not limited
 
 There is no HTTP rate-limit middleware on the API, the runtime, or the
