@@ -2,11 +2,12 @@
  * A room's panel, opened from the header pill and button: the room's glyph,
  * or a DM peer's avatar that opens their profile, its name, a channel's
  * member count and a group's topic, a gear for its settings (EditDialog.tsx),
- * and the tabs its kind gets (tabs.ts). A desktop shows it in the right
- * column beside the chat, or floating over the chat below 1280px, and keeps
- * it open across rooms (layout.ts); a thread or peek takes its place while it
- * is open. A phone shows it as a full-height sheet over one room (`?room`),
- * which Back closes.
+ * and the tabs its kind gets (tabs.ts). At 1280px and wider a desktop docks it
+ * in the right column beside the chat and keeps it open across rooms
+ * (layout.ts); below 1280px it stays hidden until opened, when it floats over
+ * the chat (RoomPopup). A thread or peek takes its place while it is open. A
+ * phone shows it as a full-height sheet over one room (`?room`), which Back
+ * closes.
  */
 import { useCallback, useEffect, useRef } from 'react'
 import { useT } from '@/lib/i18n'
@@ -19,7 +20,7 @@ import { Avatar } from '../ui/Avatar'
 import { Dialog, IconButton, Segmented, dialogOpen } from '../ui/primitives'
 import { IHash, IMail, ISettings, IX } from '../ui/icons'
 import { openEdit } from './EditDialog'
-import { setRoomPanel, useRoomPanel } from './layout'
+import { isPanelDocked, roomPanelOpen, setRoomPanel, setRoomPopup, usePanelDocked, useRoomPanel } from './layout'
 import { MembersTab } from './MembersTab'
 import { ComingSoon } from './parts'
 import { RoutinesTab } from './RoutinesTab'
@@ -30,20 +31,27 @@ function panelShown(r: Route, open: boolean): boolean {
   return open && r.section === 'chats' && r.id !== null && r.stack.length === 0
 }
 
-/** Whether a desktop shows the panel in its right column now. */
+/** Whether a desktop shows the room panel now (docked at 1280px+, or as a popup below). */
 export function useRoomPanelShown(): boolean {
-  return panelShown(useRoute(), useRoomPanel((s) => s.open))
+  const docked = usePanelDocked()
+  const route = useRoute()
+  const open = useRoomPanel((s) => roomPanelOpen(s, docked))
+  return panelShown(route, open)
 }
 
 /** The desktop's pill, header button and close button. The room panel is the
  *  floor of the panel's stack, so opening it closes the stack. */
 export function toggleRoomPanel(): void {
   const r = getRoute()
-  if (panelShown(r, useRoomPanel.getState().open)) {
-    setRoomPanel({ open: false })
+  const docked = isPanelDocked()
+  const open = roomPanelOpen(useRoomPanel.getState(), docked)
+  if (panelShown(r, open)) {
+    if (docked) setRoomPanel({ open: false })
+    else setRoomPopup(false)
     return
   }
-  setRoomPanel({ open: true })
+  if (docked) setRoomPanel({ open: true })
+  else setRoomPopup(true)
   if (r.stack.length > 0) closePanel()
 }
 
@@ -138,8 +146,8 @@ export function RightPanel({ convoId, onResizeStart }: { convoId: string; onResi
   )
 }
 
-/** Below 1280px a desktop's panel floats over the chat instead of taking a
- *  column (chat/ChatsLayout.tsx); a click beside it or Esc closes it. */
+/** Below 1280px the panel opens floating over the chat on demand
+ *  (chat/ChatsLayout.tsx); a click beside it or Esc closes it. */
 export function RoomPopup({ convoId, left, width, onResizeStart }: {
   convoId: string
   left: number
@@ -148,14 +156,14 @@ export function RoomPopup({ convoId, left, width, onResizeStart }: {
 }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented && !dialogOpen()) setRoomPanel({ open: false })
+      if (e.key === 'Escape' && !e.defaultPrevented && !dialogOpen()) setRoomPopup(false)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
   return (
     <>
-      <div className="nx-panel-scrim" style={{ left }} onPointerDown={() => setRoomPanel({ open: false })} aria-hidden />
+      <div className="nx-panel-scrim" style={{ left }} onPointerDown={() => setRoomPopup(false)} aria-hidden />
       <div className="nx-panel-pop" style={{ width }}>
         <RightPanel convoId={convoId} onResizeStart={onResizeStart} />
       </div>
