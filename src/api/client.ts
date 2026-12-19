@@ -1,6 +1,7 @@
 import { getActiveCompanyId, getAuthToken, useAuth } from '@/stores/auth'
 import type { EngineUpdate } from '../../shared/engine-update'
 import type { AttachmentDescriptor } from '../../shared/attachments'
+import type { HostInfo } from '../../shared/host-info'
 import type { AgentRequestStyle } from '../../shared/agentChange'
 import type {
   BoardCardComment, BoardCardLookup, BoardSnapshot, BoardSummary,
@@ -284,6 +285,9 @@ export interface ApiComputer {
   daemon_outdated?: boolean
   /** Per-engine default model settings. */
   engine_defaults?: EngineDefaultsMap
+  /** The machine as its daemon last described it. The server leaves out the
+   *  account, home and addresses for anyone but owners and admins (`restricted`). */
+  host_info?: HostInfo | null
 }
 
 /** Universal-search response. The backend ranks results inside each bucket;

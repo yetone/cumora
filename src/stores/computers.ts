@@ -32,6 +32,7 @@ function fromApi(c: ApiComputer): Computer {
     latestDaemonVersion: c.latest_daemon_version ?? null,
     daemonOutdated: c.daemon_outdated ?? false,
     engineDefaults: c.engine_defaults,
+    hostInfo: c.host_info ?? null,
   }
 }
 

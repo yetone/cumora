@@ -61,6 +61,7 @@ import { MESSAGE_ASKS_SQL, messageAsksChecksum } from './migrations/0016-message
 import {
   ALL_HANDS_PEOPLE_ARCHIVE_SQL, allHandsAgentsOnlyChecksum, moveAllHandsPeople,
 } from './migrations/0017-all-hands-agents-only.js'
+import { COMPUTER_HOST_INFO_SQL, computerHostInfoChecksum } from './migrations/0018-computer-host-info.js'
 
 /** Frozen data backfill embedded in migration 0001. Exported so its behavior
  * can be exercised against PostgreSQL without replaying the whole migration. */
@@ -2688,6 +2689,12 @@ const VERSIONED_MIGRATIONS: readonly VersionedMigration[] = [
       await client.query(ALL_HANDS_PEOPLE_ARCHIVE_SQL)
       await moveAllHandsPeople(client)
     },
+  },
+  {
+    ...SCHEMA_MIGRATIONS[17],
+    sourceChecksum: computerHostInfoChecksum(),
+    transactional: true,
+    up: async (client) => { await client.query(COMPUTER_HOST_INFO_SQL) },
   },
 ]
 

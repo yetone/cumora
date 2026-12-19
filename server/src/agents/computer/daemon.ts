@@ -42,6 +42,7 @@ import { type ProviderProfile, providerProfileEnv, providerProfileFingerprint, p
 import { modelIdOrNull } from './model-id.js'
 import { parseComputerControlEvent } from './control-event.js'
 import { runEngineUpdate } from './cli-version.js'
+import { detectHostFacts, hostInfoNow } from './host-facts.js'
 import {
   mergeWakeBackgroundBriefs,
   parseWakeData,
@@ -1813,6 +1814,7 @@ async function doPair(code: string, serverUrl: string, preferredEngine?: string)
     { method: 'POST', body: JSON.stringify({
       code, hostName: await detectHostName(), engines, detected: snapshot,
       blocked: blockedIds, version: CURRENT_VERSION, supervised: SUPERVISED, unsandboxed,
+      host: await hostInfoNow(await detectHostFacts(AGENTS_ROOT)),
     }) },
   )
   await saveConfig({ serverUrl, computerId: paired.computerId, deviceToken: paired.deviceToken, unsandboxed })
@@ -3835,6 +3837,7 @@ async function doRun(serverOverride?: string): Promise<void> {
     return
   }
   const engineInventory: EngineInventory = { current: initialEngines }
+  const hostFacts = await detectHostFacts(AGENTS_ROOT)
   console.log(`[computer] cumora ${CURRENT_VERSION} · starting ${cfg.computerId} @ ${cfg.serverUrl} (engines: ${engineInventory.current.join(', ')})`)
   // Record what THIS process is running, keyed by pid, so `--status` can report
   // the version of the live service instance reliably (cross-checked against the
@@ -4064,7 +4067,7 @@ async function doRun(serverOverride?: string): Promise<void> {
         // `supervised` tells the server HOW this daemon runs (service vs. a
         // foreground command), so the app's upgrade banner can show the right
         // update instructions for this machine.
-        body: JSON.stringify({ version: CURRENT_VERSION, supervised: SUPERVISED, unsandboxed: allowUnsandboxedByoa(), engines: engineInventory.current }),
+        body: JSON.stringify({ version: CURRENT_VERSION, supervised: SUPERVISED, unsandboxed: allowUnsandboxedByoa(), engines: engineInventory.current, host: await hostInfoNow(hostFacts) }),
       })
       if (!response.ok) return
       const heartbeatResult = await response.json().catch(() => null) as { detectRequested?: boolean; unsandboxedEnabled?: boolean | null } | null

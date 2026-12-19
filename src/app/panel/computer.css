@@ -1,0 +1,54 @@
+/* The room panel's Computer tab (ComputerTab.tsx). */
+.nx-computer { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.nx-computer section { scroll-margin-top: 8px; }
+
+.nx-computer__agents,
+.nx-computer__nav { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+.nx-computer__agents button,
+.nx-computer__nav button {
+  flex: none;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-caption);
+  color: var(--muted-foreground);
+  transition: background-color var(--duration-quick), color var(--duration-quick);
+}
+.nx-computer__agents button[aria-pressed="true"] { background: var(--selected); color: var(--primary-ink); font-weight: 600; }
+.nx-computer__nav { gap: 12px; border-bottom: 1px solid var(--border); }
+.nx-computer__nav button { height: 28px; padding: 0; border-radius: 0; }
+@media (hover: hover) {
+  .nx-computer__agents button:hover,
+  .nx-computer__nav button:hover { color: var(--foreground); }
+}
+@media (pointer: coarse) {
+  .nx-computer__agents button,
+  .nx-computer__nav button { height: 44px; }
+}
+
+.nx-computer__head { display: flex; align-items: center; gap: 8px; padding: 0 4px; }
+.nx-computer__head b { flex: 1; min-width: 0; font-size: var(--text-title); font-weight: 600; overflow-wrap: anywhere; }
+.nx-computer__tags { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 4px; }
+.nx-computer__tags .nx-chip[data-tone="live"] { color: var(--foreground); background: color-mix(in oklch, var(--live) 16%, transparent); }
+.nx-computer__tags .nx-chip[data-tone="warn"] { color: var(--foreground); background: color-mix(in oklch, var(--warn) 18%, transparent); }
+.nx-computer__dot { width: 8px; height: 8px; border-radius: 999px; background: var(--muted-foreground); }
+.nx-chip[data-tone="live"] .nx-computer__dot { background: var(--live); }
+.nx-chip[data-tone="warn"] .nx-computer__dot { background: var(--warn); }
+
+/* Facts in two columns; a long one takes the whole row. */
+.nx-computer__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  margin: 0;
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: 0 0 0 1px var(--border);
+  overflow: hidden;
+}
+.nx-computer__fact { min-width: 0; padding: 8px 12px; border-top: 1px solid var(--border); }
+.nx-computer__fact[data-wide] { grid-column: 1 / -1; }
+.nx-computer__fact:first-child,
+.nx-computer__fact:first-child:not([data-wide]) + .nx-computer__fact:not([data-wide]) { border-top: 0; }
+.nx-computer__fact dt { font-size: var(--text-micro); color: var(--muted-foreground); }
+.nx-computer__fact dd { margin: 0; font-size: var(--text-caption); white-space: pre-line; overflow-wrap: anywhere; user-select: text; }
+.nx-computer__fact dd[data-quiet] { color: var(--muted-foreground); }

@@ -82,6 +82,7 @@ import {
 } from '../idempotent-create.js'
 import { mentionPattern } from '../../../shared/mentions.js'
 import { normalizeAttachments, type AttachmentDescriptor } from '../../../shared/attachments.js'
+import { restrictHostInfo, sanitizeHostInfo } from '../../../shared/host-info.js'
 
 /** Re-export so older imports (server/index.ts, agents/cli.ts) keep working
  *  after the storage abstraction moved this constant. */
@@ -326,6 +327,14 @@ function requestedDevMode(req: Request): boolean {
   return h === '1' || h === 'true'
 }
 
+async function companyRole(companyId: string, userId: string): Promise<string> {
+  const { rows } = await pool.query<{ role: string }>(
+    `SELECT role FROM company_members WHERE company_id = $1 AND user_id = $2 LIMIT 1`,
+    [companyId, userId],
+  )
+  return rows[0]?.role ?? 'member'
+}
+
 /**
  * Tenant + role gate in one round-trip. Resolves the active company (same
  * header/membership rules as `requireCompany`), then verifies the caller's
@@ -340,11 +349,7 @@ async function requireCompanyRole(
   allowedRoles: ReadonlySet<string> = PRIVILEGED_ROLES,
 ): Promise<{ userId: string; companyId: string; role: string }> {
   const { userId, companyId } = await requireCompany(req)
-  const { rows } = await pool.query<{ role: string }>(
-    `SELECT role FROM company_members WHERE company_id = $1 AND user_id = $2 LIMIT 1`,
-    [companyId, userId],
-  )
-  const role = rows[0]?.role ?? 'member'
+  const role = await companyRole(companyId, userId)
   if (!allowedRoles.has(role)) {
     throw new HttpError(403, 'this action requires an owner or admin of the workspace')
   }
@@ -1163,9 +1168,17 @@ api.post('/companies', async (req, res) => {
 /* ============== Computers (agent hosts: Cumora Cloud + BYOA) ============== */
 
 // List computers visible in the active company (Cumora Cloud + paired ones).
+// A machine's addresses, account and home go only to owners and admins, the
+// roles that can get a pairing code: a paired computer is often someone's own
+// laptop.
 api.get('/computers', safe(async (req, res) => {
-  const { companyId } = await requireCompany(req)
-  res.json(await listComputers(companyId))
+  const { userId, companyId } = await requireCompany(req)
+  const computers = await listComputers(companyId)
+  if (PRIVILEGED_ROLES.has(await companyRole(companyId, userId))) {
+    res.json(computers)
+    return
+  }
+  res.json(computers.map((c) => (c.host_info ? { ...c, host_info: restrictHostInfo(c.host_info) } : c)))
 }))
 
 // Start pairing a new BYOA computer: returns a persistent token (owner/admin).
@@ -1264,7 +1277,8 @@ api.post('/computers/pair', safe(async (req, res) => {
   // its onboarding gate on that event and immediately reloads its roster, so the
   // starter team + their DMs must already exist when it fires — otherwise
   // the user lands on an empty Conversations list that fills in a beat later.
-  const paired = await pairComputer({ code, hostName, engines, detected, blocked: blockedAtPair, version, supervised, unsandboxed, deferBroadcast: true })
+  const host = sanitizeHostInfo(req.body?.host)
+  const paired = await pairComputer({ code, hostName, engines, detected, blocked: blockedAtPair, version, supervised, unsandboxed, host, deferBroadcast: true })
   if (!paired) throw new HttpError(400, 'invalid pairing token')
   // Free-tier BYOA onboarding on pair. The daemon sends the engines list with
   // the user's CHOSEN engine first (`cumora agent computer --pair … --engine X`),
@@ -1480,7 +1494,7 @@ api.post('/computers/heartbeat', safe(async (req, res) => {
   const engines = Array.isArray(req.body?.engines)
     ? (req.body.engines as unknown[]).filter((e): e is string => typeof e === 'string')
     : undefined
-  const detectRequested = await heartbeatComputer(computerId, version, supervised, engines, unsandboxedActive)
+  const detectRequested = await heartbeatComputer(computerId, version, supervised, engines, unsandboxedActive, sanitizeHostInfo(req.body?.host))
   const unsandboxedEnabled = await getComputerUnsandboxedMode(computerId)
   res.json({ ok: true, detectRequested, unsandboxedEnabled })
 }))
