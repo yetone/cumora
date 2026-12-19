@@ -22,7 +22,7 @@ import {
   type KeyboardEvent,
 } from 'react'
 import { findSkypeByKey, findSkypeByShortcode, SKYPE_SHORTCODE_RE, skypeEmojiUrl } from '@/lib/skypeEmojis'
-import '@/next/rich/rich.css'
+import '@/app/rich/rich.css'
 
 export interface MentionInfo {
   /** Display name shown after the `@` inside the chip. */
@@ -119,7 +119,7 @@ function makeSkypeNode(key: string): HTMLSpanElement {
 }
 
 /** Build the DOM `<span>` chip for an @mention: the message's MentionChip
- *  (`.nx-mention`, next/rich/rich.css) built by hand. `contenteditable="false"`
+ *  (`.nx-mention`, app/rich/rich.css) built by hand. `contenteditable="false"`
  *  makes the chip atomic (caret skips it, Backspace deletes the whole span).
  *  The marker for serialization is `data-mention-id`. */
 function makeMentionNode(id: string, info: MentionInfo): HTMLSpanElement {

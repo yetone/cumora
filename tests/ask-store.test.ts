@@ -8,7 +8,7 @@ import type { ApiMessage, AskOutcome, WsEvent } from '../src/api/client'
 import { applyReplyCountDelta } from '../src/lib/replyCount'
 import { attachmentsFromMessage, apiAttachmentsFromMessage } from '../src/lib/messageAttachments'
 import type { AskPick, PublicAsk } from '../src/types'
-import { answerReplies, cardOf, roomTalk, waitingQuestion } from '../src/next/chat/cardAnswers'
+import { answerReplies, cardOf, roomTalk, waitingQuestion } from '../src/app/chat/cardAnswers'
 
 const source = readFileSync(new URL('../src/stores/messages.ts', import.meta.url), 'utf8')
 const { outputText } = ts.transpileModule(source, {
@@ -57,7 +57,7 @@ function setup(server: ApiMessage[] = [], outcomes: { answer?: AskOutcome; dismi
     '@/lib/replyCount': { applyReplyCountDelta },
     '@/lib/messageAttachments': { attachmentsFromMessage, apiAttachmentsFromMessage },
     '@/stores/auth': { getMeId: () => 'user' },
-    '@/next/router': { selectedRoom: () => 'chat', dropRoom: () => {} },
+    '@/app/router': { selectedRoom: () => 'chat', dropRoom: () => {} },
   }
   const exports = {} as typeof import('../src/stores/messages')
   loadStore((name: string) => {

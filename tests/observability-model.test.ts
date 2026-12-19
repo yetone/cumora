@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { buildFileTree, fileView, runStatus, traceText, usd } from '../src/next/sections/observability/model'
+import { buildFileTree, fileView, runStatus, traceText, usd } from '../src/app/sections/observability/model'
 
 const file = (path: string) => ({ path, size: 1, lineCount: 1, updatedAt: '2026-12-16T00:00:00Z' })
 

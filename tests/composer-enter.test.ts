@@ -5,11 +5,11 @@ import { compileFunction } from 'node:vm'
 import ts from 'typescript'
 import * as keyboard from '../src/lib/keyboard'
 
-const source = readFileSync(new URL('../src/next/chat/Composer.tsx', import.meta.url), 'utf8')
+const source = readFileSync(new URL('../src/app/chat/Composer.tsx', import.meta.url), 'utf8')
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 })
-const composer = {} as { sendsOnEnter: typeof import('../src/next/chat/Composer').sendsOnEnter }
+const composer = {} as { sendsOnEnter: typeof import('../src/app/chat/Composer').sendsOnEnter }
 compileFunction(outputText, ['require', 'exports'])((name: string) => (name === '@/lib/keyboard' ? keyboard : {}), composer)
 
 function press(over: { key?: string; shiftKey?: boolean; keyCode?: number; isComposing?: boolean }) {

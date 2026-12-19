@@ -64,7 +64,7 @@ export const ko: Record<keyof typeof en, string> = {
   'auth.sameOrigin': '동일 출처',
   'auth.clearOverride': '직접 지정한 서버 해제',
 
-  // ─── chat list (src/next/chat) ────────────────────────────────────
+  // ─── chat list (src/app/chat) ────────────────────────────────────
   'convo.muted': '알림 꺼짐',
   'convo.unmute': '알림 켜기',
   'convo.leaveGroup': '대화방 나가기',
@@ -278,7 +278,7 @@ export const ko: Record<keyof typeof en, string> = {
   'imageView.copyFailed': '복사하지 못했어요',
   'imageView.fileFallback': '이미지',
 
-  // ─── agents section (src/next/sections/agents) ───────────────────
+  // ─── agents section (src/app/sections/agents) ───────────────────
   'agents.title': '에이전트',
   'agents.hire': '에이전트 채용',
   'agents.refreshing': '팀 목록 업데이트 중',
@@ -546,7 +546,7 @@ export const ko: Record<keyof typeof en, string> = {
   'mclist.swipeLeave': '나가기',
   'common.done': '완료',
 
-  // ─── chat list and ⌘K palette (src/next/chat) ────────────────────
+  // ─── chat list and ⌘K palette (src/app/chat) ────────────────────
   'chats.view': '보기',
   'chats.search': '검색',
   'chats.new': '새로 만들기',
@@ -768,7 +768,7 @@ export const ko: Record<keyof typeof en, string> = {
   'msgview.removedFromGroup': '님을 그룹에서 내보냈어요.',
   'msgview.jumpToOriginal': '원래 메시지로 이동',
 
-  // ─── date and time fields (src/next/ui/DateTime.tsx) ──────────────
+  // ─── date and time fields (src/app/ui/DateTime.tsx) ──────────────
   'picker.empty': '없음',
   'picker.today': '오늘',
   'picker.clear': '지우기',
@@ -782,7 +782,7 @@ export const ko: Record<keyof typeof en, string> = {
   'email.closeComposerAria': '작성 창 닫기',
   'auth.presetProduction': '프로덕션',
   'auth.presetLocalDev': '로컬 개발',
-  // ─── conversation (src/next/chat: ChatView, MessageList, Composer; src/next/panel) ───
+  // ─── conversation (src/app/chat: ChatView, MessageList, Composer; src/app/panel) ───
   'chat.oneWorking': '{name} 작업 중…',
   'chat.manyWorking': '에이전트 {n}명 작업 중…',
   'chat.plusYou': '+ 나',
@@ -1101,7 +1101,7 @@ export const ko: Record<keyof typeof en, string> = {
   'convene.startAgain': '다시 시작',
   'convene.sessionTitleFallback': '라이브 작업 세션',
   'mobchat.starting': '시작하는 중…',
-  // ─── settings (src/next/sections/me) ───────────────────────────────
+  // ─── settings (src/app/sections/me) ───────────────────────────────
   'me.copy': '복사',
   'me.done': '완료',
   'me.prefs.reduceMotion': '동작 줄이기',
@@ -1442,7 +1442,7 @@ export const ko: Record<keyof typeof en, string> = {
   'whispers.filtered': '최근 귓속말 50개 안에서 걸렀어요.',
   'whispers.filterNone': '최근 귓속말 50개 중에 {names}의 귓속말이 없어요.',
   'whispers.clearFilter': '모든 귓속말 보기',
-  // ─── Ship (src/next/sections/shipping) ─────────────────────────────
+  // ─── Ship (src/app/sections/shipping) ─────────────────────────────
   'ship.loading': '배포 화면을 불러오는 중…',
   'ship.loadFailed': '배포 화면을 불러오지 못했어요',
   'ship.loadFailedBody': '연결을 확인한 뒤 다시 시도해 주세요.',
@@ -1618,7 +1618,7 @@ export const ko: Record<keyof typeof en, string> = {
   'ship.regression.passing': '통과 중',
   'ship.regression.failing': '실패 중',
   'ship.regression.disabled': '꺼짐',
-  // ─── observability (src/next/sections/observability) ────────────────
+  // ─── observability (src/app/sections/observability) ────────────────
   'obs.tabTraces': '실행 기록',
   'obs.tabWorkspace': '워크스페이스',
   'obs.tabTriage': '트리아지 비용',

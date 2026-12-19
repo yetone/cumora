@@ -59,7 +59,7 @@ function resetWorkspaceStores(): void {
     import('./boards').then(({ useBoards }) => useBoards.getState().reset()),
     import('./calendar').then(({ useCalendar }) => useCalendar.getState().reset()),
     import('./shipping').then(({ useShipping }) => useShipping.getState().reset()),
-    import('@/next/router').then(({ forgetRoom }) => forgetRoom()),
+    import('@/app/router').then(({ forgetRoom }) => forgetRoom()),
   ])
 }
 

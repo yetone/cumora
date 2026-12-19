@@ -1,5 +1,5 @@
 /**
- * Icons for the Next redesign: the project's own set from components/icons,
+ * The app's icons: the project's own set from components/icons,
  * plus the few glyphs it lacks, drawn with the same 24px grid and 1.5 stroke
  * so both sets read as one family.
  */

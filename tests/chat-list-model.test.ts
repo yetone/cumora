@@ -7,8 +7,8 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
   deleteCategory, moveCategory, moveRoom, normalizeLayout, positionAt, pruneRooms, setCollapsed, type RoomLayout,
-} from '../src/next/chat/layoutModel'
-import { buildSections, matchesFilter, peerLeft, unreadOf, type ListFilter } from '../src/next/chat/listModel'
+} from '../src/app/chat/layoutModel'
+import { buildSections, matchesFilter, peerLeft, unreadOf, type ListFilter } from '../src/app/chat/listModel'
 import type { Conversation } from '../src/types'
 
 const room = (id: string, patch: Partial<Conversation> = {}): Conversation => ({
@@ -92,7 +92,7 @@ describe('view filters', () => {
     for (const f of ['all', 'unread', 'agents', 'humans', 'groups', 'email', 'project:p1'] as const) assert.ok(!shown(f).includes('whisper'), f)
   })
 
-  it('matches the classic predicates', () => {
+  it('shows the right rooms under each filter', () => {
     assert.deepEqual(shown('all'), ['group', 'dm-agent', 'dm-human', 'tagged', 'mail', 'muted', 'mute-over', 'project'])
     assert.deepEqual(shown('unread'), ['mail', 'mute-over'])
     assert.deepEqual(shown('groups'), ['group', 'muted', 'mute-over', 'project'])

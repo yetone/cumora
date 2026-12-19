@@ -6,8 +6,8 @@ import { commitIfContextCurrent, useAuth } from '@/stores/auth'
 import { useMessages } from '@/stores/messages'
 import { useParticipants } from '@/stores/participants'
 import { isWindowAttentive } from '@/lib/windowAttention'
-import { dropRoom, roomInView, selectedRoom } from '@/next/router'
-import { hiddenFromTranscript } from '@/next/chat/model'
+import { dropRoom, roomInView, selectedRoom } from '@/app/router'
+import { hiddenFromTranscript } from '@/app/chat/model'
 import { mentions } from '../../shared/mentions'
 
 interface ConversationsState {
@@ -314,7 +314,7 @@ export function bootConversations() {
       // Patch the one row this message touched. The event carries the whole
       // message, so a refetch would only re-derive what we already have —
       // for every conversation in the workspace, on every online client.
-      // Selected is not the same as in view (next/router.ts). App.tsx marks
+      // Selected is not the same as in view (app/router.ts). App.tsx marks
       // the conversation read the moment it comes into view again, so a badge
       // earned off screen never sticks once the user is here.
       const watching = roomInView() === e.conversationId && isWindowAttentive()

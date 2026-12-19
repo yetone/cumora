@@ -374,7 +374,7 @@ export async function joinAllHands(args: {
   // Fire-and-forget: also publish the full participant payload so existing
   // members upsert it into their local byId store. Without this, the system
   // row above references a participantId nobody in the workspace knows
-  // about → SystemRow bails (src/next/rich/RichBody.tsx), inviter sees nothing.
+  // about → SystemRow bails (src/app/rich/RichBody.tsx), inviter sees nothing.
   // SELECT-then-publish is intentionally outside the transactional convo
   // update — broadcast misses are tolerable (the 60s refresher backfills),
   // a DB hiccup here should not roll back the actual membership change.

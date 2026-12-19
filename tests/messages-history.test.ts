@@ -43,7 +43,7 @@ function setup(last: number, cache: Message[] = messages(1, 80)) {
     '@/lib/replyCount': { applyReplyCountDelta },
     '@/lib/messageAttachments': { attachmentsFromMessage, apiAttachmentsFromMessage },
     '@/stores/auth': { getMeId: () => 'user' },
-    '@/next/router': { selectedRoom: () => 'chat', dropRoom: () => {} },
+    '@/app/router': { selectedRoom: () => 'chat', dropRoom: () => {} },
   }
   const exports = {} as typeof import('../src/stores/messages')
   loadStore((name: string) => {

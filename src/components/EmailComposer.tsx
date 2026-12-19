@@ -20,10 +20,10 @@ import { useAuth } from '@/stores/auth'
 import { api } from '@/api/client'
 import type { Participant } from '@/types'
 import { useT } from '@/lib/i18n'
-import { Avatar } from '@/next/ui/Avatar'
-import { IAlert, IClip, IMail, IX } from '@/next/ui/icons'
-import { Dialog, IconButton, Spinner } from '@/next/ui/primitives'
-import { openRoom } from '@/next/router'
+import { Avatar } from '@/app/ui/Avatar'
+import { IAlert, IClip, IMail, IX } from '@/app/ui/icons'
+import { Dialog, IconButton, Spinner } from '@/app/ui/primitives'
+import { openRoom } from '@/app/router'
 
 /** Pending or completed file attachment in the composer. We track the
  *  upload lifecycle locally so the user gets immediate feedback (filename

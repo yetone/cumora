@@ -6,8 +6,8 @@
  */
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { buildItems, floatingDay, listAnchor, loadOlderUntilShown, rowIndexOf, type Item } from '../src/next/chat/model'
-import { failureDetail, failureReason, failureText } from '../src/next/chat/failures'
+import { buildItems, floatingDay, listAnchor, loadOlderUntilShown, rowIndexOf, type Item } from '../src/app/chat/model'
+import { failureDetail, failureReason, failureText } from '../src/app/chat/failures'
 import type { Message } from '../src/types'
 
 const T0 = new Date(2026, 11, 12, 9, 0).getTime()

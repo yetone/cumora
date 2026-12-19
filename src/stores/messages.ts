@@ -3,7 +3,7 @@ import type { AskPick, Message, PublicAsk, ReactionEntry } from '@/types'
 import { applyReplyCountDelta } from '@/lib/replyCount'
 import { api, ApiError, ws, type ApiAttachment, type AskOutcome, type WsEvent, type ApiMessage } from '@/api/client'
 import { attachmentsFromMessage, apiAttachmentsFromMessage } from '@/lib/messageAttachments'
-import { dropRoom, selectedRoom } from '@/next/router'
+import { dropRoom, selectedRoom } from '@/app/router'
 import { getMeId } from '@/stores/auth'
 
 /** Default page size for both initial load and "load older". Matches the

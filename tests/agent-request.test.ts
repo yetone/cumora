@@ -16,7 +16,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { createServer, type ViteDevServer } from 'vite'
 import type { PublicAsk } from '../src/types'
 import { agentChangeState, APPROVED, REJECTED } from '../shared/agentChange'
-import { refusalText } from '../src/next/chat/cardAnswers'
+import { refusalText } from '../src/app/chat/cardAnswers'
 
 type Client = typeof import('../src/api/client')
 type Store = { getInitialState: () => object }
@@ -24,7 +24,7 @@ type Store = { getInitialState: () => object }
 let server: ViteDevServer
 let client: Client
 let translate: typeof import('../src/lib/i18n')['translate']
-let AskCard: typeof import('../src/next/chat/AskCard')['AskCard']
+let AskCard: typeof import('../src/app/chat/AskCard')['AskCard']
 let auth: Store
 const calls: Array<{ url: string; method: string; body: unknown }> = []
 let answer: () => Response = () => new Response('{}')
@@ -60,7 +60,7 @@ before(async () => {
   })
   client = await server.ssrLoadModule('/src/api/client.ts') as Client
   translate = (await server.ssrLoadModule('/src/lib/i18n.ts')).translate
-  AskCard = (await server.ssrLoadModule('/src/next/chat/AskCard.tsx')).AskCard
+  AskCard = (await server.ssrLoadModule('/src/app/chat/AskCard.tsx')).AskCard
   // zustand serves a server render its store's initial state object, so the test writes into that object.
   auth = (await server.ssrLoadModule('/src/stores/auth.ts')).useAuth
   const people: Store = (await server.ssrLoadModule('/src/stores/participants.ts')).useParticipants

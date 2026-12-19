@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url'
 import { createServer, type ViteDevServer } from 'vite'
 import type { PublicAsk } from '../src/types'
 import { MAX_SECRET_BYTES } from '../shared/askSecret'
-import { secretRefusal } from '../src/next/chat/cardAnswers'
+import { secretRefusal } from '../src/app/chat/cardAnswers'
 
 type Client = typeof import('../src/api/client')
 

@@ -1226,7 +1226,7 @@ function Header({ phone, filter, setFilter, projects, add }: {
         entries={[
           { key: 'dm', label: t('chats.newDirect'), icon: <ICompose />, onSelect: () => openPalette('people') },
           { key: 'group', label: t('chats.newGroup'), icon: <IUsers />, onSelect: () => setCreating(true) },
-          // The email composer is a desktop drawer (NextApp.tsx).
+          // The email composer is a desktop drawer (AppShell.tsx).
           ...(phone ? [] : [{ key: 'mail', label: t('chats.newEmail'), icon: <IMail />, onSelect: () => useApp.getState().openComposeNew() }]),
           // The Agents section opens its hire dialog for ?new=1 (sections/agents).
           { key: 'agent', label: t('chats.hireAgent'), icon: <IAgents />, onSelect: () => navigate(href({ section: 'agents', params: { new: '1' } })) },
