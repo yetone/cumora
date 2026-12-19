@@ -73,7 +73,6 @@ export function Palette() {
   const coarse = useCoarse()
   const me = useMe()
   const [open, setOpen] = useState(false)
-  const [mode, setMode] = useState<'all' | 'people'>('all')
   const [q, setQ] = useState('')
   const [hi, setHi] = useState(0)
   const [remote, setRemote] = useState<{ q: string; r: ApiSearchResults } | null>(null)
@@ -94,13 +93,11 @@ export function Palette() {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
         if (dialogOpen()) return
-        setMode('all')
         setOpen((v) => !v)
       }
     }
-    const onOpen = (e: Event) => {
+    const onOpen = () => {
       if (dialogOpen()) return
-      setMode((e as CustomEvent<'all' | 'people'>).detail ?? 'all')
       setOpen(true)
     }
     window.addEventListener('keydown', onKey)
@@ -119,7 +116,7 @@ export function Palette() {
   // The server's search, debounced and cancelled when the query moves on: each
   // one holds a database connection for as long as the message bucket runs.
   useEffect(() => {
-    if (!open || mode !== 'all' || !query) { setSearching(false); return }
+    if (!open || !query) { setSearching(false); return }
     const ctrl = new AbortController()
     setSearching(true)
     const timer = window.setTimeout(() => {
@@ -129,7 +126,7 @@ export function Palette() {
         .finally(() => { if (!ctrl.signal.aborted) setSearching(false) })
     }, 300)
     return () => { ctrl.abort(); window.clearTimeout(timer) }
-  }, [query, open, mode])
+  }, [query, open])
 
   const close = () => setOpen(false)
 
@@ -156,7 +153,7 @@ export function Palette() {
     const out: Item[] = []
     const listed = new Map(rooms.map((c) => [c.id, c]))
     const hidden = new Set(useConversations.getState().list.filter((c) => !listed.has(c.id)).map((c) => c.id))
-    if (mode === 'all' && !query) {
+    if (!query) {
       for (const c of recentFirst(recent, rooms, current).slice(0, 6)) {
         out.push({
           key: `c-${c.id}`,
@@ -176,17 +173,17 @@ export function Palette() {
       sub: p.role || (p.kind === 'agent' ? t('convo.roleAgent') : t('convo.roleHuman')),
       run: () => openDirect(p.id),
     })
-    if (mode === 'people' || query) {
+    if (query) {
       const people = Object.values(byId)
-        .filter((p) => p.id !== me && !p.departedAt && (!needle || p.name.toLowerCase().includes(needle) || (p.role ?? '').toLowerCase().includes(needle)))
+        .filter((p) => p.id !== me && !p.departedAt && (p.name.toLowerCase().includes(needle) || (p.role ?? '').toLowerCase().includes(needle)))
         .sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'agent' ? -1 : 1))
-        .slice(0, mode === 'people' ? 50 : 6)
+        .slice(0, 6)
       for (const p of people) out.push(person(p))
       for (const p of server?.participants ?? []) {
         if (p.id !== me && !byId[p.id]?.departedAt && !people.some((x) => x.id === p.id)) out.push(person(byId[p.id] ?? asParticipant(p)))
       }
     }
-    if (mode === 'all' && query) {
+    if (query) {
       const room = (c: Conversation): Item => ({
         key: `c-${c.id}`,
         section: c.kind === 'group' ? 'groups' : 'rooms',
@@ -220,9 +217,9 @@ export function Palette() {
     }
     const order: Section[] = ['recent', 'people', 'rooms', 'groups', 'messages']
     return out.sort((a, b) => order.indexOf(a.section) - order.indexOf(b.section))
-  }, [query, mode, rooms, recent, current, byId, me, remote, locale])
+  }, [query, rooms, recent, current, byId, me, remote, locale])
 
-  useEffect(() => { setHi(0) }, [query, mode])
+  useEffect(() => { setHi(0) }, [query])
   useEffect(() => {
     listRef.current?.querySelector<HTMLElement>(`[data-i="${hi}"]`)?.scrollIntoView({ block: 'nearest' })
   }, [hi])
@@ -245,7 +242,7 @@ export function Palette() {
 
   const empty = query
     ? (searching ? null : t('palette.none', { q: query }))
-    : mode === 'people' ? null : t('palette.hint', { mod: MOD })
+    : t('palette.hint', { mod: MOD })
   return (
     <Portal>
       <AnimatePresence>
@@ -269,7 +266,7 @@ export function Palette() {
                   value={q}
                   onChange={(e) => setQ(e.target.value)}
                   onKeyDown={onKeyDown}
-                  placeholder={mode === 'people' ? t('palette.peoplePlaceholder') : t('palette.placeholder')}
+                  placeholder={t('palette.placeholder')}
                   aria-label={t('palette.label')}
                   role="combobox"
                   aria-expanded="true"

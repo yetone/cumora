@@ -176,9 +176,9 @@ export function useAdmin(): boolean {
   })
 }
 
-/** Open the ⌘K palette (chat/Palette.tsx), on everything or on people only. */
-export function openPalette(mode: 'all' | 'people' = 'all'): void {
-  window.dispatchEvent(new CustomEvent('nx:palette', { detail: mode }))
+/** Open the ⌘K palette (chat/Palette.tsx). */
+export function openPalette(): void {
+  window.dispatchEvent(new CustomEvent('nx:palette'))
 }
 
 export interface ListLoad {

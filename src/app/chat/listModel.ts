@@ -65,6 +65,31 @@ export interface Sections {
   hidden: RoomGroup[]
 }
 
+/** The DMs picked in the list to start a group from, and the one a Shift
+ *  click runs from. */
+export interface Picks {
+  ids: string[]
+  anchor: string | null
+}
+
+/** A pick click on a DM. Cmd (Ctrl elsewhere) adds or drops it. Shift adds
+ *  every DM from the anchor to it in `order`, the pickable rooms as the list
+ *  shows them, and keeps the anchor; with no anchor in `order`, it acts like Cmd. */
+export function pickRoom(p: Picks, id: string, run: boolean, order: readonly string[]): Picks {
+  const from = run && p.anchor !== null ? order.indexOf(p.anchor) : -1
+  const to = order.indexOf(id)
+  if (from < 0 || to < 0) return { ids: p.ids.includes(id) ? p.ids.filter((x) => x !== id) : [...p.ids, id], anchor: id }
+  const span = order.slice(Math.min(from, to), Math.max(from, to) + 1)
+  return { ids: [...p.ids, ...span.filter((x) => !p.ids.includes(x))], anchor: p.anchor }
+}
+
+/** The picks the list still shows: the same object when none went. */
+export function prunePicks(p: Picks, order: readonly string[]): Picks {
+  const ids = p.ids.filter((id) => order.includes(id))
+  const anchor = p.anchor !== null && order.includes(p.anchor) ? p.anchor : null
+  return ids.length === p.ids.length && anchor === p.anchor ? p : { ids, anchor }
+}
+
 /** The unfiltered list: pinned tiles on top, then each category, then Other.
  *  Rooms keep the list's own order (most recent first) inside a group. */
 export function buildSections(rooms: Conversation[], layout: RoomLayout): Sections {
