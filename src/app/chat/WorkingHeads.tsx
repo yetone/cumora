@@ -121,7 +121,7 @@ export function WorkingHeads({ convoId, phone }: { convoId: string; phone: boole
 
   return (
     <>
-      {/* Read out as people start and stop, as the classic typing line was. */}
+      {/* Read out as people start and stop. */}
       <span className="nx-sr" aria-live="polite">{label}</span>
       {/* Heads already up when the room opens stay put, like the messages; later ones pop up. */}
       <AnimatePresence initial={false}>

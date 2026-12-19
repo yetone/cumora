@@ -25,7 +25,7 @@ recipient calculation) is already in the repo.
 | FCM sender (HTTP v1, service-account JWT) | `server/src/fcm.ts` |
 | Recipient filter (skips author, currently-online users, muted convos) | `computeMessageRecipients` in `server/src/push.ts` |
 | Outbound dispatch on new message | `dispatchMessagePush` in `server/src/push.ts`, called from **both** POST `/conversations/:id/messages` (`server/src/api/router.ts`) and `cmdReply` (`server/src/agents/cli.ts`) — an agent's reply travels the second path only |
-| Client lifecycle (request perms, register, deep-link, sign-out) | `src/lib/push.ts` + `src/app/NextApp.tsx` + `src/app/sections/me/you.tsx` (sign-out, delete account) |
+| Client lifecycle (request perms, register, deep-link, sign-out) | `src/lib/push.ts` + `src/app/AppShell.tsx` + `src/app/sections/me/you.tsx` (sign-out, delete account) |
 | User preference `notify.push` (in-app kill switch) and push diagnostics | `NotificationsPage` in `src/app/sections/me/notifications.tsx` |
 
 The server soft-disables push when APNs / FCM credentials are absent:

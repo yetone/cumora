@@ -1,6 +1,6 @@
 /**
  * Round composer. Text editing, mention chips and Skype emoticons come from
- * the classic RichInput; drafts live in useApp.composerDrafts (mirrored to
+ * RichInput; drafts live in useApp.composerDrafts (mirrored to
  * localStorage), so a half-typed message survives switching rooms, sections
  * or reloading. The room's composer and a thread's (panel/ThreadView.tsx) are the
  * same component: a thread keeps its own draft, replies to its root, offers

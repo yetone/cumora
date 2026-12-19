@@ -1,7 +1,7 @@
 /**
  * Emoji picker above the composer: standard emoji (Twemoji glyphs) and the
  * animated Skype emoticons cumora renders from `(name)` shortcodes. The last
- * tab is remembered under the same key as the classic composer.
+ * tab is remembered.
  */
 import { useEffect, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
@@ -82,7 +82,6 @@ export function EmojiPicker({ onEmoji, onSkype, onClose }: {
                 title={`${e.label} ${e.shortcodes[0]}`}
                 onClick={() => {
                   onSkype(e.key)
-                  // Same preview the classic picker plays, unless sounds are muted.
                   if (!useSoundStore.getState().muted) playSkypeSound(e.key)
                 }}
               >

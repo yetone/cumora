@@ -1,4 +1,4 @@
-/** Date and time formatting for the redesign. Everything renders in the
+/** Date and time formatting. Everything renders in the
  *  viewer's own timezone through Intl, so a traveller sees their local clock. */
 import type { Locale } from '@/lib/i18n'
 

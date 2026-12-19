@@ -92,7 +92,7 @@ describe('view filters', () => {
     for (const f of ['all', 'unread', 'agents', 'humans', 'groups', 'email', 'project:p1'] as const) assert.ok(!shown(f).includes('whisper'), f)
   })
 
-  it('matches the classic predicates', () => {
+  it('shows the right rooms under each filter', () => {
     assert.deepEqual(shown('all'), ['group', 'dm-agent', 'dm-human', 'tagged', 'mail', 'muted', 'mute-over', 'project'])
     assert.deepEqual(shown('unread'), ['mail', 'mute-over'])
     assert.deepEqual(shown('groups'), ['group', 'muted', 'mute-over', 'project'])

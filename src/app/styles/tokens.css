@@ -385,7 +385,7 @@ html.nx *:focus-visible:not(input, textarea, [contenteditable="true"]) {
 }
 /* Browsers ring the focused control on any key press, Shift and ⌘ included,
    so a row clicked before ⌘⇧4 got a ring. After a click or a tap, rings wait
-   for Tab or an arrow key (`data-input`, NextApp.tsx). */
+   for Tab or an arrow key (`data-input`, AppShell.tsx). */
 html.nx[data-input="pointer"] *:focus-visible:not(input, textarea, [contenteditable="true"]) {
   outline: none;
 }

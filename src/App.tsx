@@ -9,7 +9,7 @@ import { bootWhispers } from '@/stores/whispers'
 import { bootComputers, useComputers } from '@/stores/computers'
 import { usePrefs } from '@/stores/preferences'
 import { api } from '@/api/client'
-import { NextApp } from '@/app/NextApp'
+import { AppShell } from '@/app/AppShell'
 import { Onboarding } from '@/app/Onboarding'
 import { href, navigate, useRoomInView, useSelectedRoom } from '@/app/router'
 import { AdminApp } from '@/app/admin/AdminApp'
@@ -165,7 +165,7 @@ function AuthedApp() {
 
   return (
     <>
-      {(needsOnboarding || forceOnboarding) ? <Onboarding /> : <NextApp />}
+      {(needsOnboarding || forceOnboarding) ? <Onboarding /> : <AppShell />}
       {/* In-app message toasts (window-blur / different-convo only) —
           rendered at the AuthedApp level so they share auth context and
           unmount cleanly on sign-out. */}
