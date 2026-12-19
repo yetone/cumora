@@ -1,11 +1,12 @@
 /**
  * A room's panel, opened from the header pill and button: the room's glyph,
- * name, members and topic, a gear for its settings (EditDialog.tsx), and two
- * tabs, Routines and Members. A desktop shows it in the right column beside
- * the chat, or floating over the chat below 1280px, and keeps it open across
- * rooms (layout.ts); a thread or peek takes its place while it is open. A
- * phone shows it as a full-height sheet over one room (`?room`), which Back
- * closes.
+ * or a DM peer's avatar that opens their profile, its name, a channel's
+ * member count and a group's topic, a gear for its settings (EditDialog.tsx),
+ * and the tabs its kind gets (tabs.ts). A desktop shows it in the right
+ * column beside the chat, or floating over the chat below 1280px, and keeps
+ * it open across rooms (layout.ts); a thread or peek takes its place while it
+ * is open. A phone shows it as a full-height sheet over one room (`?room`),
+ * which Back closes.
  */
 import { useCallback, useEffect, useRef } from 'react'
 import { useT } from '@/lib/i18n'
@@ -13,15 +14,17 @@ import { useMe } from '@/stores/auth'
 import { useConversations } from '@/stores/conversations'
 import { useParticipants } from '@/stores/participants'
 import type { Conversation } from '@/types'
-import { ROOM_SHEET, closePanel, getRoute, goBack, navigate, useRoute, withRoute, type Route } from '../router'
+import { ROOM_SHEET, closePanel, getRoute, goBack, navigate, openPeek, useRoute, withRoute, type Route } from '../router'
 import { Avatar } from '../ui/Avatar'
 import { Dialog, IconButton, Segmented, dialogOpen } from '../ui/primitives'
 import { IHash, IMail, ISettings, IX } from '../ui/icons'
 import { openEdit } from './EditDialog'
-import { TABS, setRoomPanel, useRoomPanel } from './layout'
+import { setRoomPanel, useRoomPanel } from './layout'
 import { MembersTab } from './MembersTab'
+import { ComingSoon } from './parts'
 import { RoutinesTab } from './RoutinesTab'
 import { InPanel } from './state'
+import { shownTab, tabsOf, type Tab } from './tabs'
 
 function panelShown(r: Route, open: boolean): boolean {
   return open && r.section === 'chats' && r.id !== null && r.stack.length === 0
@@ -62,17 +65,19 @@ function Identity({ c }: { c: Conversation }) {
   return (
     <div className="nx-panel__who">
       {peer
-        ? <Avatar p={peer} size={48} presence />
+        ? (
+          <button type="button" className="nx-panel__peer" aria-label={t('panel.profile')} onClick={() => openPeek({ kind: 'agent', id: peer.id })}>
+            <Avatar p={peer} size={48} presence />
+          </button>
+        )
         : <span className="nx-panel__room">{c.kind === 'email' ? <IMail /> : <IHash />}</span>}
       <div className="nx-panel__name">
         <b>{c.title}</b>
         <IconButton small label={t('room.title', { room: c.title })} onClick={openEdit}><ISettings /></IconButton>
       </div>
-      <span className="nx-panel__count">
-        {c.kind === 'direct'
-          ? t('panel.memberCount', { n: c.members.length })
-          : t('panel.memberKinds', { n: c.members.length, agents, people })}
-      </span>
+      {c.kind !== 'direct' && (
+        <span className="nx-panel__count">{t('panel.memberKinds', { n: c.members.length, agents, people })}</span>
+      )}
       {c.kind === 'group' && (
         <button type="button" className="nx-panel__topic" data-empty={c.topic ? undefined : ''} onClick={openEdit}>
           {c.topic || t('panel.addTopic')}
@@ -82,9 +87,23 @@ function Identity({ c }: { c: Conversation }) {
   )
 }
 
+function TabBody({ tab, c, phone }: { tab: Tab; c: Conversation; phone: boolean }) {
+  switch (tab) {
+    case 'routines': return <RoutinesTab c={c} phone={phone} />
+    case 'members': return <MembersTab c={c} />
+    case 'coding':
+    case 'computer':
+    case 'files': return <ComingSoon />
+    default: {
+      const _exhaustive: never = tab
+      return _exhaustive
+    }
+  }
+}
+
 function PanelContent({ c, phone }: { c: Conversation; phone: boolean }) {
   const t = useT()
-  const tab = useRoomPanel((s) => s.tab)
+  const tab = shownTab(c.kind, useRoomPanel((s) => s.tab))
   return (
     <InPanel.Provider value>
     <div className="nx-room-panel">
@@ -93,9 +112,9 @@ function PanelContent({ c, phone }: { c: Conversation; phone: boolean }) {
         label={t('chat.details')}
         value={tab}
         onChange={(k) => setRoomPanel({ tab: k })}
-        items={TABS.map((k) => ({ key: k, label: t(`panel.${k}`) }))}
+        items={tabsOf(c.kind).map((k) => ({ key: k, label: t(`panel.${k}`) }))}
       />
-      {tab === 'routines' ? <RoutinesTab c={c} phone={phone} /> : <MembersTab c={c} />}
+      <TabBody tab={tab} c={c} phone={phone} />
     </div>
     </InPanel.Provider>
   )

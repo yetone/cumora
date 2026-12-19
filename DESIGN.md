@@ -78,7 +78,8 @@ The room panel stacks what a message points at instead of showing only one item 
 
 - A reply thread, a person, a document, a board or a calendar event opens beside the room. A link clicked inside the panel goes on top of the stack; one clicked anywhere else starts a new stack. The URL holds the whole stack, one `peek` param per level (`src/app/router.ts`).
 - The header row shows the top item and, under it, the trail of the levels below, starting from the room; a crumb steps back to its level. The back arrow and Back step down one level. The close button closes the whole stack, and so does Escape on a desktop; focus goes back to the message the panel came from, which the room tints while the panel is open.
-- The room panel (Routines and Members) is the stack's floor and shows again when the stack closes. Threads, people and events open at the room panel's width; documents and boards open wider. Below 1280px, and below 1440px for a document or board, the chat list folds to leave the chat room.
+- The room panel is the stack's floor and shows again when the stack closes. Threads, people and events open at the room panel's width; documents and boards open wider. Below 1280px, and below 1440px for a document or board, the chat list folds to leave the chat room.
+- The room's kind decides the room panel's tabs, never its member count. Every room has Routines, Coding, Computer and Files; a channel (every kind but `direct`) adds its member count and a Members tab, last, so the shared tabs keep their places between rooms. A DM shows neither, and its peer's avatar opens their profile. Coding, Computer and Files say Coming soon until they are built.
 - On a phone the stack is a sheet. Beside a room it opens at half height, so the message stays in view; elsewhere it opens at full height. The grip and the header drag it up to full height, down to half height, then down one level.
 
 ## Schedule
