@@ -14,7 +14,9 @@ import { useSwipeBackProps } from '@/mobile/useSwipeBack'
 import { useLocale, useT } from '@/lib/i18n'
 import { useResizableWidth } from '@/lib/useResizableWidth'
 import { useApp } from '@/stores/app'
+import { useAuth } from '@/stores/auth'
 import { useConversations } from '@/stores/conversations'
+import { useParticipants } from '@/stores/participants'
 import type { Conversation } from '@/types'
 import { listStamp } from '../../format'
 import { useCopy, useParallax } from '../../hooks'
@@ -46,7 +48,9 @@ function useThreads(): Conversation[] {
 const MailRow = memo(function MailRow({ c, to, active, nameOf }: { c: Conversation; to: string; active: boolean; nameOf: NameOf }) {
   const t = useT()
   const locale = useLocale()
-  const who = c.lastEmail ? counterpart(c.lastEmail, nameOf) : null
+  const me = useAuth((s) => s.user?.id ?? null)
+  const authorName = useParticipants((s) => (c.lastEmail ? s.byId[c.lastEmail.authorId]?.name : undefined))
+  const who = c.lastEmail ? counterpart(c.lastEmail, me, authorName, nameOf) : null
   const subject = c.title || t('mail.noSubject')
   const name = !who ? subject : who.out ? t('mail.toNames', { names: who.names.join(', ') }) : who.names[0]
   const unread = c.unread ?? 0

@@ -3568,7 +3568,6 @@ api.get('/conversations', async (req, res) => {
       LEFT JOIN LATERAL (
         SELECT json_build_object(
           'authorId', m.author_id,
-          'direction', em.direction,
           'from', em.from_addr,
           'to', em.to_addrs
         ) AS payload

@@ -197,7 +197,7 @@ export interface ApiConversation {
   } | null
   /** An email thread's latest mail, which its mailbox row names. Null in
    *  other rooms and in a thread with no mail yet. */
-  lastEmail: { authorId: string; direction: 'in' | 'out'; from: string; to: string[] } | null
+  lastEmail: { authorId: string; from: string; to: string[] } | null
 }
 
 export interface ApiQuotaWindow {

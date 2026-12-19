@@ -135,12 +135,11 @@ export type ConversationKind = 'group' | 'direct' | 'whisper' | 'email'
 
 /** Addresses are "Name <addr@host>" or a bare "addr@host", as sent. */
 export interface LastEmail {
-  direction: 'in' | 'out'
+  /** A participant id, or `external:<address>` for a sender the server tied
+   *  to no member. */
+  authorId: string
   from: string
   to: string[]
-  /** The server tied the sender to no member, so the name in `from` is
-   *  whatever they wrote. */
-  external: boolean
 }
 
 export interface Conversation {

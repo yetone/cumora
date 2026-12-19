@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { api, ws, type ApiConversation, type ApiMessage, type OpenAsks } from '@/api/client'
-import type { Conversation, LastEmail } from '@/types'
+import type { Conversation } from '@/types'
 import { bySidebarOrder, lastMessageFromWs } from '@/lib/conversationRow'
 import { commitIfContextCurrent, useAuth } from '@/stores/auth'
 import { useMessages } from '@/stores/messages'
@@ -148,12 +148,6 @@ function previewOf(last: ApiConversation['lastMessage']): string {
   return ''
 }
 
-/** An email thread's latest mail for its mailbox row. Both row paths (the
- *  fetch and the WS patch) read it here, for the reason previewOf gives. */
-function lastEmailOf(e: NonNullable<ApiConversation['lastEmail']>): LastEmail {
-  return { direction: e.direction, from: e.from, to: e.to, external: e.authorId.startsWith('external:') }
-}
-
 function fromApi(c: ApiConversation): Conversation {
   const last = c.lastMessage
   return {
@@ -173,7 +167,7 @@ function fromApi(c: ApiConversation): Conversation {
     lastMessageId: last?.id ?? null,
     lastAtIso: last?.createdAt ?? c.updatedAt,
     preview: previewOf(last),
-    lastEmail: c.lastEmail ? lastEmailOf(c.lastEmail) : undefined,
+    lastEmail: c.lastEmail ?? undefined,
     tag: (c.tag ?? undefined) as Conversation['tag'],
     pulledBy: c.pulledBy ?? undefined,
     projectId: c.projectId,
@@ -269,7 +263,9 @@ export const useConversations = create<ConversationsState>((set, get) => ({
       lastMessageId: last.id,
       lastAtIso: last.createdAt,
       preview: previewOf(last),
-      lastEmail: message.email ? lastEmailOf({ authorId: message.authorId, ...message.email }) : existing.lastEmail,
+      // The same fields the list's lastEmail carries; a notice or a membership
+      // line after the mail keeps the row on the mail.
+      lastEmail: message.email ? { authorId: message.authorId, from: message.email.from, to: message.email.to } : existing.lastEmail,
       unread,
       unreadMentions: opts.read
         ? undefined

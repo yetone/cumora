@@ -31,20 +31,25 @@ describe('mail addresses', () => {
     assert.equal(shownName('sam@example.org', nameOf), 'sam@example.org')
   })
 
-  it('names the sender of mail that came in, by address when the server could not vouch for them', () => {
-    const member = { direction: 'in' as const, from: 'Riley Teammate <riley@personal.example>', to: ['me@cumora.test'], external: false }
-    assert.deepEqual(counterpart(member, nameOf), { out: false, names: ['Riley Teammate'] })
-    const outsider = { ...member, from: '"Riley Teammate" <x@evil.example>', external: true }
-    assert.deepEqual(counterpart(outsider, nameOf), { out: false, names: ['x@evil.example'] })
+  it('names whoever wrote the latest mail, by address when the server could not vouch for them', () => {
+    // An agent's reply leaves Cumora like the viewer's own mail, to the viewer.
+    const reply = { authorId: 'bram', from: 'Bram <bram@cumora.test>', to: ['Me <me@cumora.test>'] }
+    assert.deepEqual(counterpart(reply, 'u-me', 'Bram', nameOf), { out: false, names: ['Bram'] })
+    // A member goes by their own name, whatever their From says.
+    const member = { authorId: 'u-riley', from: '"Bram" <riley@personal.example>', to: ['me@cumora.test'] }
+    assert.deepEqual(counterpart(member, 'u-me', 'Riley', nameOf), { out: false, names: ['Riley'] })
+    assert.deepEqual(counterpart(member, 'u-me', undefined, nameOf), { out: false, names: ['Bram'] }, 'until the roster loads')
+    const outsider = { authorId: 'external:x@evil.example', from: '"Riley Teammate" <x@evil.example>', to: ['me@cumora.test'] }
+    assert.deepEqual(counterpart(outsider, 'u-me', undefined, nameOf), { out: false, names: ['x@evil.example'] })
     // A forged sender may carry a member's real address; the server marked it
     // external, so the address stands alone, not the member it belongs to.
-    const forged = { ...member, from: 'Riley <riley@cumora.test>', external: true }
-    assert.deepEqual(counterpart(forged, nameOf), { out: false, names: ['riley@cumora.test'] })
+    const forged = { authorId: 'external:riley@cumora.test', from: 'Riley <riley@cumora.test>', to: ['me@cumora.test'] }
+    assert.deepEqual(counterpart(forged, 'u-me', undefined, nameOf), { out: false, names: ['riley@cumora.test'] })
   })
 
-  it('names the recipients of mail that went out', () => {
-    const sent = { direction: 'out' as const, from: 'Me <me@cumora.test>', to: ['Bram <bram@cumora.test>', '"Riley" <x@evil.example>'], external: false }
-    assert.deepEqual(counterpart(sent, nameOf), { out: true, names: ['Bram', 'x@evil.example'] })
+  it('names the recipients of mail the viewer wrote', () => {
+    const sent = { authorId: 'u-me', from: 'Me <me@cumora.test>', to: ['Bram <bram@cumora.test>', '"Riley" <x@evil.example>'] }
+    assert.deepEqual(counterpart(sent, 'u-me', 'Me', nameOf), { out: true, names: ['Bram', 'x@evil.example'] })
   })
 
   it('replies to everyone on the latest mail but the replier, once each', () => {

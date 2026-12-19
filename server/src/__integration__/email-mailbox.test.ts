@@ -107,6 +107,6 @@ test('[integration] GET /conversations names an email thread\'s latest mail, pas
   assert.ok(row, 'the email thread is listed')
   assert.equal(row.lastMessage?.kind, 'system')
   assert.deepEqual(row.lastEmail, {
-    authorId: ME_USER_ID, direction: 'out', from, to: ['Pat <pat@example.org>', 'sam@example.org'],
+    authorId: ME_USER_ID, from, to: ['Pat <pat@example.org>', 'sam@example.org'],
   })
 })

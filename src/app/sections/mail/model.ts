@@ -37,14 +37,17 @@ export function shownName(raw: string, nameOf: NameOf): string {
   return nameOf(addr) ?? addr
 }
 
-/** Who a mailbox row names: the sender of mail that came in, the recipients
- *  of mail that went out. A sender the server tied to a member goes by the
- *  name on their mail. Anyone else goes by their address, even a member's:
- *  the server could not tell that the member sent it. */
-export function counterpart(last: LastEmail, nameOf: NameOf): { out: boolean; names: string[] } {
-  if (last.direction === 'out') return { out: true, names: last.to.map((raw) => shownName(raw, nameOf)) }
+/** Who a mailbox row names: whoever wrote the latest mail, or the people it
+ *  went to when the viewer wrote it. An agent's reply leaves Cumora too, so
+ *  the author decides, not the direction. A member goes by their own name;
+ *  a sender the server tied to no member goes by their address, even one
+ *  that belongs to a member, since the server could not tell that the
+ *  member sent it. `authorName` is the author's participant name, if loaded. */
+export function counterpart(last: LastEmail, me: string | null, authorName: string | undefined, nameOf: NameOf): { out: boolean; names: string[] } {
+  if (last.authorId === me) return { out: true, names: last.to.map((raw) => shownName(raw, nameOf)) }
   const from = parseMailbox(last.from)
-  return { out: false, names: [last.external ? from.addr : displayOf(from)] }
+  if (last.authorId.startsWith('external:')) return { out: false, names: [from.addr] }
+  return { out: false, names: [authorName ?? displayOf(from)] }
 }
 
 /** Who a reply in the thread reaches. The server answers the thread's latest
