@@ -161,20 +161,27 @@
   border-radius: 999px;
   object-fit: cover;
 }
-/* Presence is a ring, never a dot: emerald when idle online, amber while
-   waiting, breathing emerald while an agent works. As the avatar's last child
-   it paints over the photo in tree order; a z-index would open a stacking
-   context in every chat-list row that shows one. */
-.nx-avatar__ring,
-.nx-avatar__live {
+/* Presence: spinning primary arc while thinking, breathing emerald ring while
+   working, static amber ring while waiting, static emerald ring for online
+   humans. Idle agents show no border. As the avatar's last child the overlay
+   paints over the photo in tree order without opening a stacking context on
+   idle rows. */
+.nx-avatar__thinking,
+.nx-avatar__working,
+.nx-avatar__ring {
   position: absolute;
-  inset: -3px;
+  inset: -3.5px;
   border-radius: 999px;
-  box-shadow: 0 0 0 2px var(--live);
+  border: 1.5px solid var(--live);
   pointer-events: none;
 }
-.nx-avatar__ring[data-s="waiting"] { box-shadow: 0 0 0 2px var(--warn); }
-.nx-avatar__live { animation: nx-breathe 1.6s ease-in-out infinite; }
+.nx-avatar__thinking {
+  border-color: color-mix(in oklch, var(--primary) 20%, transparent);
+  border-top-color: var(--primary);
+  animation: nx-spin 1.1s linear infinite;
+}
+.nx-avatar__working { animation: nx-breathe 1.6s ease-in-out infinite; }
+.nx-avatar__ring[data-s="waiting"] { border-color: var(--warn); }
 .nx-avatar-stack { display: inline-flex; align-items: center; }
 .nx-avatar-stack > * + * { margin-left: -8px; }
 .nx-avatar-stack .nx-avatar { box-shadow: 0 0 0 2px var(--nx-avatar-ring, var(--card)); }

@@ -27,7 +27,7 @@ function facesOf(c: Conversation, byId: Record<string, Participant>, me: string 
 }
 
 /** The room's face wherever a room is listed: the peer for a 1:1 (with its
- *  presence ring), an envelope for email, two faces for a group or a whisper,
+ *  live presence), an envelope for email, two faces for a group or a whisper,
  *  a hash otherwise. */
 export function RoomGlyph({ c, size = 36 }: { c: Conversation; size?: number }) {
   const me = useMe()
