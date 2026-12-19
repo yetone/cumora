@@ -81,6 +81,7 @@ import {
   parseRequestId, requestHash,
 } from '../idempotent-create.js'
 import { mentionPattern } from '../../../shared/mentions.js'
+import { normalizeAttachments, type AttachmentDescriptor } from '../../../shared/attachments.js'
 
 /** Re-export so older imports (server/index.ts, agents/cli.ts) keep working
  *  after the storage abstraction moved this constant. */
@@ -4255,6 +4256,100 @@ api.get('/conversations/:id/messages', async (req, res) => {
     res.status(500).json({ error: e instanceof Error ? e.message : String(e) })
   }
 })
+
+const ROOM_FILE_KINDS = new Set(['all', 'photos', 'files'])
+
+interface RoomFileRow {
+  messageId: string
+  sequence: number
+  authorId: string
+  createdAt: Date
+  from: string | null
+  files: Array<{ a: Record<string, unknown>; email: boolean; photo: boolean }>
+}
+
+/** A mail's attachment as the chat's attachment descriptor. A truncated one
+ *  keeps its name and has no URL. */
+async function emailRoomFile(a: Record<string, unknown>, photo: boolean): Promise<AttachmentDescriptor> {
+  const mime = String(a.mime)
+  const size = Number(a.size)
+  let url: string | undefined
+  if (typeof a.key === 'string') {
+    try { url = await storage.publicUrl(a.key) }
+    catch (e) { console.warn(`[files] email attachment URL resolve failed for ${a.key}`, e) }
+  }
+  return {
+    name: String(a.name),
+    kind: photo ? 'img' : mime === 'application/pdf' ? 'pdf' : 'file',
+    mime,
+    ...(size > 0 ? { size } : {}),
+    ...(url ? { url } : {}),
+  }
+}
+
+/** A room's files, newest message first: every message that carries a chat
+ *  attachment or a mail attachment, with those files. Pages by message like
+ *  the history (`before` = a sequence, `limit`); `kind=photos` keeps only
+ *  images that have a file to show, `kind=files` everything else. */
+api.get('/conversations/:id/files', safe(async (req, res) => {
+  const id = String(req.params.id)
+  await requireConversationMember(req, id)
+  const kind = String(req.query.kind ?? 'all')
+  if (!ROOM_FILE_KINDS.has(kind)) throw new HttpError(400, 'kind must be photos or files')
+  const rawLimit = Number.parseInt(String(req.query.limit ?? ''), 10)
+  const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(100, rawLimit)) : 40
+  const rawBefore = Number.parseInt(String(req.query.before ?? ''), 10)
+  const before = Number.isFinite(rawBefore) ? rawBefore : null
+  const { rows } = await pool.query<RoomFileRow>(
+    `SELECT m.id AS "messageId", m.sequence, m.author_id AS "authorId",
+            m.created_at AS "createdAt", em.from_addr AS "from", f.files
+       FROM messages m
+       LEFT JOIN email_messages em ON em.message_id = m.id
+       CROSS JOIN LATERAL (
+         SELECT jsonb_agg(jsonb_build_object('a', x.a, 'email', x.email, 'photo', x.photo) ORDER BY x.ord) AS files
+           FROM (
+             SELECT c.value AS a, false AS email, c.ord,
+                    (c.value->>'kind' = 'img' AND (c.value ? 'url' OR c.value ? 'key')) AS photo
+               FROM jsonb_array_elements(
+                      CASE WHEN jsonb_typeof(m.attachments) = 'array' THEN m.attachments
+                           WHEN m.attachment IS NOT NULL THEN jsonb_build_array(m.attachment)
+                           ELSE '[]'::jsonb END
+                    ) WITH ORDINALITY c(value, ord)
+             UNION ALL
+             SELECT jsonb_build_object(
+                      'name', ea.filename, 'mime', ea.mime_type, 'size', ea.size_bytes,
+                      'key', CASE WHEN ea.truncated THEN NULL ELSE ea.storage_key END
+                    ),
+                    true, 100 + row_number() OVER (ORDER BY ea.created_at, ea.id),
+                    (ea.mime_type LIKE 'image/%' AND ea.storage_key IS NOT NULL AND NOT ea.truncated)
+               FROM email_attachments ea
+              WHERE ea.message_id = m.id
+           ) x
+          WHERE $2 = 'all' OR x.photo = ($2 = 'photos')
+       ) f
+      WHERE m.conversation_id = $1
+        AND (m.attachment IS NOT NULL OR m.kind = 'email')
+        AND f.files IS NOT NULL
+        AND ($3::bigint IS NULL OR m.sequence < $3::bigint)
+      ORDER BY m.sequence DESC
+      LIMIT $4`,
+    [id, kind, before, limit],
+  )
+  const out = await Promise.all(rows.map(async ({ files, ...row }) => {
+    const chat = files.filter((f) => !f.email).map((f) => f.a)
+    let chatFiles: readonly AttachmentDescriptor[] = []
+    if (chat.length > 0) {
+      try { chatFiles = (await freshenMessageAttachments(chat)).attachments }
+      catch (e) {
+        console.warn(`[files] freshenMessageAttachments failed for message ${row.messageId}; falling back to stored URL`, e)
+        chatFiles = normalizeAttachments(chat)
+      }
+    }
+    const mailFiles = await Promise.all(files.filter((f) => f.email).map((f) => emailRoomFile(f.a, f.photo)))
+    return { ...row, files: [...chatFiles, ...mailFiles] }
+  }))
+  res.json(out)
+}))
 
 api.post('/conversations/:id/messages', async (req, res) => {
   const { userId: me, companyId: tenant } = await requireCompany(req)
