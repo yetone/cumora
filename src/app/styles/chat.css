@@ -1520,6 +1520,15 @@ html.nx .nx-composer__input:focus-visible { outline: none; }
   animation: nx-skype-cycle var(--skype-cycle-dur, 2s) steps(var(--skype-cycle-frames, 1)) infinite;
   will-change: transform;
 }
+/* A drag image covers the dragged element and the full box of every
+   descendant with its own layer, overflow clips ignored (Chromium, WebKit).
+   The strip is as tall as all of its frames, so a dragged room with an emoji
+   in its preview took the rows around it along. While an engine snapshots a
+   dragged element, the strip shrinks to one still frame. */
+:-webkit-drag .nx-skype::before {
+  height: 100%;
+  animation: none;
+}
 
 /* Emoji picker. Emoji glyphs are drawn at icon sizes, not text sizes. */
 .nx-emoji {
