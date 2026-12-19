@@ -70,7 +70,7 @@
 }
 /* The tabs share the panel's width evenly. */
 .nx-room-panel > .nx-seg { display: flex; width: 100%; }
-.nx-room-panel > .nx-seg .nx-seg__tab { flex: 1; min-width: 0; justify-content: center; padding: 0 4px; }
+.nx-room-panel > .nx-seg .nx-seg__tab { flex: 1 1 auto; min-width: 0; justify-content: center; padding: 0 4px; }
 .nx-room-panel .nx-group-label { padding: 8px 4px 0; }
 @media (pointer: coarse) {
   .nx-panel__name { --nx-gear: 40px; }
