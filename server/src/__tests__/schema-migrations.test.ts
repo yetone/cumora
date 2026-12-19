@@ -28,6 +28,7 @@ const { attachmentGrantsChecksum } = await import('../db/migrations/0013-attachm
 const { computerUnsandboxedModeChecksum } = await import('../db/migrations/0014-computer-unsandboxed-mode.js')
 const { mergePhonePreferenceKeysChecksum } = await import('../db/migrations/0015-merge-phone-preference-keys.js')
 const { messageAsksChecksum } = await import('../db/migrations/0016-message-asks.js')
+const { allHandsAgentsOnlyChecksum } = await import('../db/migrations/0017-all-hands-agents-only.js')
 const { verifySchemaCompatibility } = await import('../db/schema-version.js')
 type SchemaVersionQueryable = import('../db/schema-version.js').SchemaVersionQueryable
 
@@ -95,6 +96,10 @@ test('the phone preference key migration matches its immutable manifest checksum
 
 test('the message asks migration matches its immutable manifest checksum', () => {
   assert.equal(messageAsksChecksum(), SCHEMA_MIGRATIONS[15].checksum)
+})
+
+test('the all-hands agents-only migration matches its immutable manifest checksum', () => {
+  assert.equal(allHandsAgentsOnlyChecksum(), SCHEMA_MIGRATIONS[16].checksum)
 })
 
 test('the migration owner accepts an exact prefix and reports its pending suffix', () => {

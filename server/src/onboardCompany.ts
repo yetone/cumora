@@ -15,8 +15,9 @@ import { invalidatePersonaCache } from './agents/personas.js'
 import { randomUUID } from 'node:crypto'
 import { gravatarUrlForEmail } from './auth.js'
 import { ensureDirectConversation } from './agents/private_chat.js'
-import { CH_MESSAGE_NEW } from './redis.js'
+import { CH_MESSAGE_NEW, CH_STATUS } from './redis.js'
 import { enqueueBroadcast, nudgeRealtimeOutbox } from './realtime-outbox.js'
+import { moveAllHandsPeople } from './db/migrations/0017-all-hands-agents-only.js'
 
 interface StarterAgent {
   /** Preferred id; we'll suffix on collision. */
@@ -208,64 +209,43 @@ export async function onboardStarterAgents(
     )
   }
 
-  // Phase 3: create the persistent #all-hands group. Every member of the
-  // company (humans + agents, current and future) is auto-joined. One-shot
-  // per company — the column-stored id is reused forever.
+  // Phase 3: create the persistent "Everyone" group. Every agent of the
+  // company (current and future) is auto-joined. People are never members:
+  // an agents-only room is a whisper, which the owner reads in the Whispers
+  // tab. One-shot per company — the column-stored id is reused forever.
   if (!stamp[0].all_hands_seeded_at) {
-    // Legacy companies (e.g. 'personal') may have NULL owner_user_id but
-    // a real owner row in company_members. Fall back to that.
-    let ownerId = stamp[0].owner_user_id
-    if (!ownerId) {
-      const { rows: cm } = await pool.query<{ user_id: string }>(
-        `SELECT user_id FROM company_members
-          WHERE company_id = $1 AND role = 'owner'
-          ORDER BY joined_at ASC LIMIT 1`,
-        [companyId],
-      )
-      ownerId = cm[0]?.user_id ?? null
-    }
-    if (ownerId) {
-      const { rows: agents } = await pool.query<{ id: string }>(
-        `SELECT id FROM participants
-          WHERE company_id = $1 AND kind = 'agent' AND departed_at IS NULL
-          ORDER BY name ASC`,
-        [companyId],
-      )
-      const members = [ownerId, ...agents.map((a) => a.id)]
-      const convId = `allhands-${randomUUID().slice(0, 10)}`
-      await pool.query(
-        `INSERT INTO conversations (id, kind, title, subtitle, members, pinned, tag, company_id)
-         VALUES ($1, 'group', 'Everyone', $2, $3::jsonb, TRUE, 'team', $4)`,
-        [convId, `team · ${members.length}`, JSON.stringify(members), companyId],
-      )
-      await pool.query(
-        `INSERT INTO conversation_counters (conversation_id, next_sequence) VALUES ($1, 1)
-         ON CONFLICT (conversation_id) DO NOTHING`,
-        [convId],
-      )
-      await pool.query(
-        `UPDATE companies SET all_hands_conversation_id = $2, all_hands_seeded_at = NOW() WHERE id = $1`,
-        [companyId, convId],
-      )
-    } else {
-      // No owner yet — mark seeded anyway so we don't keep retrying without
-      // an owner to anchor the group on. Future joinAllHands calls will
-      // detect a missing all_hands_conversation_id and skip cleanly.
-      await pool.query(
-        `UPDATE companies SET all_hands_seeded_at = NOW() WHERE id = $1`,
-        [companyId],
-      )
-    }
+    const { rows: agents } = await pool.query<{ id: string }>(
+      `SELECT id FROM participants
+        WHERE company_id = $1 AND kind = 'agent' AND departed_at IS NULL
+        ORDER BY name ASC`,
+      [companyId],
+    )
+    const members = agents.map((a) => a.id)
+    const convId = `allhands-${randomUUID().slice(0, 10)}`
+    await pool.query(
+      `INSERT INTO conversations (id, kind, title, subtitle, members, pinned, tag, company_id)
+       VALUES ($1, 'group', 'Everyone', $2, $3::jsonb, TRUE, 'team', $4)`,
+      [convId, `team · ${members.length}`, JSON.stringify(members), companyId],
+    )
+    await pool.query(
+      `INSERT INTO conversation_counters (conversation_id, next_sequence) VALUES ($1, 1)
+       ON CONFLICT (conversation_id) DO NOTHING`,
+      [convId],
+    )
+    await pool.query(
+      `UPDATE companies SET all_hands_conversation_id = $2, all_hands_seeded_at = NOW() WHERE id = $1`,
+      [companyId, convId],
+    )
   }
 }
 
 /**
- * Auto-join a new member (agent OR human) into their company's #all-hands
- * group and broadcast a "X joined" system message. Called from POST /agents,
- * /auth/signup, and POST /companies after a new participant is persisted.
+ * Auto-join a new agent into their company's "Everyone" group and broadcast a
+ * "X joined" system message. Called from POST /agents after the agent is
+ * persisted. People never join: `addConversationMember` refuses them too.
  *
- * Idempotent — if the participant already has a normalized membership row,
- * the system message is skipped too. If the company has no all-hands group yet
+ * Idempotent — if the agent already has a normalized membership row, the
+ * system message is skipped too. If the company has no Everyone group yet
  * (legacy or seeding race), this is a no-op rather than an error.
  */
 export async function joinAllHands(args: {
@@ -286,7 +266,7 @@ export async function joinAllHands(args: {
     const participant = await client.query(
       `SELECT id FROM participants
         WHERE id = $1 AND company_id = $2
-          AND kind IN ('agent', 'human') AND departed_at IS NULL
+          AND kind = 'agent' AND departed_at IS NULL
         FOR UPDATE`,
       [participantId, companyId],
     )
@@ -370,17 +350,24 @@ export async function joinAllHands(args: {
     client.release()
   }
   if (!convId || sequence === 0) return
+  await announceParticipant({ companyId, participantId })
+}
 
-  // Fire-and-forget: also publish the full participant payload so existing
-  // members upsert it into their local byId store. Without this, the system
-  // row above references a participantId nobody in the workspace knows
-  // about → SystemRow bails (src/app/rich/RichBody.tsx), inviter sees nothing.
-  // SELECT-then-publish is intentionally outside the transactional convo
-  // update — broadcast misses are tolerable (the 60s refresher backfills),
-  // a DB hiccup here should not roll back the actual membership change.
+/**
+ * Publish a new participant's full payload to every person in the workspace,
+ * so their clients upsert it into the local byId store. Without this, a row
+ * that names the newcomer (the "X joined" notice, a seeded DM) references a
+ * participantId nobody knows about → SystemRow bails
+ * (src/app/rich/RichBody.tsx). Fire-and-forget and outside any membership
+ * transaction — broadcast misses are tolerable (the 60s refresher backfills),
+ * a DB hiccup here should not roll back the change that prompted it.
+ */
+export async function announceParticipant(args: {
+  companyId: string
+  participantId: string
+}): Promise<void> {
+  const { companyId, participantId } = args
   try {
-    const { CH_STATUS } = await import('./redis.js')
-    const { enqueueBroadcast, nudgeRealtimeOutbox } = await import('./realtime-outbox.js')
     const { rows: pRow } = await pool.query<{
       id: string; kind: string; name: string; role: string | null;
       initial: string; avatar_bg: string; avatar_url: string | null;
@@ -397,7 +384,6 @@ export async function joinAllHands(args: {
       await enqueueBroadcast(pool, CH_STATUS, {
         type: 'participants.added',
         companyId,
-        conversationId: convId,
         participant: {
           id: p.id, kind: p.kind,
           name: p.name, role: p.role,
@@ -419,9 +405,8 @@ export async function joinAllHands(args: {
  * per pair: if a direct convo with exactly those two members already exists,
  * we skip it.
  *
- * Why: when a human accepts an invite, joinAllHands plants them in the
- * #all-hands group but the sidebar otherwise stays empty — every other
- * teammate is visible only through the group thread. Owners get DMs seeded
+ * Why: when a human accepts an invite, their sidebar otherwise starts
+ * empty — people never join the Everyone group. Owners get DMs seeded
  * automatically (onboardStarterAgents Phase 2) so their sidebar is rich
  * from minute one; invitees deserve the same coverage.
  *
@@ -545,5 +530,28 @@ export async function backfillStarterAgents(): Promise<void> {
   for (const { id } of rows) {
     try { await onboardStarterAgents(id) }
     catch (e) { console.warn(`[onboard] backfill failed for ${id}`, e) }
+  }
+}
+
+/**
+ * Moves anyone found in an Everyone room into migration 0017's archive, as
+ * that migration did. Runs at boot and every few minutes, so it catches people
+ * an older pod still adds while the release that made Everyone agents-only
+ * rolls out. Idempotent — with nobody to move it only reads.
+ */
+export async function sweepAllHandsPeople(): Promise<void> {
+  const client = await pool.connect()
+  try {
+    await client.query('BEGIN')
+    const moved = await moveAllHandsPeople(client)
+    await client.query('COMMIT')
+    if (moved.people > 0) {
+      console.log(`[onboard] moved ${moved.people} person(s) out of ${moved.rooms} Everyone room(s)`)
+    }
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {})
+    throw error
+  } finally {
+    client.release()
   }
 }

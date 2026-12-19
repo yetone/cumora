@@ -1042,7 +1042,7 @@ export const api = {
   previewInvitation: (token: string) =>
     http<ApiInvitationPreview>(`/invitations/${encodeURIComponent(token)}`),
   /** Auth required: redeem an invitation. Joins the caller to the target
-   *  company + adds them as a participant + posts "X joined" to #all-hands.
+   *  company + adds them as a participant + opens their DMs.
    *  Idempotent — calling twice with the same valid token returns
    *  `alreadyMember: true` on the second hit instead of incrementing
    *  use_count. */
@@ -1608,7 +1608,7 @@ export type WsEvent =
   | { type: 'participants.status'; participantId: string; status: Status; statusUpdatedAt?: string }
   | { type: 'participants.avatar'; participantId: string; avatarUrl: string }
   | { type: 'computers.status'; computerId: string; status: ComputerStatus }
-  | { type: 'participants.added'; companyId?: string; conversationId?: string; participant: {
+  | { type: 'participants.added'; companyId?: string; participant: {
       id: string; kind: 'human' | 'agent'; name: string; role: string | null;
       initial: string; avatarBg: string; avatarUrl: string | null;
       status: Status; statusUpdatedAt: string | null;

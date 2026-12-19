@@ -23,7 +23,7 @@ import { pool } from './db/pool.js'
 import { env } from './env.js'
 import type { AuthedRequest } from './auth.js'
 import { audit, gravatarUrlForEmail } from './auth.js'
-import { onboardStarterAgents, joinAllHands } from './onboardCompany.js'
+import { onboardStarterAgents } from './onboardCompany.js'
 import { companyTier } from './tier.js'
 import { ensureCloudComputer, cloudComputerId } from './agents/computer/registry.js'
 import { mirrorAvatar } from './oauth.js'
@@ -587,7 +587,6 @@ export async function approveWaitlist(waitlistId: string, decidedBy: string): Pr
           await onboardStarterAgents(companyId, { computerId: cloudComputerId(companyId), engine: 'managed' })
         }
       } catch (e) { console.warn('[admin] starter onboarding failed', e) }
-      try { await joinAllHands({ companyId, participantId: userId }) } catch (e) { console.warn('[admin] join all-hands failed', e) }
     }
     try { await sendWaitlistApprovedEmail({ email: row.email, displayName: row.display_name }) } catch (e) { console.warn('[admin] waitlist-approved email failed', e) }
     if (sub2apiConfigured()) {

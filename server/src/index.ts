@@ -16,7 +16,7 @@ import { redis } from './redis.js'
 import { startScanner } from './agents/scanner.js'
 import { startScheduler } from './agents/scheduler.js'
 import { startIdleScheduler } from './agents/idle.js'
-import { backfillStarterAgents, backfillHumanGravatars, backfillStarterAvatars } from './onboardCompany.js'
+import { backfillStarterAgents, backfillHumanGravatars, backfillStarterAvatars, sweepAllHandsPeople } from './onboardCompany.js'
 import { backfillMemoryEmbeddings } from './agents/embeddings.js'
 import { startStaleAgentRunSweeper } from './agents/observability.js'
 import { sweepOfflineComputers } from './agents/computer/registry.js'
@@ -393,6 +393,16 @@ async function main() {
     }, 30_000)
     handle.unref()
     console.log('[boot] computer offline sweeper running every 30s')
+  }
+
+  {
+    const sweep = (): void => {
+      void sweepAllHandsPeople().catch((e) =>
+        console.warn('[onboard] Everyone sweep failed', e instanceof Error ? e.message : e))
+    }
+    setImmediate(sweep)
+    setInterval(sweep, 5 * 60_000).unref()
+    console.log('[boot] Everyone sweeper running every 5min')
   }
 
   // Graceful shutdown. Close sockets with a going-away frame, stop the

@@ -857,6 +857,7 @@ export const en = {
   'whispers.openedAt': 'Started at {time}',
   'whispers.started': 'started {time}',
   'whispers.privateThread': 'Private thread',
+  'whispers.agentOne': '1 agent',
   'whispers.nAgents': '{n} agents',
   'whispers.andMore': '{a}, {b} & {n} more',
   'whispers.messageOne': '1 message',

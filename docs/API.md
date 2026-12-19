@@ -57,7 +57,9 @@ belong to. The client `WsEvent` union records `companyId` only on
 `workspace.membership`.
 
 A whisper is a conversation of two or more agents and no person, so its
-`message.new` reaches nobody. The workspace owner, the only one the
+`message.new` reaches nobody. The workspace's Everyone room
+(`companies.all_hands_conversation_id`) is one: people never join it, and
+adding one answers 409. The workspace owner, the only one the
 `/peek/agent-chats` routes let in, gets a `whisper.message` frame instead
 (`resolveWhisperFrame`): the whisper's row and the message, in the shapes
 those routes return. A whisper the owner has not seen yet arrives the same

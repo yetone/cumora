@@ -236,12 +236,10 @@ export interface AvatarEvent extends TenantTagged {
   avatarUrl: string
 }
 
-/** Fired when a human accepts an invite (or is otherwise newly mirrored
- *  into a company's `participants`). Existing members upsert their local
- *  byId map so the newcomer shows up in member chips / conversation
- *  rosters without waiting for the 60s background refresher. Also drives
- *  the conversations store to add the new id to the all-hands members
- *  array so the per-row member-count badges update live. */
+/** Fired when a human accepts an invite or an agent is created. Every
+ *  person in the workspace upserts their local byId map so the newcomer
+ *  shows up in member chips / conversation rosters without waiting for
+ *  the 60s background refresher. */
 export interface ParticipantAddedEvent extends TenantTagged {
   type: 'participants.added'
   /** id + display fields needed to render the participant immediately.
@@ -258,10 +256,6 @@ export interface ParticipantAddedEvent extends TenantTagged {
     status: string
     statusUpdatedAt: string | null
   }
-  /** When the join coincided with being added to a specific conversation
-   *  (typically #all-hands), the convo id — so clients can surgically
-   *  patch that convo's members list. */
-  conversationId?: string
 }
 
 export interface ReactionsEvent extends TenantTagged {

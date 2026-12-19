@@ -58,6 +58,9 @@ import { ATTACHMENT_GRANTS_SQL, attachmentGrantsChecksum } from './migrations/00
 import { COMPUTER_UNSANDBOXED_MODE_SQL, computerUnsandboxedModeChecksum } from './migrations/0014-computer-unsandboxed-mode.js'
 import { MERGE_PHONE_PREFERENCE_KEYS_SQL, mergePhonePreferenceKeysChecksum } from './migrations/0015-merge-phone-preference-keys.js'
 import { MESSAGE_ASKS_SQL, messageAsksChecksum } from './migrations/0016-message-asks.js'
+import {
+  ALL_HANDS_PEOPLE_ARCHIVE_SQL, allHandsAgentsOnlyChecksum, moveAllHandsPeople,
+} from './migrations/0017-all-hands-agents-only.js'
 
 /** Frozen data backfill embedded in migration 0001. Exported so its behavior
  * can be exercised against PostgreSQL without replaying the whole migration. */
@@ -2676,6 +2679,15 @@ const VERSIONED_MIGRATIONS: readonly VersionedMigration[] = [
     sourceChecksum: messageAsksChecksum(),
     transactional: true,
     up: async (client) => { await client.query(MESSAGE_ASKS_SQL) },
+  },
+  {
+    ...SCHEMA_MIGRATIONS[16],
+    sourceChecksum: allHandsAgentsOnlyChecksum(),
+    transactional: true,
+    up: async (client) => {
+      await client.query(ALL_HANDS_PEOPLE_ARCHIVE_SQL)
+      await moveAllHandsPeople(client)
+    },
   },
 ]
 
