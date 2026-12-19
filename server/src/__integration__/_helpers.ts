@@ -68,6 +68,7 @@ const TABLES_TO_WIPE: readonly string[] = [
   'convening_info',
   'conversation_counters',
   'messages',
+  'all_hands_people_0017',
   'conversation_members',
   'conversations',
   'agent_climate',

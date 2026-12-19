@@ -37,6 +37,7 @@ export async function listWhispers(companyId: string, conversationId: string | n
             c.updated_at AS "updatedAt",
             (SELECT COUNT(*)::int FROM messages WHERE conversation_id = c.id) AS "msgCount"
        FROM conversations c
+       JOIN companies co ON co.id = c.company_id
        WHERE c.company_id = $1
          AND ($2::text IS NULL OR c.id = $2)
          AND (SELECT COUNT(*) FROM conversation_members member
@@ -50,7 +51,7 @@ export async function listWhispers(companyId: string, conversationId: string | n
             WHERE member.conversation_id = c.id
               AND p.kind IS DISTINCT FROM 'agent'
          )
-       ORDER BY c.updated_at DESC
+       ORDER BY (c.id = co.all_hands_conversation_id) IS TRUE DESC, c.updated_at DESC
        LIMIT 50`,
     [companyId, conversationId],
   )

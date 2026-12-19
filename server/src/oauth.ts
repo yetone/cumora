@@ -39,7 +39,7 @@ import { audit, createSession, gravatarUrlForEmail } from './auth.js'
 // without the DB/redis graph.
 export { SignInError, publicSignInError } from './auth-errors.js'
 import { SignInError } from './auth-errors.js'
-import { onboardStarterAgents, joinAllHands } from './onboardCompany.js'
+import { onboardStarterAgents } from './onboardCompany.js'
 import { companyTier } from './tier.js'
 import { ensureCloudComputer, cloudComputerId } from './agents/computer/registry.js'
 import { storage } from './storage.js'
@@ -527,9 +527,9 @@ export async function findOrCreateUserByProfile(
     }
     await client.query('COMMIT')
 
-    // Starter agents + all-hands are best-effort — never block first login.
+    // Starter agents are best-effort — never block first login.
     // Skipped on the invite path: the user is about to land in the inviter's
-    // workspace, which already has its own agents + #all-hands.
+    // workspace, which already has its own agents.
     if (companyId) {
       // Starter agents are always created ONTO a Computer. Paid tier's
       // Computer is the managed Cumora Cloud (set up now), so seed there
@@ -541,7 +541,6 @@ export async function findOrCreateUserByProfile(
           await onboardStarterAgents(companyId, { computerId: cloudComputerId(companyId), engine: 'managed' })
         }
       } catch (e) { console.warn('[oauth] starter onboarding failed', e) }
-      try { await joinAllHands({ companyId, participantId: userId }) } catch (e) { console.warn('[oauth] join all-hands failed', e) }
     }
 
     // Mirror the user into sub2api so their LLM calls land on a

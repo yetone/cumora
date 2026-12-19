@@ -52,7 +52,7 @@ import {
   deleteSession, authMiddleware, type AuthedRequest,
   audit, createWsTicket, gravatarUrlForEmail,
 } from '../auth.js'
-import { joinAllHands, onboardStarterAgents, seedMemberDms } from '../onboardCompany.js'
+import { announceParticipant, joinAllHands, onboardStarterAgents, seedMemberDms } from '../onboardCompany.js'
 import {
   type Provider, providerEnabled, createState, consumeState, isWebOAuthProvider, WEB_OAUTH_PROVIDERS,
   authorizeUrl, handleCallback, errorUrl, publicSignInError, returnUrlAllowed,
@@ -1144,9 +1144,6 @@ api.post('/companies', async (req, res) => {
         }
       } catch (e) { console.warn('[companies] cloud/starter setup failed', e) }
 
-      try { await joinAllHands({ companyId: id, participantId: me }) }
-      catch (e) { console.warn('[companies] join all-hands failed', e) }
-
       const ip = req.socket.remoteAddress ?? null
       const ua = (req.headers['user-agent'] as string | undefined) ?? null
       await audit({ kind: 'company_create', userId: me, companyId: id, ip, userAgent: ua, detail: { name, slug } })
@@ -1264,7 +1261,7 @@ api.post('/computers/pair', safe(async (req, res) => {
   const unsandboxed = typeof req.body?.unsandboxed === 'boolean' ? req.body.unsandboxed : undefined
   // Defer the "online" broadcast until AFTER seeding (below): the desktop flips
   // its onboarding gate on that event and immediately reloads its roster, so the
-  // starter team + "Everyone" group must already exist when it fires — otherwise
+  // starter team + their DMs must already exist when it fires — otherwise
   // the user lands on an empty Conversations list that fills in a beat later.
   const paired = await pairComputer({ code, hostName, engines, detected, blocked: blockedAtPair, version, supervised, unsandboxed, deferBroadcast: true })
   if (!paired) throw new HttpError(400, 'invalid pairing token')
@@ -2270,8 +2267,8 @@ api.get('/invitations/:token', safe(async (req, res) => {
  *    2. Inserts a company_members row (idempotent on conflict).
  *    3. Mirrors the human as a participant in the target company.
  *    4. Bumps use_count + last_accepted_at/by.
- *  Then (post-commit, best-effort) joins #all-hands so the new member
- *  gets the visible "X joined" event. Returns the company summary the
+ *  Then (post-commit, best-effort) announces the new member to the
+ *  workspace and seeds their DMs. Returns the company summary the
  *  client adds to the switcher list. */
 api.post('/invitations/:token/accept', safe(async (req, res) => {
   const me = requireAuth(req)
@@ -2398,20 +2395,18 @@ api.post('/invitations/:token/accept', safe(async (req, res) => {
     client.release()
   }
 
-  // Post-commit fan-out. joinAllHands creates the "X joined" system
-  // message + WS broadcast so existing members see the newcomer arrive
-  // in real time.
+  // Post-commit fan-out. announceParticipant sends the WS broadcast so
+  // existing members see the newcomer arrive in real time.
   const { rows: invRow } = await pool.query<{ company_id: string; role: string; invited_by: string }>(
     `SELECT company_id, role, invited_by FROM company_invitations WHERE token_hash = $1`,
     [tokenHash],
   )
   const inv = invRow[0]
   if (inv) {
-    try { await joinAllHands({ companyId: inv.company_id, participantId: me }) }
-    catch (e) { console.warn('[invite] join all-hands failed', e) }
+    await announceParticipant({ companyId: inv.company_id, participantId: me })
     // Seed 1:1 DMs with every existing teammate (agents + humans) so the
     // invitee's sidebar matches the owner's experience — they can click any
-    // colleague directly instead of having to dig through #all-hands.
+    // colleague directly.
     try { await seedMemberDms({ companyId: inv.company_id, memberId: me }) }
     catch (e) { console.warn('[invite] seed member DMs failed', e) }
   }

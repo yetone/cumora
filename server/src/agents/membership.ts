@@ -18,6 +18,7 @@
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import { pool } from '../db/pool.js'
+import { HttpError } from '../messages.js'
 import { CH_MESSAGE_NEW, type MessageNewEvent } from '../redis.js'
 import { enqueueBroadcast, nudgeRealtimeOutbox } from '../realtime-outbox.js'
 
@@ -183,6 +184,20 @@ export async function addConversationMember(args: {
         companyId: args.companyId,
         actorId: args.actorId,
       }))) return null
+
+      // A person in the Everyone room would turn it from a whisper back into
+      // that person's room: it would leave the owner's Whispers tab.
+      const person = await client.query(
+        `SELECT 1
+           FROM companies co
+           JOIN participants p ON p.id = $2 AND p.company_id = co.id
+          WHERE co.id = $3 AND co.all_hands_conversation_id = $1
+            AND p.kind <> 'agent'`,
+        [args.conversationId, args.memberId, args.companyId],
+      )
+      if (person.rowCount) {
+        throw new HttpError(409, 'people never join the Everyone room; the workspace owner reads it in Whispers. Reach a person in a DM instead.')
+      }
 
       const inserted = await client.query(
         `INSERT INTO conversation_members (

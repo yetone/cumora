@@ -97,7 +97,7 @@ function AuthedApp() {
   useEffect(() => {
     if (wasOnboarding.current && !needsOnboarding) {
       // Onboarding just completed: the pair flow seeded the starter team +
-      // "Everyone" group server-side (and only broadcasts the computer online
+      // their DMs server-side (and only broadcasts the computer online
       // once that's done). Pull both lists in now so the Conversations/Agents
       // views are populated immediately, instead of waiting for WS events to
       // trickle in and leaving the user staring at an empty list.
