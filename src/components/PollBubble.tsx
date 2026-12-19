@@ -4,8 +4,8 @@ import { api } from '@/api/client'
 import { useParticipants } from '@/stores/participants'
 import { useMe } from '@/stores/auth'
 import { useT } from '@/lib/i18n'
-import { Avatar } from '@/next/ui/Avatar'
-import { ICheck, IPoll } from '@/next/ui/icons'
+import { Avatar } from '@/app/ui/Avatar'
+import { ICheck, IPoll } from '@/app/ui/icons'
 
 type Translate = ReturnType<typeof useT>
 

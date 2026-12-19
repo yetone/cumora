@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { dateKey, minuteOptions, monthGrid, parseDate, parseTime, timeColumns, timeKey, weekStart, type TimeOption } from '../src/next/ui/DateTime'
+import { dateKey, minuteOptions, monthGrid, parseDate, parseTime, timeColumns, timeKey, weekStart, type TimeOption } from '../src/app/ui/DateTime'
 
 const columnsOf = (locale: 'en' | 'ko' | 'zh-CN', value: string): Record<string, TimeOption[]> =>
   Object.fromEntries(timeColumns(locale, value).map((c) => [c.part, c.options]))

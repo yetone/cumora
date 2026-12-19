@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from 're
 import { createPortal } from 'react-dom'
 import { isElectron, isMac, trafficLightInset } from '@/lib/runtime'
 import { useT } from '@/lib/i18n'
-import { claimHardwareBack } from '@/next/hardwareBack'
-import { ICopy, IDownload, IRefresh, IX, IZoomIn, IZoomOut } from '@/next/ui/icons'
+import { claimHardwareBack } from '@/app/hardwareBack'
+import { ICopy, IDownload, IRefresh, IX, IZoomIn, IZoomOut } from '@/app/ui/icons'
 
 // Electron's hidden titlebar (mac) is 44px tall and marked as a drag region.
 // The portal renders on top of it, but the OS still treats those pixels as

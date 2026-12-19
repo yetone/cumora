@@ -77,7 +77,7 @@ describe('invite auto-accept', () => {
 
   it('the component guards on the attempt, not only on success', async () => {
     // The model above is only worth anything if the component matches it.
-    const source = await readFile(new URL('../src/next/auth/InvitePage.tsx', import.meta.url), 'utf8')
+    const source = await readFile(new URL('../src/app/auth/InvitePage.tsx', import.meta.url), 'utf8')
     const effect = source.slice(source.indexOf('const autoAcceptedFor = useRef'))
     const body = effect.slice(0, effect.indexOf('}, [session'))
 

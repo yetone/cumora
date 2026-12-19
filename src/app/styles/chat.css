@@ -1,4 +1,4 @@
-/* Next redesign: conversation column. Message text uses the 14px step of the
+/* Conversation column. Message text uses the 14px step of the
    type scale (the title token) for reading comfort; chrome stays at 13/12/11. */
 
 .nx-chat {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { backoff, failureOf, withDeadline } from '../src/next/auth/session'
+import { backoff, failureOf, withDeadline } from '../src/app/auth/session'
 
 const answered = (status: number) => Object.assign(new Error(String(status)), { status })
 

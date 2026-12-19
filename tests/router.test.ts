@@ -69,8 +69,8 @@ const {
   openPeek, popPeek, closePanel, markPanelClick, handleHardwareBack, fullHref, layoutHref,
   chatLayer, trackRoom, selectedRoom, roomInView, dropRoom, forgetRoom, openRoom,
   CONVENE_ROOM, SHIP_NEW,
-} = await import('../src/next/router')
-const { observabilityParams, observabilityQuery } = await import('../src/next/sections/observability/params')
+} = await import('../src/app/router')
+const { observabilityParams, observabilityQuery } = await import('../src/app/sections/observability/params')
 
 const url = () => loc.pathname + loc.search
 const kinds = () => getRoute().stack.map((p) => (p.kind === 'board' ? `board:${p.id}:${p.cardId}` : `${p.kind}:${p.id}`))

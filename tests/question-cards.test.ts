@@ -4,9 +4,9 @@ import { readFileSync } from 'node:fs'
 import type { Message, PublicAsk } from '../src/types.ts'
 import {
   answerReplies, cardOf, isAnswer, NO_ANSWER_REPLIES, questionOf, roomPill, roomTalk, secretRefusal, unsentAnswer, waitingQuestion, type RoomTalk,
-} from '../src/next/chat/cardAnswers.ts'
-import { buildItems } from '../src/next/chat/model.ts'
-import { MAX_ANSWER } from '../src/next/chat/limits.ts'
+} from '../src/app/chat/cardAnswers.ts'
+import { buildItems } from '../src/app/chat/model.ts'
+import { MAX_ANSWER } from '../src/app/chat/limits.ts'
 
 const minute = (n: number) => `2026-10-23T13:0${n}:00.000Z`
 const msg = (id: string, authorId: string, n: number, over: Partial<Message> = {}) =>

@@ -117,7 +117,7 @@ describe('the three places that have to agree', () => {
   it('the replies link is still gated on the count', async () => {
     // If this ever stops being true the bug above stops being a missing door
     // and becomes a wrong number — worth knowing which one we are fixing.
-    const source = await readFile(new URL('../src/next/chat/MessageList.tsx', import.meta.url), 'utf8')
+    const source = await readFile(new URL('../src/app/chat/MessageList.tsx', import.meta.url), 'utf8')
     assert.match(source, /const replies = [^\n]*msg\.replyCount \?\? 0/)
     assert.match(source, /\{replies > 0 && \(\s*<button[^>]*onClick=\{thread\}/)
   })

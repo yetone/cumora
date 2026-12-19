@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { createServer, type ViteDevServer } from 'vite'
 
 let server: ViteDevServer
-let ops: typeof import('../src/next/sections/me/computerOps')
+let ops: typeof import('../src/app/sections/me/computerOps')
 let api: typeof import('../src/api/client')['api']
 let computers: typeof import('../src/stores/computers')['useComputers']
 const storageDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
@@ -29,7 +29,7 @@ before(async () => {
     server: { middlewareMode: true, watch: null },
     appType: 'custom',
   })
-  ops = await server.ssrLoadModule('/src/next/sections/me/computerOps.ts') as typeof ops
+  ops = await server.ssrLoadModule('/src/app/sections/me/computerOps.ts') as typeof ops
   api = (await server.ssrLoadModule('/src/api/client.ts')).api
   computers = (await server.ssrLoadModule('/src/stores/computers.ts')).useComputers
 })

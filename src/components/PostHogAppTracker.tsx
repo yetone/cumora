@@ -4,7 +4,7 @@ import { useAuth } from '@/stores/auth'
 import { getAnalyticsSurface, isPostHogConfigured } from '@/lib/observability'
 import { isElectron, isNotificationWindow } from '@/lib/runtime'
 import { useIsMobile } from '@/lib/utils'
-import { chatLayer, useRoute, type Section } from '@/next/router'
+import { chatLayer, useRoute, type Section } from '@/app/router'
 
 /** Pageviews keep the screen names they were first recorded under. */
 const VIEW_NAME: Partial<Record<Section, string>> = { chats: 'conversations', docs: 'documents' }

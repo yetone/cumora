@@ -2,7 +2,7 @@
  * Appearance (light / dark / system) — per-device, like locale and the
  * sound toggle.
  *
- * Dark mode is the `dark` class on <html>: src/next/styles/tokens.css
+ * Dark mode is the `dark` class on <html>: src/app/styles/tokens.css
  * redefines the tokens under `html.nx.dark`, so components need no
  * per-theme branches.
  *
@@ -54,7 +54,7 @@ function readInitialAppearance(): Appearance {
 function syncDocumentAppearance(pref: Appearance, resolved: ResolvedAppearance): void {
   if (typeof document === 'undefined') return
   document.documentElement.classList.toggle('dark', resolved === 'dark')
-  // glisse's glass (next/TabBar.tsx) takes its light or dark look from data-theme.
+  // glisse's glass (app/TabBar.tsx) takes its light or dark look from data-theme.
   document.documentElement.dataset.theme = resolved
   const meta = document.querySelector('meta[name="theme-color"]')
   if (meta) meta.setAttribute('content', resolved === 'dark' ? '#0a0a0b' : '#fafafa')

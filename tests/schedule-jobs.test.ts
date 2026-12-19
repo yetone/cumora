@@ -10,8 +10,8 @@ process.env.TZ = 'Asia/Seoul'
 import assert from 'node:assert/strict'
 import { after, before, describe, it, mock } from 'node:test'
 import { translate } from '../src/lib/i18n'
-import { describeRepeat, familiesOf, minuteOf, minutesOn, shiftPlan } from '../src/next/panel/routines'
-import { byAgent, byDay, dayRuns, doneRows, inHour, liveRows, shiftedHours } from '../src/next/sections/calendar/jobRows'
+import { describeRepeat, familiesOf, minuteOf, minutesOn, shiftPlan } from '../src/app/panel/routines'
+import { byAgent, byDay, dayRuns, doneRows, inHour, liveRows, shiftedHours } from '../src/app/sections/calendar/jobRows'
 import type { CalendarEvent } from '../src/types'
 
 const NOW = '2026-12-15T02:20:00.000Z' // Tue 11:20 in Seoul

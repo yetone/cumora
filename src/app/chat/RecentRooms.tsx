@@ -112,7 +112,7 @@ export function RecentRooms({ activeId, children }: { activeId: string | null; c
     close()
   }, [activeId, close])
 
-  // So does a dialog a row's menu opens: the classic group creator draws
+  // So does a dialog a row's menu opens: the group creator draws
   // inside the chat list, which is inert while the panel is open.
   const listDialog = useListMenu((s) => s.dialog)
   useEffect(() => {

@@ -41,7 +41,7 @@ import './styles/shell.css'
 import './styles/chat.css'
 import './styles/panel.css'
 
-export function NextApp() {
+export function AppShell() {
   const phone = useIsMobile()
   useShellRoute(phone)
   useSettingsUrl(phone)

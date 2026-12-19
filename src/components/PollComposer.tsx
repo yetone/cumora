@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '@/api/client'
 import { useT, type MessageKey } from '@/lib/i18n'
-import { claimHardwareBack } from '@/next/hardwareBack'
-import { IconButton, PopButton, Segmented, Spinner, menuOpen } from '@/next/ui/primitives'
-import { IPoll, IX } from '@/next/ui/icons'
+import { claimHardwareBack } from '@/app/hardwareBack'
+import { IconButton, PopButton, Segmented, Spinner, menuOpen } from '@/app/ui/primitives'
+import { IPoll, IX } from '@/app/ui/icons'
 
 /**
  * Inline poll composer over the chat input, opened by `/poll`. The frame

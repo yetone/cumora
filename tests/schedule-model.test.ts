@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { nextOccurrenceOnOrAfter, occurrencesBetween } from '../src/lib/recurrence'
-import { rangeOf, runsByDay } from '../src/next/sections/calendar/model'
+import { rangeOf, runsByDay } from '../src/app/sections/calendar/model'
 import type { CalendarEvent, RecurrenceRule } from '../src/types'
 
 const stepwise = (seed: Date, rule: RecurrenceRule | null, from: Date, to: Date): Date[] => {

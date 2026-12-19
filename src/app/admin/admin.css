@@ -1,4 +1,4 @@
-/* The admin console (src/next/admin/): Settings' sidebar and grouped rows
+/* The admin console (src/app/admin/): Settings' sidebar and grouped rows
    (me.css), with dense tables for the numbers. Selectors that resize a shared
    part carry two classes, so they win whatever order the stylesheets load in. */
 

@@ -2,7 +2,7 @@ import { Haptics, ImpactStyle, NotificationType } from '@capacitor/haptics'
 import { isNativePlatform } from '@/lib/native'
 
 /**
- * Haptics for the redesign. Each kind names what happened, not how strong it
+ * The app's haptics. Each kind names what happened, not how strong it
  * feels. iOS and Android both play them through @capacitor/haptics.
  *
  * - press: a tap on one of the few places marked `data-haptic`.
@@ -98,7 +98,7 @@ function onClick(e: MouseEvent): void {
 
 /** Plays `press` for the places marked `data-haptic`, for the whole app: when
  *  a finger lands on one, or, inside a scroller, when the tap's click arrives.
- *  NextApp binds it once. */
+ *  AppShell binds it once. */
 export function bindPressHaptics(): () => void {
   if (!isNativePlatform()) return () => {}
   const opts = { capture: true, passive: true }
