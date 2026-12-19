@@ -217,7 +217,7 @@ function RoomSettings({ c }: { c: Conversation }) {
             {convening ? t('mobchat.starting') : t('room.convene')}
           </button>
         )}
-        {c.kind !== 'whisper' && (
+        {(c.kind === 'group' || c.kind === 'email') && (
           <button type="button" className="nx-btn nx-btn--danger nx-btn--block" onClick={() => setLeaving(true)}>
             <IExit />
             {t('room.leave')}

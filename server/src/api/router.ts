@@ -3224,8 +3224,8 @@ api.delete('/agents/:id', async (req, res) => {
     `SELECT kind, departed_at FROM participants WHERE id = $1 AND company_id = $2`, [id, tenant],
   )
   if (!existing[0]) { res.status(404).json({ error: 'not found' }); return }
-  if (existing[0].kind !== 'agent') { res.status(400).json({ error: 'cannot off-board non-agent participant' }); return }
-  if (existing[0].departed_at) { res.status(409).json({ error: 'already off-boarded' }); return }
+  if (existing[0].kind !== 'agent') { res.status(400).json({ error: 'only agents can be fired' }); return }
+  if (existing[0].departed_at) { res.status(409).json({ error: 'agent was already fired' }); return }
 
   // Membership rows are the single source of truth for a room's roster, so a
   // participant update alone leaves the agent seated in every group.
@@ -3461,7 +3461,7 @@ api.post('/agents/:id/rehire', async (req, res) => {
   )
   if (!existing[0]) { res.status(404).json({ error: 'not found' }); return }
   if (existing[0].kind !== 'agent') { res.status(400).json({ error: 'cannot rehire non-agent participant' }); return }
-  if (!existing[0].departed_at) { res.status(409).json({ error: 'agent is not off-boarded' }); return }
+  if (!existing[0].departed_at) { res.status(409).json({ error: 'agent was not fired' }); return }
   await assertCompanyAgentLimit(tenant)
   await withOutboxTransaction(async (client) => {
     await client.query(
