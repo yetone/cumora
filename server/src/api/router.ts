@@ -3519,6 +3519,7 @@ api.get('/conversations', async (req, res) => {
         (mu.user_id IS NOT NULL AND (mu.muted_until IS NULL OR mu.muted_until > NOW())) AS muted,
         mu.muted_until AS "mutedUntil",
         last_message.payload AS "lastMessage",
+        last_email.payload AS "lastEmail",
         COALESCE(unread.n, 0) AS "unreadCount",
         COALESCE(unread.mentions, 0) AS "unreadMentions"
       FROM conversations c
@@ -3553,20 +3554,7 @@ api.get('/conversations', async (req, res) => {
             CASE WHEN m.attachment IS NULL THEN '[]'::jsonb
                  ELSE jsonb_build_array(m.attachment) END
           ),
-          'createdAt', m.created_at,
-          -- For email messages, surface what the mailbox row shows: who
-          -- the latest mail is from or to, and its subject. NULL for
-          -- non-email messages — the client branches on last.kind === 'email'.
-          'email', (
-            SELECT jsonb_build_object(
-              'subject', em.subject,
-              'direction', em.direction,
-              'from', em.from_addr,
-              'to', em.to_addrs
-            )
-              FROM email_messages em
-             WHERE em.message_id = m.id
-          )
+          'createdAt', m.created_at
         ) AS payload
           FROM messages m
          WHERE m.conversation_id = c.id
@@ -3575,6 +3563,23 @@ api.get('/conversations', async (req, res) => {
          ORDER BY m.sequence DESC
          LIMIT 1
       ) last_message ON true
+      -- What a mailbox row names: an email thread's latest mail, which an
+      -- agent's failure notice or a membership line may follow.
+      LEFT JOIN LATERAL (
+        SELECT json_build_object(
+          'authorId', m.author_id,
+          'direction', em.direction,
+          'from', em.from_addr,
+          'to', em.to_addrs
+        ) AS payload
+          FROM messages m
+          JOIN email_messages em ON em.message_id = m.id
+         WHERE c.kind = 'email'
+           AND m.conversation_id = c.id
+           AND m.kind = 'email'
+         ORDER BY m.sequence DESC
+         LIMIT 1
+      ) last_email ON true
       -- Mentions are counted over the rows the unread count already visits.
       -- System rows are JSON payloads, never shown as text with mentions.
       -- strpos lets a body without an @ skip the regex, which measured about

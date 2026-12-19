@@ -15,9 +15,9 @@ import type { Conversation } from '@/types'
 
 /**
  * Narrow a WS `message.new` payload to the last-message shape the row renderer
- * reads. The two differ only in the timestamp field name and in the email
- * envelope, which the event carries in full — everything the preview needs is
- * already on the wire, which is why the patch does not need a refetch.
+ * reads. The two differ only in the timestamp field name — everything the
+ * preview needs is already on the wire, which is why the patch does not need
+ * a refetch.
  */
 export function lastMessageFromWs(m: ApiMessage): NonNullable<ApiConversation['lastMessage']> {
   return {
@@ -28,9 +28,6 @@ export function lastMessageFromWs(m: ApiMessage): NonNullable<ApiConversation['l
     tool: m.tool,
     attachment: previewAttachmentsFromMessage(m),
     createdAt: m.createdAt ?? m.at,
-    email: m.email
-      ? { subject: m.email.subject, direction: m.email.direction, from: m.email.from, to: m.email.to }
-      : null,
   }
 }
 

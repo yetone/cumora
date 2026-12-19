@@ -5,8 +5,9 @@
  *     which is also where outside mail reaches them. The composer shows it
  *     as From, so it must be the address /email/send uses, not the
  *     person's sign-in email.
- *   - GET /api/conversations carries the latest mail's recipients, so a
- *     mailbox row can say who a sent mail went to.
+ *   - GET /api/conversations carries an email thread's latest mail, so a
+ *     mailbox row can say who it came from or went to, even when an agent's
+ *     notice follows it.
  */
 import { test, before, beforeEach, after } from 'node:test'
 import assert from 'node:assert/strict'
@@ -77,25 +78,35 @@ test('[integration] GET /email/address is null when the server has no mail domai
   }
 })
 
-test('[integration] GET /conversations names who the latest mail went to', async () => {
-  const { companyId } = await seedCompanyWithAgent()
+test('[integration] GET /conversations names an email thread\'s latest mail, past a notice after it', async () => {
+  const { companyId, agentId } = await seedCompanyWithAgent()
   await seedUserMembership(ME_USER_ID, companyId)
   const conv = await findOrCreateEmailConversation({
-    companyId, inReplyTo: null, references: [], subject: 'quarterly numbers', memberIds: [ME_USER_ID],
+    companyId, inReplyTo: null, references: [], subject: 'quarterly numbers', memberIds: [ME_USER_ID, agentId],
   })
+  const from = `Me <${ME_USER_ID}.${companyId}@cumora.local>`
   await persistEmailMessage({
     conversationId: conv.conversationId, companyId, authorId: ME_USER_ID,
     direction: 'out', transportStatus: 'sent',
     smtpMessageId: `mailbox-out-${Date.now()}@cumora.local`,
     inReplyTo: null, references: [], subject: 'quarterly numbers',
-    fromAddr: `Me <${ME_USER_ID}.${companyId}@cumora.local>`,
+    fromAddr: from,
     toAddrs: ['Pat <pat@example.org>', 'sam@example.org'],
     body: 'the draft is attached',
   })
+  // A failed agent turn posts a notice into the room it was answering.
+  await pool.query(
+    `INSERT INTO messages (id, conversation_id, author_id, kind, body, sequence, company_id)
+     VALUES ('m-mailbox-notice', $1, $2, 'system', $3, 1000, $4)`,
+    [conv.conversationId, agentId, JSON.stringify({ kind: 'notice', noticeKind: 'agent_turn_failed', text: 'failed' }), companyId],
+  )
 
-  const list = await getJson<Array<{ id: string; lastMessage: { email: { direction: string; to: string[] } | null } | null }>>('/conversations', companyId)
+  type Row = { id: string; lastMessage: { kind: string } | null; lastEmail: unknown }
+  const list = await getJson<Row[]>('/conversations', companyId)
   const row = list.find((c) => c.id === conv.conversationId)
   assert.ok(row, 'the email thread is listed')
-  assert.equal(row.lastMessage?.email?.direction, 'out')
-  assert.deepEqual(row.lastMessage?.email?.to, ['Pat <pat@example.org>', 'sam@example.org'])
+  assert.equal(row.lastMessage?.kind, 'system')
+  assert.deepEqual(row.lastEmail, {
+    authorId: ME_USER_ID, direction: 'out', from, to: ['Pat <pat@example.org>', 'sam@example.org'],
+  })
 })

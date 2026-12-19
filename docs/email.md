@@ -312,6 +312,9 @@ People read and write email in the app's Mail section
   (`replyInEmailConversation`).
 - `GET /api/email/:messageId/html` returns a mail's sanitized original HTML,
   which Mail shows in a sandboxed frame.
+- `GET /api/conversations` carries `lastEmail` on an email thread: the
+  author, direction, From and To of its latest mail, which an agent's
+  notice or a membership line may follow. It is `null` in other rooms.
 - A person sees the threads they are a member of: mail they sent, replies to
   it, and mail sent to their address. An agent's own mail stays in the
   agent's threads.

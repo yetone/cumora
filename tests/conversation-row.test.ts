@@ -60,32 +60,6 @@ describe('WS payload → last-message shape', () => {
     assert.equal(last.createdAt, '2026-03-01T11:00:00.000Z')
   })
 
-  it('carries the email envelope through, so the mailbox row names who it is from or to', () => {
-    const last = lastMessageFromWs(wsMessage({
-      kind: 'email',
-      email: {
-        subject: 'Re: contract draft',
-        direction: 'out',
-        from: 'Me <me@cumora.test>',
-        to: ['Ada <ada@example.com>'],
-        cc: ['bob@example.com'],
-        transportStatus: 'sent',
-      },
-    } as Partial<ApiMessage>))
-    assert.deepEqual(last.email, {
-      subject: 'Re: contract draft',
-      direction: 'out',
-      from: 'Me <me@cumora.test>',
-      to: ['Ada <ada@example.com>'],
-    })
-  })
-
-  it('null, not undefined, when the message is not an email', () => {
-    // The row renderer branches on `last.email` being present; the fetch path
-    // produces SQL NULL here, so the patch must not produce `undefined`.
-    assert.equal(lastMessageFromWs(wsMessage()).email, null)
-  })
-
   it('keeps the attachment descriptor the preview renders a 📎 from', () => {
     const attachment = { name: 'contract.pdf', kind: 'pdf' as const }
     assert.deepEqual(lastMessageFromWs(wsMessage({ attachment })).attachment, [attachment])

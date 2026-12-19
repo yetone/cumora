@@ -138,6 +138,9 @@ export interface LastEmail {
   direction: 'in' | 'out'
   from: string
   to: string[]
+  /** The server tied the sender to no member, so the name in `from` is
+   *  whatever they wrote. */
+  external: boolean
 }
 
 export interface Conversation {

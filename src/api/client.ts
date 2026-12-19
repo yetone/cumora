@@ -194,10 +194,10 @@ export interface ApiConversation {
     tool?: unknown
     attachment?: AttachmentDescriptor | readonly AttachmentDescriptor[] | null
     createdAt: string
-    /** Set when the last message is an email: what the mailbox row names.
-     *  A server older than the mailbox sends no `to`. */
-    email?: { subject: string; direction: 'in' | 'out'; from: string; to?: string[] } | null
   } | null
+  /** An email thread's latest mail, which its mailbox row names. Null in
+   *  other rooms and in a thread with no mail yet. */
+  lastEmail: { authorId: string; direction: 'in' | 'out'; from: string; to: string[] } | null
 }
 
 export interface ApiQuotaWindow {

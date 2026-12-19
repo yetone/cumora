@@ -43,7 +43,10 @@ function renderSystemPreview(
   resolveName: (id: string) => string | null,
 ): string | null {
   try {
-    const p = JSON.parse(raw) as { kind?: string; participantId?: string; actorId?: string; title?: string }
+    const p = JSON.parse(raw) as { kind?: string; participantId?: string; actorId?: string; title?: string; text?: unknown }
+    // An agent's notice, such as a failed turn, reads as its text, as the
+    // transcript draws it (SystemRow).
+    if (p.kind === 'notice' && typeof p.text === 'string') return p.text.slice(0, 100)
     if (p.kind === 'calendar_event') {
       const title = typeof p.title === 'string' && p.title.trim() ? p.title.trim() : 'Calendar event'
       return `Calendar fired: ${title}`
@@ -113,7 +116,7 @@ function previewOf(last: ApiConversation['lastMessage']): string {
       : `used ${t.name ?? 'tool'}`
   }
   // A mailbox row names the sender and the subject on lines of their own
-  // (lastEmailOf), so an email's preview is its text alone.
+  // (lastEmail), so an email's preview is its text alone.
   if (last.kind === 'email') return trimmedBody.slice(0, 100)
   if (last.kind === 'system') {
     // System rows ship as JSON bodies — translate to a short
@@ -147,9 +150,8 @@ function previewOf(last: ApiConversation['lastMessage']): string {
 
 /** An email thread's latest mail for its mailbox row. Both row paths (the
  *  fetch and the WS patch) read it here, for the reason previewOf gives. */
-function lastEmailOf(last: ApiConversation['lastMessage']): LastEmail | undefined {
-  const e = last?.email
-  return e ? { direction: e.direction, from: e.from, to: e.to ?? [] } : undefined
+function lastEmailOf(e: NonNullable<ApiConversation['lastEmail']>): LastEmail {
+  return { direction: e.direction, from: e.from, to: e.to, external: e.authorId.startsWith('external:') }
 }
 
 function fromApi(c: ApiConversation): Conversation {
@@ -171,7 +173,7 @@ function fromApi(c: ApiConversation): Conversation {
     lastMessageId: last?.id ?? null,
     lastAtIso: last?.createdAt ?? c.updatedAt,
     preview: previewOf(last),
-    lastEmail: lastEmailOf(last),
+    lastEmail: c.lastEmail ? lastEmailOf(c.lastEmail) : undefined,
     tag: (c.tag ?? undefined) as Conversation['tag'],
     pulledBy: c.pulledBy ?? undefined,
     projectId: c.projectId,
@@ -267,7 +269,7 @@ export const useConversations = create<ConversationsState>((set, get) => ({
       lastMessageId: last.id,
       lastAtIso: last.createdAt,
       preview: previewOf(last),
-      lastEmail: lastEmailOf(last),
+      lastEmail: message.email ? lastEmailOf({ authorId: message.authorId, ...message.email }) : existing.lastEmail,
       unread,
       unreadMentions: opts.read
         ? undefined

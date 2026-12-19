@@ -23,8 +23,8 @@ import { PanelStack } from '../../panel/PanelStack'
 import { getRoute, goBack, href, linkClick, useRoute, type Route } from '../../router'
 import { ICheck, ICompose, ICopy } from '../../ui/icons'
 import { dialogOpen, IconButton, INERT, menuOpen, SPRING_PUSH, Spinner, useMedia } from '../../ui/primitives'
-import { useMailAddress, type MailAddress } from './address'
-import { counterpart } from './model'
+import { useMailAddress, useNameOf, type MailAddress } from './address'
+import { counterpart, type NameOf } from './model'
 import { Letter, Thread, ThreadState } from './Thread'
 import './mail.css'
 
@@ -43,21 +43,22 @@ function useThreads(): Conversation[] {
   return useConversations(useShallow((s) => s.list.filter((c) => c.kind === 'email')))
 }
 
-const MailRow = memo(function MailRow({ c, to, active }: { c: Conversation; to: string; active: boolean }) {
+const MailRow = memo(function MailRow({ c, to, active, nameOf }: { c: Conversation; to: string; active: boolean; nameOf: NameOf }) {
   const t = useT()
   const locale = useLocale()
-  const who = c.lastEmail ? counterpart(c.lastEmail) : null
-  const name = !who ? c.title : who.out ? t('mail.toNames', { names: who.names.join(', ') }) : who.names[0]
+  const who = c.lastEmail ? counterpart(c.lastEmail, nameOf) : null
+  const subject = c.title || t('mail.noSubject')
+  const name = !who ? subject : who.out ? t('mail.toNames', { names: who.names.join(', ') }) : who.names[0]
   const unread = c.unread ?? 0
   return (
     <a href={to} onClick={linkClick} className="nx-room nx-mail__row" aria-current={active ? 'page' : undefined} data-unread={unread > 0 || undefined} data-haptic>
-      <Letter raw={who?.names[0] ?? c.title} size={36} />
+      <Letter label={who?.names[0] ?? subject} size={36} />
       <span className="nx-room__main">
         <span className="nx-room__top">
           <span className="nx-room__title">{name}</span>
           <time className="nx-room__time nx-mono" dateTime={c.lastAtIso}>{listStamp(c.lastAtIso, locale)}</time>
         </span>
-        <span className="nx-mail__subject">{c.title || t('mail.noSubject')}</span>
+        {who && <span className="nx-mail__subject">{subject}</span>}
         <span className="nx-room__bottom">
           <span className="nx-room__preview">{c.preview}</span>
           {unread > 0 && <span className="nx-badge nx-badge--dot" role="img" aria-label={t('chat.unreadCount', { n: unread })} />}
@@ -96,6 +97,7 @@ function MailList({ route, phone, onResizeStart }: { route: Route; phone: boolea
   const loaded = useConversations((s) => s.loaded)
   const threads = useThreads()
   const address = useMailAddress()
+  const nameOf = useNameOf()
 
   let body: JSX.Element
   if (!loaded) {
@@ -123,7 +125,7 @@ function MailList({ route, phone, onResizeStart }: { route: Route; phone: boolea
         context={{ address, phone }}
         itemContent={(_, c) => (
           <div className="nx-sidebar__item">
-            <MailRow c={c} to={href({ section: 'mail', id: c.id })} active={!phone && c.id === route.id} />
+            <MailRow c={c} to={href({ section: 'mail', id: c.id })} active={!phone && c.id === route.id} nameOf={nameOf} />
           </div>
         )}
       />

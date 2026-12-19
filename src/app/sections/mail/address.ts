@@ -1,6 +1,21 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import { api } from '@/api/client'
 import { useAuth } from '@/stores/auth'
+import { useParticipants } from '@/stores/participants'
+import type { NameOf } from './model'
+
+/** The participants' names by the addresses they carry: an agent's Cumora
+ *  address, a person's Cumora address or sign-in email. Selected as flat
+ *  pairs, so a status change elsewhere in the roster renders nothing. */
+export function useNameOf(): NameOf {
+  const pairs = useParticipants(useShallow((s) => Object.values(s.byId).flatMap((p) => (p.email ? [p.email.toLowerCase(), p.name] : []))))
+  return useMemo(() => {
+    const names = new Map<string, string>()
+    for (let i = 0; i < pairs.length; i += 2) names.set(pairs[i], pairs[i + 1])
+    return (addr) => names.get(addr)
+  }, [pairs])
+}
 
 /** The viewer's mail address in the active workspace: `null` when the server
  *  has no mail domain, `undefined` while it loads or after a failed read (the

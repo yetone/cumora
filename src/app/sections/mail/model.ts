@@ -13,6 +13,9 @@ export interface Mailbox {
   addr: string
 }
 
+/** A participant's name by the lowercased address mail reaches them at. */
+export type NameOf = (addr: string) => string | undefined
+
 export function parseMailbox(raw: string): Mailbox {
   const m = /^\s*(?:"?([^"<]*?)"?\s*)?<([^>]+)>\s*$/.exec(raw)
   if (m) return { name: (m[1] ?? '').trim() || null, addr: m[2].trim().toLowerCase() }
@@ -26,16 +29,22 @@ export function displayOf(p: Mailbox): string {
   return p.name && !p.name.includes('@') ? p.name : p.addr
 }
 
-export function shownName(raw: string): string {
-  return displayOf(parseMailbox(raw))
+/** How Mail names an address where nothing shows beside it: a participant's
+ *  own name, else the address. A header's name is whatever its sender wrote,
+ *  so it never stands alone for someone. */
+export function shownName(raw: string, nameOf: NameOf): string {
+  const { addr } = parseMailbox(raw)
+  return nameOf(addr) ?? addr
 }
 
 /** Who a mailbox row names: the sender of mail that came in, the recipients
- *  of mail that went out. */
-export function counterpart(last: LastEmail): { out: boolean; names: string[] } {
-  return last.direction === 'in'
-    ? { out: false, names: [shownName(last.from)] }
-    : { out: true, names: last.to.map(shownName) }
+ *  of mail that went out. A sender the server tied to a member goes by the
+ *  name on their mail. Anyone else goes by their address, even a member's:
+ *  the server could not tell that the member sent it. */
+export function counterpart(last: LastEmail, nameOf: NameOf): { out: boolean; names: string[] } {
+  if (last.direction === 'out') return { out: true, names: last.to.map((raw) => shownName(raw, nameOf)) }
+  const from = parseMailbox(last.from)
+  return { out: false, names: [last.external ? from.addr : displayOf(from)] }
 }
 
 /** Who a reply in the thread reaches. The server answers the thread's latest

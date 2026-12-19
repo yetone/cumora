@@ -22,25 +22,24 @@ import { hiddenFromTranscript } from '../../chat/model'
 import { Avatar } from '../../ui/Avatar'
 import { IAlert, IChevronLeft, IClip, IExit, IMore } from '../../ui/icons'
 import { IconButton, Menu, Spinner, useMenu } from '../../ui/primitives'
-import { useMailAddress } from './address'
+import { useMailAddress, useNameOf } from './address'
 import { displayOf, parseMailbox, replyAudience, shownName } from './model'
 
 type Translate = ReturnType<typeof useT>
 
 const LIST = href({ section: 'mail' })
 
-/** A face for an address no participant answers to: its first letter. */
-export function Letter({ raw, size }: { raw: string; size: number }) {
-  const initial = shownName(raw).charAt(0).toUpperCase() || '?'
+/** A face for an address no participant answers to: the first letter of
+ *  what the screen calls it. */
+export function Letter({ label, size }: { label: string; size: number }) {
+  const initial = label.charAt(0).toUpperCase() || '?'
   return <span className="nx-room-glyph nx-mail__letter" style={{ width: size, height: size }} aria-hidden>{initial}</span>
-}
-
-function names(list: string[]): string {
-  return list.map(shownName).join(', ')
 }
 
 function Recipients({ e }: { e: EmailFields }) {
   const t = useT()
+  const nameOf = useNameOf()
+  const names = (list: string[]) => list.map((raw) => shownName(raw, nameOf)).join(', ')
   return (
     <div className="nx-mail__to">
       {e.to.length > 0 && <span title={e.to.join(', ')}>{t('email.toLabel')} {names(e.to)}</span>}
@@ -137,7 +136,7 @@ function Sender({ m }: { m: Message }) {
   const label = (!external && member?.name) || (from ? displayOf(from) : m.authorId)
   return (
     <>
-      {member && !external ? <Avatar p={member} size={32} /> : <Letter raw={m.email?.from ?? m.authorId} size={32} />}
+      {member && !external ? <Avatar p={member} size={32} /> : <Letter label={label} size={32} />}
       <span className="nx-mail__from">
         <b>{label}</b>
         {from && from.addr !== label && <span className="nx-mono" title={from.addr}>{from.addr}</span>}
@@ -200,6 +199,7 @@ const drafts = new Map<string, string>()
 function ReplyBox({ c, latest }: { c: Conversation; latest: EmailFields | undefined }) {
   const t = useT()
   const address = useMailAddress()
+  const nameOf = useNameOf()
   const signIn = useAuth((s) => s.user?.email ?? null)
   const [text, setText] = useState(() => drafts.get(c.id) ?? '')
   const [busy, setBusy] = useState(false)
@@ -239,7 +239,7 @@ function ReplyBox({ c, latest }: { c: Conversation; latest: EmailFields | undefi
       setBusy(false)
     }
   }
-  const to = audience.map(displayOf).join(', ')
+  const to = audience.map((p) => shownName(p.addr, nameOf)).join(', ')
   return (
     <form className="nx-mail__reply" onSubmit={(e) => { e.preventDefault(); void send() }}>
       {to && <p className="nx-mail__reply-to">{t('mail.replyTo', { names: to })}</p>}
@@ -321,15 +321,21 @@ export function Thread({ c, phone }: { c: Conversation; phone: boolean }) {
   const latest = useMemo(() => [...rows].reverse().find((m) => m.email)?.email, [rows])
   const count = rows.filter((m) => m.kind === 'email').length
 
-  // The retry worker publishes nothing, so a failed mail on screen is read
-  // again just after the time the server said it would send it.
+  // The retry worker publishes nothing and picks a due mail up on its next
+  // pass, so a failed mail on screen is read again from just after its retry
+  // time until it changes: sent, failed again with a later time, or given up.
   const retryAt = useMemo(() => {
     const times = rows.flatMap((m) => (m.email?.transportStatus === 'failed' && m.email.nextRetryAt ? [Date.parse(m.email.nextRetryAt)] : []))
     return times.length > 0 ? Math.min(...times) : null
   }, [rows])
   useEffect(() => {
     if (retryAt === null) return
-    const timer = window.setTimeout(() => void useMessages.getState().reloadConversation(c.id), Math.max(0, retryAt - Date.now()) + 5000)
+    let timer = 0
+    const reload = () => {
+      void useMessages.getState().reloadConversation(c.id)
+      timer = window.setTimeout(reload, 30_000)
+    }
+    timer = window.setTimeout(reload, Math.max(0, retryAt - Date.now()) + 5000)
     return () => window.clearTimeout(timer)
   }, [c.id, retryAt])
 
