@@ -1,0 +1,517 @@
+/**
+ * Coding = the coding machine sessions (BYOA Claude/Codex worktrees and T3 Code
+ * threads) launched for this room, grouped by standing (waiting first, closed
+ * last and dimmed). Follows `coding.updated` on the workspace WebSocket and
+ * reloads when the window returns to the foreground without clearing what is on
+ * screen. A row opens the session detail in place (`?coding=<id>`) with copyable
+ * branch/SHA/ID facts, standing-trust toggle (BYOA, owners/admins), close/cleanup
+ * action (owners/admins), publish approval history with jump-to-message, and
+ * quote-in-chat (tap button or swipe left on touch).
+ */
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useShallow } from 'zustand/react/shallow'
+import { api, ws, type ApiCodingPublishRequest, type ApiCodingSessionDetail } from '@/api/client'
+import { useLocale, useT } from '@/lib/i18n'
+import { useApp } from '@/stores/app'
+import { useParticipants } from '@/stores/participants'
+import type { Conversation, Participant } from '@/types'
+import type { CodingSession, CodingStanding } from '../../../shared/coding'
+import { ConfirmDialog } from '../chat/RoomDialogs'
+import { relative } from '../format'
+import { haptic } from '../haptics'
+import { useAdmin, useCopy, useSwipe } from '../hooks'
+import { ROOM_SHEET, getRoute, goBack, linkClick, useRoute, withRoute } from '../router'
+import { Avatar } from '../ui/Avatar'
+import { ICheck, IChevronRight, IClock, ICopy, IExternal, IInfo, IReply, IX } from '../ui/icons'
+import { IconButton, Spinner, Switch } from '../ui/primitives'
+import {
+  appendQuoteToDraft, groupCodingSessions, isCustomSchemeLink, isPullRequestLink,
+  quoteSessionText, shortSha,
+} from './coding'
+import { JobBar } from './JobBar'
+import { setRoomPopup, usePanelDocked } from './layout'
+import { Waiting } from './parts'
+import './coding.css'
+
+const PARAM = 'coding'
+
+// Keep each room's latest list in memory so reopening the tab paints immediately
+// and plays the entrance animation only once per room per session.
+const roomCache = new Map<string, CodingSession[]>()
+
+function errorMessage(e: unknown): string {
+  return e instanceof Error ? e.message : String(e)
+}
+
+function StandingGlyph({ standing }: { standing: CodingStanding }) {
+  switch (standing) {
+    case 'waiting': return <span className="nx-coding-icon" data-tone="warn"><IInfo /></span>
+    case 'running': return <span className="nx-coding-icon" data-tone="live"><Spinner /></span>
+    case 'queued': return <span className="nx-coding-icon"><IClock /></span>
+    case 'completed': return <span className="nx-coding-icon" data-tone="live"><ICheck /></span>
+    case 'failed': return <span className="nx-coding-icon" data-tone="bad"><IX /></span>
+    case 'closed': return <span className="nx-coding-icon"><ICheck /></span>
+  }
+}
+
+function CopyLine({ value, display, label }: { value: string; display?: string; label: string }) {
+  const { done, label: copyLabel, copy } = useCopy()
+  return (
+    <span className="nx-coding-detail__copy">
+      <span className="nx-mono">{display ?? value}</span>
+      <IconButton small label={done ? copyLabel : label} onClick={() => copy(value)}>
+        {done === 'copied' ? <ICheck /> : <ICopy />}
+      </IconButton>
+    </span>
+  )
+}
+
+function openSessionHref(sessionId: string): string {
+  return withRoute(getRoute(), { params: { [PARAM]: sessionId } })
+}
+
+const SessionRow = memo(function SessionRow({
+  session, showAgent, phone, onQuote,
+}: {
+  session: CodingSession
+  showAgent: boolean
+  phone: boolean
+  onQuote: ((s: CodingSession) => void) | null
+}) {
+  const t = useT()
+  const locale = useLocale()
+  const agent = useParticipants((s) => (showAgent ? s.byId[session.agentId] : undefined))
+  const swipeRef = useSwipe(onQuote ? () => onQuote(session) : null)
+  const sha = shortSha(session.headSha)
+  const meta = [
+    agent?.name,
+    session.projectKey,
+    session.backend === 'byoa' ? t('coding.backend.byoa') : t('coding.backend.t3'),
+    sha,
+    relative(new Date(session.updatedAt), locale),
+  ].filter(Boolean).join(' · ')
+
+  return (
+    <div ref={swipeRef} className="nx-coding-row" data-haptic>
+      {onQuote && <span className="nx-swipe" aria-hidden><IReply /></span>}
+      <a
+        className="nx-coding-row__open"
+        href={openSessionHref(session.id)}
+        onClick={(ev) => linkClick(ev, { replace: phone })}
+      >
+        <StandingGlyph standing={session.standing} />
+        {agent && <Avatar p={agent} size={22} />}
+        <span className="nx-coding-row__body">
+          <span className="nx-coding-row__title">{session.title}</span>
+          <span className="nx-coding-row__meta">
+            <span>{meta}</span>
+          </span>
+        </span>
+      </a>
+      {session.link && (
+        <span className="nx-coding-row__badge nx-mono">
+          {isPullRequestLink(session.link) ? t('coding.prBadge') : t('coding.linkBadge')}
+        </span>
+      )}
+      <IChevronRight className="nx-coding-row__chev" />
+    </div>
+  )
+})
+
+function SessionDetail({
+  sessionId, listed, room, phone, onQuote, onJumpMessage, onChanged,
+}: {
+  sessionId: string
+  listed?: CodingSession
+  room: Conversation
+  phone: boolean
+  onQuote: ((s: CodingSession) => void) | null
+  onJumpMessage: (messageId: string) => void
+  onChanged: () => void
+}) {
+  const t = useT()
+  const locale = useLocale()
+  const isAdmin = useAdmin()
+  const [detail, setDetail] = useState<ApiCodingSessionDetail | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [trustBusy, setTrustBusy] = useState(false)
+  const [trustErr, setTrustErr] = useState<string | null>(null)
+  const [confirmCancel, setConfirmCancel] = useState(false)
+  const copyDetail = useCopy()
+
+  const load = useCallback(async () => {
+    try {
+      const data = await api.getCodingSession(sessionId)
+      setDetail(data)
+      setError(null)
+    } catch (e) {
+      setError(errorMessage(e))
+    }
+  }, [sessionId])
+
+  useEffect(() => {
+    let live = true
+    const run = async () => {
+      if (document.hidden) return
+      try {
+        const data = await api.getCodingSession(sessionId)
+        if (live) { setDetail(data); setError(null) }
+      } catch (e) {
+        if (live) setError(errorMessage(e))
+      }
+    }
+    void run()
+    const off = ws.on((e) => {
+      if (e.type === 'hello' || (e.type === 'coding.updated' && e.sessionId === sessionId)) void run()
+    })
+    const onVisible = () => { if (!document.hidden) void run() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      live = false
+      off()
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [sessionId])
+
+  const s = detail ?? listed
+  const agent = useParticipants((st) => (s ? st.byId[s.agentId] : undefined))
+  const canQuote = !!s && !!onQuote && quoteSessionText(s, room) !== null
+  const bar = <JobBar param={PARAM} phone={phone} label={t('panel.back')} title={s?.title ?? t('panel.coding')} />
+
+  if (!s) {
+    return (
+      <div className="nx-job">
+        {bar}
+        {error
+          ? (
+            <div className="nx-empty" role="alert">
+              <b>{t('coding.loadFailed')}</b>
+              <span>{error}</span>
+              <button type="button" className="nx-btn nx-btn--outline nx-btn--sm" onClick={() => void load()}>{t('common.tryAgain')}</button>
+            </div>
+          )
+          : <Waiting label={t('coding.loading')} />}
+      </div>
+    )
+  }
+
+  const sha = shortSha(s.headSha)
+  const link = s.link
+  const linkLabel = link
+    ? (isPullRequestLink(link) ? t('coding.openPr') : isCustomSchemeLink(link) ? t('coding.openInT3') : t('coding.openLink'))
+    : null
+  const externalAttrs = link && !isCustomSchemeLink(link)
+    ? { target: '_blank' as const, rel: 'noopener noreferrer' }
+    : {}
+
+  const toggleTrust = async (enabled: boolean) => {
+    setTrustBusy(true)
+    setTrustErr(null)
+    try {
+      const res = await api.setCodingTrust(s.id, enabled)
+      setDetail((prev) => (prev ? { ...prev, trusted: res.enabled } : prev))
+      haptic('success')
+      onChanged()
+    } catch (e) {
+      haptic('error')
+      setTrustErr(errorMessage(e))
+    } finally {
+      setTrustBusy(false)
+    }
+  }
+
+  const cancelSession = async () => {
+    await api.cancelCodingSession(s.id)
+    haptic('success')
+    setConfirmCancel(false)
+    await load()
+    onChanged()
+  }
+
+  return (
+    <div className="nx-job">
+      {bar}
+      <p className="nx-coding-detail__status">
+        <StandingGlyph standing={s.standing} />
+        {agent && (
+          <span className="nx-coding-detail__agent">
+            <Avatar p={agent} size={18} />
+            {agent.name}
+          </span>
+        )}
+        <span>
+          {[
+            t(`coding.standing.${s.standing}`),
+            s.projectKey,
+            s.backend === 'byoa' ? t('coding.backend.byoa') : t('coding.backend.t3'),
+            relative(new Date(s.updatedAt), locale),
+          ].filter(Boolean).join(' · ')}
+        </span>
+      </p>
+
+      <div className="nx-coding-detail__acts">
+        {link && linkLabel && (
+          <a
+            className={`nx-btn nx-btn--sm ${s.standing === 'waiting' ? 'nx-btn--primary' : 'nx-btn--outline'}`}
+            href={link}
+            {...externalAttrs}
+          >
+            {linkLabel}
+            {!isCustomSchemeLink(link) && <IExternal />}
+          </a>
+        )}
+        {canQuote && onQuote && (
+          <button type="button" className="nx-btn nx-btn--outline nx-btn--sm" onClick={() => onQuote(s)}>
+            {t('coding.quote')}
+          </button>
+        )}
+        {isAdmin && s.standing !== 'closed' && (
+          <button type="button" className="nx-btn nx-btn--outline nx-btn--sm" onClick={() => setConfirmCancel(true)}>
+            {t('coding.closeSession')}
+          </button>
+        )}
+      </div>
+
+      <dl className="nx-computer__grid">
+        {s.branch && (
+          <div className="nx-computer__fact" data-wide>
+            <dt>{t('coding.branch')}</dt>
+            <dd><CopyLine value={s.branch} label={t('coding.copyBranch')} /></dd>
+          </div>
+        )}
+        {sha && s.headSha && (
+          <div className="nx-computer__fact">
+            <dt>{t('coding.commit')}</dt>
+            <dd><CopyLine value={s.headSha} display={sha} label={t('coding.copyCommit')} /></dd>
+          </div>
+        )}
+        <div className="nx-computer__fact" data-wide={sha ? undefined : ''}>
+          <dt>{t('coding.sessionId')}</dt>
+          <dd><CopyLine value={s.id} display={s.id.slice(0, 8)} label={t('coding.copySessionId')} /></dd>
+        </div>
+      </dl>
+
+      {isAdmin && s.backend === 'byoa' && detail && (
+        <div className="nx-coding-detail__trust">
+          <div className="nx-coding-detail__trust-text">
+            <b>{t('coding.trustTitle')}</b>
+            <span>{t('coding.trustHint')}</span>
+            {trustErr && <p className="nx-field__error" role="alert">{trustErr}</p>}
+          </div>
+          <div className="nx-coding-detail__trust-ctrl">
+            {trustBusy && <Spinner />}
+            <Switch
+              label={t('coding.trustTitle')}
+              checked={detail.trusted}
+              disabled={trustBusy}
+              onChange={(next) => void toggleTrust(next)}
+            />
+          </div>
+        </div>
+      )}
+
+      {s.detail && (
+        <div className="nx-coding-detail__section">
+          <div className="nx-coding-detail__section-head">
+            <span>{t('coding.latestOutput')}</span>
+            <IconButton small label={copyDetail.label} onClick={() => copyDetail.copy(s.detail ?? '')}>
+              {copyDetail.done === 'copied' ? <ICheck /> : <ICopy />}
+            </IconButton>
+          </div>
+          <p className="nx-job__prompt">{s.detail}</p>
+        </div>
+      )}
+
+      {detail && detail.requests.length > 0 && (
+        <div className="nx-coding-detail__section">
+          <div className="nx-coding-detail__section-head">
+            <span>{t('coding.approvals')}</span>
+            <span className="nx-mono">{detail.requests.length}</span>
+          </div>
+          <div className="nx-rows">
+            {detail.requests.map((req: ApiCodingPublishRequest) => (
+              <div key={req.id} className="nx-coding-req">
+                <div className="nx-coding-req__main">
+                  <b>{t(`coding.action.${req.action}`)}</b>
+                  <span className="nx-coding-req__meta">
+                    <span>{t(`coding.requestState.${req.state}`)}</span>
+                    <span>·</span>
+                    <span className="nx-mono">{req.headSha.slice(0, 8)}</span>
+                  </span>
+                </div>
+                {req.messageId && (
+                  <button
+                    type="button"
+                    className="nx-coding-req__jump"
+                    onClick={() => onJumpMessage(req.messageId!)}
+                  >
+                    {t('coding.goToCard')}
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {error && <p className="nx-field__error" role="alert">{error}</p>}
+
+      <ConfirmDialog
+        open={confirmCancel}
+        title={t('coding.closeConfirmTitle')}
+        body={t('coding.closeConfirmBody')}
+        action={t('coding.closeSession')}
+        busyLabel={t('coding.closing')}
+        onClose={() => setConfirmCancel(false)}
+        onConfirm={cancelSession}
+      />
+    </div>
+  )
+}
+
+export function CodingTab({ c, phone }: { c: Conversation; phone: boolean }) {
+  const t = useT()
+  const route = useRoute()
+  const openId = route.search.get(PARAM)
+  const docked = usePanelDocked()
+  const leaving = useRef(false)
+  const agents = useParticipants(useShallow((s) => c.members
+    .map((id) => s.byId[id])
+    .filter((p): p is Participant => !!p && p.kind === 'agent' && !p.departedAt)))
+
+  const [sessions, setSessions] = useState<CodingSession[] | null>(() => roomCache.get(c.id) ?? null)
+  const [error, setError] = useState<string | null>(null)
+  const seq = useRef(0)
+
+  const reload = useCallback(async () => {
+    const mine = ++seq.current
+    try {
+      const { sessions: next } = await api.listCodingSessions(c.id)
+      if (mine !== seq.current) return
+      roomCache.set(c.id, next)
+      setSessions(next)
+      setError(null)
+    } catch (e) {
+      if (mine !== seq.current) return
+      setError(errorMessage(e))
+    }
+  }, [c.id])
+
+  useEffect(() => {
+    setSessions(roomCache.get(c.id) ?? null)
+    setError(null)
+    void reload()
+    const off = ws.on((e) => {
+      if (e.type === 'hello' || (e.type === 'coding.updated' && e.conversationId === c.id)) {
+        if (!document.hidden) void reload()
+      }
+    })
+    const onVisible = () => { if (!document.hidden) void reload() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      off()
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [c.id, reload])
+
+  const leaveFloating = useCallback(() => {
+    if (phone) {
+      if (leaving.current) return
+      leaving.current = true
+      const r = getRoute()
+      if (r.search.has(ROOM_SHEET)) goBack(withRoute(r, { params: { [ROOM_SHEET]: null, [PARAM]: null } }))
+      window.setTimeout(() => { leaving.current = false }, 400)
+      return
+    }
+    if (!docked) setRoomPopup(false)
+  }, [phone, docked])
+
+  const quote = useCallback((s: CodingSession) => {
+    const token = quoteSessionText(s, c)
+    if (!token) return
+    useApp.getState().updateComposerDraft(c.id, (cur) => ({
+      ...cur,
+      text: appendQuoteToDraft(cur.text, token),
+    }))
+    leaveFloating()
+  }, [c, leaveFloating])
+
+  const jumpMessage = useCallback((messageId: string) => {
+    useApp.getState().jumpToMessage(messageId)
+    leaveFloating()
+  }, [leaveFloating])
+
+  const groups = useMemo(() => groupCodingSessions(sessions ?? []), [sessions])
+
+  if (openId) {
+    const listed = sessions?.find((s) => s.id === openId)
+    return (
+      <div className="nx-coding-tab">
+        <SessionDetail
+          key={openId}
+          sessionId={openId}
+          listed={listed}
+          room={c}
+          phone={phone}
+          onQuote={quote}
+          onJumpMessage={jumpMessage}
+          onChanged={() => void reload()}
+        />
+      </div>
+    )
+  }
+
+  if (sessions === null) {
+    if (error) {
+      return (
+        <div className="nx-empty" role="alert">
+          <b>{t('coding.loadFailed')}</b>
+          <span>{error}</span>
+          <button type="button" className="nx-btn nx-btn--outline nx-btn--sm" onClick={() => void reload()}>{t('common.tryAgain')}</button>
+        </div>
+      )
+    }
+    return <Waiting label={t('coding.loading')} />
+  }
+
+  if (sessions.length === 0) {
+    return (
+      <div className="nx-empty">
+        <b>{t('coding.empty')}</b>
+        <span>{t('coding.emptyBody')}</span>
+        <code className="nx-coding-empty__cmd nx-mono">cumora agent computer project add my-repo /path/to/repo</code>
+      </div>
+    )
+  }
+
+  const showAgent = agents.length > 1
+  return (
+    <div className="nx-coding-tab">
+      {error && <p className="nx-field__error" role="alert">{error}</p>}
+      <div className="nx-coding-list">
+        {groups.map((g) => (
+          <section key={g.standing} className="nx-coding-group" data-standing={g.standing}>
+            <div className="nx-coding-group__head">
+              <span className="nx-coding-group__head-title">
+                <StandingGlyph standing={g.standing} />
+                {t(`coding.standing.${g.standing}`)}
+              </span>
+              <span className="nx-mono">{g.sessions.length}</span>
+            </div>
+            <div className="nx-rows">
+              {g.sessions.map((s) => (
+                <SessionRow
+                  key={s.id}
+                  session={s}
+                  showAgent={showAgent}
+                  phone={phone}
+                  onQuote={quoteSessionText(s, c) ? quote : null}
+                />
+              ))}
+            </div>
+          </section>
+        ))}
+      </div>
+    </div>
+  )
+}

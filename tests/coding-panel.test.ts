@@ -1,0 +1,59 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { CodingSession } from '../shared/coding.js'
+import {
+  appendQuoteToDraft, groupCodingSessions, isCustomSchemeLink, isPullRequestLink,
+  quoteSessionText, shortSha,
+} from '../src/app/panel/coding.js'
+
+const mk = (over: Partial<CodingSession>): CodingSession => ({
+  id: 's1',
+  conversationId: 'room-1',
+  agentId: 'nova',
+  backend: 'byoa',
+  projectKey: 'app',
+  title: 'Task',
+  standing: 'completed',
+  branch: 'cumora/s1',
+  headSha: 'abcdef1234567890abcdef1234567890abcdef12',
+  detail: null,
+  link: null,
+  updatedAt: '2026-12-20T01:00:00Z',
+  ...over,
+})
+
+test('groupCodingSessions orders waiting first, closed last, and newest first inside each group', () => {
+  const groups = groupCodingSessions([
+    mk({ id: 'closed-1', standing: 'closed', updatedAt: '2026-12-20T03:00:00Z' }),
+    mk({ id: 'run-old', standing: 'running', updatedAt: '2026-12-20T01:00:00Z' }),
+    mk({ id: 'wait-1', standing: 'waiting', updatedAt: '2026-12-20T00:30:00Z' }),
+    mk({ id: 'run-new', standing: 'running', updatedAt: '2026-12-20T02:00:00Z' }),
+    mk({ id: 'fail-1', standing: 'failed', updatedAt: '2026-12-20T01:30:00Z' }),
+  ])
+  assert.deepEqual(groups.map((g) => g.standing), ['waiting', 'running', 'failed', 'closed'])
+  assert.deepEqual(groups[1].sessions.map((s) => s.id), ['run-new', 'run-old'])
+})
+
+test('quoteSessionText mentions the managing agent only in non-DM rooms and refuses non-members', () => {
+  const s = mk({ id: 'sess-123', agentId: 'nova' })
+  assert.equal(quoteSessionText(s, { kind: 'group', members: ['u1', 'nova'] }), '@nova coding sess-123')
+  assert.equal(quoteSessionText(s, { kind: 'direct', members: ['u1', 'nova'] }), 'coding sess-123')
+  assert.equal(quoteSessionText(s, { kind: 'group', members: ['u1', 'bram'] }), null)
+  assert.equal(quoteSessionText(s, undefined), null)
+})
+
+test('appendQuoteToDraft preserves typed text and avoids duplicate quote tokens', () => {
+  assert.equal(appendQuoteToDraft('', '@nova coding s1'), '@nova coding s1 ')
+  assert.equal(appendQuoteToDraft('check this', '@nova coding s1'), 'check this\n@nova coding s1 ')
+  assert.equal(appendQuoteToDraft('check @nova coding s1 please', '@nova coding s1'), 'check @nova coding s1 please')
+})
+
+test('shortSha and link classifiers distinguish PR links and custom desktop schemes', () => {
+  assert.equal(shortSha('abcdef1234567890'), 'abcdef12')
+  assert.equal(shortSha(null), null)
+  assert.equal(isCustomSchemeLink('t3code://thread/1'), true)
+  assert.equal(isCustomSchemeLink('t3code-dev://thread/1'), true)
+  assert.equal(isCustomSchemeLink('https://github.com/org/repo/pull/12'), false)
+  assert.equal(isPullRequestLink('https://github.com/org/repo/pull/12'), true)
+  assert.equal(isPullRequestLink('https://t3.example.ts.net/t/1'), false)
+})

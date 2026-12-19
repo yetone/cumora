@@ -26,11 +26,17 @@ import { CH_CODING, CH_MESSAGE_NEW } from './redis.js'
 const PROTOCOL = '2025-06-18'
 const MAX_ROOM_ACTIVE_SESSIONS = 20
 const MAX_COMPANY_ACTIVE_SESSIONS = 100
-const MANAGER_BRIEF = {
-  title: 'Coding work changed',
-  body: 'Use cumora coding list and cumora coding read to inspect this room’s results. Decide whether to send another turn, request publication, or report the outcome in the room.',
-  source: 'coding',
-}
+/** Reminder cadences modeled on opgginc/cumora's coding poller: quiet running
+ *  check at 30m; undecided resting sessions at 30m -> 3h -> every 6h; waiting
+ *  approvals/questions at 3h -> every 6h (bounded to 7 days). */
+export const CODING_RUNNING_REMINDER_MS = 30 * 60_000
+export const CODING_REST_REMIND_FIRST_MS = 30 * 60_000
+export const CODING_REST_REMIND_SECOND_MS = 3 * 60 * 60_000
+export const CODING_WAITING_REMIND_FIRST_MS = 3 * 60 * 60_000
+export const CODING_REMIND_AGAIN_MS = 6 * 60 * 60_000
+const CODING_DECIDE =
+  `decide it: send another turn with \`cumora coding send\`, publish with \`cumora coding publish <session> <push|pr|delete_branch>\`, ` +
+  `or clean up and close with \`cumora coding cleanup\` once reported (it comes up again every ${CODING_REMIND_AGAIN_MS / 3_600_000} hours until closed).`
 const WORKER_BRIEF = 'Make and verify local changes in this worktree. Return a brief result with checks and any blockers.'
 const CODING_USAGE = [
   'cumora coding projects <room>',
@@ -1052,7 +1058,7 @@ async function claimWork(client: PoolClient, s: Session): Promise<Work | undefin
     await client.query("UPDATE coding_publish_requests SET state = 'running' WHERE id = $1", [work.publish_id])
   }
   await client.query(
-    "UPDATE coding_sessions SET standing = 'running', version = version + 1, updated_at = now() WHERE id = $1",
+    "UPDATE coding_sessions SET standing = 'running', wake_after = now() + interval '30 minutes', version = version + 1, updated_at = now() WHERE id = $1",
     [s.id],
   )
   await change(client, s)
@@ -1265,9 +1271,90 @@ async function pollT3() {
   }))
 }
 
+export type CodingWakeKind = 'change' | 'waiting_again' | 'undecided' | 'running_quiet'
+
+export interface CodingWakeBrief {
+  title: string
+  body: string
+  source: 'coding'
+}
+
+/** Build the manager wake brief for coding status changes and periodic reminders.
+ *  Prompting follows opgginc/cumora's discipline: inspect before acting, never
+ *  answer with secrets/credentials unless asked by a person in the room, point
+ *  owners to the room's Coding tab without raw internal links, and never panic-
+ *  cancel a quiet running session without a confirmed blocker. */
+export function buildCodingWakeBrief(
+  kind: CodingWakeKind,
+  conversationId: string,
+  sessions: ReadonlyArray<{ id: string; standing: CodingStanding; backend: 'byoa' | 't3' }>,
+): CodingWakeBrief {
+  const count = sessions.length
+  const many = count !== 1
+  if (kind === 'running_quiet') {
+    const mins = Math.round(CODING_RUNNING_REMINDER_MS / 60_000)
+    return {
+      source: 'coding',
+      title: many ? 'Coding sessions are still running' : 'A coding session is still running',
+      body:
+        `${count} coding session${many ? 's have' : ' has'} had no recorded activity for at least ${mins} minutes. ` +
+        `Run \`cumora coding list ${conversationId}\` and \`cumora coding read <session>\` to inspect recent activity. ` +
+        'Do not cancel, restart, or report a session just because it is quiet. Act only on a confirmed blocker, in this room.',
+    }
+  }
+  if (kind === 'waiting_again') {
+    return {
+      source: 'coding',
+      title: many ? 'Coding sessions still wait' : 'A coding session still waits',
+      body:
+        `${count} coding session${many ? 's still wait' : ' still waits'} for an answer or approval. ` +
+        `Run \`cumora coding list ${conversationId}\` and \`cumora coding read <session>\`. ` +
+        'Never answer with a secret or a credential unless a person in this room tells you to. ' +
+        'Answer what is yours to give, or tell this room its title and project and that it is in the room’s Coding tab.',
+    }
+  }
+  if (kind === 'undecided') {
+    return {
+      source: 'coding',
+      title: many ? 'Coding sessions wait for your decision' : 'A coding session waits for your decision',
+      body:
+        `${count} coding session${many ? 's' : ''} came to rest and ${many ? 'are' : 'is'} still open. ` +
+        `Run \`cumora coding list ${conversationId}\` and \`cumora coding read <session>\`, then for each, ${CODING_DECIDE}`,
+    }
+  }
+  const waiting = sessions.some((s) => s.standing === 'waiting')
+  const failed = sessions.some((s) => s.standing === 'failed')
+  const one = count === 1 ? sessions[0] : null
+  const inspect = one
+    ? `Run \`cumora coding read ${one.id}\``
+    : `Run \`cumora coding list ${conversationId}\` and \`cumora coding read <session>\``
+  if (waiting) {
+    return {
+      source: 'coding',
+      title: many ? 'Coding sessions need attention' : 'A coding session needs attention',
+      body:
+        `${inspect}. Never answer with a secret or a credential unless a person in this room tells you to. ` +
+        'Answer what is yours to give, or ask this room — name its title and project and note that it is in the room’s Coding tab.',
+    }
+  }
+  return {
+    source: 'coding',
+    title: failed
+      ? (many ? 'Coding sessions finished with failures' : 'A coding session failed')
+      : (many ? 'Coding sessions finished' : 'A coding session completed'),
+    body:
+      `${inspect} and tell this room how it went in a short message, unless you already did. ` +
+      `Then ${CODING_DECIDE}`,
+  }
+}
+
 async function wakeManagers() {
-  // Persist the backoff before dispatch so replicas and restarts share the same wake budget.
-  const { rows } = await pool.query<{ agent_id: string; conversation_id: string; session_ids: string[] }>(
+  // Persist the next reminder horizon before dispatch so replicas and restarts share the wake budget.
+  const { rows } = await pool.query<{
+    agent_id: string
+    conversation_id: string
+    sessions: Array<{ id: string; standing: CodingStanding; backend: 'byoa' | 't3' }>
+  }>(
     `WITH due AS (
        SELECT s.company_id, s.agent_id, s.conversation_id
          FROM coding_sessions s JOIN participants p
@@ -1276,22 +1363,101 @@ async function wakeManagers() {
         WHERE s.wake_pending AND s.wake_after <= now()
         GROUP BY s.company_id, s.agent_id, s.conversation_id ORDER BY min(s.wake_after) LIMIT 4
      ), claimed AS (
-       UPDATE coding_sessions s SET wake_pending = false, wake_after = now() + interval '1 minute'
-        FROM due WHERE s.company_id = due.company_id AND s.agent_id = due.agent_id
+       UPDATE coding_sessions s
+          SET wake_pending = false,
+              wake_after = now() + CASE
+                WHEN s.standing = 'waiting' THEN interval '3 hours'
+                ELSE interval '30 minutes'
+              END
+         FROM due
+        WHERE s.company_id = due.company_id AND s.agent_id = due.agent_id
           AND s.conversation_id = due.conversation_id AND s.wake_pending
-        RETURNING s.id, s.agent_id, s.conversation_id
+        RETURNING s.id, s.agent_id, s.conversation_id, s.standing,
+                  CASE WHEN s.computer_id IS NOT NULL THEN 'byoa' ELSE 't3' END AS backend
      )
-     SELECT agent_id, conversation_id, array_agg(id) AS session_ids
+     SELECT agent_id, conversation_id,
+            jsonb_agg(jsonb_build_object('id', id, 'standing', standing, 'backend', backend)) AS sessions
        FROM claimed GROUP BY agent_id, conversation_id`,
   )
   await Promise.all(rows.map(async (recipient) => {
+    const brief = buildCodingWakeBrief('change', recipient.conversation_id, recipient.sessions)
     const woke = await wakeAgent(recipient.agent_id, 'manual', recipient.conversation_id, null, {
-      backgroundBrief: { ...MANAGER_BRIEF, body: `Run cumora coding list ${recipient.conversation_id}. ${MANAGER_BRIEF.body}` },
+      backgroundBrief: brief,
     }).catch(() => false)
     if (!woke) {
       await pool.query(
-        'UPDATE coding_sessions SET wake_pending = true WHERE id = ANY($1::text[])',
-        [recipient.session_ids],
+        "UPDATE coding_sessions SET wake_pending = true, wake_after = now() + interval '1 minute' WHERE id = ANY($1::text[])",
+        [recipient.sessions.map((s) => s.id)],
+      )
+    }
+  }))
+}
+
+async function remindCodingSessions() {
+  // Periodic reminders modeled on opgginc/cumora: quiet running runs (30m), waiting questions/approvals (3h -> 6h),
+  // and undecided resting sessions (30m -> 3h -> 6h, capped at 7 days so archived history stays quiet).
+  const { rows } = await pool.query<{
+    agent_id: string
+    conversation_id: string
+    reminder_kind: 'running_quiet' | 'waiting_again' | 'undecided'
+    sessions: Array<{ id: string; standing: CodingStanding; backend: 'byoa' | 't3' }>
+  }>(
+    `WITH eligible AS (
+       SELECT s.id, s.company_id, s.agent_id, s.conversation_id, s.standing, s.updated_at,
+              CASE WHEN s.computer_id IS NOT NULL THEN 'byoa' ELSE 't3' END AS backend,
+              CASE
+                WHEN s.standing = 'running' THEN 'running_quiet'
+                WHEN s.standing = 'waiting' THEN 'waiting_again'
+                ELSE 'undecided'
+              END AS reminder_kind
+         FROM coding_sessions s
+         JOIN participants p ON p.id = s.agent_id AND p.company_id = s.company_id AND p.kind = 'agent' AND p.departed_at IS NULL
+         JOIN conversation_members cm ON cm.company_id = s.company_id AND cm.participant_id = s.agent_id AND cm.conversation_id = s.conversation_id
+        WHERE NOT s.wake_pending
+          AND s.wake_after <= now()
+          AND s.updated_at > now() - interval '7 days'
+          AND (
+            (s.standing = 'running' AND s.updated_at <= now() - interval '30 minutes')
+            OR (s.standing = 'waiting' AND s.updated_at <= now() - interval '3 hours')
+            OR (s.standing IN ('completed', 'failed')
+                AND s.updated_at <= now() - interval '30 minutes'
+                AND NOT EXISTS (SELECT 1 FROM coding_work w WHERE w.session_id = s.id AND w.state IN ('queued', 'running'))
+                AND NOT EXISTS (SELECT 1 FROM coding_publish_requests r WHERE r.session_id = s.id AND r.state IN ('pending', 'queued', 'running')))
+          )
+     ), due AS (
+       SELECT company_id, agent_id, conversation_id, reminder_kind
+         FROM eligible
+        GROUP BY company_id, agent_id, conversation_id, reminder_kind
+        ORDER BY min(updated_at)
+        LIMIT 4
+     ), claimed AS (
+       UPDATE coding_sessions s
+          SET wake_after = now() + CASE
+                WHEN e.reminder_kind = 'running_quiet' THEN interval '30 minutes'
+                WHEN e.reminder_kind = 'waiting_again' THEN interval '6 hours'
+                WHEN s.updated_at > now() - interval '3 hours' THEN interval '3 hours'
+                ELSE interval '6 hours'
+              END
+         FROM eligible e
+         JOIN due d ON d.company_id = e.company_id AND d.agent_id = e.agent_id
+                   AND d.conversation_id = e.conversation_id AND d.reminder_kind = e.reminder_kind
+        WHERE s.id = e.id AND NOT s.wake_pending AND s.wake_after <= now()
+        RETURNING s.id, s.agent_id, s.conversation_id, s.standing, e.backend, e.reminder_kind
+     )
+     SELECT agent_id, conversation_id, reminder_kind,
+            jsonb_agg(jsonb_build_object('id', id, 'standing', standing, 'backend', backend)) AS sessions
+       FROM claimed
+      GROUP BY agent_id, conversation_id, reminder_kind`,
+  )
+  await Promise.all(rows.map(async (recipient) => {
+    const brief = buildCodingWakeBrief(recipient.reminder_kind, recipient.conversation_id, recipient.sessions)
+    const woke = await wakeAgent(recipient.agent_id, 'manual', recipient.conversation_id, null, {
+      backgroundBrief: brief,
+    }).catch(() => false)
+    if (!woke) {
+      await pool.query(
+        "UPDATE coding_sessions SET wake_after = now() + interval '1 minute' WHERE id = ANY($1::text[])",
+        [recipient.sessions.map((s) => s.id)],
       )
     }
   }))
@@ -1332,7 +1498,7 @@ export function startCodingPoller(): () => Promise<void> {
   const slowHandle = setInterval(() => {
     if (stopped || slowInFlight) return
     slowInFlight = runLockedJob(18, async () => {
-      const outcomes = await Promise.allSettled([dispatchT3(), pollT3(), wakeManagers()])
+      const outcomes = await Promise.allSettled([dispatchT3(), pollT3(), wakeManagers(), remindCodingSessions()])
       if (outcomes.some((o) => o.status === 'rejected')) console.warn('[coding] a network poll job failed; will retry')
     })
       .catch(() => console.warn('[coding] network poller failed; will retry'))

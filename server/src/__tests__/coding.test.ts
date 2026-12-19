@@ -5,7 +5,7 @@ import type { PublicAsk } from '../asks.js'
 
 process.env.OPENAI_API_KEY ??= 'test-key'
 const {
-  codingApprovalOptions, connectCodingT3, decisionForCodingApproval,
+  buildCodingWakeBrief, codingApprovalOptions, connectCodingT3, decisionForCodingApproval,
   hasCodingTrust, isBlockedT3Ip, normalizeCodingStanding, parseCodingCli, resolveT3Target, safeCodingLink,
 } = await import('../coding.js')
 const { OPEN_ASK_COUNTS_SQL, OPEN_QUESTION_ROWS, validateCodingApproval } = await import('../asks.js')
@@ -139,4 +139,32 @@ test('coding approval option indices are invariant across actions and never trus
   assert.match(OPEN_QUESTION_ROWS, /NOT EXISTS \(SELECT 1 FROM coding_publish_requests/)
   assert.match(OPEN_ASK_COUNTS_SQL, /COUNT\(\*\) FILTER \(WHERE a\.kind IN .*coding_publish_requests/)
   assert.equal(codingSessionsChecksum(), SCHEMA_MIGRATIONS.at(-1)?.checksum)
+})
+
+test('coding wake and reminder prompts follow opgginc guardrails for secrets, quiet runs, and resting decisions', () => {
+  const quiet = buildCodingWakeBrief('running_quiet', 'room-1', [{ id: 's1', standing: 'running', backend: 'byoa' }])
+  assert.match(quiet.title, /still running/i)
+  assert.match(quiet.body, /Do not cancel, restart, or report a session just because it is quiet/)
+  assert.match(quiet.body, /cumora coding list room-1/)
+
+  const waiting = buildCodingWakeBrief('change', 'room-1', [{ id: 's1', standing: 'waiting', backend: 't3' }])
+  assert.match(waiting.body, /Never answer with a secret or a credential/)
+  assert.match(waiting.body, /Coding tab/)
+
+  const waitingAgain = buildCodingWakeBrief('waiting_again', 'room-1', [{ id: 's1', standing: 'waiting', backend: 't3' }])
+  assert.match(waitingAgain.title, /still wait/i)
+  assert.match(waitingAgain.body, /Never answer with a secret or a credential/)
+
+  const undecided = buildCodingWakeBrief('undecided', 'room-1', [
+    { id: 's1', standing: 'completed', backend: 'byoa' },
+    { id: 's2', standing: 'failed', backend: 't3' },
+  ])
+  assert.match(undecided.body, /2 coding sessions came to rest/)
+  assert.match(undecided.body, /cumora coding publish/)
+  assert.match(undecided.body, /cumora coding cleanup/)
+  assert.match(undecided.body, /every 6 hours/)
+
+  const completed = buildCodingWakeBrief('change', 'room-1', [{ id: 's1', standing: 'completed', backend: 'byoa' }])
+  assert.match(completed.body, /cumora coding read s1/)
+  assert.match(completed.body, /cumora coding send/)
 })

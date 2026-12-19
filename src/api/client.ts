@@ -3,6 +3,7 @@ import type { EngineUpdate } from '../../shared/engine-update'
 import type { AttachmentDescriptor } from '../../shared/attachments'
 import type { HostInfo } from '../../shared/host-info'
 import type { AgentRequestStyle } from '../../shared/agentChange'
+import type { CodingPublishAction, CodingSession } from '../../shared/coding'
 import type {
   BoardCardComment, BoardCardLookup, BoardSnapshot, BoardSummary,
   CalendarDispatch, CalendarEvent, CalendarEventKind, CalendarEventStatus,
@@ -1608,6 +1609,32 @@ export const api = {
     }),
   deleteDocument: (id: string) =>
     http<{ ok: boolean }>(`/documents/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  /* ============== Coding Machines ============== */
+  listCodingSessions: (conversationId: string) =>
+    http<{ sessions: CodingSession[] }>(`/conversations/${encodeURIComponent(conversationId)}/coding`),
+  getCodingSession: (sessionId: string) =>
+    http<ApiCodingSessionDetail>(`/coding/sessions/${encodeURIComponent(sessionId)}`),
+  setCodingTrust: (sessionId: string, enabled: boolean) =>
+    http<{ enabled: boolean }>(`/coding/sessions/${encodeURIComponent(sessionId)}/trust`, {
+      method: 'PUT', body: JSON.stringify({ enabled }),
+    }),
+  cancelCodingSession: (sessionId: string) =>
+    http<{ ok: boolean }>(`/coding/sessions/${encodeURIComponent(sessionId)}/cancel`, {
+      method: 'POST',
+    }),
+}
+
+export interface ApiCodingPublishRequest {
+  id: string
+  messageId: string | null
+  action: CodingPublishAction
+  state: 'pending' | 'queued' | 'running' | 'completed' | 'rejected' | 'failed' | 'stale'
+  headSha: string
+}
+
+export interface ApiCodingSessionDetail extends CodingSession {
+  trusted: boolean
+  requests: ApiCodingPublishRequest[]
 }
 
 export interface ApiDocument {
@@ -1713,6 +1740,11 @@ export type WsEvent =
       messageId: string
       ask: PublicAsk
       open: OpenAsks
+    }
+  | {
+      type: 'coding.updated'
+      conversationId: string
+      sessionId: string
     }
   | {
       type: 'workspace.membership'
