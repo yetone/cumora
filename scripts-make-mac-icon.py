@@ -23,24 +23,22 @@ if not os.path.exists('build/icon.png'):
 
 # 1. Standalone transparent logo for in-app and website branding.
 cloud = Image.open('build/icon.src.png').convert('RGBA')
-alpha_bbox = cloud.getchannel('A').getbbox()
-if alpha_bbox:
-    logo = cloud.crop(alpha_bbox)
-    logo_canvas = Image.new('RGBA', (LOGO_SIZE, LOGO_SIZE), (0, 0, 0, 0))
-    logo_inner = LOGO_SIZE - LOGO_PADDING * 2
-    logo_ratio = logo.width / logo.height
-    if logo_ratio >= 1:
-        logo_w = logo_inner
-        logo_h = round(logo_inner / logo_ratio)
-    else:
-        logo_h = logo_inner
-        logo_w = round(logo_inner * logo_ratio)
-    logo_r = logo.resize((logo_w, logo_h), Image.LANCZOS)
-    logo_canvas.alpha_composite(logo_r, dest=((LOGO_SIZE - logo_w) // 2, (LOGO_SIZE - logo_h) // 2))
-    logo_canvas.save('public/logo.png', optimize=True)
-    if os.path.isdir('website/assets'):
-        logo_canvas.save('website/assets/logo.png', optimize=True)
-    print('[mac-icon] wrote public/logo.png + website/assets/logo.png (transparent standalone logo)')
+logo = cloud.crop(cloud.getchannel('A').getbbox())
+logo_canvas = Image.new('RGBA', (LOGO_SIZE, LOGO_SIZE), (0, 0, 0, 0))
+logo_inner = LOGO_SIZE - LOGO_PADDING * 2
+logo_ratio = logo.width / logo.height
+if logo_ratio >= 1:
+    logo_w = logo_inner
+    logo_h = round(logo_inner / logo_ratio)
+else:
+    logo_h = logo_inner
+    logo_w = round(logo_inner * logo_ratio)
+logo_r = logo.resize((logo_w, logo_h), Image.LANCZOS)
+logo_canvas.alpha_composite(logo_r, dest=((LOGO_SIZE - logo_w) // 2, (LOGO_SIZE - logo_h) // 2))
+logo_canvas.save('public/logo.png', optimize=True)
+if os.path.isdir('website/assets'):
+    logo_canvas.save('website/assets/logo.png', optimize=True)
+print('[mac-icon] wrote public/logo.png + website/assets/logo.png (transparent standalone logo)')
 
 # 2. Keep build/icon.png as a 1024×1024 opaque full-bleed square master.
 master = Image.open('build/icon.png').convert('RGB')
