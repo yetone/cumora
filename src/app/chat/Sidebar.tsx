@@ -216,7 +216,7 @@ interface ListMenuState {
   dialog: DialogKind | null
 }
 export const useListMenu = create<ListMenuState>(() => ({ target: null, anchor: null, dialog: null }))
-const openListMenu = (target: NonNullable<ListMenuState['target']>, x: number, y: number) => useListMenu.setState({ target, anchor: { x, y } })
+const openListMenu = (target: NonNullable<ListMenuState['target']>, x: number, y: number) => useListMenu.setState({ target, anchor: { x, y }, dialog: null })
 const openDialog = (dialog: DialogKind, target: ListMenuState['target'] = useListMenu.getState().target) => useListMenu.setState({ dialog, target })
 
 /** The DMs picked for a new group (listModel `pickRoom`). A row reads only
@@ -556,10 +556,7 @@ function ListMenu({ phone }: { phone: boolean }) {
       <OffboardDialog
         agent={dialog === 'offboard' ? firable : null}
         onClose={closeDialog}
-        onDone={async () => {
-          await refreshRoster()
-          if (roomId && getRoute().id === roomId) navigate(href({ section: 'chats' }), { replace: true })
-        }}
+        onDone={refreshRoster}
       />
       <AddMembersDialog group={dialog === 'addMembers' && room?.kind === 'group' ? room : null} onClose={closeDialog} />
       {company && <InviteDialog company={company} open={dialog === 'invite'} onClose={closeDialog} />}

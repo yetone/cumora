@@ -3461,7 +3461,7 @@ api.post('/agents/:id/rehire', async (req, res) => {
   )
   if (!existing[0]) { res.status(404).json({ error: 'not found' }); return }
   if (existing[0].kind !== 'agent') { res.status(400).json({ error: 'cannot rehire non-agent participant' }); return }
-  if (!existing[0].departed_at) { res.status(409).json({ error: 'agent was not fired' }); return }
+  if (!existing[0].departed_at) { res.status(409).json({ error: 'agent is still on the team' }); return }
   await assertCompanyAgentLimit(tenant)
   await withOutboxTransaction(async (client) => {
     await client.query(

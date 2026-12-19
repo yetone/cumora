@@ -182,7 +182,7 @@ export function OffboardDialog({ agent, onClose, onDone }: {
   )
 }
 
-/** All / Working / Idle, and Former once someone was off-boarded. */
+/** All / Working / Idle, and Fired once someone was fired. */
 export function FilterTabs({ route, team }: { route: Route; team: Team }) {
   const t = useT()
   const filter = parseFilter(route.search.get('filter'))
