@@ -75,13 +75,13 @@ def largest_alpha_component(img):
         op[x, y] = apx[x, y]
     return out
 
-# Face features (eyes + smile) inside the cloud body are dark — near
-# pure black with luminance around 10–35. The cloud's darkest shaded
-# rim sits around lum=140 so the threshold has a wide safety margin.
-# Soft band gives sub-pixel anti-aliasing at the feature outlines so
-# the eyes/mouth read as crisp ovals after downsampling, not blocky.
-FEATURE_LUM_THRESHOLD = 60
-FEATURE_LUM_SOFT = 30
+# Face features (eyes + mouth) inside the cloud body are dark charcoal-indigo
+# (low luminance AND low blue-vs-red chroma), whereas the lower-right indigo
+# fur swoosh is noticeably bluer (b - r > 30). Bounding the carve to the center
+# facial zone with a chroma guard keeps the indigo swoosh solid in the menu bar.
+FEATURE_LUM_THRESHOLD = 78
+FEATURE_LUM_SOFT = 22
+FEATURE_MAX_BLUE_DELTA = 28
 
 def carve_face_features(mask, src):
     """Punch the eye/mouth pixels through the cloud silhouette mask so
@@ -89,23 +89,24 @@ def carve_face_features(mask, src):
 
     `mask` is the cloud silhouette (L-mode alpha). `src` is the source
     RGBA. We scale the carve by the existing mask alpha so we don't
-    punch outside the cloud body — only features that already sit on
-    opaque cloud pixels become holes."""
+    punch outside the cloud body — only neutral face features that sit
+    inside the facial region become holes."""
     w, h = mask.size
     mp = mask.load()
     sp = src.load()
-    for y in range(h):
-        for x in range(w):
+    x_min, x_max = int(w * 0.28), int(w * 0.72)
+    y_min, y_max = int(h * 0.34), int(h * 0.72)
+    for y in range(y_min, y_max):
+        for x in range(x_min, x_max):
             cur = mp[x, y]
             if cur == 0:
                 continue
             r, g, b, _ = sp[x, y]
+            if (b - r) > FEATURE_MAX_BLUE_DELTA:
+                continue  # indigo fur swoosh — keep solid
             lum = 0.299 * r + 0.587 * g + 0.114 * b
             if lum >= FEATURE_LUM_THRESHOLD + FEATURE_LUM_SOFT:
-                continue  # bright pixel — keep cloud body intact
-            # carve_strength: 1 at pitch black, fading to 0 at the
-            # outer edge of the threshold band. Multiplies into the
-            # existing alpha so the carve respects mask edges.
+                continue  # bright fur pixel — keep cloud body intact
             t = (FEATURE_LUM_THRESHOLD + FEATURE_LUM_SOFT - lum) / (2 * FEATURE_LUM_SOFT)
             carve = max(0.0, min(1.0, t))
             new_alpha = round(cur * (1 - carve))
