@@ -8,7 +8,7 @@ import { describe, it } from 'node:test'
 import {
   deleteCategory, moveCategory, moveRoom, normalizeLayout, positionAt, pruneRooms, setCollapsed, type RoomLayout,
 } from '../src/app/chat/layoutModel'
-import { buildSections, matchesFilter, peerLeft, unreadOf, type ListFilter } from '../src/app/chat/listModel'
+import { buildSections, matchesFilter, peerLeft, pickRoom, prunePicks, unreadOf, type ListFilter, type Picks } from '../src/app/chat/listModel'
 import type { Conversation } from '../src/types'
 
 const room = (id: string, patch: Partial<Conversation> = {}): Conversation => ({
@@ -147,5 +147,39 @@ describe('rooms whose other member left', () => {
     // A group keeps its history and its other members when one leaves.
     assert.equal(peerLeft(room('g', { kind: 'group', members: ['me', 'bot-off', 'bot'] }), gone), false)
     assert.equal(peerLeft(room('w', { kind: 'whisper', members: ['bot-off', 'bot'] }), gone), false)
+  })
+})
+
+describe('picking DMs for a new group', () => {
+  const order = ['a', 'b', 'c', 'd', 'e']
+  const none: Picks = { ids: [], anchor: null }
+  const click = (p: Picks, id: string) => pickRoom(p, id, false, order)
+  const shift = (p: Picks, id: string) => pickRoom(p, id, true, order)
+
+  it('adds and drops one DM per Cmd click, and runs Shift from the last one', () => {
+    const two = click(click(none, 'b'), 'd')
+    assert.deepEqual(two, { ids: ['b', 'd'], anchor: 'd' })
+    assert.deepEqual(click(two, 'b'), { ids: ['d'], anchor: 'b' })
+  })
+
+  it('adds the run between the anchor and a Shift click, either way, keeping the other picks', () => {
+    assert.deepEqual(shift(click(none, 'b'), 'd'), { ids: ['b', 'c', 'd'], anchor: 'b' })
+    assert.deepEqual(shift(click(none, 'd'), 'b'), { ids: ['d', 'b', 'c'], anchor: 'd' })
+    // A second Shift click runs from the same anchor and never drops a pick.
+    const picked = shift(shift(click(click(none, 'a'), 'c'), 'e'), 'd')
+    assert.deepEqual([...picked.ids].sort(), ['a', 'c', 'd', 'e'])
+    assert.equal(picked.anchor, 'c')
+  })
+
+  it('treats Shift as Cmd when the anchor is not on the list', () => {
+    assert.deepEqual(shift(none, 'c'), { ids: ['c'], anchor: 'c' })
+    assert.deepEqual(shift({ ids: ['x'], anchor: 'x' }, 'c'), { ids: ['x', 'c'], anchor: 'c' })
+  })
+
+  it('drops picks and an anchor the list no longer shows, and keeps the object otherwise', () => {
+    const p: Picks = { ids: ['a', 'c'], anchor: 'c' }
+    assert.equal(prunePicks(p, order), p)
+    assert.deepEqual(prunePicks(p, ['a', 'b']), { ids: ['a'], anchor: null })
+    assert.deepEqual(prunePicks(p, []), none)
   })
 })

@@ -509,6 +509,11 @@ html.nx .nx-room:focus-visible { outline-offset: -2px; }
 }
 .nx-room-glyph svg { width: 16px; height: 16px; }
 .nx-room-glyph--faces { background: transparent; }
+/* A DM picked for a new group: tinted like the open room, with a check for a face. */
+.nx-room[data-picked],
+.nx-tile[data-picked] { background: var(--selected); }
+.nx-room-glyph--picked { background: var(--primary); color: var(--primary-foreground); }
+.nx-room-glyph--picked svg { width: 18px; height: 18px; stroke-width: 2.5; }
 
 @media (pointer: coarse) {
   .nx-room { padding: 10px 8px; }

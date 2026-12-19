@@ -14,29 +14,34 @@ import { PreviewText } from '@/components/PreviewText'
 import { ResizeHandle } from '@/components/ResizeHandle'
 import { isMuted } from '@/lib/conversationRow'
 import { useLocale, useT, type Locale, type MessageKey } from '@/lib/i18n'
+import { isMac } from '@/lib/runtime'
 import { PullToRefresh } from '@/mobile/PullToRefresh'
 import { SwipeableRow, type SwipeAction } from '@/mobile/SwipeableRow'
 import { useApp } from '@/stores/app'
-import { useAuth, useMe } from '@/stores/auth'
+import { getMeId, useAuth, useMe } from '@/stores/auth'
 import { useConversations } from '@/stores/conversations'
 import { useMessages } from '@/stores/messages'
 import { useParticipants } from '@/stores/participants'
 import type { Conversation, Participant } from '@/types'
 import { dateFormatter, dateTime, listStamp } from '../format'
+import { claimHardwareBack } from '../hardwareBack'
 import { haptic } from '../haptics'
 import { openPalette, useAdmin, useHold, useLastPresent } from '../hooks'
 import { getRoute, href, linkClick, navigate, useRoute } from '../router'
 import { unreadBadge, useDepartedIds } from '../shellState'
 import {
-  IAgents, IArrowDown, IArrowLeft, IArrowRight, IArrowUp, IBell, IBellOff, IChat, ICheck, IChecks, IChevronDown, IClock, ICompose, IExit, IEye, IEyeOff,
+  IAgents, IArrowDown, IArrowLeft, IArrowRight, IArrowUp, IBell, IBellOff, IChat, ICheck, IChecks, IChevronDown, IClock, IExit, IEye, IEyeOff,
   IFolder, IListFilter, IMail, IPencil, IPin, IPlus, ISearch, ITrash, IUsers, IX,
 } from '../ui/icons'
-import { IconButton, Menu, MOD, Spinner, useCoarse, useMenu, useTooltip, Dialog, type MenuAnchor, type MenuEntry } from '../ui/primitives'
+import { anchorFrom, IconButton, Menu, MOD, Spinner, useCoarse, useMenu, useTooltip, Dialog, type MenuAnchor, type MenuEntry } from '../ui/primitives'
 import { MAX_CATEGORY_NAME, OTHER_GROUP, byTileOrder, positionAt } from './layoutModel'
-import { alertsIn, alertsOf, buildSections, matchesFilter, peerLeft, STATIC_FILTERS, unreadOf, type ListFilter, type RoomGroup, type StaticFilter } from './listModel'
+import {
+  alertsIn, alertsOf, buildSections, matchesFilter, peerLeft, pickRoom, prunePicks, STATIC_FILTERS, unreadOf,
+  type ListFilter, type Picks, type RoomGroup, type StaticFilter,
+} from './listModel'
 import { InviteDialog } from '../sections/me/workspace'
 import { MeAvatar } from '../MeAvatar'
-import { AddMembersDialog, AddToGroupDialog, ConfirmDialog, CreateGroupDialog } from './RoomDialogs'
+import { AddMembersDialog, ConfirmDialog, CreateGroupDialog } from './RoomDialogs'
 import { RoomGlyph } from './RoomGlyph'
 import { useRoomLayout } from './roomLayout'
 
@@ -196,21 +201,48 @@ function moveCategoryTo(id: string, index: number): void {
 
 /* ── The list's one menu and the dialogs it opens ───────────────────── */
 
-type DialogKind = 'newGroup' | 'newCategory' | 'renameCategory' | 'deleteCategory' | 'renameGroup' | 'addMembers' | 'addToGroup' | 'leave' | 'invite'
+type DialogKind = 'newGroup' | 'newCategory' | 'renameCategory' | 'deleteCategory' | 'renameGroup' | 'addMembers' | 'leave' | 'invite'
 
 /** One host for room and category menus, rendered once in the list rather
  *  than per row, so an action that moves or removes its row (Move to, Pin,
  *  Leave) leaves the menu and its dialog to close on their own. */
 interface ListMenuState {
   /** What the menu and its dialogs act on; it outlives the menu. A group
-   *  carries its rooms and their unread total from when it was opened. */
-  target: { room: string } | { group: string; rooms: string[]; unread: number } | null
+   *  carries its rooms and their unread total from when it was opened, and
+   *  picked DMs the people in them. */
+  target: { room: string } | { group: string; rooms: string[]; unread: number } | { peers: string[] } | null
   anchor: MenuAnchor | null
   dialog: DialogKind | null
 }
 export const useListMenu = create<ListMenuState>(() => ({ target: null, anchor: null, dialog: null }))
 const openListMenu = (target: NonNullable<ListMenuState['target']>, x: number, y: number) => useListMenu.setState({ target, anchor: { x, y } })
 const openDialog = (dialog: DialogKind, target: ListMenuState['target'] = useListMenu.getState().target) => useListMenu.setState({ dialog, target })
+
+/** The DMs picked for a new group (listModel `pickRoom`). A row reads only
+ *  whether it is picked, so a pick re-renders the rows it changes. */
+const usePicks = create<Picks>(() => ({ ids: [], anchor: null }))
+const clearPicks = () => usePicks.setState({ ids: [], anchor: null })
+/** The pickable DMs in the list's order: RoomList writes it, a Shift click reads it. */
+let pickOrder: readonly string[] = []
+
+/** The other member of each picked DM: who the new group starts with. */
+function peersOf(ids: string[]): string[] {
+  const me = getMeId()
+  const list = useConversations.getState().list
+  return [...new Set(ids.flatMap((id) => list.find((c) => c.id === id)?.members.filter((m) => m !== me) ?? []))]
+}
+
+/** A room's menu, from a right-click, a hold or the keyboard. On a DM picked
+ *  with others it is the picks' menu; on a room not picked the picks go. */
+function openRoomMenu(id: string, x: number, y: number): void {
+  const { ids } = usePicks.getState()
+  if (ids.length > 1 && ids.includes(id)) {
+    openListMenu({ peers: peersOf(ids) }, x, y)
+    return
+  }
+  if (!ids.includes(id)) clearPicks()
+  openListMenu({ room: id }, x, y)
+}
 
 /** How long a group's name may be: the server cuts a longer one
  *  (`POST /conversations/:id/title` in server/src/api/router.ts). */
@@ -307,10 +339,11 @@ function roomEntries(c: Conversation, ctx: {
   t: Translate
   locale: Locale
   phone: boolean
+  coarse: boolean
+  picked: boolean
   editable: boolean
   categories: Array<{ id: string; name: string; hidden: boolean }>
   current: string | null
-  peer: { id: string; name: string } | null
 }): MenuEntry[] {
   const { t } = ctx
   const muted = isMuted(c)
@@ -370,11 +403,9 @@ function roomEntries(c: Conversation, ctx: {
       : []),
     ...(c.kind === 'direct'
       ? ['sep' as const,
-          ...(ctx.peer
-            ? [
-                { key: 'group', label: t('convo.createGroupWith', { name: ctx.peer.name }), icon: <IUsers />, onSelect: () => openDialog('newGroup') },
-                { key: 'add-to', label: t('convo.addToAGroup', { name: ctx.peer.name }), icon: <IPlus />, onSelect: () => openDialog('addToGroup') },
-              ]
+          // Touch has no Cmd or Shift click, so picking DMs for a group starts here.
+          ...(ctx.coarse && !ctx.picked
+            ? [{ key: 'pick', label: t('chats.pick'), icon: <ICheck />, onSelect: () => usePicks.setState({ ids: [c.id], anchor: c.id }) }]
             : []),
           leave]
       : []),
@@ -385,24 +416,30 @@ function roomEntries(c: Conversation, ctx: {
 function ListMenu({ phone }: { phone: boolean }) {
   const t = useT()
   const locale = useLocale()
-  const me = useMe()
+  const coarse = useCoarse()
   const { target, anchor, dialog } = useListMenu()
   const roomId = target && 'room' in target ? target.room : null
   const group = target && 'group' in target ? target : null
+  const peers = target && 'peers' in target ? target.peers : undefined
   const room = useConversations((s) => (roomId ? s.list.find((c) => c.id === roomId) : undefined))
+  const picked = usePicks((s) => roomId !== null && s.ids.includes(roomId))
   const editable = useRoomLayout((s) => s.status === 'ready')
   const categories = useRoomLayout((s) => s.categories)
   const category = group ? categories.find((k) => k.id === group.group) : undefined
   const current = useRoomLayout((s) => (roomId ? s.roomCategory[roomId] ?? null : null))
-  const peerId = room?.kind === 'direct' ? room.members.find((m) => m !== me) ?? null : null
-  const peer = useParticipants((s) => (peerId ? s.byId[peerId] : undefined))
   const company = useAuth((s) => s.companies.find((c) => c.id === s.activeCompanyId) ?? null)
   const close = useCallback(() => useListMenu.setState({ anchor: null }), [])
   const closeDialog = useCallback(() => useListMenu.setState({ dialog: null }), [])
 
   let entries: MenuEntry[] = []
   if (room) {
-    entries = roomEntries(room, { t, locale, phone, editable, categories, current, peer: peer ? { id: peer.id, name: peer.name } : null })
+    entries = roomEntries(room, { t, locale, phone, coarse, picked, editable, categories, current })
+  } else if (peers) {
+    entries = [
+      // The picks have done their job once the group's dialog holds them.
+      { key: 'group', label: t('chats.createGroup'), icon: <IUsers />, onSelect: () => { clearPicks(); openDialog('newGroup') } },
+      { key: 'unpick', label: t('chats.clearPicks'), icon: <IX />, onSelect: clearPicks },
+    ]
   } else if (group) {
     const visible = categories.filter((x) => !x.hidden)
     const at = category ? visible.findIndex((x) => x.id === category.id) : -1
@@ -437,7 +474,7 @@ function ListMenu({ phone }: { phone: boolean }) {
       <CreateGroupDialog
         open={dialog === 'newGroup'}
         onClose={closeDialog}
-        initialPicked={room?.kind === 'direct' && peerId ? [peerId] : undefined}
+        initialPicked={peers}
         // Filed before the list reloads, so the room never shows up under Other first.
         onCreated={category ? (id) => useRoomLayout.getState().moveRoom(id, category.id) : undefined}
       />
@@ -504,7 +541,6 @@ function ListMenu({ phone }: { phone: boolean }) {
         }}
       />
       <AddMembersDialog group={dialog === 'addMembers' && room?.kind === 'group' ? room : null} onClose={closeDialog} />
-      <AddToGroupDialog person={dialog === 'addToGroup' && peer ? { id: peer.id, name: peer.name } : null} onClose={closeDialog} />
       {company && <InviteDialog company={company} open={dialog === 'invite'} onClose={closeDialog} />}
     </>
   )
@@ -676,9 +712,55 @@ function UnreadMark({ unread, alerts = 0, tone, className }: {
   return null
 }
 
+/**
+ * Picking DMs for a new group, on a room of the list. A Cmd click (Ctrl
+ * elsewhere) adds or drops a DM, a Shift click adds the run from the last one,
+ * and on touch a tap does it once a hold menu started picking. A plain click
+ * opens the room and drops the picks. Shift+F10 or the menu key opens the
+ * room's menu, as a right-click does.
+ */
+function usePick(c: Conversation, active: boolean, pickable: boolean) {
+  const coarse = useCoarse()
+  const dm = pickable && c.kind === 'direct'
+  const picked = usePicks((s) => dm && s.ids.includes(c.id))
+  return {
+    picked,
+    props: {
+      'data-picked': picked || undefined,
+      onClick: (e: React.MouseEvent<HTMLAnchorElement>) => {
+        const p = usePicks.getState()
+        if (dm && ((isMac ? e.metaKey : e.ctrlKey) || e.shiftKey || (coarse && p.ids.length > 0))) {
+          e.preventDefault()
+          usePicks.setState(pickRoom(p, c.id, e.shiftKey, pickOrder))
+          return
+        }
+        clearPicks()
+        linkClick(e, { replace: active })
+      },
+      onKeyDown: (e: React.KeyboardEvent<HTMLAnchorElement>) => {
+        if (e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return
+        e.preventDefault()
+        const at = anchorFrom(e.currentTarget)
+        openRoomMenu(c.id, at.x, at.y)
+      },
+    },
+  }
+}
+
+/** A picked DM's face: a check, which a screen reader reads as "Selected". */
+function PickedFace({ size }: { size: number }) {
+  const t = useT()
+  return (
+    <span className="nx-room-glyph nx-room-glyph--picked" role="img" aria-label={t('chats.picked')} style={{ width: size, height: size }}>
+      <ICheck />
+    </span>
+  )
+}
+
 const RoomTile = memo(function RoomTile({ c, active }: { c: Conversation; active: boolean }) {
   const coarse = useCoarse()
-  const hold = useHold((x, y) => openListMenu({ room: c.id }, x, y))
+  const pick = usePick(c, active, true)
+  const hold = useHold((x, y) => openRoomMenu(c.id, x, y))
   const drag = useDragSource(c.id)
   const target = useTileTarget(c.id)
   const unread = c.unread ?? 0
@@ -686,7 +768,7 @@ const RoomTile = memo(function RoomTile({ c, active }: { c: Conversation; active
   return (
     <a
       href={href({ section: 'chats', id: c.id })}
-      onClick={(e) => linkClick(e, { replace: active })}
+      {...pick.props}
       className="nx-tile"
       title={c.title}
       data-haptic
@@ -699,7 +781,7 @@ const RoomTile = memo(function RoomTile({ c, active }: { c: Conversation; active
       onTouchStart={(e) => { prefetch(c.id); hold.onTouchStart(e) }}
     >
       <span className="nx-tile__face">
-        <RoomGlyph c={c} size={coarse ? 44 : 40} />
+        {pick.picked ? <PickedFace size={coarse ? 44 : 40} /> : <RoomGlyph c={c} size={coarse ? 44 : 40} />}
         <UnreadMark unread={unread} alerts={alertsIn(c)} tone={muted ? 'muted' : undefined} className="nx-tile__badge" />
       </span>
       <span className="nx-tile__name">{c.title}</span>
@@ -798,13 +880,20 @@ export function typingLine(t: Translate, names: string[]): string {
   return t('convo.typingMore', { a: names[0], n: names.length - 1 })
 }
 
-export const RoomRow = memo(function RoomRow({ c, active, swipes = false }: { c: Conversation; active: boolean; swipes?: boolean }) {
+/** `pickable`: a row of the chat list itself, where DMs are picked for a group. */
+export const RoomRow = memo(function RoomRow({ c, active, swipes = false, pickable = false }: {
+  c: Conversation
+  active: boolean
+  swipes?: boolean
+  pickable?: boolean
+}) {
   const t = useT()
   const locale = useLocale()
   const coarse = useCoarse()
   const typing = useTypingNames(c.id)
   const pulledBy = useParticipants((s) => (c.pulledBy?.agentId ? s.byId[c.pulledBy.agentId]?.name ?? c.pulledBy.agentId : null))
-  const hold = useHold((x, y) => openListMenu({ room: c.id }, x, y))
+  const pick = usePick(c, active, pickable)
+  const hold = useHold((x, y) => openRoomMenu(c.id, x, y))
   const drag = useDragSource(c.id, swipes)
   const muted = isMuted(c)
   const unread = c.unread ?? 0
@@ -812,7 +901,7 @@ export const RoomRow = memo(function RoomRow({ c, active, swipes = false }: { c:
   return (
     <a
       href={href({ section: 'chats', id: c.id })}
-      onClick={(e) => linkClick(e, { replace: active })}
+      {...pick.props}
       className="nx-room"
       aria-current={active ? 'page' : undefined}
       data-haptic
@@ -822,7 +911,7 @@ export const RoomRow = memo(function RoomRow({ c, active, swipes = false }: { c:
       onPointerEnter={() => prefetch(c.id)}
       onTouchStart={(e) => { prefetch(c.id); hold.onTouchStart(e) }}
     >
-      <RoomGlyph c={c} size={coarse ? 44 : 36} />
+      {pick.picked ? <PickedFace size={coarse ? 44 : 36} /> : <RoomGlyph c={c} size={coarse ? 44 : 36} />}
       <span className="nx-room__main">
         <span className="nx-room__top">
           <span className="nx-room__title">{c.title}</span>
@@ -866,7 +955,7 @@ const PhoneRow = memo(function PhoneRow({ c }: { c: Conversation }) {
   return (
     <div data-swipes>
       <SwipeableRow actions={swipeActions(c, t)}>
-        <RoomRow c={c} active={false} swipes />
+        <RoomRow c={c} active={false} swipes pickable />
       </SwipeableRow>
     </div>
   )
@@ -1051,6 +1140,40 @@ function useItems(filter: ListFilter, hiddenOpen: boolean): Item[] {
   }, [list, loaded, byId, layout, dragging, draggingCategory, filter, hiddenOpen])
 }
 
+/** Keeps the picks to the DMs the list shows, tiles first, in its order. While
+ *  any are picked, Escape and Android's Back drop them before anything else
+ *  answers, unless a menu, a dialog or the palette is up. */
+function usePickLife(items: Item[], picking: boolean): void {
+  const order = useMemo(() => items
+    .flatMap((i) => (i.kind === 'tiles' ? i.rooms : i.kind === 'room' ? [i.c] : []))
+    .filter((c) => c.kind === 'direct')
+    .map((c) => c.id), [items])
+  useEffect(() => {
+    pickOrder = order
+    const now = usePicks.getState()
+    const kept = prunePicks(now, order)
+    if (kept !== now) usePicks.setState(kept)
+  }, [order])
+  useEffect(() => {
+    if (!picking) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented || document.querySelector('.nx-layer')) return
+      e.preventDefault()
+      clearPicks()
+    }
+    // Capture, so the room panel's Escape sees it handled and stays open.
+    window.addEventListener('keydown', onKey, true)
+    const releaseBack = claimHardwareBack(() => {
+      clearPicks()
+      return true
+    })
+    return () => {
+      window.removeEventListener('keydown', onKey, true)
+      releaseBack()
+    }
+  }, [picking])
+}
+
 function RoomList({ filter, phone, top, activeId, onBackgroundMenu }: {
   filter: ListFilter
   phone: boolean
@@ -1068,6 +1191,8 @@ function RoomList({ filter, phone, top, activeId, onBackgroundMenu }: {
   const [slotFree, setSlotFree] = useState(false)
   const [scroller, setScroller] = useState<HTMLElement | null>(null)
   const hasTiles = items.some((i) => i.kind === 'tiles')
+  const picks = usePicks((s) => s.ids.length)
+  usePickLife(items, picks > 0)
   const render = (_: number, item: Item) => {
     switch (item.kind) {
       case 'skel':
@@ -1086,7 +1211,7 @@ function RoomList({ filter, phone, top, activeId, onBackgroundMenu }: {
       case 'room':
         return (
           <ItemFrame group={item.group}>
-            {phone ? <PhoneRow c={item.c} /> : <RoomRow c={item.c} active={item.c.id === activeId} />}
+            {phone ? <PhoneRow c={item.c} /> : <RoomRow c={item.c} active={item.c.id === activeId} pickable />}
           </ItemFrame>
         )
       case 'groupEmpty':
@@ -1116,7 +1241,10 @@ function RoomList({ filter, phone, top, activeId, onBackgroundMenu }: {
         e.preventDefault()
         onBackgroundMenu(e.clientX, e.clientY)
       }}
+      // A click a row did not take, on a header or the space between rows, drops the picks.
+      onClick={(e) => { if (!e.defaultPrevented) clearPicks() }}
     >
+      <span className="nx-sr" role="status">{picks > 0 ? t('chats.pickedCount', { n: picks }) : ''}</span>
       {phone ? (
         <PullToRefresh onRefresh={reload} onScrollerReady={setScroller}>
           {top}
@@ -1180,11 +1308,9 @@ function Header({ phone, filter, setFilter, projects, add }: {
 }) {
   const t = useT()
   const view = useMenu()
-  const [creating, setCreating] = useState(false)
   const rooms = useListedRooms()
   const unread = useMemo(() => unreadOf(rooms), [rooms])
   const admin = useAdmin()
-  const editable = useRoomLayout((s) => s.status === 'ready')
   const viewEntry = (f: ListFilter, label: string, icon?: ReactNode, count?: number): MenuEntry => ({
     key: f,
     label,
@@ -1223,17 +1349,13 @@ function Header({ phone, filter, setFilter, projects, add }: {
         anchor={add.anchor}
         onClose={add.close}
         entries={[
-          { key: 'dm', label: t('chats.newDirect'), icon: <ICompose />, onSelect: () => openPalette('people') },
-          { key: 'group', label: t('chats.newGroup'), icon: <IUsers />, onSelect: () => setCreating(true) },
           // The email composer is a desktop drawer (AppShell.tsx).
           ...(phone ? [] : [{ key: 'mail', label: t('chats.newEmail'), icon: <IMail />, onSelect: () => useApp.getState().openComposeNew() }]),
           // The Agents section opens its hire dialog for ?new=1 (sections/agents).
           { key: 'agent', label: t('chats.hireAgent'), icon: <IAgents />, onSelect: () => navigate(href({ section: 'agents', params: { new: '1' } })) },
           ...(admin ? [{ key: 'invite', label: t('chats.invite'), icon: <IPlus />, onSelect: () => openDialog('invite', null) }] : []),
-          ...(editable ? ['sep' as const, { key: 'category', label: t('chats.newCategory'), icon: <IFolder />, onSelect: () => openDialog('newCategory', null) }] : []),
         ]}
       />
-      <CreateGroupDialog open={creating} onClose={() => setCreating(false)} />
     </>
   )
 }

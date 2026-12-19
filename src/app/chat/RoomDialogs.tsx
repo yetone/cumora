@@ -1,6 +1,5 @@
-/** The chat list's dialogs that act on a room: a new group, add members, add
- *  someone to a group, and the confirmation before something leaves or goes
- *  away. */
+/** The chat list's dialogs that act on a room: a new group, add members, and
+ *  the confirmation before something leaves or goes away. */
 import { useEffect, useMemo, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { api, type ApiProject } from '@/api/client'
@@ -14,7 +13,6 @@ import { useLastPresent } from '../hooks'
 import { openRoom } from '../router'
 import { Avatar } from '../ui/Avatar'
 import { ICheck, IPlus } from '../ui/icons'
-import { RoomGlyph } from './RoomGlyph'
 import { Dialog, PopButton, Spinner } from '../ui/primitives'
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -148,73 +146,12 @@ export function AddMembersDialog({ group: target, onClose }: { group: Conversati
   )
 }
 
-/** Add one person to a group they are not in yet. */
-export function AddToGroupDialog({ person: target, onClose }: { person: { id: string; name: string } | null; onClose: () => void }) {
-  const t = useT()
-  const person = useLastPresent(target)
-  const groups = useConversations(useShallow((s) => (person
-    ? s.list.filter((c) => c.kind === 'group' && !c.members.includes(person.id))
-    : [])))
-  const [busy, setBusy] = useState(false)
-  const [done, setDone] = useState<string | null>(null)
-  const [err, setErr] = useState<string | null>(null)
-  const close = () => { if (busy) return; setDone(null); setErr(null); onClose() }
-  const pick = async (g: Conversation) => {
-    if (!person) return
-    setBusy(true)
-    setErr(null)
-    try {
-      await api.addMember(g.id, person.id)
-      await useConversations.getState().reload()
-      haptic('success')
-      setDone(g.title)
-    } catch (e) {
-      haptic('error')
-      setErr(errorText(e))
-    } finally {
-      setBusy(false)
-    }
-  }
-  const name = person?.name ?? ''
-  return (
-    <Dialog open={target !== null} onClose={close} title={t('convo.addToTitle', { name })}>
-      {done !== null ? (
-        <p className="nx-confirm__text">{t('chats.addedTo', { title: done })} {t('convo.willSeeMessages', { name })}</p>
-      ) : groups.length === 0 ? (
-        <p className="nx-confirm__text">{t('convo.noGroupsForAdd', { name })}</p>
-      ) : (
-        <>
-          <p className="nx-confirm__text">{t('convo.addToGroupPrompt')}</p>
-          <div className="nx-people">
-            {groups.map((g) => (
-              <button key={g.id} type="button" className="nx-person" disabled={busy} onClick={() => void pick(g)}>
-                <RoomGlyph c={g} size={32} />
-                <span className="nx-person__text">
-                  <b>{g.title}</b>
-                  <span>{t(g.members.length === 1 ? 'convo.member' : 'convo.members', { n: g.members.length })}</span>
-                </span>
-                {busy ? <Spinner /> : <IPlus className="nx-person__act" />}
-              </button>
-            ))}
-          </div>
-        </>
-      )}
-      {err && <p className="nx-form__error" role="alert">{err}</p>}
-      <div className="nx-confirm__actions">
-        <button type="button" className={done !== null ? 'nx-btn nx-btn--primary' : 'nx-btn nx-btn--outline'} disabled={busy} onClick={close}>
-          {done !== null ? t('common.done') : t('common.cancel')}
-        </button>
-      </div>
-    </Dialog>
-  )
-}
-
 /** A new group: a title (or one made from the members), an optional project
  *  and the members; the creator is always in it. */
 export function CreateGroupDialog({ open, onClose, initialPicked, onCreated }: {
   open: boolean
   onClose: () => void
-  /** Who is picked when it opens (a direct chat's peer). */
+  /** Who is picked when it opens (the people in the DMs picked in the chat list). */
   initialPicked?: string[]
   /** Gets the new group's id before the list reloads (the chat list files it under a category). */
   onCreated?: (id: string) => void
