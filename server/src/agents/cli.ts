@@ -174,6 +174,7 @@ async function withConversationActorLock<T>(args: {
 
 /* ============== argv parsing ============== */
 
+import { runCodingCli } from '../coding.js'
 import { parseArgs, unescapeChat, joinBodyArgs, tokenize, type ParsedArgs } from './cli-parse.js'
 import { claimTargetColumn, type ColumnKind } from './board-columns.js'
 export { tokenize }
@@ -315,6 +316,7 @@ MAILBOX  (this is how you receive + send messages):
   ask <convo_id> "<question>" "<option>" "<option>" [...]  — ask the room's people to pick one (ask --help)
   ask list [<convo_id>]             — your questions nobody has answered or closed yet
   ask close <message_id> [--reason "<why>"]  — fold one of your questions for everyone, posting nothing
+  coding help                       — delegate implementation to a coding machine
   secret request <convo_id> "<what it is for>"  — ask the room's people for a secret, such as an API key (secret --help)
   secret take <message_id>          — save the secret a person sent you as a file in your Agent home
   agent create <convo_id> --name "<name>" -- "<style>"  — ask a workspace owner or admin to create an agent (agent --help)
@@ -7126,6 +7128,11 @@ export async function runCli(argv: string[]): Promise<CliResult> {
       case 'skills':              return await cmdSkills(parsed)
       case 'email':               return await cmdEmail(parsed)
       case 'poll':                return await cmdPoll(parsed)
+      case 'coding': {
+        const agentId = resolveAs(parsed)
+        const companyId = await agentCompany(agentId)
+        return companyId ? await runCodingCli(parsed, { agentId, companyId }) : err('unknown coding agent')
+      }
       case 'ask':                 return await cmdAsk(parsed)
       case 'secret':              return await cmdSecret(parsed)
       case 'agent':               return await cmdAgent(parsed)

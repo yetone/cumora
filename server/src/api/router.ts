@@ -74,6 +74,7 @@ import {
 import { attachComputerControlStream, deliverComputerSecurityMode, deliverEngineDetect, deliverEngineUpdate } from '../agents/computer/control-bus.js'
 import { getEngineUpdate, reportEngineUpdate, startEngineUpdate } from '../agents/computer/engine-update.js'
 import { companyTier } from '../tier.js'
+import { registerCodingRoutes } from '../coding.js'
 import { createShippingRouter } from './shipping-router.js'
 import { grantAttachment, hasAttachmentGrant, isGrantableAttachmentKey } from '../attachments/grants.js'
 import {
@@ -7516,6 +7517,8 @@ api.post('/push/unregister', async (req, res) => {
 // namespace cannot shadow any legacy API route. The router receives the same
 // tenant/role gates as the rest of this file; it never trusts company ids from
 // request bodies or URLs.
+registerCodingRoutes(api, { requireCompany, requireCompanyRole, requireDevice })
+
 api.use('/shipping', createShippingRouter({ pool, requireCompany, requireCompanyRole }))
 
 // Global error handler — must come after all routes. HttpError → status code.

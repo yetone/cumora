@@ -910,3 +910,49 @@ npx cumora@latest agent computer --pair <code> [--server <url>]
   `CUMORA_BYOA_ALLOW_UNSANDBOXED=1` restores the historical host-level blast
   radius and emits a startup warning; operators should use it only behind an
   external VM/container boundary.
+
+## Coding Machines
+
+A Cumora agent can delegate implementation work to either a built-in BYOA
+coding worker (sandboxed Claude Code or Codex in a linked Git worktree on its
+assigned macOS/Linux computer) or an operator-registered T3 Code MCP server.
+
+### Registering local repositories (BYOA)
+
+Register primary clones on the paired computer (defaults: base `main`, remote
+`origin`):
+
+```sh
+cumora agent computer project add my-repo /absolute/path/to/clone [base] [remote]
+cumora agent computer project list
+cumora agent computer project remove my-repo
+```
+
+Registrations live in `~/.cumora/coding-projects.json` (regular file, owner-only
+mode `0600`). The daemon reports only project keys, labels, and registration
+fingerprints to Cumora; local clone paths stay on the host.
+
+### Isolation and approval boundaries
+
+- **Worktree sandbox is always enforced.** Coding turns always run inside the
+  Claude/Codex worktree sandbox even when the host daemon enables
+  `CUMORA_BYOA_ALLOW_UNSANDBOXED=1`. Repository `.git` metadata stays read-only
+  to the model, `<worktree>/.git` is verified with `O_NOFOLLOW` before every
+  trusted Git command, and the daemon commits changes after each turn.
+- **External mutations require owner/admin approval.**
+  `cumora coding publish <session> <push|pr|delete_branch>` posts a room
+  approval card pinned to the exact committed `headSha`. Only an active
+  workspace owner or admin in the room can approve or reject.
+- **Standing trust is tightly scoped.** Selecting `Approve & always trust push/PR`
+  (or `PUT /api/coding/sessions/:id/trust`) scopes standing approval to
+  `(company, conversation, agent, computer, project_key, project_binding)` plus
+  the computer's current credential hash and grantor's active admin status.
+  `delete_branch` always requires explicit approval. Revoke via
+  `DELETE /api/coding/trust` or `PUT /api/coding/sessions/:id/trust`.
+- **T3 Code MCP servers.** Instance administrators who are workspace
+  owners/admins can register HTTPS T3 Code endpoints via
+  `POST /api/coding/servers` (`label`, `url`, `token`). Tokens are sealed with
+  AES-256-GCM derived from `AGENT_RUNTIME_SECRET` (refusing the development
+  default). Tailscale CGNAT and private admin endpoints are permitted while
+  loopback, cloud metadata, and link-local addresses are blocked on every
+  DNS-pinned connection.

@@ -9,6 +9,7 @@ import {
 import { CH_ASKS } from './redis.js'
 import { enqueueBroadcast, nudgeRealtimeOutbox, type Queryable } from './realtime-outbox.js'
 import { redact } from './redact.js'
+import { handleCodingApprovalDecision, nudgeCodingWork } from './coding.js'
 
 export type AskKind = 'choice' | 'secret' | 'agent'
 
@@ -71,12 +72,16 @@ export const ASK_ROW_COLUMNS = `CASE WHEN a.message_id IS NULL THEN NULL ELSE ${
 export const ASK_ROW_JOINS = `LEFT JOIN message_asks a ON a.message_id = m.id
   LEFT JOIN message_asks q ON q.answer_message_id = m.id`
 
+// Coding publication approvals reuse `kind = 'choice'` cards but are owner/admin-only.
+// Exclude them from member open counts, firstMember, and generic agent open-question nudges.
+const NOT_CODING_APPROVAL = 'NOT EXISTS (SELECT 1 FROM coding_publish_requests cp WHERE cp.message_id = a.message_id)'
+
 export const OPEN_ASK_COUNTS_SQL = `
 SELECT a.conversation_id AS "conversationId",
-       (COUNT(*) FILTER (WHERE a.kind IN ('choice', 'secret')))::int AS members,
+       (COUNT(*) FILTER (WHERE a.kind IN ('choice', 'secret') AND ${NOT_CODING_APPROVAL}))::int AS members,
        COUNT(*)::int AS deciders,
        (array_agg(a.message_id ORDER BY a.created_at, a.message_id)
-          FILTER (WHERE a.kind IN ('choice', 'secret')))[1] AS "firstMember",
+          FILTER (WHERE a.kind IN ('choice', 'secret') AND ${NOT_CODING_APPROVAL}))[1] AS "firstMember",
        (array_agg(a.message_id ORDER BY a.created_at, a.message_id))[1] AS "firstDecider"
   FROM message_asks a
   JOIN conversation_members cm
@@ -111,7 +116,7 @@ export const OPEN_QUESTION_ROWS = `FROM message_asks a
     ON cm.conversation_id = a.conversation_id
    AND cm.company_id = a.company_id
    AND cm.participant_id = a.agent_id
- WHERE a.kind = 'choice' AND a.answered_at IS NULL AND a.dismissed_at IS NULL`
+ WHERE a.kind = 'choice' AND a.answered_at IS NULL AND a.dismissed_at IS NULL AND ${NOT_CODING_APPROVAL}`
 
 export async function openQuestions(
   db: Queryable, companyId: string, agentId: string, conversationId: string | null,
@@ -178,10 +183,12 @@ export async function inAskTransaction<T>(
   { messageId, companyId, personId }: AskAction,
   conversationId: string,
   write: (client: PoolClient, locked: PublicAsk) => Promise<T>,
+  beforeLock?: (client: PoolClient) => Promise<void>,
 ): Promise<T> {
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
+    if (beforeLock) await beforeLock(client)
     await lockAuthorAndRoom(client, { conversationId, companyId, authorId: personId }).catch((e: unknown) => {
       throw e instanceof HttpError && e.status === 403 ? notFound() : e
     })
@@ -276,18 +283,70 @@ export async function postAnswer(
   return { ask, replyId: written.persisted.id }
 }
 
+async function isCodingApproval(client: Queryable, messageId: string): Promise<boolean> {
+  const { rowCount } = await client.query('SELECT 1 FROM coding_publish_requests WHERE message_id = $1', [messageId])
+  return Boolean(rowCount)
+}
+
+export function validateCodingApproval(role: string | undefined, ask: PublicAsk, input: unknown): void {
+  if (role !== 'owner' && role !== 'admin') {
+    throw new HttpError(403, 'a workspace owner or admin must decide this coding request')
+  }
+  if (ask.dismissed) throw new AskConflict('coding approval was dismissed', ask)
+  const { option, text } = (input ?? {}) as { option?: unknown; text?: unknown }
+  if (
+    (text !== undefined && text !== null) ||
+    typeof option !== 'number' ||
+    !Number.isInteger(option) ||
+    option < 0 ||
+    option >= ask.options.length
+  ) {
+    throw new HttpError(400, 'select Approve or Reject explicitly')
+  }
+}
+
 export async function answerAsk(
   action: AskAction & { input: unknown },
 ): Promise<{ ask: PublicAsk; replyId: string }> {
   const { ask: target } = await findAsk(action)
   if (target.kind !== 'choice') throw new HttpError(400, `${target.kind} cards do not take an answer`)
-  const reply = parseAnswer(action.input, target.options)
-  const draft = replyDraft(action, target.conversationId, reply.body)
-  const answered = await inAskTransaction(action, target.conversationId, async (client, locked) => {
+  const codingPre = await isCodingApproval(pool, target.messageId)
+  let deciderRole: string | undefined
+  const lockActiveDecider = async (client: PoolClient): Promise<void> => {
+    // Acquire `company_members FOR SHARE` before `lockAuthorAndRoom` to match the lock order
+    // of `DELETE /companies/:id/members/:userId` and prevent AB-BA deadlocks.
+    const { rows: [member] } = await client.query<{ role: string }>(
+      `SELECT m.role FROM company_members m
+         JOIN participants p ON p.id = m.user_id AND p.company_id = m.company_id AND p.kind = 'human' AND p.departed_at IS NULL
+         JOIN users u ON u.id = p.id AND u.deleted_at IS NULL
+        WHERE m.company_id = $1 AND m.user_id = $2 FOR SHARE OF m`,
+      [action.companyId, action.personId],
+    )
+    deciderRole = member?.role
+  }
+  const { draft, answered, effect } = await inAskTransaction(action, target.conversationId, async (client, locked) => {
+    const coding = await isCodingApproval(client, locked.messageId)
+    if (coding) {
+      if (!codingPre) await lockActiveDecider(client)
+      validateCodingApproval(deciderRole, locked, action.input)
+    }
     if (locked.answer) throw new AskConflict('someone answered first', locked)
-    return postAnswer(client, action, draft, reply.pick)
-  })
+    const reply = parseAnswer(action.input, locked.options)
+    const draft = replyDraft(action, target.conversationId, reply.body)
+    const answered = await postAnswer(client, action, draft, reply.pick)
+    const effect = coding
+      ? await handleCodingApprovalDecision(client, {
+          messageId: locked.messageId,
+          companyId: action.companyId,
+          deciderId: action.personId,
+          option: reply.pick.option!,
+        })
+      : null
+    return { draft, answered, effect }
+  }, codingPre ? lockActiveDecider : undefined)
   afterTextMessageCommitted(draft, answered.replyId)
+  if (effect?.notice) afterTextMessageCommitted(effect.notice.draft, effect.notice.messageId)
+  if (effect?.nudge) await nudgeCodingWork(effect.nudge)
   return answered
 }
 
@@ -298,6 +357,7 @@ export async function decideAgentAsk(
 ): Promise<{ ask: PublicAsk; replyId: string; rejectedFirst: boolean }> {
   const draft = replyDraft(action, conversationId, decision.body)
   const decided = await inAskTransaction(action, conversationId, async (client, locked) => {
+    if (locked.kind !== 'agent') throw notFound()
     if (!locked.answer) return { ...await postAnswer(client, action, draft, decision), rejectedFirst: false }
     if (decision.option !== APPROVED || locked.answer.option !== REJECTED) {
       throw new AskConflict('it was approved or rejected first', locked)
@@ -314,6 +374,7 @@ export async function dismissAsk(action: AskAction): Promise<{ ask: PublicAsk }>
   const { ask: target } = await findAsk(action)
   if (target.kind === 'agent') throw new HttpError(400, 'agent cards cannot be dismissed')
   return inAskTransaction(action, target.conversationId, async (client, locked) => {
+    if (await isCodingApproval(client, locked.messageId)) throw new HttpError(400, 'coding approvals must be approved or rejected')
     if (locked.answer || locked.dismissed) throw new AskConflict('it was answered or dismissed first', locked)
     return { ask: await markDismissed(client, action, null) }
   })
@@ -326,6 +387,8 @@ export async function closeAsk(
   const { ask: target } = await findAsk(action)
   return inAskTransaction(action, target.conversationId, async (client, locked) => {
     if (locked.kind !== 'choice' || locked.agentId !== agentId) throw notFound()
+    // Throw 404 (matching agent/secret cards) so `cumora ask close` reports a clean CLI refusal.
+    if (await isCodingApproval(client, locked.messageId)) throw notFound()
     if (locked.answer || locked.dismissed) return { ask: locked, closed: false }
     return { ask: await markDismissed(client, action, reason === null ? null : redact(reason)), closed: true }
   })

@@ -30,6 +30,7 @@ const { mergePhonePreferenceKeysChecksum } = await import('../db/migrations/0015
 const { messageAsksChecksum } = await import('../db/migrations/0016-message-asks.js')
 const { allHandsAgentsOnlyChecksum } = await import('../db/migrations/0017-all-hands-agents-only.js')
 const { computerHostInfoChecksum } = await import('../db/migrations/0018-computer-host-info.js')
+const { codingSessionsChecksum } = await import('../db/migrations/0019-coding-sessions.js')
 const { verifySchemaCompatibility } = await import('../db/schema-version.js')
 type SchemaVersionQueryable = import('../db/schema-version.js').SchemaVersionQueryable
 
@@ -105,6 +106,10 @@ test('the all-hands agents-only migration matches its immutable manifest checksu
 
 test('the Computer host info migration matches its immutable manifest checksum', () => {
   assert.equal(computerHostInfoChecksum(), SCHEMA_MIGRATIONS[17].checksum)
+})
+
+test('the coding sessions migration matches its immutable manifest checksum', () => {
+  assert.equal(codingSessionsChecksum(), SCHEMA_MIGRATIONS[18].checksum)
 })
 
 test('the migration owner accepts an exact prefix and reports its pending suffix', () => {

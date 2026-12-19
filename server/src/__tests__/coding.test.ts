@@ -1,0 +1,142 @@
+import assert from 'node:assert/strict'
+import { after, test } from 'node:test'
+import { parseArgs } from '../agents/cli-parse.js'
+import type { PublicAsk } from '../asks.js'
+
+process.env.OPENAI_API_KEY ??= 'test-key'
+const {
+  codingApprovalOptions, connectCodingT3, decisionForCodingApproval,
+  hasCodingTrust, isBlockedT3Ip, normalizeCodingStanding, parseCodingCli, resolveT3Target, safeCodingLink,
+} = await import('../coding.js')
+const { OPEN_ASK_COUNTS_SQL, OPEN_QUESTION_ROWS, validateCodingApproval } = await import('../asks.js')
+const { redis, sub } = await import('../redis.js')
+const { codingSessionsChecksum } = await import('../db/migrations/0019-coding-sessions.js')
+const { SCHEMA_MIGRATIONS } = await import('../db/migrations/manifest.js')
+
+after(() => { redis.disconnect(); sub.disconnect() })
+
+test('T3 MCP initializes, calls tools with JSON or SSE replies, and closes the session', async () => {
+  const calls: string[] = []
+  let callNum = 0
+  const mocked: typeof fetch = async (_url, init) => {
+    const headers = new Headers(init?.headers)
+    assert.equal(headers.get('authorization'), 'Bearer test-t3-token')
+    assert.equal(init?.redirect, 'error')
+    if (init?.method === 'DELETE') {
+      calls.push('DELETE')
+      assert.equal(headers.get('mcp-session-id'), 'session')
+      return new Response(null, { status: 204 })
+    }
+    const rpc = JSON.parse(String(init?.body))
+    calls.push(rpc.method)
+    if (rpc.method === 'initialize') {
+      assert.equal(rpc.params.protocolVersion, '2025-06-18')
+      return Response.json({ jsonrpc: '2.0', id: rpc.id, result: {} }, { headers: { 'mcp-session-id': 'session' } })
+    }
+    assert.equal(headers.get('mcp-session-id'), 'session')
+    if (rpc.method === 'notifications/initialized') return new Response(null, { status: 202 })
+    callNum++
+    if (callNum === 1) {
+      return Response.json({ jsonrpc: '2.0', id: rpc.id, result: { structuredContent: { status: 'running' } } })
+    }
+    // Second tool call verifies Streamable HTTP text/event-stream support.
+    const sse = `event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result: { structuredContent: { status: 'completed' } } })}\n\n`
+    return new Response(sse, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+  }
+  const rpc = await connectCodingT3('https://t3.example.invalid/mcp', 'test-t3-token', mocked)
+  assert.deepEqual(await rpc.call('t3_thread_read', { threadId: 'thread' }), { status: 'running' })
+  assert.deepEqual(await rpc.call('t3_thread_read', { threadId: 'thread' }), { status: 'completed' })
+  await rpc.close()
+  assert.deepEqual(calls, ['initialize', 'notifications/initialized', 'tools/call', 'tools/call', 'DELETE'])
+})
+
+test('T3 SSRF filter allows Tailscale CGNAT and public IPs while blocking metadata, loopback, quad100, and IPv4-mapped IPv6', async () => {
+  // Allowed: Tailscale node IP, RFC1918 (admin-gated), public IP
+  assert.equal(isBlockedT3Ip('100.64.12.34'), false)
+  assert.equal(isBlockedT3Ip('10.50.1.20'), false)
+  assert.equal(isBlockedT3Ip('198.51.100.10'), false)
+  // Blocked: loopback, unspecified, link-local / cloud metadata, Tailscale quad100, Alibaba metadata, Azure wireserver, EKS Pod Identity, IPv4-mapped loopback
+  for (const blocked of [
+    '0.0.0.0', '127.0.0.1', '169.254.169.254', '100.100.100.100', '100.100.100.200',
+    '168.63.129.16', '224.0.0.1', '240.0.0.1', '::1', 'fe80::1', 'fd00:ec2::254', 'fd00:ec2::23',
+    '64:ff9b::127.0.0.1', '::ffff:127.0.0.1', '::ffff:169.254.169.254', '::ffff:7f00:0001',
+  ]) {
+    assert.equal(isBlockedT3Ip(blocked), true, `expected ${blocked} to be blocked`)
+  }
+  await assert.rejects(
+    resolveT3Target('https://t3.ts.net/mcp', async () => [
+      { address: '100.64.12.34', family: 4 },
+      { address: '169.254.169.254', family: 4 },
+    ]),
+    /blocked network address/,
+  )
+  const resolved = await resolveT3Target('https://t3.ts.net/mcp', async () => [{ address: '100.64.12.34', family: 4 }])
+  assert.equal(resolved.address, '100.64.12.34')
+})
+
+test('T3 standing normalization preserves blockers and terminal failure outcomes even when settled', () => {
+  assert.equal(normalizeCodingStanding('running', 1), 'waiting')
+  assert.equal(normalizeCodingStanding('preparing'), 'queued')
+  assert.equal(normalizeCodingStanding('running', 0, true), 'running')
+  assert.equal(normalizeCodingStanding('completed'), 'completed')
+  assert.equal(normalizeCodingStanding('completed', 0, true), 'closed')
+  assert.equal(normalizeCodingStanding('rolled_back'), 'failed')
+  assert.equal(normalizeCodingStanding('failed', 0, true), 'failed')
+  assert.throws(() => normalizeCodingStanding(undefined), /unknown T3/)
+})
+
+test('coding CLI validates engines, publication actions, unknown flags, control chars, and literal prompts', () => {
+  assert.deepEqual(parseCodingCli(parseArgs(['launch', 'room', 'repo', '--title', 'Work', '--', 'literal\\n--flag'])), {
+    command: 'launch',
+    target: 'room',
+    options: { title: 'Work', project: 'repo', prompt: 'literal\\n--flag', engine: undefined, server: undefined },
+  })
+  assert.deepEqual(parseCodingCli(parseArgs(['publish', 'session', 'delete_branch'])), {
+    command: 'publish', target: 'session', action: 'delete_branch',
+  })
+  assert.throws(() => parseCodingCli(parseArgs(['publish', 'session', 'merge'])), { status: 400 })
+  assert.throws(() => parseCodingCli(parseArgs(['launch', 'room', 'repo', '--engine', 'grok', '--', 'prompt'])), { status: 400 })
+  assert.throws(() => parseCodingCli(parseArgs(['launch', 'room', 'repo', '--title', 'Work', '--branch', 'main', '--', 'prompt'])), { status: 400 })
+  assert.throws(() => parseCodingCli(parseArgs(['launch', 'room', 'repo', '--title', 'Line1\nLine2', '--', 'prompt'])), { status: 400 })
+})
+
+test('coding approval option indices are invariant across actions and never trust branch deletion', () => {
+  assert.deepEqual(codingApprovalOptions('push'), ['Approve', 'Reject', 'Approve & always trust push/PR'])
+  assert.deepEqual(codingApprovalOptions('pr'), ['Approve', 'Reject', 'Approve & always trust push/PR'])
+  assert.deepEqual(codingApprovalOptions('delete_branch'), ['Approve', 'Reject'])
+
+  assert.equal(decisionForCodingApproval('push', 0), 'approve')
+  assert.equal(decisionForCodingApproval('push', 1), 'reject')
+  assert.equal(decisionForCodingApproval('push', 2), 'approve_and_trust')
+  assert.equal(decisionForCodingApproval('pr', 2), 'approve_and_trust')
+  assert.equal(decisionForCodingApproval('delete_branch', 0), 'approve')
+  assert.equal(decisionForCodingApproval('delete_branch', 1), 'reject')
+  assert.equal(decisionForCodingApproval('delete_branch', 2), null)
+  assert.equal(decisionForCodingApproval('push', 3), null)
+
+  const ask: PublicAsk = {
+    messageId: 'ask', conversationId: 'room', agentId: 'agent', kind: 'choice',
+    question: 'Push?', options: codingApprovalOptions('push'), createdAt: '', answer: null, dismissed: null, takenAt: null, rev: 0,
+  }
+  assert.throws(() => validateCodingApproval('member', ask, { option: 0 }), { status: 403 })
+  assert.throws(() => validateCodingApproval(undefined, ask, { option: 0 }), { status: 403 })
+  assert.throws(() => validateCodingApproval('admin', ask, { text: 'Approve' }), { status: 400 })
+  assert.throws(() => validateCodingApproval('owner', ask, { option: 3 }), { status: 400 })
+  assert.throws(() => validateCodingApproval('owner', { ...ask, dismissed: { by: 'owner', at: '', reason: null } }, { option: 0 }), { status: 409 })
+  validateCodingApproval('owner', ask, { option: 0 })
+  validateCodingApproval('admin', ask, { option: 1, text: null })
+  validateCodingApproval('owner', ask, { option: 2 })
+
+  assert.equal(hasCodingTrust('push', true), true)
+  assert.equal(hasCodingTrust('pr', false), false)
+  assert.equal(hasCodingTrust('delete_branch', true), false)
+  assert.equal(safeCodingLink('https://github.com/org/repo/pull/1'), 'https://github.com/org/repo/pull/1')
+  assert.equal(safeCodingLink('https://t3.ts.net/t/1', 'https://t3.ts.net'), 'https://t3.ts.net/t/1')
+  assert.equal(safeCodingLink('https://evil.example/t/1', 'https://t3.ts.net'), null)
+  assert.equal(safeCodingLink('t3code://thread/123'), 't3code://thread/123')
+  assert.equal(safeCodingLink('t3code://thread/123\nbad'), null)
+
+  assert.match(OPEN_QUESTION_ROWS, /NOT EXISTS \(SELECT 1 FROM coding_publish_requests/)
+  assert.match(OPEN_ASK_COUNTS_SQL, /COUNT\(\*\) FILTER \(WHERE a\.kind IN .*coding_publish_requests/)
+  assert.equal(codingSessionsChecksum(), SCHEMA_MIGRATIONS.at(-1)?.checksum)
+})

@@ -40,6 +40,7 @@ import {
 import { parseSseStream, wakeStreamWasStable } from '../runtime/sse-parse.js'
 import { type ProviderProfile, providerProfileEnv, providerProfileFingerprint, providerProfileMetadata, readProviderProfiles, redactProviderSecret } from './provider-profiles.js'
 import { modelIdOrNull } from './model-id.js'
+import { createCodingWorker, runCodingProjectCli } from './coding-worker.js'
 import { parseComputerControlEvent } from './control-event.js'
 import { runEngineUpdate } from './cli-version.js'
 import { detectHostFacts, hostInfoNow } from './host-facts.js'
@@ -1115,6 +1116,7 @@ function helpText(): string {
     'Usage:',
     '  npx cumora@latest agent computer --pair <code> [--server <url>] [--engine <id>]',
     '  npx cumora@latest agent computer [--server <url>]',
+    '  npx cumora@latest agent computer project add|list|remove',
     '',
     'Setup:',
     '  --pair <code>        pair this machine to your account (code from',
@@ -4056,7 +4058,14 @@ async function doRun(serverOverride?: string): Promise<void> {
   // cannot be swallowed by the older scan finishing afterward.
   const rescanEngines = createEngineRescanQueue(scanEnginesOnce)
 
+  const codingWorker = createCodingWorker((path, body) => api(cfg.serverUrl, path, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${cfg.deviceToken}` },
+    body: JSON.stringify(body),
+  }))
+
   const heartbeat = async (): Promise<void> => {
+    codingWorker.pull()
     try {
       const response = await fetch(`${cfg.serverUrl}/api/computers/heartbeat`, {
         method: 'POST',
@@ -4160,7 +4169,8 @@ async function doRun(serverOverride?: string): Promise<void> {
             continue
           }
           const signal = event.data ? parseComputerControlEvent(event.data) : null
-          if (signal?.kind === 'engine.detect') void rescanEngines(true)
+          if (signal?.kind === 'coding.work') codingWorker.pull(true)
+          else if (signal?.kind === 'engine.detect') void rescanEngines(true)
           else if (signal?.kind === 'engine.update') void updateEngine(signal.engine, signal.id)
           else if (signal?.kind === 'security.mode') {
             cfg.unsandboxed = signal.unsandboxed
@@ -4203,7 +4213,7 @@ async function doRun(serverOverride?: string): Promise<void> {
   let upd: ReturnType<typeof setInterval> | undefined
   let idleWatch: ReturnType<typeof setInterval> | undefined
   let controlWatch: ReturnType<typeof setInterval> | undefined
-  const anyBusy = (): boolean => [...runners.values()].some((r) => r.isBusy)
+  const anyBusy = (): boolean => [...runners.values()].some((r) => r.isBusy) || codingWorker.isBusy
 
   // Graceful shutdown: stop accepting new wakes, give any in-flight turn a brief
   // window to FINISH (so it persists its session id + finalizes its run) before we
@@ -4219,12 +4229,16 @@ async function doRun(serverOverride?: string): Promise<void> {
     if (controlWatch) clearInterval(controlWatch)
     if (windowsShutdownRequest) await rm(windowsShutdownRequest, { force: true }).catch(() => {})
     for (const runner of runners.values()) runner.beginStop() // no new turns; leave in-flight running
+    codingWorker.beginStop()
     const deadline = Date.now() + SHUTDOWN_GRACE_MS
     if (anyBusy() && !immediate) console.log(`[computer] ${why}: waiting up to ${Math.round(SHUTDOWN_GRACE_MS / 1000)}s for in-flight turn(s) to finish…`)
     while (!immediate && anyBusy() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 500))
     // process.exit() follows immediately, so engine-specific delayed fallbacks
     // cannot run. Force each child to receive its termination signal first.
-    await Promise.all([...runners.values()].map((runner) => runner.stop({ forceEngine: true })))
+    await Promise.all([
+      ...[...runners.values()].map((runner) => runner.stop({ forceEngine: true })),
+      codingWorker.stop(),
+    ])
     console.log(`[computer] shutting down (${why})`)
     process.exit(0)
   }
@@ -4690,7 +4704,7 @@ const ONE_SHOT_FLAG_RE = new RegExp(`--(?:${ONE_SHOT_FLAGS.join('|')})\\b`)
  *  them to the command instead of matching the bare word, so a path like
  *  /opt/doctor-tools/ still reads as a daemon — the same rule the `--`
  *  anchoring exists for. */
-const ONE_SHOT_SUBCOMMAND_RE = /\bagent computer (?:doctor|help)\b/
+const ONE_SHOT_SUBCOMMAND_RE = /\bagent computer (?:doctor|help|project)\b/
 
 /** Is this `ps`-reported command line a long-running BYOA daemon that `--stop`
  *  should kill? True only for `agent computer` with no one-shot flag.
@@ -5143,6 +5157,7 @@ async function runDoctor(providerId?: string): Promise<void> {
 // ─── entry ──────────────────────────────────────────────────────────────
 
 export async function runComputerDaemon(argv: string[]): Promise<void> {
+  if (argv[0] === 'project') { await runCodingProjectCli(argv.slice(1)); return }
   const args = parseArgs(argv)
   if (args.provider !== undefined && !args.doctor) throw new Error('--provider requires --doctor')
   const serverUrl = (args.server || DEFAULT_SERVER).replace(/\/+$/, '')

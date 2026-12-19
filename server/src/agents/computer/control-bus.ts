@@ -102,6 +102,12 @@ export async function deliverEngineUpdate(computerId: string, engine: string, id
   return redis.publish(CH_COMPUTER_CONTROL_PREFIX + computerId, JSON.stringify(event))
 }
 
+/** Low-latency nudge for a paired computer's coding worker; DB polling is the durable fallback. */
+export function deliverCodingWork(computerId: string, id: string): Promise<number> {
+  const event: ComputerControlEvent = { kind: 'coding.work', id, at: Date.now() }
+  return redis.publish(CH_COMPUTER_CONTROL_PREFIX + computerId, JSON.stringify(event))
+}
+
 /** Tell a supervised daemon to restart and re-read its host-wide security mode. */
 export async function deliverComputerSecurityMode(computerId: string, unsandboxed: boolean): Promise<number> {
   const event: ComputerControlEvent = {

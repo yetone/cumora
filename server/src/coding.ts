@@ -1,0 +1,1545 @@
+import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID } from 'node:crypto'
+import { lookup as dnsLookup } from 'node:dns/promises'
+import https from 'node:https'
+import { BlockList, isIP } from 'node:net'
+import type { Request, Response, Router } from 'express'
+import type { PoolClient } from 'pg'
+import {
+  CODING_PUBLISH_ACTIONS, codingEngine, codingProjects, codingSha,
+  type CodingOperation, type CodingPublishAction, type CodingSession, type CodingStanding, type CodingWork, type CodingWorkResult,
+} from '../../shared/coding.js'
+import { joinBodyArgs, type ParsedArgs } from './agents/cli-parse.js'
+import type { CliResult } from './agents/cli-result.js'
+import { deliverCodingWork } from './agents/computer/control-bus.js'
+import { sanitizeDetectedEngines } from './agents/computer/registry.js'
+import { wakeAgent } from './agents/scheduler.js'
+import { stripLoneSurrogates } from './agents/text-safety.js'
+import { createAsk, type PublicAsk } from './asks.js'
+import type { AuthedRequest } from './auth.js'
+import { pool } from './db/pool.js'
+import { DEV_AGENT_RUNTIME_SECRET, env } from './env.js'
+import { afterTextMessageCommitted, HttpError, insertTextMessage, lockAuthorAndRoom } from './messages.js'
+import { enqueueBroadcast, withOutboxTransaction } from './realtime-outbox.js'
+import { redact } from './redact.js'
+import { CH_CODING, CH_MESSAGE_NEW } from './redis.js'
+
+const PROTOCOL = '2025-06-18'
+const MAX_ROOM_ACTIVE_SESSIONS = 20
+const MAX_COMPANY_ACTIVE_SESSIONS = 100
+const MANAGER_BRIEF = {
+  title: 'Coding work changed',
+  body: 'Use cumora coding list and cumora coding read to inspect this room’s results. Decide whether to send another turn, request publication, or report the outcome in the room.',
+  source: 'coding',
+}
+const WORKER_BRIEF = 'Make and verify local changes in this worktree. Return a brief result with checks and any blockers.'
+const CODING_USAGE = [
+  'cumora coding projects <room>',
+  'cumora coding launch <room> <project> --title <title> [--engine claude|codex] [--server <id>] -- <prompt>',
+  'cumora coding list <room>',
+  'cumora coding read <session>',
+  'cumora coding send <session> -- <prompt>',
+  'cumora coding publish <session> <push|pr|delete_branch>',
+  'cumora coding cleanup <session>',
+].join('\n')
+
+type Agent = { companyId: string; agentId: string }
+type Server = { id: string; company_id: string; url: string; sealed_token: string; label: string }
+type Session = {
+  id: string; company_id: string; conversation_id: string; agent_id: string
+  computer_id: string | null; server_id: string | null; project_key: string; project_binding: string | null
+  title: string; engine: CodingWork['engine'] | null; standing: CodingStanding
+  branch: string | null; head_sha: string | null; resume_id: string | null; thread_id: string | null
+  detail: string | null; link: string | null; version: string; updated_at: Date
+}
+type Work = { id: string; operation: CodingOperation; publish_id: string | null; state: string }
+type T3Thread = { threadId: string; status?: string; settledAt?: string | null; branch?: string | null; pendingRequestCount?: number }
+
+export type CodingApprovalDecision = 'approve' | 'reject' | 'approve_and_trust'
+
+/** Fixed option index contract across all coding approval cards:
+ *  0 = Approve once, 1 = Reject, 2 = Approve & trust future push/PR (never delete_branch).
+ *  Keeping 0/1 identical across every card prevents index-shift accidents on delete_branch. */
+export function decisionForCodingApproval(
+  action: CodingPublishAction,
+  option: number,
+): CodingApprovalDecision | null {
+  if (!Number.isInteger(option)) return null
+  if (option === 0) return 'approve'
+  if (option === 1) return 'reject'
+  if (option === 2 && action !== 'delete_branch') return 'approve_and_trust'
+  return null
+}
+
+export function codingApprovalOptions(action: CodingPublishAction): string[] {
+  return action === 'delete_branch'
+    ? ['Approve', 'Reject']
+    : ['Approve', 'Reject', 'Approve & always trust push/PR']
+}
+
+export const hasCodingTrust = (action: CodingPublishAction, trust: boolean) => action !== 'delete_branch' && trust
+
+// Option 3B SSRF blocklist: permits operator-configured Tailscale CGNAT (100.64.0.0/10)
+// and RFC1918 endpoints (strictly gated to instance `users.is_admin`) while blocking
+// loopback, unspecified, link-local, cloud metadata, Tailscale quad100, Azure wireserver,
+// AWS EC2/EKS IPv6 metadata, NAT64, and multicast/reserved ranges.
+const blockedT3Ipv4 = new BlockList()
+for (const [network, prefix] of [
+  ['0.0.0.0', 8],
+  ['127.0.0.0', 8],
+  ['169.254.0.0', 16],
+  ['100.100.100.100', 32],
+  ['100.100.100.200', 32],
+  ['168.63.129.16', 32],
+  ['224.0.0.0', 4],
+  ['240.0.0.0', 4],
+] as const) {
+  blockedT3Ipv4.addSubnet(network, prefix, 'ipv4')
+}
+
+const blockedT3Ipv6 = new BlockList()
+for (const [network, prefix] of [
+  ['::', 96],
+  ['::1', 128],
+  ['64:ff9b::', 96],
+  ['64:ff9b:1::', 48],
+  ['fe80::', 10],
+  ['fec0::', 10],
+  ['ff00::', 8],
+  ['fd00:ec2::', 32],
+] as const) {
+  blockedT3Ipv6.addSubnet(network, prefix, 'ipv6')
+}
+
+function extractMappedIpv4(ip: string): string | null {
+  const lower = ip.toLowerCase()
+  const dotted = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(lower)
+  if (dotted && isIP(dotted[1]) === 4) return dotted[1]
+  const hex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(lower)
+  if (hex) {
+    const hi = parseInt(hex[1], 16)
+    const lo = parseInt(hex[2], 16)
+    return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`
+  }
+  return null
+}
+
+export function isBlockedT3Ip(rawIp: string): boolean {
+  const ip = rawIp.replace(/%.*$/, '').trim()
+  const family = isIP(ip)
+  if (family === 4) return blockedT3Ipv4.check(ip, 'ipv4')
+  if (family === 6) {
+    const mapped = extractMappedIpv4(ip)
+    if (mapped) return blockedT3Ipv4.check(mapped, 'ipv4')
+    return blockedT3Ipv6.check(ip, 'ipv6')
+  }
+  return true
+}
+
+export async function resolveT3Target(
+  rawUrl: string,
+  lookup: (hostname: string) => Promise<Array<{ address: string; family: number }>> = (h) => dnsLookup(h, { all: true, verbatim: true }),
+): Promise<{ url: URL; address: string; family: number }> {
+  let url: URL
+  try { url = new URL(rawUrl) } catch { throw new HttpError(400, 'invalid T3 server URL') }
+  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
+    throw new HttpError(400, 'use an HTTPS T3 MCP URL without embedded credentials')
+  }
+  const host = url.hostname.replace(/^\[|\]$/g, '')
+  if (!host || host.toLowerCase() === 'localhost' || host.toLowerCase().endsWith('.localhost')) {
+    throw new HttpError(400, 'T3 server host is not permitted')
+  }
+  const literalFamily = isIP(host)
+  const resolved = literalFamily
+    ? [{ address: host, family: literalFamily }]
+    : await lookup(host).catch(() => [])
+  if (!resolved.length) throw new HttpError(400, 'T3 server hostname could not be resolved')
+  // Check EVERY returned DNS record so a dual-record response cannot sneak a blocked IP in.
+  for (const record of resolved) {
+    if (isBlockedT3Ip(record.address)) throw new HttpError(400, 'T3 server resolved to a blocked network address')
+  }
+  return { url, address: resolved[0].address, family: resolved[0].family }
+}
+
+interface CodingBackend {
+  projects(): Promise<Array<{ key: string; label: string }>>
+  launch(projectId: string, title: string, prompt: string, id: string): Promise<{ threadId: string; link?: string }>
+  send(threadId: string, prompt: string, id: string): Promise<void>
+  read(threadId: string, projectId?: string): Promise<{ standing: CodingStanding; branch?: string | null; detail: string | null }>
+}
+
+function lineField(value: unknown, max: number, name: string): string {
+  if (typeof value !== 'string' || !value.trim() || value.length > max || /[\x00-\x1f\x7f]/.test(value)) {
+    throw new HttpError(400, `${name} must be a single line of 1–${max} characters`)
+  }
+  return stripLoneSurrogates(value.trim())
+}
+
+function promptText(value: unknown): string {
+  if (typeof value !== 'string' || !value.trim() || value.length > 16_000 || value.includes('\0')) {
+    throw new HttpError(400, 'prompt must be 1–16000 characters')
+  }
+  return stripLoneSurrogates(value.trim())
+}
+
+const publishAction = (value: unknown): value is CodingPublishAction =>
+  CODING_PUBLISH_ACTIONS.some((action) => action === value)
+
+function sealingKey(): Buffer {
+  if (env.AGENT_RUNTIME_SECRET === DEV_AGENT_RUNTIME_SECRET) {
+    throw new HttpError(503, 'T3 coding configuration is disabled')
+  }
+  return createHmac('sha256', env.AGENT_RUNTIME_SECRET).update('cumora:coding-server-token').digest()
+}
+
+function sealToken(value: string, server: Pick<Server, 'company_id' | 'id' | 'url'>): string {
+  const nonce = randomBytes(12)
+  const cipher = createCipheriv('aes-256-gcm', sealingKey(), nonce)
+  cipher.setAAD(Buffer.from(JSON.stringify([server.company_id, server.id, server.url])))
+  const ciphertext = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()])
+  return Buffer.concat([nonce, cipher.getAuthTag(), ciphertext]).toString('base64')
+}
+
+function openToken(server: Server): string {
+  const sealed = Buffer.from(server.sealed_token, 'base64')
+  if (sealed.length < 29) throw new Error('corrupt sealed T3 token')
+  const decipher = createDecipheriv('aes-256-gcm', sealingKey(), sealed.subarray(0, 12))
+  decipher.setAAD(Buffer.from(JSON.stringify([server.company_id, server.id, server.url])))
+  decipher.setAuthTag(sealed.subarray(12, 28))
+  return Buffer.concat([decipher.update(sealed.subarray(28)), decipher.final()]).toString('utf8')
+}
+
+interface HttpReply {
+  status: number
+  headers: Headers
+  text: () => Promise<string>
+  cancel: () => Promise<void>
+}
+
+async function pinnedHttpsRequest(
+  rawUrl: string,
+  init: { method: 'POST' | 'DELETE'; headers: Record<string, string>; body?: string; timeoutMs: number },
+): Promise<HttpReply> {
+  const { url, address, family } = await resolveT3Target(rawUrl)
+  const servername = url.hostname.replace(/^\[|\]$/g, '')
+  return new Promise((resolvePromise, rejectPromise) => {
+    const req = https.request({
+      protocol: 'https:',
+      hostname: servername,
+      port: url.port ? Number(url.port) : 443,
+      path: `${url.pathname}${url.search}`,
+      method: init.method,
+      headers: init.headers,
+      servername: isIP(servername) ? undefined : servername,
+      // Pin DNS to the validated IP on every connection to prevent DNS rebinding.
+      lookup: (_host, _opts, cb) => cb(null, address, family),
+      timeout: init.timeoutMs,
+    }, (res) => {
+      const status = res.statusCode ?? 0
+      const headers = new Headers()
+      for (const [k, v] of Object.entries(res.headers)) {
+        if (Array.isArray(v)) headers.set(k, v.join(', '))
+        else if (typeof v === 'string') headers.set(k, v)
+      }
+      // Never follow redirects to avoid second-hop SSRF.
+      if (status >= 300 && status < 400) {
+        res.destroy()
+        rejectPromise(new Error(`T3 server redirected (${status}); redirects are forbidden`))
+        return
+      }
+      resolvePromise({
+        status,
+        headers,
+        cancel: async () => { res.destroy() },
+        text: () => new Promise<string>((resText, rejText) => {
+          const chunks: Buffer[] = []
+          let bytes = 0
+          res.on('data', (chunk: Buffer) => {
+            bytes += chunk.byteLength
+            if (bytes > 1024 * 1024) {
+              res.destroy()
+              rejText(new Error('T3 reply exceeded 1 MiB'))
+              return
+            }
+            chunks.push(chunk)
+          })
+          res.once('end', () => resText(Buffer.concat(chunks, bytes).toString('utf8')))
+          res.once('error', rejText)
+        }),
+      })
+    })
+    req.once('timeout', () => { req.destroy(new Error('T3 request timed out')) })
+    req.once('error', rejectPromise)
+    if (init.body !== undefined) req.write(init.body)
+    req.end()
+  })
+}
+
+async function fetchAdapter(fetcher: typeof fetch, rawUrl: string, init: {
+  method: 'POST' | 'DELETE'; headers: Record<string, string>; body?: string; timeoutMs: number
+}): Promise<HttpReply> {
+  const result = await fetcher(rawUrl, {
+    method: init.method,
+    redirect: 'error',
+    signal: AbortSignal.timeout(init.timeoutMs),
+    headers: init.headers,
+    body: init.body,
+  })
+  return {
+    status: result.status,
+    headers: result.headers,
+    cancel: async () => { await result.body?.cancel() },
+    text: async () => {
+      const reader = result.body?.getReader()
+      if (!reader) return ''
+      const chunks: Uint8Array[] = []
+      let bytes = 0
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        bytes += value.byteLength
+        if (bytes > 1024 * 1024) {
+          await reader.cancel()
+          throw new Error('T3 reply exceeded 1 MiB')
+        }
+        chunks.push(value)
+      }
+      return Buffer.concat(chunks, bytes).toString('utf8')
+    },
+  }
+}
+
+function parseRpcFromSse(raw: string, requestId: number): { id?: unknown; result?: unknown; error?: unknown } | null {
+  const events = raw.replaceAll('\r\n', '\n').split('\n\n')
+  for (const block of events) {
+    const data = block
+      .split('\n')
+      .filter((line) => line.startsWith('data:'))
+      .map((line) => line.slice(5).trimStart())
+      .join('\n')
+    if (!data) continue
+    try {
+      const parsed = JSON.parse(data) as { id?: unknown; result?: unknown; error?: unknown }
+      if (parsed?.id === requestId) return parsed
+    } catch { /* ignore non-JSON SSE keepalives */ }
+  }
+  return null
+}
+
+export async function connectCodingT3(url: string, token: string, fetcher?: typeof fetch) {
+  if (!/^[\x21-\x7e]{1,8192}$/.test(token)) throw new Error('invalid T3 token')
+  let id = 0
+  let session: string | null = null
+  const sendRequest = (init: { method: 'POST' | 'DELETE'; headers: Record<string, string>; body?: string; timeoutMs: number }) =>
+    fetcher ? fetchAdapter(fetcher, url, init) : pinnedHttpsRequest(url, init)
+  const headers = (): Record<string, string> => ({
+    accept: 'application/json, text/event-stream',
+    authorization: `Bearer ${token}`,
+    'mcp-protocol-version': PROTOCOL,
+    ...(session ? { 'mcp-session-id': session } : {}),
+  })
+  const post = async (method: string, params: object, requestId?: number, timeoutMs = 15_000) => {
+    const result = await sendRequest({
+      method: 'POST',
+      timeoutMs,
+      headers: { ...headers(), 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', method, params, id: requestId }),
+    })
+    if (result.status < 200 || result.status >= 300) {
+      await result.cancel()
+      throw new Error(`T3 request returned HTTP ${result.status}`)
+    }
+    session ??= result.headers.get('mcp-session-id')
+    if (requestId === undefined) {
+      await result.cancel()
+      return
+    }
+    const contentType = result.headers.get('content-type') ?? ''
+    const bodyText = await result.text()
+    let rpc: { id?: unknown; result?: unknown; error?: unknown } | null
+    if (contentType.includes('application/json')) {
+      rpc = JSON.parse(bodyText)
+    } else if (contentType.includes('text/event-stream')) {
+      rpc = parseRpcFromSse(bodyText, requestId)
+    } else {
+      throw new Error('T3 reply must be JSON or event stream')
+    }
+    if (!rpc || rpc.id !== requestId || rpc.error || !('result' in rpc)) {
+      throw new Error(`T3 rejected ${method}`)
+    }
+    return rpc.result as { isError?: boolean; structuredContent?: unknown; content?: Array<{ text?: string }> }
+  }
+  const close = async () => {
+    if (!session) return
+    const response = await sendRequest({ method: 'DELETE', headers: headers(), timeoutMs: 10_000 })
+    await response.cancel()
+    if (response.status < 200 || response.status >= 300) {
+      throw new Error(`T3 session close returned HTTP ${response.status}`)
+    }
+  }
+  try {
+    await post('initialize', { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: { name: 'cumora-coding', version: '1' } }, ++id)
+    await post('notifications/initialized', {})
+  } catch (error) {
+    await close().catch(() => {})
+    throw error
+  }
+  return {
+    close,
+    async call<T>(name: string, args: object, timeoutMs = 15_000): Promise<T> {
+      const tool = await post('tools/call', { name, arguments: args }, ++id, timeoutMs)
+      if (!tool || tool.isError) throw new Error(`T3 rejected ${name}`)
+      return (tool.structuredContent ?? JSON.parse(tool.content?.[0]?.text ?? 'null')) as T
+    },
+  }
+}
+
+export function normalizeCodingStanding(status: unknown, pending = 0, settled = false): CodingStanding {
+  if (pending > 0 || status === 'question') return 'waiting'
+  if (status === 'queued' || status === 'preparing' || status === 'starting') return 'queued'
+  if (status === 'running') return 'running'
+  if (status === 'waiting') return 'waiting'
+  // Check terminal failure states BEFORE `settled` so a settled failed thread stays 'failed'.
+  if (['failed', 'interrupted', 'cancelled', 'rolled_back'].includes(String(status))) return 'failed'
+  if (settled || status === 'archived') return 'closed'
+  if (status === 'completed' || status === 'idle') return 'completed'
+  throw new Error('unknown T3 coding standing')
+}
+
+function t3Backend(server: Server): CodingBackend {
+  const call = async <T>(run: (rpc: Awaited<ReturnType<typeof connectCodingT3>>) => Promise<T>): Promise<T> => {
+    const rpc = await connectCodingT3(server.url, openToken(server))
+    try { return await run(rpc) } finally {
+      await rpc.close().catch(() => console.warn('[coding] could not close T3 MCP session'))
+    }
+  }
+  return {
+    projects: () => call(async (rpc) => {
+      const { environmentId } = await rpc.call<{ environmentId: string }>('t3_environment_read', {})
+      const { projects } = await rpc.call<{ projects: Array<{ id?: string; projectId?: string; name?: string; title?: string }> }>('t3_project_list', { environmentId, limit: 100 })
+      return projects.flatMap((project) => {
+        const key = project.projectId ?? project.id
+        return typeof key === 'string' ? [{ key, label: redact(project.name ?? project.title ?? 'Project') }] : []
+      })
+    }),
+    launch: (projectId, title, prompt, id) => call(async (rpc) => {
+      const { environmentId } = await rpc.call<{ environmentId: string }>('t3_environment_read', {})
+      return rpc.call('t3_thread_launch', {
+        environmentId, projectId, title, message: `${WORKER_BRIEF}\n\n${prompt}`,
+        workspaceStrategy: { type: 'worktree' }, runtimeMode: 'approval-required', clientRequestId: id,
+      }, 30_000)
+    }),
+    send: (threadId, prompt, id) => call(async (rpc) => {
+      await rpc.call('t3_thread_send', { threadId, message: `${WORKER_BRIEF}\n\n${prompt}`, mode: 'queue', clientRequestId: id })
+    }),
+    read: (threadId, projectId) => call(async (rpc) => {
+      const timeline = await rpc.call<{
+        thread: T3Thread
+        items?: Array<{ type?: string; text?: string | null }>
+      }>('t3_thread_read', { threadId, limit: 10, maxCharsPerItem: 1000 })
+      const thread = timeline.thread
+      const pending = thread.pendingRequestCount ?? 0
+      let detail: string | null = null
+      if (pending > 0) {
+        const { requestIds } = await rpc.call<{ requestIds: string[] }>('t3_pending_request', { action: 'list', threadId })
+        detail = requestIds.length ? 'T3 Code is waiting for an answer' : 'T3 Code is waiting for approval'
+      } else if (Array.isArray(timeline.items)) {
+        const lastMsg = [...timeline.items].reverse().find((it) =>
+          (it.type === 'assistant_message' || it.type === 'error') && typeof it.text === 'string' && it.text.trim())
+        if (lastMsg?.text) detail = redact(stripLoneSurrogates(lastMsg.text.trim().slice(0, 1000)))
+      }
+      // Older thread reads omit `status`; query the project's thread list to recover it.
+      const status = thread.status ? thread : (await rpc.call<{ threads: T3Thread[] }>('t3_thread_list', {
+        ...(projectId ? { projectId } : { allProjects: true }), limit: 100,
+      })).threads.find((candidate) => candidate.threadId === threadId)
+      return {
+        standing: normalizeCodingStanding(status?.status, pending, Boolean(status?.settledAt)),
+        branch: thread.branch,
+        detail,
+      }
+    }),
+  }
+}
+
+const view = (s: Session): CodingSession => ({
+  id: s.id,
+  conversationId: s.conversation_id,
+  agentId: s.agent_id,
+  backend: s.computer_id ? 'byoa' : 't3',
+  projectKey: s.project_key,
+  title: s.title,
+  standing: s.standing,
+  branch: s.branch,
+  headSha: s.head_sha,
+  link: s.link,
+  detail: s.detail,
+  updatedAt: s.updated_at.toISOString(),
+})
+
+async function change(client: PoolClient, s: Pick<Session, 'id' | 'company_id' | 'conversation_id'>) {
+  await enqueueBroadcast(client, CH_CODING, {
+    type: 'coding.updated', companyId: s.company_id, conversationId: s.conversation_id, sessionId: s.id,
+  })
+}
+
+async function serverFor(companyId: string, id: string): Promise<Server> {
+  const { rows: [server] } = await pool.query<Server>(
+    'SELECT * FROM coding_servers WHERE company_id = $1 AND id = $2',
+    [companyId, id],
+  )
+  if (!server) throw new HttpError(404, 'coding server not found')
+  return server
+}
+
+async function roomMember(companyId: string, participantId: string, room: string, notFoundMsg = 'coding room not found'): Promise<{ kind: string }> {
+  const { rows: [row] } = await pool.query<{ kind: string }>(
+    `SELECT c.kind FROM conversation_members cm
+       JOIN participants p ON p.id = cm.participant_id AND p.company_id = cm.company_id AND p.departed_at IS NULL
+       JOIN conversations c ON c.id = cm.conversation_id AND c.company_id = cm.company_id
+      WHERE cm.company_id = $1 AND cm.participant_id = $2 AND cm.conversation_id = $3`,
+    [companyId, participantId, room],
+  )
+  if (!row) throw new HttpError(404, notFoundMsg)
+  return row
+}
+
+async function listCoding(companyId: string, participantId: string, conversationId: string) {
+  await roomMember(companyId, participantId, conversationId)
+  const { rows } = await pool.query<Session>(
+    'SELECT * FROM coding_sessions WHERE company_id = $1 AND conversation_id = $2 ORDER BY updated_at DESC LIMIT 100',
+    [companyId, conversationId],
+  )
+  return rows.map(view)
+}
+
+async function hasActiveTrust(client: PoolClient | typeof pool, s: Session): Promise<boolean> {
+  if (!s.computer_id || !s.project_binding) return false
+  // Trust is valid only while the computer keeps its same credential_hash (invalidated on re-pair)
+  // AND the human who granted it still holds active owner/admin role in the company.
+  const { rowCount } = await client.query(
+    `SELECT 1 FROM coding_trust t
+       JOIN computers c ON c.id = t.computer_id AND c.company_id = t.company_id
+        AND c.revoked_at IS NULL AND c.credential_hash IS NOT NULL AND c.credential_hash = t.computer_credential_hash
+       JOIN company_members m ON m.company_id = t.company_id AND m.user_id = t.granted_by AND m.role IN ('owner', 'admin')
+       JOIN participants g ON g.company_id = t.company_id AND g.id = t.granted_by AND g.kind = 'human' AND g.departed_at IS NULL
+       JOIN users u ON u.id = t.granted_by AND u.deleted_at IS NULL
+      WHERE t.company_id = $1 AND t.conversation_id = $2 AND t.agent_id = $3
+        AND t.computer_id = $4 AND t.project_key = $5 AND t.project_binding = $6`,
+    [s.company_id, s.conversation_id, s.agent_id, s.computer_id, s.project_key, s.project_binding],
+  )
+  return Boolean(rowCount)
+}
+
+async function readCoding(companyId: string, participantId: string, id: string) {
+  const { rows: [session] } = await pool.query<Session>(
+    'SELECT * FROM coding_sessions WHERE company_id = $1 AND id = $2',
+    [companyId, id],
+  )
+  if (!session) throw new HttpError(404, 'coding session not found')
+  // Uniform 404 prevents cross-room session existence probing inside the same tenant.
+  await roomMember(companyId, participantId, session.conversation_id, 'coding session not found')
+  const { rows: requests } = await pool.query(
+    'SELECT id, message_id AS "messageId", action, state, approved_head_sha AS "headSha" FROM coding_publish_requests WHERE session_id = $1 ORDER BY created_at DESC LIMIT 30',
+    [id],
+  )
+  const trusted = await hasActiveTrust(pool, session)
+  return { ...view(session), trusted, requests }
+}
+
+async function queue(client: PoolClient, s: Session, operation: CodingOperation, publishId: string | null = null) {
+  const id = randomUUID()
+  await client.query(
+    "INSERT INTO coding_work(id, session_id, publish_id, operation, state) VALUES ($1, $2, $3, $4, 'queued')",
+    [id, s.id, publishId, JSON.stringify(operation)],
+  )
+  await client.query(
+    "UPDATE coding_sessions SET standing = 'queued', version = version + 1, updated_at = now() WHERE id = $1",
+    [s.id],
+  )
+  await change(client, s)
+  return { computerId: s.computer_id, id }
+}
+
+export async function nudgeCodingWork(work: { computerId: string | null; id: string } | null): Promise<void> {
+  if (work?.computerId) {
+    await deliverCodingWork(work.computerId, work.id).catch(() => {
+      console.warn('[coding] immediate nudge failed; daemon heartbeat will pull the job')
+    })
+  }
+}
+
+async function postRoomMessage(
+  client: PoolClient,
+  draft: { companyId: string; conversationId: string; authorId: string; body: string },
+  ask?: PublicAsk,
+) {
+  const fullDraft = { ...draft, attachments: [], quotedMessageId: null, clientId: null }
+  const written = await insertTextMessage(client, fullDraft)
+  await client.query(
+    'UPDATE conversations SET updated_at = NOW() WHERE id = $1 AND company_id = $2',
+    [draft.conversationId, draft.companyId],
+  )
+  // Embed `ask` directly on `message.new` (matching cli.ts:2499) so live clients never lose
+  // the approval card when `ask.updated` and `message.new` race in the realtime outbox.
+  await enqueueBroadcast(client, CH_MESSAGE_NEW, {
+    type: 'message.new',
+    conversationId: draft.conversationId,
+    companyId: draft.companyId,
+    message: {
+      id: written.persisted.id,
+      conversationId: draft.conversationId,
+      authorId: draft.authorId,
+      kind: 'text',
+      body: draft.body,
+      sequence: written.persisted.sequence,
+      at: new Date().toISOString(),
+      attachments: [],
+      ask,
+    },
+  })
+  return { draft: fullDraft, messageId: written.persisted.id }
+}
+
+async function launch(actor: Agent, room: string, options: { project: string; title: string; prompt: string; engine?: string; server?: string }) {
+  // Verify room membership and room kind BEFORE contacting external T3 servers.
+  const convo = await roomMember(actor.companyId, actor.agentId, room)
+  if (convo.kind === 'email') throw new HttpError(400, 'coding sessions cannot be launched from email threads')
+  const sessionId = randomUUID()
+  if (options.server) {
+    const projects = await t3Backend(await serverFor(actor.companyId, options.server)).projects()
+    if (!projects.some((project) => project.key === options.project)) throw new HttpError(404, 'T3 project not found')
+  }
+  const work = await withOutboxTransaction(async (client) => {
+    await lockAuthorAndRoom(client, { companyId: actor.companyId, authorId: actor.agentId, conversationId: room })
+    const { rows: [counts] } = await client.query<{ room_count: number; company_count: number }>(
+      `SELECT
+         COUNT(*) FILTER (WHERE conversation_id = $2 AND standing <> 'closed')::int AS room_count,
+         COUNT(*) FILTER (WHERE standing <> 'closed')::int AS company_count
+         FROM coding_sessions WHERE company_id = $1`,
+      [actor.companyId, room],
+    )
+    if ((counts?.room_count ?? 0) >= MAX_ROOM_ACTIVE_SESSIONS || (counts?.company_count ?? 0) >= MAX_COMPANY_ACTIVE_SESSIONS) {
+      throw new HttpError(409, 'active coding session limit reached; clean up finished sessions first')
+    }
+    const { rows: [host] } = await client.query<{
+      computer_id: string; engine: string
+      coding_projects: Array<{ key: string; binding: string }>; available_engines: string[]
+    }>(
+      `SELECT c.id AS computer_id, p.engine, c.coding_projects, c.available_engines
+         FROM participants p JOIN computers c
+           ON c.id = p.computer_id AND c.company_id = p.company_id AND c.revoked_at IS NULL AND c.kind <> 'cloud'
+        WHERE p.id = $1 AND p.company_id = $2 AND p.kind = 'agent'`,
+      [actor.agentId, actor.companyId],
+    )
+    const engine = options.server ? null : options.engine ?? (codingEngine(host?.engine) ? host.engine : host?.available_engines.find(codingEngine))
+    const project = host?.coding_projects.find((item) => item.key === options.project)
+    if (!options.server && (!project || !codingEngine(engine) || !host.available_engines.includes(engine))) {
+      throw new HttpError(400, 'select a registered project and a Claude or Codex engine on the assigned computer')
+    }
+    const { rows: [s] } = await client.query<Session>(
+      `INSERT INTO coding_sessions(id,company_id,conversation_id,agent_id,computer_id,server_id,project_key,project_binding,title,engine,standing,branch)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'queued',$11) RETURNING *`,
+      [
+        sessionId, actor.companyId, room, actor.agentId,
+        options.server ? null : host.computer_id, options.server ?? null,
+        options.project, options.server ? null : project?.binding,
+        redact(options.title), engine, options.server ? null : `cumora/${sessionId}`,
+      ],
+    )
+    return queue(client, s, { kind: 'launch', prompt: options.prompt })
+  })
+  await nudgeCodingWork(work)
+  return { id: sessionId }
+}
+
+async function lockSession(client: PoolClient, actor: Agent, id: string, allowReassignedCleanup = false): Promise<Session> {
+  const params = [id, actor.companyId, actor.agentId]
+  const where = 'WHERE id = $1 AND company_id = $2 AND agent_id = $3'
+  const { rows: [candidate] } = await client.query<Session>(`SELECT * FROM coding_sessions ${where}`, params)
+  if (!candidate) throw new HttpError(404, 'coding session not found')
+  await lockAuthorAndRoom(client, { companyId: actor.companyId, authorId: actor.agentId, conversationId: candidate.conversation_id })
+  const { rows: [locked] } = await client.query<Session>(`SELECT * FROM coding_sessions ${where} FOR UPDATE`, params)
+  if (!locked) throw new HttpError(404, 'coding session not found')
+  if (locked.standing === 'closed' || (locked.computer_id && ['queued', 'running'].includes(locked.standing))) {
+    throw new HttpError(409, 'coding session is busy or closed')
+  }
+  if (locked.computer_id) {
+    const { rowCount: alive } = await client.query(
+      `SELECT 1 FROM computers c
+         JOIN participants p ON p.company_id = c.company_id AND p.id = $3 AND p.kind = 'agent' AND p.departed_at IS NULL
+        WHERE c.id = $1 AND c.company_id = $2 AND c.revoked_at IS NULL
+          AND ($4::boolean OR p.computer_id = c.id)`,
+      [locked.computer_id, locked.company_id, locked.agent_id, allowReassignedCleanup],
+    )
+    if (!alive) throw new HttpError(409, 'assigned coding computer is revoked or agent moved to another computer')
+  }
+  const { rowCount } = await client.query(
+    `SELECT 1 FROM coding_work WHERE session_id = $1 AND state IN ('queued','running')
+     UNION ALL SELECT 1 FROM coding_publish_requests WHERE session_id = $1 AND state IN ('pending','queued','running')`,
+    [id],
+  )
+  if (rowCount) throw new HttpError(409, 'coding session already has an active operation')
+  return locked
+}
+
+async function nextOperation(actor: Agent, id: string, operation: CodingOperation) {
+  const work = await withOutboxTransaction(async (client) => {
+    const s = await lockSession(client, actor, id, operation.kind === 'cleanup')
+    if (s.server_id && (operation.kind !== 'send' || !s.thread_id)) {
+      throw new HttpError(409, 'use the T3 Code thread for this operation')
+    }
+    return queue(client, s, operation)
+  })
+  await nudgeCodingWork(work)
+  return { id }
+}
+
+async function requestPublish(actor: Agent, id: string, action: CodingPublishAction) {
+  const requested = await withOutboxTransaction(async (client) => {
+    const s = await lockSession(client, actor, id)
+    if (!s.computer_id || !s.project_binding || !codingSha(s.head_sha)) {
+      throw new HttpError(409, 'publishing requires a committed BYOA worktree')
+    }
+    const trusted = await hasActiveTrust(client, s)
+    const approved = hasCodingTrust(action, trusted)
+    const request = randomUUID()
+    const operation: CodingOperation = { kind: action, approvedHeadSha: s.head_sha }
+    const verb = { push: 'Push commit to', pr: 'Open a pull request from', delete_branch: 'Delete remote branch' }[action]
+
+    if (approved) {
+      await client.query(
+        "INSERT INTO coding_publish_requests(id, session_id, action, approved_head_sha, state) VALUES ($1,$2,$3,$4,'queued')",
+        [request, id, action, s.head_sha],
+      )
+      const work = await queue(client, s, operation, request)
+      // Announce standing-trust execution in the room so owners always see when trust fires.
+      const notice = await postRoomMessage(client, {
+        companyId: s.company_id,
+        conversationId: s.conversation_id,
+        authorId: s.agent_id,
+        body: `[Coding trust] ${verb} ${s.branch} at ${s.head_sha.slice(0, 12)} in project ${s.project_key}.`,
+      })
+      return { request, work, message: notice }
+    }
+
+    const { rowCount: deciders } = await client.query(
+      `SELECT 1 FROM conversation_members cm
+        JOIN participants p ON p.company_id = cm.company_id AND p.id = cm.participant_id AND p.kind = 'human' AND p.departed_at IS NULL
+        JOIN company_members m ON m.company_id = p.company_id AND m.user_id = p.id AND m.role IN ('owner','admin')
+        JOIN users u ON u.id = p.id AND u.deleted_at IS NULL
+       WHERE cm.company_id = $1 AND cm.conversation_id = $2 LIMIT 1`,
+      [s.company_id, s.conversation_id],
+    )
+    if (!deciders) throw new HttpError(409, 'an active workspace owner or admin must be in this room')
+    // Card wording is always constructed server-side from structured fields (never agent prose).
+    const question = `${verb} ${s.branch} at ${s.head_sha.slice(0, 12)} in project ${s.project_key}?`
+    const fullDraft = {
+      companyId: s.company_id, conversationId: s.conversation_id, authorId: s.agent_id,
+      body: question, attachments: [], quotedMessageId: null, clientId: null,
+    }
+    const written = await insertTextMessage(client, fullDraft)
+    const messageId = written.persisted.id
+    // The deferred FK lets open-count broadcasts inside createAsk see the approval link immediately.
+    await client.query(
+      "INSERT INTO coding_publish_requests(id, session_id, message_id, action, approved_head_sha, state) VALUES ($1,$2,$3,$4,$5,'pending')",
+      [request, id, messageId, action, s.head_sha],
+    )
+    const ask = await createAsk(client, {
+      messageId, companyId: s.company_id, conversationId: s.conversation_id,
+      agentId: s.agent_id, kind: 'choice', question, options: codingApprovalOptions(action),
+    })
+    await client.query(
+      'UPDATE conversations SET updated_at = NOW() WHERE id = $1 AND company_id = $2',
+      [s.conversation_id, s.company_id],
+    )
+    await enqueueBroadcast(client, CH_MESSAGE_NEW, {
+      type: 'message.new',
+      conversationId: s.conversation_id,
+      companyId: s.company_id,
+      message: {
+        id: messageId,
+        conversationId: s.conversation_id,
+        authorId: s.agent_id,
+        kind: 'text',
+        body: question,
+        sequence: written.persisted.sequence,
+        at: new Date().toISOString(),
+        attachments: [],
+        ask,
+      },
+    })
+    await change(client, s)
+    return { request, work: null, message: { draft: fullDraft, messageId } }
+  })
+  if (requested.message) afterTextMessageCommitted(requested.message.draft, requested.message.messageId)
+  await nudgeCodingWork(requested.work)
+  return { id: requested.request, messageId: requested.message?.messageId ?? null }
+}
+
+/** Atomically reconcile a coding publish approval inside `answerAsk`'s transaction.
+ *  Why this runs inline instead of a background poller: eliminates the split-brain window
+ *  where `answerAsk` wakes the agent immediately while `coding_publish_requests` is still
+ *  `pending` (causing 409 errors). Predictable stale states (HEAD drift, revoked computer)
+ *  mark the request `'stale'` rather than rolling back the human's answer. */
+export async function handleCodingApprovalDecision(
+  client: PoolClient,
+  input: { messageId: string; companyId: string; deciderId: string; option: number },
+): Promise<{ nudge: { computerId: string | null; id: string } | null; notice?: { draft: Parameters<typeof afterTextMessageCommitted>[0]; messageId: string } }> {
+  const { rows: [row] } = await client.query<Session & {
+    request_id: string; action: CodingPublishAction; approved_head_sha: string; req_state: string
+  }>(
+    `SELECT s.*, r.id AS request_id, r.action, r.approved_head_sha, r.state AS req_state
+       FROM coding_publish_requests r
+       JOIN coding_sessions s ON s.id = r.session_id
+      WHERE r.message_id = $1 AND s.company_id = $2
+      FOR UPDATE OF s, r`,
+    [input.messageId, input.companyId],
+  )
+  if (!row || row.req_state !== 'pending') return { nudge: null }
+  const decision = decisionForCodingApproval(row.action, input.option)
+  if (!decision) throw new HttpError(400, 'select a valid Approve or Reject option')
+
+  if (decision === 'reject') {
+    await client.query("UPDATE coding_publish_requests SET state = 'rejected' WHERE id = $1", [row.request_id])
+    await change(client, row)
+    return { nudge: null }
+  }
+
+  // Record standing trust intent even if HEAD became stale (provided the computer is still
+  // active with a valid credential_hash), because trust scopes to the project, not one SHA.
+  const { rows: [host] } = await client.query<{ credential_hash: string | null; active_agent: boolean }>(
+    `SELECT c.credential_hash,
+            EXISTS (
+              SELECT 1 FROM participants p
+                JOIN conversation_members cm ON cm.company_id = p.company_id AND cm.participant_id = p.id AND cm.conversation_id = $3
+               WHERE p.company_id = c.company_id AND p.id = $2 AND p.kind = 'agent'
+                 AND p.departed_at IS NULL AND p.computer_id = c.id
+            ) AS active_agent
+       FROM computers c
+      WHERE c.id = $1 AND c.company_id = $4 AND c.revoked_at IS NULL`,
+    [row.computer_id, row.agent_id, row.conversation_id, row.company_id],
+  )
+
+  if (decision === 'approve_and_trust' && row.computer_id && row.project_binding && host?.credential_hash) {
+    await client.query(
+      `INSERT INTO coding_trust(
+         company_id, conversation_id, agent_id, computer_id, project_key, project_binding,
+         computer_credential_hash, granted_by
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+       ON CONFLICT (company_id, conversation_id, agent_id, computer_id, project_key, project_binding)
+       DO UPDATE SET computer_credential_hash = EXCLUDED.computer_credential_hash,
+                     granted_by = EXCLUDED.granted_by, created_at = now()`,
+      [
+        row.company_id, row.conversation_id, row.agent_id, row.computer_id,
+        row.project_key, row.project_binding, host.credential_hash, input.deciderId,
+      ],
+    )
+  }
+
+  const staleReason = row.standing === 'closed'
+    ? 'Coding session is already closed; approved publication was skipped.'
+    : !host?.active_agent
+      ? 'Coding computer was revoked or the agent moved; approved publication was skipped.'
+      : row.head_sha !== row.approved_head_sha
+        ? `Worktree HEAD changed since approval (${row.approved_head_sha.slice(0, 12)}); request a new approval for the latest commit.`
+        : null
+
+  if (staleReason) {
+    await client.query("UPDATE coding_publish_requests SET state = 'stale' WHERE id = $1", [row.request_id])
+    await change(client, row)
+    const notice = await postRoomMessage(client, {
+      companyId: row.company_id,
+      conversationId: row.conversation_id,
+      authorId: row.agent_id,
+      body: `[Coding] ${staleReason}`,
+    })
+    return { nudge: null, notice }
+  }
+
+  await client.query("UPDATE coding_publish_requests SET state = 'queued' WHERE id = $1", [row.request_id])
+  const work = await queue(client, row, { kind: row.action, approvedHeadSha: row.approved_head_sha }, row.request_id)
+  return { nudge: work }
+}
+
+type CodingCommand =
+  | { command: 'projects' | 'list' | 'read' | 'cleanup'; target: string }
+  | { command: 'send'; target: string; prompt: string }
+  | { command: 'publish'; target: string; action: CodingPublishAction }
+  | { command: 'launch'; target: string; options: Parameters<typeof launch>[2] }
+
+export function parseCodingCli(parsed: ParsedArgs): CodingCommand {
+  const [command, target, argument] = parsed.positional
+  const flagKeys = Object.keys(parsed.flags)
+  // Global `--as` is handled by `runCli` before delegating to `runCodingCli`.
+  const allowedFlags = command === 'launch' ? new Set(['as', 'title', 'engine', 'server']) : new Set(['as'])
+  for (const flag of flagKeys) {
+    if (!allowedFlags.has(flag)) throw new HttpError(400, `unknown flag --${flag}\n${CODING_USAGE}`)
+  }
+  const count = parsed.literalFrom ?? parsed.positional.length
+  if (['projects', 'list', 'read', 'cleanup'].includes(command) && target && count === 2 && parsed.literalFrom === undefined) {
+    return { command, target: lineField(target, 128, 'target') } as { command: 'projects' | 'list' | 'read' | 'cleanup'; target: string }
+  }
+  if (command === 'send' && target && parsed.positional.length > 2) {
+    return { command, target: lineField(target, 128, 'session'), prompt: promptText(joinBodyArgs(parsed, 2)) }
+  }
+  if (command === 'publish' && target && publishAction(argument) && parsed.positional.length === 3) {
+    return { command, target: lineField(target, 128, 'session'), action: argument }
+  }
+  if (command === 'launch' && target && argument && parsed.positional.length > 3) {
+    const { title, engine, server } = parsed.flags
+    if (engine !== undefined && (!codingEngine(engine) || server !== undefined)) {
+      throw new HttpError(400, 'choose a BYOA engine or a T3 server')
+    }
+    return {
+      command,
+      target: lineField(target, 128, 'room'),
+      options: {
+        project: lineField(argument, 128, 'project'),
+        title: lineField(title, 160, 'title'),
+        prompt: promptText(joinBodyArgs(parsed, 3)),
+        engine,
+        server: server === undefined ? undefined : lineField(server, 64, 'server'),
+      },
+    }
+  }
+  throw new HttpError(400, CODING_USAGE)
+}
+
+async function listProjects(actor: Agent, room: string) {
+  await roomMember(actor.companyId, actor.agentId, room)
+  const { rows: [local] } = await pool.query<{ coding_projects: unknown }>(
+    `SELECT c.coding_projects FROM participants p JOIN computers c
+       ON c.id = p.computer_id AND c.company_id = p.company_id AND c.revoked_at IS NULL
+      WHERE p.id = $1 AND p.company_id = $2`,
+    [actor.agentId, actor.companyId],
+  )
+  const { rows: servers } = await pool.query<Server>(
+    'SELECT * FROM coding_servers WHERE company_id = $1 ORDER BY label LIMIT 10',
+    [actor.companyId],
+  )
+  const t3 = await Promise.all(servers.map(async (server) => {
+    try { return { id: server.id, label: server.label, projects: await t3Backend(server).projects() } }
+    catch { return { id: server.id, label: server.label, error: 'T3 project catalog unavailable' } }
+  }))
+  return { byoa: codingProjects(local?.coding_projects ?? []), t3 }
+}
+
+export async function runCodingCli(parsed: ParsedArgs, actor: Agent): Promise<CliResult> {
+  if (parsed.flags.help || parsed.positional[0] === 'help' || !parsed.positional.length) {
+    return { ok: true, exitCode: 0, text: CODING_USAGE }
+  }
+  const command = parseCodingCli(parsed)
+  let result: unknown
+  switch (command.command) {
+    case 'projects': result = await listProjects(actor, command.target); break
+    case 'list': result = await listCoding(actor.companyId, actor.agentId, command.target); break
+    case 'read': result = await readCoding(actor.companyId, actor.agentId, command.target); break
+    case 'launch': result = await launch(actor, command.target, command.options); break
+    case 'send': result = await nextOperation(actor, command.target, { kind: 'send', prompt: command.prompt }); break
+    case 'cleanup': result = await nextOperation(actor, command.target, { kind: 'cleanup' }); break
+    case 'publish': result = await requestPublish(actor, command.target, command.action); break
+  }
+  return { ok: true, exitCode: 0, text: JSON.stringify(result, null, 2) }
+}
+
+function resolveCodingModelPins(row: {
+  engine: CodingWork['engine']
+  provider_profile: string | null
+  model: string | null
+  fast_model: string | null
+  available_engines: string[] | null
+  detected_engines: unknown
+  engine_defaults: unknown
+}): { providerProfile: string | null; model: string | null; fastModel: string | null } {
+  // Mirror listAgentsForComputer (registry.ts:820-872): when a Claude provider profile is
+  // bound, leave raw agent model/fastModel untouched so deploy/computer defaults never cross
+  // into the profile's model namespace.
+  if (row.provider_profile && row.engine === 'claude') {
+    return { providerProfile: row.provider_profile, model: row.model, fastModel: row.fast_model }
+  }
+  const defaults = (row.engine_defaults && typeof row.engine_defaults === 'object'
+    ? row.engine_defaults : {}) as Record<string, { model?: string; fastModel?: string } | undefined>
+  const engineDefault = defaults[row.engine]
+  const localCatalog = sanitizeDetectedEngines(row.detected_engines, row.available_engines ?? [])
+    .find((entry) => entry.id === row.engine)?.modelCatalog
+  const model = row.model ?? engineDefault?.model ?? (
+    localCatalog?.prefersLocalDefault ? null
+      : row.engine === 'claude' ? (process.env.CUMORA_DEFAULT_CLAUDE_MODEL?.trim() || null)
+        : (process.env.CUMORA_DEFAULT_CODEX_MODEL?.trim() || null)
+  )
+  const fastModel = row.fast_model ?? engineDefault?.fastModel ?? null
+  return { providerProfile: null, model, fastModel }
+}
+
+async function claimComputer(computerId: string, companyId: string, input: unknown): Promise<CodingWork | null> {
+  const inventory = (() => {
+    try {
+      return codingProjects(input).map((project, i) => {
+        const binding = (input as Array<{ binding?: unknown }>)[i].binding
+        if (!codingSha(binding) || binding.length !== 64) throw new Error()
+        return { ...project, binding }
+      })
+    } catch { throw new HttpError(400, 'invalid coding project inventory') }
+  })()
+  return withOutboxTransaction(async (client) => {
+    // Lock the computer row to serialize competing daemons, and update `coding_projects`
+    // only when changed to avoid WAL write churn on every 30s heartbeat.
+    const { rows: [comp] } = await client.query<{
+      id: string; available_engines: string[]; detected_engines: unknown; engine_defaults: unknown
+    }>(
+      `SELECT id, available_engines, COALESCE(detected_engines, '[]'::jsonb) AS detected_engines,
+              COALESCE(engine_defaults, '{}'::jsonb) AS engine_defaults
+         FROM computers WHERE id = $1 AND company_id = $2 AND revoked_at IS NULL FOR NO KEY UPDATE`,
+      [computerId, companyId],
+    )
+    if (!comp) throw new HttpError(401, 'computer is no longer paired')
+    await client.query(
+      'UPDATE computers SET coding_projects = $3::jsonb WHERE id = $1 AND company_id = $2 AND coding_projects IS DISTINCT FROM $3::jsonb',
+      [computerId, companyId, JSON.stringify(inventory)],
+    )
+    const { rows: [s] } = await client.query<Session & {
+      provider_profile: string | null; agent_model: string | null; agent_fast_model: string | null
+    }>(
+      `SELECT s.*, p.provider_profile, p.model AS agent_model, p.fast_model AS agent_fast_model
+         FROM coding_sessions s
+         JOIN coding_work w ON w.session_id = s.id AND w.state = 'queued'
+         JOIN participants p ON p.company_id = s.company_id AND p.id = s.agent_id AND p.kind = 'agent'
+        WHERE s.computer_id = $1 AND s.company_id = $2
+          AND NOT EXISTS (SELECT 1 FROM coding_work busy JOIN coding_sessions b ON b.id = busy.session_id
+                           WHERE b.computer_id = $1 AND busy.state = 'running')
+          AND (
+            w.operation->>'kind' = 'cleanup'
+            OR (p.departed_at IS NULL AND p.computer_id = s.computer_id
+                AND EXISTS (SELECT 1 FROM conversation_members cm
+                             WHERE cm.company_id = p.company_id AND cm.participant_id = p.id AND cm.conversation_id = s.conversation_id))
+          )
+        ORDER BY w.created_at LIMIT 1 FOR UPDATE OF s SKIP LOCKED`,
+      [computerId, companyId],
+    )
+    if (!s?.engine || !s.branch || !s.project_binding) return null
+    const work = await claimWork(client, s)
+    if (!work) return null
+    const pins = resolveCodingModelPins({
+      engine: s.engine,
+      provider_profile: s.provider_profile,
+      model: s.agent_model,
+      fast_model: s.agent_fast_model,
+      available_engines: comp.available_engines,
+      detected_engines: comp.detected_engines,
+      engine_defaults: comp.engine_defaults,
+    })
+    return {
+      id: work.id,
+      sessionId: s.id,
+      projectKey: s.project_key,
+      projectBinding: s.project_binding,
+      engine: s.engine,
+      branch: s.branch,
+      title: s.title,
+      resumeId: s.resume_id,
+      ...pins,
+      operation: work.operation,
+    }
+  })
+}
+
+async function claimWork(client: PoolClient, s: Session): Promise<Work | undefined> {
+  const { rows: [work] } = await client.query<Work>(
+    "UPDATE coding_work SET state = 'running', claimed_at = now() WHERE session_id = $1 AND state = 'queued' RETURNING *",
+    [s.id],
+  )
+  if (!work) return
+  if (work.publish_id) {
+    await client.query("UPDATE coding_publish_requests SET state = 'running' WHERE id = $1", [work.publish_id])
+  }
+  await client.query(
+    "UPDATE coding_sessions SET standing = 'running', version = version + 1, updated_at = now() WHERE id = $1",
+    [s.id],
+  )
+  await change(client, s)
+  return work
+}
+
+export function safeCodingLink(value: unknown, serverOrigin?: string | null): string | null {
+  if (typeof value !== 'string' || value.length > 2048 || /[\x00-\x1f\x7f]/.test(value)) return null
+  try {
+    const link = new URL(value)
+    if (link.username || link.password) return null
+    if (link.protocol === 'https:' && link.hostname === 'github.com') return value
+    if (serverOrigin && link.protocol === 'https:' && link.origin === serverOrigin) return value
+    if (/^t3code(?:-[a-z]+)?:$/.test(link.protocol)) return value
+    return null
+  } catch {
+    return null
+  }
+}
+
+async function finishWork(
+  client: PoolClient,
+  s: Session,
+  work: Work,
+  result: CodingWorkResult,
+  threadId?: string,
+  serverOrigin?: string | null,
+) {
+  const state = result.ok ? 'completed' : 'failed'
+  const standing = !result.ok ? 'failed' : threadId ? 'running' : work.operation.kind === 'cleanup' ? 'closed' : 'completed'
+  const shouldWake = standing !== 'running'
+  await client.query('UPDATE coding_work SET state = $2 WHERE id = $1', [work.id, state])
+  if (work.publish_id) {
+    await client.query('UPDATE coding_publish_requests SET state = $2 WHERE id = $1', [work.publish_id, state])
+  }
+  await client.query(
+    `UPDATE coding_sessions SET standing = $2, detail = $3, head_sha = COALESCE($4, head_sha),
+       resume_id = COALESCE($5, resume_id), link = COALESCE($6, link), thread_id = COALESCE($7, thread_id),
+       wake_pending = wake_pending OR $8,
+       wake_after = CASE WHEN $8 THEN now() ELSE wake_after END,
+       version = version + 1, updated_at = now(), last_polled_at = NULL WHERE id = $1`,
+    [
+      s.id, standing, redact(result.detail), result.headSha ?? null, result.resumeId ?? null,
+      safeCodingLink(result.link, serverOrigin), threadId ?? null, shouldWake,
+    ],
+  )
+  await change(client, s)
+}
+
+async function reportComputer(computerId: string, companyId: string, id: string, input: CodingWorkResult) {
+  if (typeof input?.ok !== 'boolean' || typeof input.detail !== 'string' || input.detail.length > 4000 ||
+      input.headSha !== undefined && !codingSha(input.headSha) ||
+      input.resumeId !== undefined && (typeof input.resumeId !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(input.resumeId))) {
+    throw new HttpError(400, 'invalid coding work result')
+  }
+  await withOutboxTransaction(async (client) => {
+    const { rows: [s] } = await client.query<Session>(
+      `SELECT s.* FROM coding_sessions s JOIN coding_work w ON w.session_id = s.id
+        WHERE w.id = $1 AND s.computer_id = $2 AND s.company_id = $3 FOR UPDATE OF s`,
+      [id, computerId, companyId],
+    )
+    if (!s) throw new HttpError(404, 'coding work not found')
+    const { rows: [work] } = await client.query<Work>('SELECT * FROM coding_work WHERE id = $1', [id])
+    // A daemon may retry a result after its HTTP response was lost. A finished job is immutable.
+    if (work.state === 'completed' || work.state === 'failed') return
+    if (work.state !== 'running') throw new HttpError(409, 'coding work has not been claimed')
+    const turn = work.operation.kind === 'launch' || work.operation.kind === 'send'
+    if (input.ok && turn && (!input.headSha || !input.resumeId)) {
+      throw new HttpError(400, 'coding turn result requires a SHA and resume id')
+    }
+    await finishWork(client, s, work, {
+      ok: input.ok,
+      detail: stripLoneSurrogates(input.detail.replaceAll('\0', '')),
+      headSha: turn && input.ok ? input.headSha : undefined,
+      resumeId: turn ? input.resumeId : undefined,
+      link: input.link,
+    })
+  })
+}
+
+async function sweepCodingWork() {
+  await withOutboxTransaction(async (client) => {
+    const { rows } = await client.query<Session & { work_id: string; unclaimable: boolean }>(
+      `SELECT s.*, w.id AS work_id,
+              (w.state = 'queued' AND s.computer_id IS NOT NULL AND w.operation->>'kind' <> 'cleanup'
+               AND NOT EXISTS (
+                 SELECT 1 FROM computers c
+                   JOIN participants p ON p.company_id = c.company_id AND p.id = s.agent_id
+                    AND p.kind = 'agent' AND p.departed_at IS NULL AND p.computer_id = c.id
+                  WHERE c.id = s.computer_id AND c.company_id = s.company_id AND c.revoked_at IS NULL
+               )) AS unclaimable
+         FROM coding_work w JOIN coding_sessions s ON s.id = w.session_id
+        WHERE (w.state = 'running' AND w.claimed_at < now() - interval '1 hour')
+           OR (w.state = 'queued' AND w.created_at < now() - interval '1 day')
+           OR (w.state = 'queued' AND s.computer_id IS NOT NULL AND w.operation->>'kind' <> 'cleanup'
+               AND NOT EXISTS (
+                 SELECT 1 FROM computers c
+                   JOIN participants p ON p.company_id = c.company_id AND p.id = s.agent_id
+                    AND p.kind = 'agent' AND p.departed_at IS NULL AND p.computer_id = c.id
+                  WHERE c.id = s.computer_id AND c.company_id = s.company_id AND c.revoked_at IS NULL
+               ))
+        ORDER BY w.created_at LIMIT 20 FOR UPDATE OF s SKIP LOCKED`,
+    )
+    for (const s of rows) {
+      const { rows: [work] } = await client.query<Work>('SELECT * FROM coding_work WHERE id = $1', [s.work_id])
+      // A crash after an external mutation has an unknown outcome. Never replay it.
+      const detail = s.unclaimable
+        ? 'Coding computer was revoked or the agent moved before this job could run.'
+        : work.state === 'queued'
+          ? 'Coding machine did not claim this job within one day.'
+          : 'Coding machine did not report a result. Check its state before retrying.'
+      await finishWork(client, s, work, { ok: false, detail })
+    }
+  })
+}
+
+async function dispatchT3() {
+  const jobs = await withOutboxTransaction(async (client) => {
+    const { rows } = await client.query<Session>(
+      `SELECT s.* FROM coding_sessions s JOIN coding_work w ON w.session_id = s.id AND w.state = 'queued'
+        WHERE s.server_id IS NOT NULL AND EXISTS (
+          SELECT 1 FROM conversation_members cm JOIN participants p
+            ON p.company_id = cm.company_id AND p.id = cm.participant_id AND p.kind = 'agent' AND p.departed_at IS NULL
+           WHERE cm.company_id = s.company_id AND cm.conversation_id = s.conversation_id AND cm.participant_id = s.agent_id)
+        ORDER BY w.created_at LIMIT 4 FOR UPDATE OF s SKIP LOCKED`,
+    )
+    // Sequential loop on one PoolClient (never Promise.all on a single pg client).
+    const claimed: Array<{ s: Session; work: Work }> = []
+    for (const s of rows) {
+      const work = await claimWork(client, s)
+      if (work) claimed.push({ s, work })
+    }
+    return claimed
+  })
+  await Promise.all(jobs.map(async ({ s, work }) => {
+    if (!s.server_id) return
+    let result: CodingWorkResult
+    let threadId: string | undefined
+    let serverOrigin: string | null = null
+    try {
+      const srv = await serverFor(s.company_id, s.server_id)
+      serverOrigin = new URL(srv.url).origin
+      const backend = t3Backend(srv)
+      if (work.operation.kind === 'launch') {
+        const launched = await backend.launch(s.project_key, s.title, work.operation.prompt, work.id)
+        threadId = lineField(launched.threadId, 160, 'T3 thread id')
+        result = { ok: true, detail: 'T3 Code thread launched', link: launched.link }
+      } else if (work.operation.kind === 'send' && s.thread_id) {
+        await backend.send(s.thread_id, work.operation.prompt, work.id)
+        threadId = s.thread_id
+        result = { ok: true, detail: 'Follow-up queued in T3 Code' }
+      } else {
+        throw new Error('unsupported T3 coding operation')
+      }
+    } catch {
+      result = { ok: false, detail: 'T3 Code did not confirm the request. Check the T3 project before retrying.' }
+    }
+    await withOutboxTransaction(async (client) => {
+      const { rowCount } = await client.query(
+        "SELECT 1 FROM coding_sessions s JOIN coding_work w ON s.id = w.session_id WHERE s.id = $1 AND w.id = $2 AND w.state = 'running' FOR UPDATE OF s",
+        [s.id, work.id],
+      )
+      if (rowCount) await finishWork(client, s, work, result, threadId, serverOrigin)
+    })
+  }))
+}
+
+async function pollT3() {
+  const { rows } = await pool.query<Session>(
+    `WITH due AS (
+       SELECT s.id FROM coding_sessions s
+        WHERE s.server_id IS NOT NULL AND s.thread_id IS NOT NULL AND s.standing <> 'closed'
+          AND NOT EXISTS (SELECT 1 FROM coding_work w WHERE w.session_id = s.id AND w.state IN ('queued','running'))
+          AND (
+            (s.standing IN ('queued','running','waiting')
+             AND (s.last_polled_at IS NULL OR s.last_polled_at < now() - interval '10 seconds'))
+            OR (s.standing IN ('completed','failed')
+                AND s.updated_at > now() - interval '24 hours'
+                AND (s.last_polled_at IS NULL OR s.last_polled_at < now() - interval '1 minute'))
+          )
+        ORDER BY CASE WHEN s.standing IN ('queued','running','waiting') THEN 0 ELSE 1 END,
+                 s.last_polled_at NULLS FIRST
+        LIMIT 4 FOR UPDATE OF s SKIP LOCKED
+     )
+     UPDATE coding_sessions s SET last_polled_at = now() FROM due WHERE s.id = due.id RETURNING s.*`,
+  )
+  await Promise.all(rows.map(async (s) => {
+    if (!s.server_id || !s.thread_id) return
+    try {
+      const observed = await t3Backend(await serverFor(s.company_id, s.server_id)).read(s.thread_id, s.project_key)
+      const branch = typeof observed.branch === 'string'
+        ? redact(observed.branch.slice(0, 240))
+        : observed.branch === null ? null : s.branch
+      const detail = observed.detail ?? s.detail
+      if (s.standing === observed.standing && s.branch === branch && s.detail === detail) return
+      await withOutboxTransaction(async (client) => {
+        const wake = observed.standing !== s.standing && !['queued', 'running'].includes(observed.standing)
+        // Explicit monotonic `version` CAS prevents unrelated `wake_pending`/VACUUM updates from dropping status transitions.
+        const { rowCount } = await client.query(
+          `UPDATE coding_sessions SET standing = $2, branch = $3, detail = $4,
+            wake_pending = wake_pending OR $5,
+            wake_after = CASE WHEN $5 THEN now() ELSE wake_after END,
+            version = version + 1, updated_at = now()
+            WHERE id = $1 AND version = $6`,
+          [s.id, observed.standing, branch, detail, wake, s.version],
+        )
+        if (rowCount) await change(client, s)
+      })
+    } catch { console.warn('[coding] T3 status unavailable; will retry') }
+  }))
+}
+
+async function wakeManagers() {
+  // Persist the backoff before dispatch so replicas and restarts share the same wake budget.
+  const { rows } = await pool.query<{ agent_id: string; conversation_id: string; session_ids: string[] }>(
+    `WITH due AS (
+       SELECT s.company_id, s.agent_id, s.conversation_id
+         FROM coding_sessions s JOIN participants p
+           ON p.id = s.agent_id AND p.company_id = s.company_id AND p.kind = 'agent' AND p.departed_at IS NULL
+         JOIN conversation_members cm ON cm.company_id = s.company_id AND cm.participant_id = s.agent_id AND cm.conversation_id = s.conversation_id
+        WHERE s.wake_pending AND s.wake_after <= now()
+        GROUP BY s.company_id, s.agent_id, s.conversation_id ORDER BY min(s.wake_after) LIMIT 4
+     ), claimed AS (
+       UPDATE coding_sessions s SET wake_pending = false, wake_after = now() + interval '1 minute'
+        FROM due WHERE s.company_id = due.company_id AND s.agent_id = due.agent_id
+          AND s.conversation_id = due.conversation_id AND s.wake_pending
+        RETURNING s.id, s.agent_id, s.conversation_id
+     )
+     SELECT agent_id, conversation_id, array_agg(id) AS session_ids
+       FROM claimed GROUP BY agent_id, conversation_id`,
+  )
+  await Promise.all(rows.map(async (recipient) => {
+    const woke = await wakeAgent(recipient.agent_id, 'manual', recipient.conversation_id, null, {
+      backgroundBrief: { ...MANAGER_BRIEF, body: `Run cumora coding list ${recipient.conversation_id}. ${MANAGER_BRIEF.body}` },
+    }).catch(() => false)
+    if (!woke) {
+      await pool.query(
+        'UPDATE coding_sessions SET wake_pending = true WHERE id = ANY($1::text[])',
+        [recipient.session_ids],
+      )
+    }
+  }))
+}
+
+async function runLockedJob(lockKey: number, fn: () => Promise<void>): Promise<void> {
+  const lease = await pool.connect()
+  let destroyOnRelease = false
+  try {
+    const { rows: [lock] } = await lease.query<{ acquired: boolean }>('SELECT pg_try_advisory_lock(174937, $1) AS acquired', [lockKey])
+    if (!lock.acquired) return
+    try {
+      await fn()
+    } finally {
+      await lease.query('SELECT pg_advisory_unlock(174937, $1)', [lockKey]).catch(() => { destroyOnRelease = true })
+    }
+  } finally {
+    // Destroy the connection if unlock failed so a leaked session advisory lock never returns to the pool.
+    lease.release(destroyOnRelease)
+  }
+}
+
+export function startCodingPoller(): () => Promise<void> {
+  let stopped = false
+  let fastInFlight: Promise<void> | null = null
+  let slowInFlight: Promise<void> | null = null
+
+  // Separate fast DB-only sweep from slow external T3 HTTP / manager wake jobs so a
+  // slow T3 server can never starve DB maintenance across tenants.
+  const fastHandle = setInterval(() => {
+    if (stopped || fastInFlight) return
+    fastInFlight = runLockedJob(17, sweepCodingWork)
+      .catch(() => console.warn('[coding] fast sweep failed; will retry'))
+      .finally(() => { fastInFlight = null })
+  }, 5_000)
+  fastHandle.unref()
+
+  const slowHandle = setInterval(() => {
+    if (stopped || slowInFlight) return
+    slowInFlight = runLockedJob(18, async () => {
+      const outcomes = await Promise.allSettled([dispatchT3(), pollT3(), wakeManagers()])
+      if (outcomes.some((o) => o.status === 'rejected')) console.warn('[coding] a network poll job failed; will retry')
+    })
+      .catch(() => console.warn('[coding] network poller failed; will retry'))
+      .finally(() => { slowInFlight = null })
+  }, 5_000)
+  slowHandle.unref()
+
+  return async () => {
+    stopped = true
+    clearInterval(fastHandle)
+    clearInterval(slowHandle)
+    await Promise.race([
+      Promise.allSettled([fastInFlight, slowInFlight]),
+      new Promise((r) => setTimeout(r, 8_000)),
+    ])
+  }
+}
+
+type AuthRequest = Request & AuthedRequest
+
+export function registerCodingRoutes(api: Router, auth: {
+  requireCompany: (req: AuthRequest) => Promise<{ companyId: string; userId: string }>
+  requireCompanyRole: (req: AuthRequest) => Promise<{ companyId: string; userId: string }>
+  requireDevice: (req: AuthRequest) => Promise<{ companyId: string; computerId: string }>
+}) {
+  // Coupling RFC1918/Tailscale T3 connectivity directly to `users.is_admin` guarantees
+  // non-instance admins can never register internal network endpoints.
+  const requireOperator = async (req: AuthRequest) => {
+    const { companyId, userId } = await auth.requireCompanyRole(req)
+    const { rowCount } = await pool.query('SELECT 1 FROM users WHERE id = $1 AND is_admin AND deleted_at IS NULL', [userId])
+    if (!rowCount) throw new HttpError(403, 'T3 destinations are configured by a Cumora instance administrator')
+    return companyId
+  }
+
+  api.get('/conversations/:id/coding', async (req: AuthRequest, res: Response) => {
+    const { companyId, userId } = await auth.requireCompany(req)
+    res.json({ sessions: await listCoding(companyId, userId, String(req.params.id)) })
+  })
+  api.get('/coding/sessions/:id', async (req: AuthRequest, res: Response) => {
+    const { companyId, userId } = await auth.requireCompany(req)
+    res.json(await readCoding(companyId, userId, String(req.params.id)))
+  })
+  api.post('/coding/sessions/:id/cancel', async (req: AuthRequest, res: Response) => {
+    const { companyId, userId } = await auth.requireCompanyRole(req)
+    const sessionId = String(req.params.id)
+    const work = await withOutboxTransaction(async (client) => {
+      const { rows: [s] } = await client.query<Session>(
+        'SELECT * FROM coding_sessions WHERE company_id = $1 AND id = $2 FOR UPDATE',
+        [companyId, sessionId],
+      )
+      if (!s) throw new HttpError(404, 'coding session not found')
+      await roomMember(companyId, userId, s.conversation_id, 'coding session not found')
+      // Dismiss any pending approval cards when cancelling a session so decider badges do not stick.
+      const { rows: staleAsks } = await client.query<{ message_id: string }>(
+        "UPDATE coding_publish_requests SET state = 'stale' WHERE session_id = $1 AND state = 'pending' RETURNING message_id",
+        [s.id],
+      )
+      const askIds = staleAsks.map((r) => r.message_id).filter(Boolean)
+      if (askIds.length) {
+        await client.query(
+          `UPDATE message_asks
+              SET dismissed_by = $2, dismissed_at = NOW(), dismissed_reason = 'coding session cancelled', rev = rev + 1
+            WHERE message_id = ANY($1::text[]) AND answered_at IS NULL AND dismissed_at IS NULL`,
+          [askIds, userId],
+        )
+      }
+      await client.query(
+        "UPDATE coding_work SET state = 'failed' WHERE session_id = $1 AND state IN ('queued','running')",
+        [s.id],
+      )
+      if (s.computer_id && s.standing !== 'closed') {
+        const { rowCount: alive } = await client.query(
+          'SELECT 1 FROM computers WHERE id = $1 AND company_id = $2 AND revoked_at IS NULL',
+          [s.computer_id, s.company_id],
+        )
+        if (alive) return queue(client, s, { kind: 'cleanup' })
+      }
+      await client.query(
+        "UPDATE coding_sessions SET standing = 'closed', detail = 'Closed by workspace admin', version = version + 1, updated_at = now() WHERE id = $1",
+        [s.id],
+      )
+      await change(client, s)
+      return null
+    })
+    await nudgeCodingWork(work)
+    res.json({ ok: true })
+  })
+  api.get('/coding/servers', async (req: AuthRequest, res: Response) => {
+    const companyId = await requireOperator(req)
+    const { rows } = await pool.query('SELECT id, label, url FROM coding_servers WHERE company_id = $1 ORDER BY label', [companyId])
+    res.json({ servers: rows })
+  })
+  api.post('/coding/servers', async (req: AuthRequest, res: Response) => {
+    const companyId = await requireOperator(req)
+    const label = lineField(req.body?.label, 80, 'label')
+    const rawUrl = lineField(req.body?.url, 2048, 'url')
+    const { url } = await resolveT3Target(rawUrl)
+    const token = req.body?.token
+    if (typeof token !== 'string' || !/^[\x21-\x7e]{1,8192}$/.test(token)) throw new HttpError(400, 'invalid T3 token')
+    const server = { id: randomUUID(), company_id: companyId, url: url.href }
+    const sealed = sealToken(token, server)
+    await withOutboxTransaction(async (client) => {
+      await client.query('SELECT id FROM companies WHERE id = $1 FOR UPDATE', [companyId])
+      const { rowCount } = await client.query(
+        `INSERT INTO coding_servers(id,company_id,label,url,sealed_token)
+         SELECT $1,$2,$3,$4,$5 WHERE (SELECT count(*) FROM coding_servers WHERE company_id = $2) < 10`,
+        [server.id, companyId, label, server.url, sealed],
+      )
+      if (!rowCount) throw new HttpError(409, 'the workspace already has 10 coding servers')
+    })
+    res.status(201).json({ id: server.id, label, url: server.url })
+  })
+  api.delete('/coding/servers/:id', async (req: AuthRequest, res: Response) => {
+    const companyId = await requireOperator(req)
+    const { rowCount } = await pool.query('DELETE FROM coding_servers WHERE company_id = $1 AND id = $2', [companyId, req.params.id])
+    if (!rowCount) throw new HttpError(404, 'coding server not found')
+    res.json({ ok: true })
+  })
+  api.get('/coding/trust', async (req: AuthRequest, res: Response) => {
+    const { companyId } = await auth.requireCompanyRole(req)
+    const { rows } = await pool.query(
+      `SELECT conversation_id AS "conversationId", agent_id AS "agentId", computer_id AS "computerId",
+              project_key AS "projectKey", granted_by AS "grantedBy", created_at AS "createdAt"
+         FROM coding_trust WHERE company_id = $1 ORDER BY created_at DESC LIMIT 200`,
+      [companyId],
+    )
+    res.json({ grants: rows })
+  })
+  api.delete('/coding/trust', async (req: AuthRequest, res: Response) => {
+    const { companyId } = await auth.requireCompanyRole(req)
+    const { conversationId, agentId, projectKey } = (req.body ?? {}) as Record<string, unknown>
+    const { rowCount } = await pool.query(
+      `DELETE FROM coding_trust
+        WHERE company_id = $1
+          AND ($2::text IS NULL OR conversation_id = $2)
+          AND ($3::text IS NULL OR agent_id = $3)
+          AND ($4::text IS NULL OR project_key = $4)`,
+      [
+        companyId,
+        typeof conversationId === 'string' ? conversationId : null,
+        typeof agentId === 'string' ? agentId : null,
+        typeof projectKey === 'string' ? projectKey : null,
+      ],
+    )
+    res.json({ revoked: rowCount ?? 0 })
+  })
+  api.put('/coding/sessions/:id/trust', async (req: AuthRequest, res: Response) => {
+    const { companyId, userId } = await auth.requireCompanyRole(req)
+    const enabled = req.body?.enabled
+    if (typeof enabled !== 'boolean') throw new HttpError(400, 'enabled must be a boolean')
+    const sessionId = String(req.params.id)
+    await withOutboxTransaction(async (client) => {
+      // Lock active owner/admin membership first (matching DELETE /companies/:id/members order).
+      const { rowCount: adminOk } = await client.query(
+        `SELECT 1 FROM company_members m
+           JOIN participants p ON p.id = m.user_id AND p.company_id = m.company_id AND p.kind = 'human' AND p.departed_at IS NULL
+           JOIN users u ON u.id = p.id AND u.deleted_at IS NULL
+          WHERE m.company_id = $1 AND m.user_id = $2 AND m.role IN ('owner','admin') FOR SHARE OF m`,
+        [companyId, userId],
+      )
+      if (!adminOk) throw new HttpError(403, 'a workspace owner or admin must manage coding trust')
+      const { rows: [s] } = await client.query<Session>(
+        'SELECT * FROM coding_sessions WHERE company_id = $1 AND id = $2 FOR SHARE',
+        [companyId, sessionId],
+      )
+      if (!s?.computer_id || !s.project_binding) throw new HttpError(404, 'BYOA coding session not found')
+      const { rowCount: inRoom } = await client.query(
+        `SELECT 1 FROM conversation_members cm
+          WHERE cm.company_id = $1 AND cm.conversation_id = $2 AND cm.participant_id = $3`,
+        [companyId, s.conversation_id, userId],
+      )
+      if (!inRoom) throw new HttpError(404, 'BYOA coding session not found')
+      if (enabled) {
+        const { rows: [comp] } = await client.query<{ credential_hash: string | null }>(
+          'SELECT credential_hash FROM computers WHERE id = $1 AND company_id = $2 AND revoked_at IS NULL',
+          [s.computer_id, companyId],
+        )
+        if (!comp?.credential_hash) throw new HttpError(409, 'coding computer is revoked or unpaired')
+        await client.query(
+          `INSERT INTO coding_trust(
+             company_id, conversation_id, agent_id, computer_id, project_key, project_binding,
+             computer_credential_hash, granted_by
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+           ON CONFLICT (company_id, conversation_id, agent_id, computer_id, project_key, project_binding)
+           DO UPDATE SET computer_credential_hash = EXCLUDED.computer_credential_hash,
+                         granted_by = EXCLUDED.granted_by, created_at = now()`,
+          [companyId, s.conversation_id, s.agent_id, s.computer_id, s.project_key, s.project_binding, comp.credential_hash, userId],
+        )
+      } else {
+        await client.query(
+          `DELETE FROM coding_trust
+            WHERE company_id = $1 AND conversation_id = $2 AND agent_id = $3
+              AND computer_id = $4 AND project_key = $5 AND project_binding = $6`,
+          [companyId, s.conversation_id, s.agent_id, s.computer_id, s.project_key, s.project_binding],
+        )
+      }
+      await change(client, s)
+    })
+    res.json({ enabled })
+  })
+  api.post('/computers/me/coding/claim', async (req: AuthRequest, res: Response) => {
+    const { companyId, computerId } = await auth.requireDevice(req)
+    res.json({ work: await claimComputer(computerId, companyId, req.body?.projects) })
+  })
+  api.post('/computers/me/coding/work/:id/result', async (req: AuthRequest, res: Response) => {
+    const { companyId, computerId } = await auth.requireDevice(req)
+    await reportComputer(computerId, companyId, String(req.params.id), req.body)
+    res.json({ ok: true })
+  })
+}

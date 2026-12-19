@@ -27,7 +27,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { access, lstat, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
-import { dirname, isAbsolute, join, relative, sep, delimiter as PATH_DELIMITER } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve, sep, delimiter as PATH_DELIMITER } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import { stripLoneSurrogates } from '../text-safety.js'
 import { CLAUDE_CORE_ENV_KEYS, claudeProviderFingerprint, isCustomAnthropicEndpoint, readClaudeUserSettings, withClaudeUserSettingsEnv } from './claude-user-settings.js'
@@ -7040,4 +7040,286 @@ export async function runEngineDoctor(opts?: {
     const wake = await probeWakeOnce()
     return { id, installed: true, path, big, small, wake }
   }))
+}
+
+export interface CodingSandbox {
+  worktree: string
+  repoGitDir: string
+  workerTmp: string
+  env: NodeJS.ProcessEnv
+}
+
+function isInsideDir(parent: string, candidate: string): boolean {
+  const rel = relative(resolve(parent), resolve(candidate))
+  return rel === '' || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`))
+}
+
+/** Strip empty/relative PATH entries and any directory inside the worktree or
+ *  repository metadata so a model-writable repo cannot shadow engine binaries. */
+function codingSafePath(currentPath: string | undefined, worktree: string, repoGitDir: string, engine: 'claude' | 'codex'): string {
+  const entries = (currentPath ?? '')
+    .split(PATH_DELIMITER)
+    .filter((entry) => entry && isAbsolute(entry) && !isInsideDir(worktree, entry) && !isInsideDir(repoGitDir, entry))
+  // macOS /usr/bin/git is an xcrun shim that writes cache files under /var/folders
+  // and fails or warns inside Codex's tight sandbox; prefer a direct git binary when present.
+  if (engine === 'codex' && process.platform === 'darwin') {
+    for (const dir of ['/opt/homebrew/bin', '/Library/Developer/CommandLineTools/usr/bin']) {
+      if (existsSync(join(dir, 'git'))) {
+        entries.unshift(dir)
+        break
+      }
+    }
+  }
+  return [...new Set(entries)].join(PATH_DELIMITER)
+}
+
+function codingToolchain(env: NodeJS.ProcessEnv): string[] {
+  return [...new Set([
+    ...(process.platform === 'darwin' ? ['/Library/Developer/CommandLineTools', '/opt/homebrew'] : []),
+    ...(env.PATH ?? '').split(PATH_DELIMITER).filter(isAbsolute),
+    dirname(process.execPath),
+  ])]
+}
+
+/** Hardened Claude Code flags for a git worktree coding turn.
+ *  Why this diverges from `claudeSecureFlags`: coding turns operate in a real
+ *  git worktree (which may have its own `bin/` directory), require no Cumora
+ *  MCP bridge, enable network for package installs/tests, keep `repoGitDir`
+ *  read-only, and explicitly deny writes to `<worktree>/.git` so a prompt-
+ *  injected model cannot redirect gitdir or plant hooks for the trusted daemon. */
+export function claudeCodingFlags({ worktree, repoGitDir, workerTmp, env }: CodingSandbox): string[] {
+  const fileScope = `/${worktree.replaceAll('\\', '/').replace(/\/$/, '')}`
+  const allowed = [`Read(${fileScope}/**)`, `Edit(${fileScope}/**)`, 'Bash']
+  const deniedEnv = Object.keys(env)
+    .filter((name) => !TOOL_ENV_ALLOWLIST.has(name.toUpperCase()) && !name.toUpperCase().startsWith('LC_'))
+    .sort()
+    .map((name) => ({ name, mode: 'deny' }))
+  const denyRead = process.platform === 'darwin'
+    ? ['~/', '/Users', '/Volumes']
+    : ['~/', '/home', '/root', '/mnt', '/media', '/run', '/proc', '/sys', '/srv', '/var/lib', '/var/log']
+  return [
+    '--restricted',
+    '--permission-mode', 'dontAsk',
+    '--tools', 'Read,Write,Edit,Glob,Grep,Bash',
+    '--allowedTools', ...allowed,
+    '--disallowedTools', 'PowerShell,WebFetch,WebSearch',
+    '--strict-mcp-config',
+    '--settings', JSON.stringify({
+      ...readClaudeUserSettings(env).turnSettings,
+      disableAllHooks: true,
+      permissions: {
+        defaultMode: 'dontAsk',
+        allow: allowed,
+        deny: [`Edit(${fileScope}/.git)`, 'PowerShell', 'WebFetch', 'WebSearch'],
+      },
+      sandbox: {
+        enabled: true,
+        failIfUnavailable: true,
+        allowUnsandboxedCommands: false,
+        autoAllowBashIfSandboxed: true,
+        excludedCommands: [],
+        filesystem: {
+          denyRead,
+          allowRead: [worktree, repoGitDir, workerTmp, ...codingToolchain(env)],
+          // Git metadata holds executable config/hooks. Only the trusted daemon may write it.
+          allowWrite: [worktree, workerTmp],
+          denyWrite: [repoGitDir, join(worktree, '.git')],
+        },
+        network: { allowedDomains: ['*'], strictAllowlist: false },
+        credentials: { envVars: deniedEnv },
+      },
+    }),
+  ]
+}
+
+/** Hardened Codex exec arguments for a git worktree coding turn.
+ *  Why `HOME` points to `join(workerTmp, 'home')` instead of `worktree`: tools
+ *  like npm/cargo/eslint write `.cache`/`.npm`/`.config` into `$HOME`; keeping
+ *  `HOME` outside the worktree prevents polluting `git add --all`.
+ *  Why `projects={<worktree>={trust_level="untrusted"}}` is an inline table:
+ *  Codex rejects dotted dynamic keys under `--strict-config` and must never
+ *  execute untrusted repo `.codex/` hooks or rules. */
+export function codexCodingExecArgs(
+  { worktree, repoGitDir, workerTmp, env }: CodingSandbox,
+  opts: { resumeId?: string | null; providerArgs?: readonly string[]; model?: string | null } = {},
+): string[] {
+  const workerHome = join(workerTmp, 'home')
+  const files = new Map<string, string>([
+    ...codingToolchain(env).map((p) => [p, '"read"'] as const),
+    [':minimal', '"read"'],
+    [':workspace_roots', '{"."="write"}'],
+    [repoGitDir, '"read"'],
+    [workerTmp, '"write"'],
+  ])
+  const modelArgs = opts.model ? ['--model', opts.model] : []
+  return [
+    '--strict-config',
+    ...(opts.providerArgs ?? []),
+    '-c', 'approval_policy="never"',
+    '-c', 'web_search="disabled"',
+    '-c', 'mcp_servers={}',
+    '-c', 'features.hooks=false',
+    '-c', 'features.apps=false',
+    '-c', 'features.remote_plugin=false',
+    '-c', 'features.multi_agent=false',
+    '-c', 'features.shell_snapshot=false',
+    ...CODEX_RUNTIME_CONFIG_ARGS,
+    '-c', `projects={${tomlString(worktree)}={trust_level="untrusted"}}`,
+    '-c', 'default_permissions="cumora"',
+    '-c', 'permissions.cumora.network.enabled=true',
+    '-c', `permissions.cumora.filesystem={${[...files].map(([p, mode]) => `${tomlString(p)}=${mode}`).join(',')}}`,
+    '-c', 'shell_environment_policy.inherit="none"',
+    '-c', 'shell_environment_policy.ignore_default_excludes=false',
+    '-c', `shell_environment_policy.set={PATH=${tomlString(env.PATH ?? '')},HOME=${tomlString(workerHome)},TMPDIR=${tomlString(workerTmp)},GIT_CONFIG_GLOBAL="/dev/null",GIT_CONFIG_NOSYSTEM="1",GIT_OPTIONAL_LOCKS="0",GIT_TERMINAL_PROMPT="0"}`,
+    'exec', '--ignore-user-config', '--ignore-rules', '--json',
+    ...modelArgs,
+    ...(opts.resumeId ? ['resume', opts.resumeId] : []),
+    '-',
+  ]
+}
+
+export interface CodingWorktreeTurnInput {
+  engine: 'claude' | 'codex'
+  worktree: string
+  repoGitDir: string
+  workerTmp: string
+  prompt: string
+  resumeId: string | null
+  signal: AbortSignal
+  /** Pre-layered daemon env (e.g. after `providerProfileEnv` for Claude profiles). */
+  baseEnv?: NodeJS.ProcessEnv
+  model?: string | null
+  fastModel?: string | null
+}
+
+/** Run one sandboxed Claude Code or Codex turn inside a linked git worktree.
+ *  Always enforces the secure coding sandbox regardless of the daemon's
+ *  `CUMORA_BYOA_ALLOW_UNSANDBOXED` compatibility mode. */
+export async function runCodingWorktreeTurn(
+  input: CodingWorktreeTurnInput,
+): Promise<{ detail: string; resumeId: string }> {
+  if (process.platform !== 'darwin' && process.platform !== 'linux') {
+    throw new Error('coding worktrees require macOS or Linux')
+  }
+  const worktree = realpathSync(input.worktree)
+  const repoGitDir = realpathSync(input.repoGitDir)
+  const workerTmp = realpathSync(input.workerTmp)
+  await mkdir(join(workerTmp, 'home'), { recursive: true, mode: 0o700 })
+
+  const bin = await resolveBinPath(input.engine)
+  const version = bin ? await probeLocalEngineVersionWithRetry(input.engine, bin) : null
+  const minimum = SECURE_ENGINE_MIN_VERSIONS[input.engine]
+  if (!bin || !minimum || !isCliVersionAtLeast(version, minimum)) {
+    throw new Error(`coding requires ${input.engine} ${minimum ?? 'a supported version'} or later`)
+  }
+
+  const safePath = codingSafePath((input.baseEnv ?? process.env).PATH, worktree, repoGitDir, input.engine)
+  // Force secure mode on coding turns even if the daemon runs with compatibility mode enabled.
+  const rawEnv: NodeJS.ProcessEnv = {
+    ...(input.baseEnv ?? process.env),
+    PATH: safePath,
+    CUMORA_BYOA_ALLOW_UNSANDBOXED: '0',
+  }
+
+  let command = bin
+  let env: NodeJS.ProcessEnv
+  let args: string[]
+  if (input.engine === 'claude') {
+    const layered = claudeTurnEnv({ ...rawEnv, TMPDIR: workerTmp }, input.fastModel)
+    env = { ...layered, CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '1', TMPDIR: workerTmp }
+    const model = claudeMainModel(env, input.model)
+    args = [
+      '-p', '--output-format', 'json',
+      ...(model ? ['--model', model] : []),
+      ...(input.resumeId ? ['--resume', input.resumeId] : []),
+      ...claudeCodingFlags({ worktree, repoGitDir, workerTmp, env }),
+    ]
+  } else {
+    // Prepare Codex provider BEFORE codexRuntimeEnv rewrites CODEX_HOME so
+    // personal ~/.codex/config.toml custom providers (e.g. proxies) are preserved.
+    const runtime = await codexProviderRuntime(bin, rawEnv)
+    const spawnPlan = resolveCodexSpawn()
+    assertCodexProviderTransport(runtime.provider.args, spawnPlan.shell)
+    command = bin
+    env = runtime.env
+    const pinnedModel = modelIdOrNull(input.model)
+    args = codexCodingExecArgs(
+      { worktree, repoGitDir, workerTmp, env: rawEnv },
+      { resumeId: input.resumeId, providerArgs: runtime.provider.args, model: pinnedModel },
+    )
+  }
+  input.signal.throwIfAborted()
+
+  return new Promise((resolvePromise, rejectPromise) => {
+    const child = spawnEngineChild(command, args, { cwd: worktree, env, stdio: ['pipe', 'pipe', 'pipe'] })
+    const abort = bindAbortTermination(child, input.signal)
+    let settled = false
+    let output = ''
+    let stderrTail = ''
+    let detail = ''
+    let resumeId = input.resumeId
+    let failure = false
+    let finished = false
+    const finish = (err: Error | null) => {
+      if (settled) return
+      settled = true
+      abort.dispose()
+      if (err) rejectPromise(err)
+      else resolvePromise({ detail, resumeId: resumeId! })
+    }
+    const receive = (line: string) => {
+      if (!line.trim()) return
+      try {
+        const event = JSON.parse(line)
+        if (event.type === 'thread.started' && typeof event.thread_id === 'string') resumeId = event.thread_id
+        if (event.type === 'turn.failed' || event.is_error === true) failure = true
+        if (event.type === 'turn.completed') finished = true
+        if (event.type === 'result') {
+          finished = event.subtype === 'success'
+          if (typeof event.session_id === 'string') resumeId = event.session_id
+          detail = typeof event.result === 'string' ? event.result.slice(-4000) : ''
+        }
+        if (event.type === 'item.completed' && event.item?.type === 'agent_message' && typeof event.item.text === 'string') {
+          detail = event.item.text.slice(-4000)
+        }
+      } catch { /* Progress lines are not structured engine records. */ }
+    }
+    child.stdout?.setEncoding('utf8')
+    child.stdout?.on('data', (chunk: string) => {
+      output += chunk
+      let newline = output.indexOf('\n')
+      while (newline >= 0) {
+        receive(output.slice(0, newline))
+        output = output.slice(newline + 1)
+        newline = output.indexOf('\n')
+      }
+      if (output.length > 2 * 1024 * 1024) {
+        failure = true
+        output = ''
+        void terminateEngineTree(child, true)
+      }
+    })
+    child.stderr?.setEncoding('utf8')
+    child.stderr?.on('data', (chunk: string) => {
+      stderrTail = (stderrTail + chunk).slice(-1024)
+    })
+    child.once('error', (err) => finish(err))
+    const onDone = (code: number | null) => {
+      receive(output)
+      void (input.signal.aborted ? abort.wait() : terminateEngineTree(child, true)).then(() => {
+        if (input.signal.aborted) {
+          finish(new Error('coding worker stopped'))
+        } else if (code !== 0 || failure || !finished || typeof resumeId !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(resumeId)) {
+          const hint = stderrTail.trim().split('\n').pop()?.slice(0, 200)
+          finish(new Error(`coding engine did not complete successfully (exit ${code}${hint ? `: ${hint}` : ''})`))
+        } else {
+          finish(null)
+        }
+      }, (err) => finish(err instanceof Error ? err : new Error(String(err))))
+    }
+    // Exit-on-abort prevents hanging if a sandboxed grandchild keeps stdio pipes open.
+    child.once('exit', (code) => { if (input.signal.aborted) onDone(code) })
+    child.once('close', (code) => onDone(code))
+    writeStdin(child, input.prompt, { end: true })
+  })
 }
