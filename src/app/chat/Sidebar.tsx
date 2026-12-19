@@ -39,6 +39,7 @@ import {
   alertsIn, alertsOf, buildSections, matchesFilter, peerLeft, pickRoom, prunePicks, STATIC_FILTERS, unreadOf,
   type ListFilter, type Picks, type RoomGroup, type StaticFilter,
 } from './listModel'
+import { OffboardDialog, refreshRoster } from '../sections/agents/shared'
 import { InviteDialog } from '../sections/me/workspace'
 import { MeAvatar } from '../MeAvatar'
 import { AddMembersDialog, ConfirmDialog, CreateGroupDialog } from './RoomDialogs'
@@ -201,7 +202,7 @@ function moveCategoryTo(id: string, index: number): void {
 
 /* ── The list's one menu and the dialogs it opens ───────────────────── */
 
-type DialogKind = 'newGroup' | 'newCategory' | 'renameCategory' | 'deleteCategory' | 'renameGroup' | 'addMembers' | 'leave' | 'invite'
+type DialogKind = 'newGroup' | 'newCategory' | 'renameCategory' | 'deleteCategory' | 'renameGroup' | 'addMembers' | 'leave' | 'offboard' | 'invite'
 
 /** One host for room and category menus, rendered once in the list rather
  *  than per row, so an action that moves or removes its row (Move to, Pin,
@@ -215,7 +216,7 @@ interface ListMenuState {
   dialog: DialogKind | null
 }
 export const useListMenu = create<ListMenuState>(() => ({ target: null, anchor: null, dialog: null }))
-const openListMenu = (target: NonNullable<ListMenuState['target']>, x: number, y: number) => useListMenu.setState({ target, anchor: { x, y } })
+const openListMenu = (target: NonNullable<ListMenuState['target']>, x: number, y: number) => useListMenu.setState({ target, anchor: { x, y }, dialog: null })
 const openDialog = (dialog: DialogKind, target: ListMenuState['target'] = useListMenu.getState().target) => useListMenu.setState({ dialog, target })
 
 /** The DMs picked for a new group (listModel `pickRoom`). A row reads only
@@ -345,6 +346,8 @@ function roomEntries(c: Conversation, ctx: {
   editable: boolean
   categories: Array<{ id: string; name: string; hidden: boolean }>
   current: string | null
+  /** The agent this 1:1 room is with, when the viewer may fire it. */
+  firable: { name: string } | null
 }): MenuEntry[] {
   const { t } = ctx
   const muted = isMuted(c)
@@ -387,6 +390,17 @@ function roomEntries(c: Conversation, ctx: {
     danger: true,
     onSelect: () => openDialog('leave'),
   }
+  const dm: MenuEntry[] = c.kind === 'direct'
+    ? [
+        // Touch has no Cmd or Shift click, so picking DMs for a group starts here.
+        ...(ctx.pick
+          ? [{ key: 'pick', label: t('chats.pick'), icon: <ICheck />, onSelect: () => usePicks.setState({ ids: [c.id], anchor: c.id }) }]
+          : []),
+        ...(ctx.firable
+          ? [{ key: 'offboard', label: t('agents.offboard', { name: ctx.firable.name }), icon: <IExit />, danger: true, onSelect: () => openDialog('offboard') }]
+          : []),
+      ]
+    : []
   return [
     ...(ctx.phone ? [{ key: 'open', label: t('common.open'), icon: <IChat />, onSelect: () => navigate(href({ section: 'chats', id: c.id })) }] : []),
     { key: 'pin', label: c.pinned ? t('convo.unpin') : t('convo.pin'), icon: <IPin />, onSelect: () => setPinned(c.id, !c.pinned) },
@@ -402,14 +416,7 @@ function roomEntries(c: Conversation, ctx: {
           { key: 'add', label: t('convo.addMembers'), icon: <IUsers />, onSelect: () => openDialog('addMembers') },
           leave]
       : []),
-    ...(c.kind === 'direct'
-      ? ['sep' as const,
-          // Touch has no Cmd or Shift click, so picking DMs for a group starts here.
-          ...(ctx.pick
-            ? [{ key: 'pick', label: t('chats.pick'), icon: <ICheck />, onSelect: () => usePicks.setState({ ids: [c.id], anchor: c.id }) }]
-            : []),
-          leave]
-      : []),
+    ...(dm.length > 0 ? ['sep' as const, ...dm] : []),
     ...(c.kind === 'email' ? ['sep' as const, leave] : []),
   ]
 }
@@ -428,13 +435,18 @@ function ListMenu({ phone }: { phone: boolean }) {
   const categories = useRoomLayout((s) => s.categories)
   const category = group ? categories.find((k) => k.id === group.group) : undefined
   const current = useRoomLayout((s) => (roomId ? s.roomCategory[roomId] ?? null : null))
+  const me = useMe()
+  const peerId = room?.kind === 'direct' ? room.members.find((m) => m !== me) ?? null : null
+  const peer = useParticipants((s) => (peerId ? s.byId[peerId] : undefined))
+  const admin = useAdmin()
+  const firable = admin && peer?.kind === 'agent' && !peer.departedAt ? peer : null
   const company = useAuth((s) => s.companies.find((c) => c.id === s.activeCompanyId) ?? null)
   const close = useCallback(() => useListMenu.setState({ anchor: null }), [])
   const closeDialog = useCallback(() => useListMenu.setState({ dialog: null }), [])
 
   let entries: MenuEntry[] = []
   if (room) {
-    entries = roomEntries(room, { t, locale, phone, pick, editable, categories, current })
+    entries = roomEntries(room, { t, locale, phone, pick, editable, categories, current, firable })
   } else if (peers) {
     entries = [
       // The picks have done their job once the group's dialog holds them.
@@ -540,6 +552,11 @@ function ListMenu({ phone }: { phone: boolean }) {
           await reload()
           if (getRoute().id === leaving.id) navigate(href({ section: 'chats' }), { replace: true })
         }}
+      />
+      <OffboardDialog
+        agent={dialog === 'offboard' ? firable : null}
+        onClose={closeDialog}
+        onDone={refreshRoster}
       />
       <AddMembersDialog group={dialog === 'addMembers' && room?.kind === 'group' ? room : null} onClose={closeDialog} />
       {company && <InviteDialog company={company} open={dialog === 'invite'} onClose={closeDialog} />}
@@ -945,7 +962,7 @@ function swipeActions(c: Conversation, t: Translate): SwipeAction[] {
       onClick: () => act(() => api.setMute(c.id, !muted, null)),
     },
     { label: c.pinned ? t('mclist.swipeUnpin') : t('mclist.swipePin'), background: 'var(--warn)', color: '#000', onClick: () => setPinned(c.id, !c.pinned) },
-    ...(c.kind !== 'whisper'
+    ...(c.kind === 'group' || c.kind === 'email'
       ? [{ label: t('mclist.swipeLeave'), background: 'var(--destructive)', onClick: () => openDialog('leave', { room: c.id }) }]
       : []),
   ]

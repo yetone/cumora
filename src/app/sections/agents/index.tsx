@@ -1,21 +1,18 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion, useTransform } from 'framer-motion'
 import { useSwipeBackProps } from '@/mobile/useSwipeBack'
-import { api } from '@/api/client'
 import { useT } from '@/lib/i18n'
 import { useAuth } from '@/stores/auth'
 import { useComputers } from '@/stores/computers'
 import { useParticipants } from '@/stores/participants'
-import { haptic } from '../../haptics'
 import { goBack, linkClick, navigate, useRoute, type Route } from '../../router'
-import { Dialog, IconButton, INERT, SPRING_SHEET, Spinner, T_FAST } from '../../ui/primitives'
+import { Dialog, IconButton, INERT, SPRING_SHEET, T_FAST } from '../../ui/primitives'
 import { IAgents, IChevronLeft, IPlus } from '../../ui/icons'
-import { errorText } from '../me/parts'
 import { InviteDialog } from '../me/workspace'
 import { AgentEditor } from './Editor'
 import { AgentList } from './List'
 import { AgentProfile } from './Profile'
-import { agentHref, dialogHref, listHref, refreshRoster, useAgentActions, useCloseDialog, useRoster } from './shared'
+import { agentHref, dialogHref, listHref, OffboardDialog, refreshRoster, useAgentActions, useCloseDialog, useRoster } from './shared'
 import './agents.css'
 
 function EditorDialog({ route, onRefresh }: { route: Route; onRefresh: () => Promise<void> }) {
@@ -43,46 +40,11 @@ function EditorDialog({ route, onRefresh }: { route: Route; onRefresh: () => Pro
   )
 }
 
-function OffboardDialog({ route, onRefresh }: { route: Route; onRefresh: () => Promise<void> }) {
-  const t = useT()
+function Offboard({ route, onRefresh }: { route: Route; onRefresh: () => Promise<void> }) {
   const close = useCloseDialog(route)
   const id = route.search.has('offboard') ? route.id : null
   const agent = useParticipants((s) => (id ? s.byId[id] : undefined))
-  const target = agent?.kind === 'agent' && !agent.departedAt ? agent : null
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  useEffect(() => setError(null), [id])
-  const name = target?.name ?? ''
-  const submit = async () => {
-    if (!target) return
-    setBusy(true)
-    setError(null)
-    try {
-      await api.offboardAgent(target.id)
-      await onRefresh()
-      haptic('success')
-      close()
-    } catch (e) {
-      haptic('error')
-      setError(errorText(e))
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <Dialog open={target !== null} onClose={() => { if (!busy) close() }} title={t('agents.offboardTitle', { name })}>
-      <p className="nx-confirm__text">{t('agents.offboardBody1', { name })}</p>
-      <p className="nx-confirm__text nx-agents-quiet">{t('agents.offboardBody2')}</p>
-      {error && <p className="nx-form__error" role="alert">{error}</p>}
-      <div className="nx-confirm__actions">
-        <button type="button" className="nx-btn nx-btn--outline" disabled={busy} onClick={close}>{t('common.cancel')}</button>
-        <button type="button" className="nx-btn nx-confirm__go" disabled={busy} aria-busy={busy || undefined} onClick={() => void submit()}>
-          {busy && <Spinner />}
-          {t('agents.offboard', { name })}
-        </button>
-      </div>
-    </Dialog>
-  )
+  return <OffboardDialog agent={agent?.kind === 'agent' && !agent.departedAt ? agent : null} onClose={close} onDone={onRefresh} />
 }
 
 function Invite({ route }: { route: Route }) {
@@ -201,7 +163,7 @@ export function AgentsSection({ stack }: { stack: boolean }) {
         </div>
       )}
       <EditorDialog route={route} onRefresh={refresh} />
-      <OffboardDialog route={route} onRefresh={refresh} />
+      <Offboard route={route} onRefresh={refresh} />
       <Invite route={route} />
     </>
   )

@@ -8,9 +8,9 @@ import { useParticipants } from '@/stores/participants'
 import type { Computer, Participant } from '@/types'
 import { elapsed } from '../../format'
 import { haptic } from '../../haptics'
-import { useNow } from '../../hooks'
+import { useLastPresent, useNow } from '../../hooks'
 import { getRoute, goBack, href, navigate, withRoute, type Route } from '../../router'
-import { Segmented, type SegItem } from '../../ui/primitives'
+import { Dialog, Segmented, Spinner, type SegItem } from '../../ui/primitives'
 import { errorText } from '../me/parts'
 import { directRoomWith, isBusy, isLive, parseFilter, teamOf, type AgentState, type Filter, type Team } from './model'
 
@@ -136,7 +136,53 @@ export function useAgentActions(onRefresh: () => Promise<void>): AgentActions {
   return { busy, failure, message, rehire }
 }
 
-/** All / Working / Idle, and Former once someone was off-boarded. */
+/** Asks before off-boarding `agent`, from the Agents section and from a 1:1
+ *  room's menu in the chat list. Open while `agent` is set. */
+export function OffboardDialog({ agent, onClose, onDone }: {
+  agent: Participant | null
+  onClose: () => void
+  /** Runs once the server has off-boarded the agent, before the dialog closes. */
+  onDone: () => Promise<void>
+}) {
+  const t = useT()
+  const shown = useLastPresent(agent)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => setError(null), [agent?.id])
+  const name = shown?.name ?? ''
+  const submit = async () => {
+    if (!agent) return
+    setBusy(true)
+    setError(null)
+    try {
+      await api.offboardAgent(agent.id)
+      await onDone()
+      haptic('success')
+      onClose()
+    } catch (e) {
+      haptic('error')
+      setError(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Dialog open={agent !== null} onClose={() => { if (!busy) onClose() }} title={t('agents.offboardTitle', { name })}>
+      <p className="nx-confirm__text">{t('agents.offboardBody1', { name })}</p>
+      <p className="nx-confirm__text nx-agents-quiet">{t('agents.offboardBody2')}</p>
+      {error && <p className="nx-form__error" role="alert">{error}</p>}
+      <div className="nx-confirm__actions">
+        <button type="button" className="nx-btn nx-btn--outline" disabled={busy} onClick={onClose}>{t('common.cancel')}</button>
+        <button type="button" className="nx-btn nx-confirm__go" disabled={busy} aria-busy={busy || undefined} onClick={() => void submit()}>
+          {busy && <Spinner />}
+          {t('agents.offboard', { name })}
+        </button>
+      </div>
+    </Dialog>
+  )
+}
+
+/** All / Working / Idle, and Fired once someone was fired. */
 export function FilterTabs({ route, team }: { route: Route; team: Team }) {
   const t = useT()
   const filter = parseFilter(route.search.get('filter'))
