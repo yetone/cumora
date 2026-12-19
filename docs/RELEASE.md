@@ -5,19 +5,32 @@ How to cut a new desktop release of Cumora.
 ## TL;DR
 
 ```bash
-# 1. Bump the version in package.json
-npm version patch       # → 0.1.0 → 0.1.1   (creates the tag locally)
+# 1. Bump the desktop app and the `cumora` CLI to the same version
+npm version patch --no-git-tag-version   # package.json + package-lock.json: 0.1.0 → 0.1.1
+VERSION=$(node -p "require('./package.json').version")
+npm --prefix agent-cli pkg set version="$VERSION"
 
-# 2. Push the tag — GitHub Actions does the rest
-git push origin main --tags
+# 2. Commit and tag the bump, then push both — GitHub Actions does the rest
+git commit -m "release: v$VERSION" package.json package-lock.json agent-cli/package.json
+git tag -a "v$VERSION" -m "Cumora v$VERSION"
+git push --atomic origin main "v$VERSION"
 ```
 
-The push to a `v*` tag fires the desktop release workflow:
+The push to `main` publishes `cumora@$VERSION` to npm (see
+[Releasing the `cumora` CLI to npm](#releasing-the-cumora-cli-to-npm)), and
+the push to a `v*` tag fires the desktop release workflow:
 
 - **`.github/workflows/release.yml`** in this repo → dispatches to
   `yetone/cumora-releases`, which builds + signs + publishes the
   Electron app for macOS (arm64 + Intel), Windows, and Linux. Final
   artifacts land at https://github.com/yetone/cumora-releases/releases.
+- Its `mirror-release` job then waits for that release to be published and
+  creates a release for the same tag in this repository, with the same notes
+  under a link to the installers (`scripts/mirror-release.mjs`). This
+  repository's Releases page and its **Latest** badge follow
+  `cumora-releases` that way. A tag that already has a release here is left
+  alone, and a build that never publishes gets no release here (see
+  [Common issues](#common-issues)).
 
 It does **not** deploy the API server. Backend production deploys are an
 explicit, separately approved action; a desktop tag must never silently mutate
@@ -253,6 +266,9 @@ On `yetone/cumora`:
 |------|---------|
 | `RELEASES_REPO_TOKEN` | Fine-grained PAT scoped to `yetone/cumora-releases`. Needs `Actions: write`. |
 
+`mirror-release` needs no secret: it uses the workflow's own `GITHUB_TOKEN`,
+and the job asks for `contents: write`.
+
 On `yetone/cumora-releases`:
 
 | Name | Purpose |
@@ -288,11 +304,12 @@ and still succeeds.
 
 The BYOA daemon users install with `npx cumora@latest` is a **separate**
 artifact from the desktop app: the npm package `cumora`, built from
-`agent-cli/`. It has its own workflow and is not part of a `v*` tag release.
+`agent-cli/`. It has its own workflow, which a `v*` tag does not trigger.
 
 `.github/workflows/publish.yml` publishes it on any push to `main` that
-touches `agent-cli/**` — typically the `chore(agent-cli): release cumora@X`
-version bump in `agent-cli/package.json`. To cut a CLI release:
+touches `agent-cli/**`. Step 1 of the TL;DR bumps `agent-cli/package.json` to
+the desktop version, so every desktop release also publishes the CLI at that
+version. To publish the CLI on its own:
 
 ```bash
 # Bump agent-cli/package.json's own "version", then merge to main.
@@ -306,8 +323,12 @@ Notes:
 - It needs the repo secret `NPM_TOKEN` (an npm **automation** token, which
   bypasses 2FA for writes). Until that secret exists the workflow no-ops
   cleanly instead of failing.
-- `agent-cli/package.json`'s version is independent of the root
-  `package.json` version. Keep them in step by convention, not by tooling.
+- Nothing checks that `agent-cli/package.json` and the root `package.json`
+  carry the same version. A desktop release that skips the CLI bump in step 1
+  leaves npm on the previous version.
+- A new version reaches every paired computer: within an hour the app marks
+  older daemons as outdated, and a daemon installed as a service restarts
+  onto the new version once its agents are idle.
 
 ## Manual rebuild of a past release
 
@@ -336,3 +357,14 @@ etc.), use the `workflow_dispatch` form on `yetone/cumora-releases`:
 - **The desktop app doesn't see the update.** The autoupdater checks 3
   seconds after launch and then every **30 minutes** (`electron/autoUpdater.cjs`
   sets that interval explicitly). Force it from the app menu or restart.
+- **This repository has no release for a tag.** `mirror-release` waits for
+  `yetone/cumora-releases` to publish the tag for as long as `--wait-seconds`
+  in `release.yml` allows, then fails without creating anything. Once the
+  release is published there (re-roll it with the manual rebuild above if the
+  build failed), open this repository's Release run and choose **Re-run failed
+  jobs**: that re-runs only `mirror-release`, while **Re-run all jobs** would
+  dispatch the build again. A tag cut before `mirror-release` existed has no
+  such job to re-run; mirror it from a checkout with your own `gh` login
+  instead, because dispatching `release.yml` for it would rebuild its
+  installers:
+  `node scripts/mirror-release.mjs <tag> yetone/cumora --wait-seconds 0 --poll-seconds 60`.
