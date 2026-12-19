@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { slotPosition } from '../src/lib/board-position'
-import { dropLine, dropSlot, nearest, nudgeTarget } from '../src/next/sections/boards/model'
+import { dropLine, dropSlot, nearest, nudgeTarget } from '../src/app/sections/boards/model'
 
 const cards = [{ start: 4, end: 64 }, { start: 72, end: 132 }, { start: 140, end: 200 }]
 

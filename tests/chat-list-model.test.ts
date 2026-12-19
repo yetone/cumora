@@ -7,8 +7,8 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
   deleteCategory, moveCategory, moveRoom, normalizeLayout, positionAt, pruneRooms, setCollapsed, type RoomLayout,
-} from '../src/next/chat/layoutModel'
-import { buildSections, matchesFilter, peerLeft, unreadOf, type ListFilter } from '../src/next/chat/listModel'
+} from '../src/app/chat/layoutModel'
+import { buildSections, matchesFilter, peerLeft, unreadOf, type ListFilter } from '../src/app/chat/listModel'
 import type { Conversation } from '../src/types'
 
 const room = (id: string, patch: Partial<Conversation> = {}): Conversation => ({

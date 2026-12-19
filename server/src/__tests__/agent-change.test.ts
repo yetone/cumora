@@ -109,7 +109,7 @@ test('a style holding a secret that redact() has no pattern for is refused when 
 test('prose passes in Korean and English: paths, links, versions, model ids, and secret words that hold no value or only name one', () => {
   const prose = [
     'You are the release manager. Answer in Korean (한국어) unless asked otherwise.',
-    'Read src/next/chat/AskCard.tsx and server/src/agentChanges.ts, and https://docs.example.com/v2/guide/getting-started first.',
+    'Read src/app/chat/AskCard.tsx and server/src/agentChanges.ts, and https://docs.example.com/v2/guide/getting-started first.',
     'Release 2026-12-05T08:04:00Z ships 5.12.3-beta.2; use claude-opus-5-5 or gpt-6.2-sol, and gemini-4-hydrogen for drafts.',
     'Prefer snake_case_identifiers_for_python and camelCaseIdentifiersForTypeScript; edit settings.workspace.defaults first.',
     'Ask the owner for a token. The token is short-lived, the API key is rotated automatically, and the password is case-sensitive.',

@@ -1041,7 +1041,7 @@ export const zhCN: Record<keyof typeof en, string> = {
   'chat.emojiSkype': 'Skype',
   'chat.searchNoMatch': '无匹配',
   'chat.loadingEarlier': '加载更早消息…',
-  // ─── conversation (src/next/chat: ChatView, MessageList, Composer; src/next/panel) ───
+  // ─── conversation (src/app/chat: ChatView, MessageList, Composer; src/app/panel) ───
   'chat.oneWorking': '{name} 正在工作…',
   'chat.manyWorking': '{n} 个智能体正在工作…',
   'chat.plusYou': '+ 你',
@@ -1336,7 +1336,7 @@ export const zhCN: Record<keyof typeof en, string> = {
   'convo.filterGroups': '群聊',
   'convo.filterEmail': '邮件',
   'convo.filterWhispers': '私聊',
-  // ─── chat list and ⌘K palette (src/next/chat) ────────────────────
+  // ─── chat list and ⌘K palette (src/app/chat) ────────────────────
   'chats.view': '视图',
   'chats.search': '搜索',
   'chats.new': '新建',
@@ -1803,7 +1803,7 @@ export const zhCN: Record<keyof typeof en, string> = {
   'msgview.removedFromGroup': '移出了群组',
   'msgview.jumpToOriginal': '跳转到原消息',
   // ─── 管理后台分页 ─────────────────────────────────────────────────────
-  // ─── 日期和时间字段 (src/next/ui/DateTime.tsx) ─────────────────────
+  // ─── 日期和时间字段 (src/app/ui/DateTime.tsx) ─────────────────────
   'picker.empty': '无',
   'picker.today': '今天',
   'picker.clear': '清除',
@@ -1822,7 +1822,7 @@ export const zhCN: Record<keyof typeof en, string> = {
   'download.generic': '下载 Cumora',
   'auth.presetProduction': '正式环境',
   'auth.presetLocalDev': '本地开发',
-  // ─── settings (src/next/sections/me) ───────────────────────────────
+  // ─── settings (src/app/sections/me) ───────────────────────────────
   'me.copy': '复制',
   'me.done': '完成',
   'me.prefs.reduceMotion': '减弱动效',

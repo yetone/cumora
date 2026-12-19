@@ -140,7 +140,7 @@ describe('the callers that depend on it', () => {
   })
 
   it('desktop toasts still ask the same question', async () => {
-    const source = await readFile(new URL('../src/next/notify/Toasts.tsx', import.meta.url), 'utf8')
+    const source = await readFile(new URL('../src/app/notify/Toasts.tsx', import.meta.url), 'utf8')
     assert.match(source, /isWindowAttentive\(\)/)
     assert.match(source, /setNativeAppFocused/,
       'the Electron focus bridge no longer feeds the shared cache, so attention is stuck at its default')

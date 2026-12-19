@@ -8,7 +8,7 @@ process.env.TZ = 'Asia/Seoul'
 
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { draftOf, inputOf, nextRuns, patchOf, type Draft } from '../src/next/sections/calendar/draft'
+import { draftOf, inputOf, nextRuns, patchOf, type Draft } from '../src/app/sections/calendar/draft'
 import type { CalendarEventInput } from '../src/api/client'
 import type { CalendarEvent } from '../src/types'
 

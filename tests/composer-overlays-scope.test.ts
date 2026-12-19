@@ -17,7 +17,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { describe, it } from 'node:test'
 
-const COMPOSER = new URL('../src/next/chat/Composer.tsx', import.meta.url)
+const COMPOSER = new URL('../src/app/chat/Composer.tsx', import.meta.url)
 
 /** The body of the effect that runs when the composer's scope changes. */
 async function scopeEffect(): Promise<string> {

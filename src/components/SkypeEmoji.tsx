@@ -2,7 +2,7 @@
  * Renders a single classic Skype emoticon as an animated CSS sprite.
  *
  * The PNG behind the scenes is a vertical strip of N transparent
- * frames; the `.nx-skype` class (next/styles/chat.css) steps through
+ * frames; the `.nx-skype` class (app/styles/chat.css) steps through
  * them with per-instance CSS vars.
  * Result: real animation + true alpha + no GIF compromise.
  *

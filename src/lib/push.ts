@@ -18,7 +18,7 @@
  */
 import { isCapacitorAndroid, isCapacitorNative } from './runtime'
 import { api } from '@/api/client'
-import { openRoom } from '@/next/router'
+import { openRoom } from '@/app/router'
 import { usePrefs } from '@/stores/preferences'
 
 interface CapacitorPushNotifications {

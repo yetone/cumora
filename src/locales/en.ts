@@ -63,7 +63,7 @@ export const en = {
   'auth.apiServer': 'API server',
   'auth.sameOrigin': 'Same origin',
   'auth.clearOverride': 'Clear the custom server',
-  // ─── chat list (src/next/chat) ────────────────────────────────────
+  // ─── chat list (src/app/chat) ────────────────────────────────────
   'convo.searching': 'Searching…',
   'convo.pinned': 'Pinned',
   'convo.mute': 'Mute conversation',
@@ -108,7 +108,7 @@ export const en = {
   'chat.failedToSend': 'Failed to send',
   'chat.dismiss': 'Dismiss',
   'chat.loadingEarlier': 'Loading earlier…',
-  // ─── conversation (src/next/chat: ChatView, MessageList, Composer; src/next/panel) ───
+  // ─── conversation (src/app/chat: ChatView, MessageList, Composer; src/app/panel) ───
   'chat.oneWorking': '{name} is working…',
   'chat.manyWorking': '{n} agents are working…',
   'chat.plusYou': '+ you',
@@ -647,7 +647,7 @@ export const en = {
     'imageView.copiedUrl': 'Copied URL',
     'imageView.copyFailed': 'Copy failed',
     'imageView.fileFallback': 'image',
-  // ─── agents section (src/next/sections/agents) ───────────────────
+  // ─── agents section (src/app/sections/agents) ───────────────────
   'agents.title': 'Agents',
   'agents.hire': 'Hire an agent',
   'agents.refreshing': 'Updating the team',
@@ -1334,7 +1334,7 @@ export const en = {
   'convo.filterGroups': 'Groups',
   'convo.filterEmail': 'Email',
   'convo.filterWhispers': 'Whispers',
-  // ─── chat list and ⌘K palette (src/next/chat) ────────────────────
+  // ─── chat list and ⌘K palette (src/app/chat) ────────────────────
   'chats.view': 'View',
   'chats.search': 'Search',
   'chats.new': 'New',
@@ -1798,7 +1798,7 @@ export const en = {
   'msgview.removedFromGroup': 'from the group',
   'msgview.jumpToOriginal': 'Jump to original',
   // ─── Admin pager ──────────────────────────────────────────────────────
-  // ─── date and time fields (src/next/ui/DateTime.tsx) ──────────────
+  // ─── date and time fields (src/app/ui/DateTime.tsx) ──────────────
   'picker.empty': 'None',
   'picker.today': 'Today',
   'picker.clear': 'Clear',
@@ -1817,7 +1817,7 @@ export const en = {
   'download.generic': 'Download Cumora',
   'auth.presetProduction': 'Production',
   'auth.presetLocalDev': 'Local Dev',
-  // ─── settings (src/next/sections/me) ───────────────────────────────
+  // ─── settings (src/app/sections/me) ───────────────────────────────
   'me.copy': 'Copy',
   'me.done': 'Done',
   'me.prefs.reduceMotion': 'Reduce motion',

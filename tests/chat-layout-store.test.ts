@@ -12,7 +12,7 @@ let server: ViteDevServer
 let api: typeof import('../src/api/client')['api']
 let auth: typeof import('../src/stores/auth')['useAuth']
 let conversations: typeof import('../src/stores/conversations')['useConversations']
-let layout: typeof import('../src/next/chat/roomLayout')['useRoomLayout']
+let layout: typeof import('../src/app/chat/roomLayout')['useRoomLayout']
 const storageDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
 
 /** What the server holds, and whether its GET answers. */
@@ -50,7 +50,7 @@ before(async () => {
   })
   auth = (await server.ssrLoadModule('/src/stores/auth.ts')).useAuth
   conversations = (await server.ssrLoadModule('/src/stores/conversations.ts')).useConversations
-  layout = (await server.ssrLoadModule('/src/next/chat/roomLayout.ts')).useRoomLayout
+  layout = (await server.ssrLoadModule('/src/app/chat/roomLayout.ts')).useRoomLayout
   auth.setState({ activeCompanyId: 'w1' })
 })
 

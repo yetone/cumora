@@ -72,7 +72,7 @@ const config: CapacitorConfig = {
       // (which on iOS lands late/un-animated and makes the composer snap up
       // after the keyboard is already in place). Instead we lift the composer
       // ourselves via `--kb-height` (read as `--nx-kb` in
-      // src/next/styles/tokens.css), set by `keyboardWillShow` as the keyboard
+      // src/app/styles/tokens.css), set by `keyboardWillShow` as the keyboard
       // animation begins — so they ride up in sync.
       resize: 'none',
     },

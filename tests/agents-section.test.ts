@@ -10,7 +10,7 @@ import { readFile } from 'node:fs/promises'
 import { describe, it } from 'node:test'
 import {
   agentsFor, agentState, directRoomWith, engineOf, INHERIT_ENGINE, initialEngineChoice, parseFilter, savePlan, teamOf, type AgentForm,
-} from '../src/next/sections/agents/model'
+} from '../src/app/sections/agents/model'
 import type { Computer, Conversation, Participant } from '../src/types'
 
 const person = (id: string, extra: Partial<Participant> = {}): Participant =>
@@ -74,7 +74,7 @@ describe('Message', () => {
   it('creates the room when the viewer has none', async () => {
     // The server makes an agent's 1:1 only for whoever hired it, so every
     // other member gets a dead button unless Message falls back to openDirect.
-    const source = await readFile(new URL('../src/next/sections/agents/shared.tsx', import.meta.url), 'utf8')
+    const source = await readFile(new URL('../src/app/sections/agents/shared.tsx', import.meta.url), 'utf8')
     const handler = source.slice(source.indexOf('directRoomWith(useConversations'), source.indexOf('const rehire'))
     assert.match(handler, /api\.openDirect\(/)
   })

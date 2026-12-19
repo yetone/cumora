@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import type { ShippingRelease } from '../src/api/client'
-import { actionInput, detailState, nextStatus, releaseActions, sectionFor } from '../src/next/sections/shipping/model'
+import { actionInput, detailState, nextStatus, releaseActions, sectionFor } from '../src/app/sections/shipping/model'
 
 describe('Ship detail', () => {
   it('asks to pick a feature when none is selected, even while nothing loads', () => {

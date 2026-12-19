@@ -28,7 +28,7 @@
 import { animate, motion, useMotionValue, useTransform } from 'framer-motion'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { selectionHaptic } from '@/lib/native'
-import { Spinner } from '@/next/ui/primitives'
+import { Spinner } from '@/app/ui/primitives'
 
 const ARM_PX = 72       // distance the user has to pull to trigger
 const MAX_PULL = 132    // soft cap past ARM_PX (rubber-band damped)

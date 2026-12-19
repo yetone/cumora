@@ -149,7 +149,7 @@ export async function bootNative(): Promise<void> {
     console.warn('[native] keyboard listener failed', err)
   }
 
-  // Hardware Android back button: the renderer answers it (src/next/router.ts),
+  // Hardware Android back button: the renderer answers it (src/app/router.ts),
   // and a press it leaves alone on the chat list closes the app.
   try {
     App.addListener('backButton', () => {

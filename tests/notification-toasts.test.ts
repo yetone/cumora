@@ -10,7 +10,7 @@ import { createServer, type ViteDevServer } from 'vite'
 import type { ApiMessage } from '../src/api/client'
 
 let server: ViteDevServer
-let notifies: typeof import('../src/next/notify/Toasts')['notifies']
+let notifies: typeof import('../src/app/notify/Toasts')['notifies']
 
 const ME = 'u-me'
 const message = (over: Partial<ApiMessage>): ApiMessage => ({
@@ -34,7 +34,7 @@ before(async () => {
     server: { middlewareMode: true, watch: null },
     appType: 'custom',
   })
-  notifies = (await server.ssrLoadModule('/src/next/notify/Toasts.tsx')).notifies
+  notifies = (await server.ssrLoadModule('/src/app/notify/Toasts.tsx')).notifies
 })
 
 after(async () => {

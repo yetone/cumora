@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { RECENT_MAX, recentFirst, recentOrder, settlesOpen, visit } from '../src/next/chat/recent'
+import { RECENT_MAX, recentFirst, recentOrder, settlesOpen, visit } from '../src/app/chat/recent'
 
 const rooms = ['a', 'b', 'c', 'd'].map((id) => ({ id }))
 

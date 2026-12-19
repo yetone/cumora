@@ -1,6 +1,6 @@
-# `src/next/`: rules for changing it
+# `src/app/`: rules for changing it
 
-`src/next/` is the app's whole UI: the signed-in shell (`NextApp.tsx`), its sections, the room panel, the screens before the app (`auth/`), the admin console (`admin/`) and the notifications (`notify/`). [DESIGN.md](../../DESIGN.md) decides how each screen looks and behaves; this file says how to change the code without breaking the feel. It is ported from opgginc/cumora's `src/next/AGENTS.md`.
+`src/app/` is the app's whole UI: the signed-in shell (`NextApp.tsx`), its sections, the room panel, the screens before the app (`auth/`), the admin console (`admin/`) and the notifications (`notify/`). [DESIGN.md](../../DESIGN.md) decides how each screen looks and behaves; this file says how to change the code without breaking the feel. It is ported from opgginc/cumora's `src/next/AGENTS.md`.
 
 ## Smoothness comes first
 

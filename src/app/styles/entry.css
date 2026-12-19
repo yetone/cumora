@@ -1,4 +1,4 @@
-/* Screens before and outside the app (src/next/auth/): one 340px card in the
+/* Screens before and outside the app (src/app/auth/): one 340px card in the
    middle of the window. Selectors that resize a shared primitive carry two
    classes, so they win whatever order the stylesheets load in. */
 
@@ -178,7 +178,7 @@ html.nx.dark .nx-signin__provider[data-provider="apple"] { box-shadow: inset 0 0
   font-weight: 600;
 }
 
-/* ── First-run onboarding (src/next/Onboarding.tsx) ──────────────── */
+/* ── First-run onboarding (src/app/Onboarding.tsx) ──────────────── */
 .nx-onboard__ws {
   display: inline-flex;
   align-items: center;

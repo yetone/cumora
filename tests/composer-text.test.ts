@@ -5,8 +5,8 @@
  */
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { mentionAt, mentionTrigger, slashAt, slashMatches, withMention } from '../src/next/chat/composerText'
-import { mentionPicks, pickIndex, pickKey } from '../src/next/chat/mentionPicks'
+import { mentionAt, mentionTrigger, slashAt, slashMatches, withMention } from '../src/app/chat/composerText'
+import { mentionPicks, pickIndex, pickKey } from '../src/app/chat/mentionPicks'
 import type { Participant } from '../src/types'
 
 describe('mention detection', () => {

@@ -8,7 +8,7 @@ import { after, before, describe, it, mock } from 'node:test'
 import {
   applyPlan, daysOf, familiesOf, memberAt, minuteOf, nextExpiry, planFor, postsInto, RECENT_MS, recentOf, retimed, rhythmOf,
   scheduleOf, timePresetOf, timesFor, titleFor, hhmm, type PlanWrites,
-} from '../src/next/panel/routines'
+} from '../src/app/panel/routines'
 import type { CalendarEvent, RecurrenceRule } from '../src/types'
 
 let seq = 0
