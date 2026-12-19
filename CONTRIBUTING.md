@@ -18,7 +18,7 @@ failing `npm ci`.
 | Artifact | Node |
 | --- | --- |
 | Root `engines` | `>=20` |
-| CI typecheck, test, and deploy (`pr.yml`, `build.yml`, `deploy.yml`, `production-readback.yml`) | 24 |
+| CI typecheck, test, deploy, and release mirror (`pr.yml`, `build.yml`, `deploy.yml`, `production-readback.yml`, `release.yml`) | 24 |
 | `publish.yml` | 20 |
 | `server/docker/cumora-server.Dockerfile`, `server/docker/agent-computer.Dockerfile` | `node:20-bookworm-slim` |
 | `agent-cli/package.json` `engines` | `>=18` |

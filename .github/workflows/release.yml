@@ -68,6 +68,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
       - name: Copy the cumora-releases release here once it is published
         env:
           GH_TOKEN: ${{ github.token }}
