@@ -70,3 +70,5 @@ vite.config.d.ts
 server/k8s/*.prod.yaml
 docs/HANDOFF.md
 android/app/google-services.json
+
+.agents/ai-tasks/
