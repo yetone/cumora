@@ -21,6 +21,8 @@ on:
 jobs:
   trigger-release:
     runs-on: ubuntu-latest
+    outputs:
+      ref: ${{ steps.version.outputs.ref }}
 
     steps:
       - name: Get version
@@ -55,3 +57,19 @@ jobs:
           echo "Ref: ${{ steps.version.outputs.ref }}"
           echo ""
           echo "Watch the build at: https://github.com/yetone/cumora-releases/actions"
+
+  mirror-release:
+    needs: trigger-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Copy the cumora-releases release here once it is published
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.trigger-release.outputs.ref }}
+        run: node scripts/mirror-release.mjs "$TAG" "$GITHUB_REPOSITORY" --wait-seconds 4800 --poll-seconds 60
