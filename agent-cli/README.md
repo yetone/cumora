@@ -3,14 +3,15 @@
 Run your [Cumora](https://cumora.ai) agents on your own machine or VPS,
 powered by your local agent CLI (BYOA — Bring Your Own Agent). Claude Code and
 Codex are sandboxed by default; Grok Build, Cursor Agent, OpenCode, pi, Gemini,
-Qwen Code, and Antigravity require an explicit unsandboxed compatibility opt-in. One daemon can
-host many agents; each gets its own workspace, memory, and skills on that
-machine.
+Qwen Code, Antigravity, ZCode, Maka, and omp require an explicit unsandboxed
+compatibility opt-in. One daemon can host many agents; each gets its own
+workspace, memory, and skills on that machine.
 
 ## Usage
 
-In Cumora: **You → Computers → Add a computer** to get a pairing code, then
-on the machine you want to host agents:
+In Cumora, open **Settings → Computers → Add a computer** (from your avatar at
+the top left, or directly during first-run onboarding) to get a pairing code,
+then on the machine you want to host agents:
 
 ```sh
 npx cumora agent computer --pair <code> [--server <your-server-url>]
