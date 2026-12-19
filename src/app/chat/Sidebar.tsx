@@ -210,7 +210,7 @@ interface ListMenuState {
   /** What the menu and its dialogs act on; it outlives the menu. A group
    *  carries its rooms and their unread total from when it was opened, and
    *  picked DMs the people in them. */
-  target: { room: string } | { group: string; rooms: string[]; unread: number } | { peers: string[] } | null
+  target: { room: string; pickable?: boolean } | { group: string; rooms: string[]; unread: number } | { peers: string[] } | null
   anchor: MenuAnchor | null
   dialog: DialogKind | null
 }
@@ -232,16 +232,17 @@ function peersOf(ids: string[]): string[] {
   return [...new Set(ids.flatMap((id) => list.find((c) => c.id === id)?.members.filter((m) => m !== me) ?? []))]
 }
 
-/** A room's menu, from a right-click, a hold or the keyboard. On a DM picked
- *  with others it is the picks' menu; on a room not picked the picks go. */
-function openRoomMenu(id: string, x: number, y: number): void {
+/** A room's menu, from a right-click, a hold or the keyboard. On a picked DM
+ *  it is the picks' menu; on any other room the picks go. `pickable`: a DM of
+ *  the list itself, whose menu can start picking on touch. */
+function openRoomMenu(id: string, x: number, y: number, pickable: boolean): void {
   const { ids } = usePicks.getState()
-  if (ids.length > 1 && ids.includes(id)) {
+  if (pickable && ids.includes(id)) {
     openListMenu({ peers: peersOf(ids) }, x, y)
     return
   }
-  if (!ids.includes(id)) clearPicks()
-  openListMenu({ room: id }, x, y)
+  clearPicks()
+  openListMenu({ room: id, pickable }, x, y)
 }
 
 /** How long a group's name may be: the server cuts a longer one
@@ -339,8 +340,8 @@ function roomEntries(c: Conversation, ctx: {
   t: Translate
   locale: Locale
   phone: boolean
-  coarse: boolean
-  picked: boolean
+  /** Whether the menu offers Select, which starts picking DMs on touch. */
+  pick: boolean
   editable: boolean
   categories: Array<{ id: string; name: string; hidden: boolean }>
   current: string | null
@@ -404,7 +405,7 @@ function roomEntries(c: Conversation, ctx: {
     ...(c.kind === 'direct'
       ? ['sep' as const,
           // Touch has no Cmd or Shift click, so picking DMs for a group starts here.
-          ...(ctx.coarse && !ctx.picked
+          ...(ctx.pick
             ? [{ key: 'pick', label: t('chats.pick'), icon: <ICheck />, onSelect: () => usePicks.setState({ ids: [c.id], anchor: c.id }) }]
             : []),
           leave]
@@ -419,10 +420,10 @@ function ListMenu({ phone }: { phone: boolean }) {
   const coarse = useCoarse()
   const { target, anchor, dialog } = useListMenu()
   const roomId = target && 'room' in target ? target.room : null
+  const pick = coarse && target !== null && 'room' in target && target.pickable === true
   const group = target && 'group' in target ? target : null
   const peers = target && 'peers' in target ? target.peers : undefined
   const room = useConversations((s) => (roomId ? s.list.find((c) => c.id === roomId) : undefined))
-  const picked = usePicks((s) => roomId !== null && s.ids.includes(roomId))
   const editable = useRoomLayout((s) => s.status === 'ready')
   const categories = useRoomLayout((s) => s.categories)
   const category = group ? categories.find((k) => k.id === group.group) : undefined
@@ -433,7 +434,7 @@ function ListMenu({ phone }: { phone: boolean }) {
 
   let entries: MenuEntry[] = []
   if (room) {
-    entries = roomEntries(room, { t, locale, phone, coarse, picked, editable, categories, current })
+    entries = roomEntries(room, { t, locale, phone, pick, editable, categories, current })
   } else if (peers) {
     entries = [
       // The picks have done their job once the group's dialog holds them.
@@ -716,15 +717,17 @@ function UnreadMark({ unread, alerts = 0, tone, className }: {
  * Picking DMs for a new group, on a room of the list. A Cmd click (Ctrl
  * elsewhere) adds or drops a DM, a Shift click adds the run from the last one,
  * and on touch a tap does it once a hold menu started picking. A plain click
- * opens the room and drops the picks. Shift+F10 or the menu key opens the
- * room's menu, as a right-click does.
+ * opens the room and drops the picks. `menu` opens the room's menu for a
+ * right-click or a hold; Shift+F10 or the menu key opens it too.
  */
 function usePick(c: Conversation, active: boolean, pickable: boolean) {
   const coarse = useCoarse()
   const dm = pickable && c.kind === 'direct'
   const picked = usePicks((s) => dm && s.ids.includes(c.id))
+  const menu = (x: number, y: number) => openRoomMenu(c.id, x, y, dm)
   return {
     picked,
+    menu,
     props: {
       'data-picked': picked || undefined,
       onClick: (e: React.MouseEvent<HTMLAnchorElement>) => {
@@ -741,7 +744,7 @@ function usePick(c: Conversation, active: boolean, pickable: boolean) {
         if (e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return
         e.preventDefault()
         const at = anchorFrom(e.currentTarget)
-        openRoomMenu(c.id, at.x, at.y)
+        menu(at.x, at.y)
       },
     },
   }
@@ -760,7 +763,7 @@ function PickedFace({ size }: { size: number }) {
 const RoomTile = memo(function RoomTile({ c, active }: { c: Conversation; active: boolean }) {
   const coarse = useCoarse()
   const pick = usePick(c, active, true)
-  const hold = useHold((x, y) => openRoomMenu(c.id, x, y))
+  const hold = useHold(pick.menu)
   const drag = useDragSource(c.id)
   const target = useTileTarget(c.id)
   const unread = c.unread ?? 0
@@ -893,7 +896,7 @@ export const RoomRow = memo(function RoomRow({ c, active, swipes = false, pickab
   const typing = useTypingNames(c.id)
   const pulledBy = useParticipants((s) => (c.pulledBy?.agentId ? s.byId[c.pulledBy.agentId]?.name ?? c.pulledBy.agentId : null))
   const pick = usePick(c, active, pickable)
-  const hold = useHold((x, y) => openRoomMenu(c.id, x, y))
+  const hold = useHold(pick.menu)
   const drag = useDragSource(c.id, swipes)
   const muted = isMuted(c)
   const unread = c.unread ?? 0
@@ -1140,10 +1143,14 @@ function useItems(filter: ListFilter, hiddenOpen: boolean): Item[] {
   }, [list, loaded, byId, layout, dragging, draggingCategory, filter, hiddenOpen])
 }
 
-/** Keeps the picks to the DMs the list shows, tiles first, in its order. While
- *  any are picked, Escape and Android's Back drop them before anything else
- *  answers, unless a menu, a dialog or the palette is up. */
+/** Keeps the picks to the DMs the list shows, tiles first, in its order, and
+ *  drops them when the URL moves (a room, a panel or a section opens), so no
+ *  pick outlives the list on screen. While any are picked, Android's Back
+ *  drops them first, and so does Escape when focus is in the list or nowhere,
+ *  unless a menu, a dialog or the palette is up. */
 function usePickLife(items: Item[], picking: boolean): void {
+  const route = useRoute()
+  useEffect(() => { clearPicks() }, [route])
   const order = useMemo(() => items
     .flatMap((i) => (i.kind === 'tiles' ? i.rooms : i.kind === 'room' ? [i.c] : []))
     .filter((c) => c.kind === 'direct')
@@ -1158,6 +1165,8 @@ function usePickLife(items: Item[], picking: boolean): void {
     if (!picking) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented || document.querySelector('.nx-layer')) return
+      const at = document.activeElement
+      if (at && at !== document.body && !at.closest('.nx-sidebar')) return
       e.preventDefault()
       clearPicks()
     }
