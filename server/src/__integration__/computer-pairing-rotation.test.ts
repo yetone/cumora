@@ -251,3 +251,47 @@ test('[integration] pair lookup waits behind rotation and rechecks the old code 
   assert.equal(paired, null)
   assert.equal(await pairComputer({ code: oldCode.code, hostName: 'After rotation', deferBroadcast: true }), null)
 })
+
+test('[integration] the host report rides on pair and heartbeat, and only owners and admins get its private facts', async () => {
+  const { companyId } = await seedWorkspace()
+  const issued = await fetch(`${bases.get(OWNER_ID)}/api/computers`, { method: 'POST', headers: headers(companyId), body: '{}' })
+  const { code } = await issued.json() as { code: string }
+  const host = {
+    hostname: 'box-1', osName: 'Ubuntu 24.04.1 LTS', user: 'ann', home: '/home/ann',
+    agentsDir: '/home/ann/.cumora/agents', addresses: [{ iface: 'eth0', address: '10.0.0.4' }], memoryBytes: 1024,
+  }
+  const pairResponse = await fetch(`${anonymousBase}/api/computers/pair`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ code, hostName: 'box-1', engines: ['claude'], host }),
+  })
+  assert.equal(pairResponse.status, 200)
+  const { computerId, deviceToken } = await pairResponse.json() as { computerId: string; deviceToken: string }
+  const beat = (body: object) => fetch(`${anonymousBase}/api/computers/heartbeat`, {
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${deviceToken}` }, body: JSON.stringify(body),
+  })
+  const hostOf = async (userId: string) => {
+    const response = await fetch(`${bases.get(userId)}/api/computers`, { headers: headers(companyId) })
+    assert.equal(response.status, 200)
+    const list = await response.json() as Array<{ id: string; host_info: Record<string, unknown> | null }>
+    return list.find((c) => c.id === computerId)?.host_info
+  }
+
+  assert.equal((await hostOf(ADMIN_ID))?.memoryBytes, 1024)
+  assert.equal((await beat({ version: '9.9.9', host: { ...host, memoryFreeBytes: 512 } })).status, 200)
+  // A daemon from before host reports sends none, which keeps the stored report.
+  assert.equal((await beat({ version: '9.9.9' })).status, 200)
+
+  const admin = await hostOf(ADMIN_ID)
+  assert.equal(admin?.memoryFreeBytes, 512)
+  assert.equal(admin?.home, '/home/ann')
+  assert.deepEqual(admin?.addresses, [{ iface: 'eth0', address: '10.0.0.4' }])
+  assert.equal(admin?.restricted, false)
+
+  const member = await hostOf(MEMBER_ID)
+  assert.equal(member?.hostname, 'box-1')
+  assert.equal(member?.user, null)
+  assert.equal(member?.home, null)
+  assert.deepEqual(member?.addresses, [])
+  assert.equal(member?.agentsDir, '~/.cumora/agents')
+  assert.equal(member?.restricted, true)
+})

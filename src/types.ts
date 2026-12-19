@@ -1,4 +1,5 @@
 import type { AttachmentDescriptor } from '../shared/attachments'
+import type { HostInfo } from '../shared/host-info'
 
 export type AgentRole = 'researcher' | 'designer' | 'engineer' | 'pm' | 'brand' | 'ops'
 export type ParticipantKind = 'agent' | 'human'
@@ -92,6 +93,9 @@ export interface Computer {
   /** Per-engine default model settings. Agents inherit these when their own
    *  model/fastModel is not set. */
   engineDefaults?: EngineDefaultsMap
+  /** The machine as its daemon last described it; null for Cumora Cloud and
+   *  for daemons from before host reports. */
+  hostInfo: HostInfo | null
 }
 
 export interface Participant {

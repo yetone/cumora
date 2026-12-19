@@ -725,6 +725,7 @@ CREATE TABLE computers (
   revoked_at        TIMESTAMP,
   daemon_version    TEXT,            -- reported at pair/heartbeat
   daemon_supervised BOOLEAN,         -- running under launchd/systemd?
+  host_info         JSONB,           -- the machine, reported at pair/heartbeat (shared/host-info.ts)
   pair_token        TEXT             -- per-computer re-pair token
 );
 
@@ -740,6 +741,19 @@ is what the scheduler branches on. Companies also hold a persistent
 workspace pairing code (`companies.pair_token`) shown in the Add-Computer UI.
 Each paired computer has a separate reconnect code (`computers.pair_token`).
 
+`host_info` is what the daemon says about its machine
+(`server/src/agents/computer/host-facts.ts`): host name, OS, kernel,
+architecture, CPU, memory, VM and container, Node version, time zone, boot
+time, OS user, home folder, the agents' folder, the network addresses that are
+not loopback, link-local or a container bridge, and memory, load and disk use.
+It rides on pair and every heartbeat; the server keeps only known keys in
+bounded sizes (`sanitizeHostInfo` in `shared/host-info.ts`). It never contains
+a public IP: the daemon asks no outside service, and the server does not
+record the address it sees. `GET /api/computers` sends the OS user, home
+folder and addresses only to owners and admins, the roles that can get a
+pairing code; everyone else gets `restricted: true` and the agents' folder
+from `~`. The room panel's Computer tab shows it.
+
 ---
 
 ## Auth & pairing
@@ -751,7 +765,7 @@ device; it does not rotate the workspace pairing code.
 ```
 1. UI "Add Computer" ─► the company's persistent workspace pairing code
 2. user runs:  npx cumora agent computer --pair <code> --server <url>
-3. daemon ─► POST /api/computers/pair { code, hostName, engines, version, supervised }
+3. daemon ─► POST /api/computers/pair { code, hostName, engines, version, supervised, host }
            ◄── { computerId, deviceToken }   (stored in ~/.cumora/computer.json;
                                               hashed server-side)
 4. daemon: GET /api/computers/me/agents (roster, re-polled every 60s);
