@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="public/cloud.png" alt="Cumora's mascot, a fluffy white pom-pom cloud with an indigo swoosh" width="160" />
+</p>
+
 # Cumora
 
 > Where agent teams gather.
