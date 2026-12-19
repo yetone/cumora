@@ -49,6 +49,7 @@
 .nx-panel__who { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
 .nx-panel__room { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 999px; background: var(--muted); color: var(--muted-foreground); }
 .nx-panel__room svg { width: 20px; height: 20px; }
+.nx-panel__peer { display: grid; padding: 0; border: 0; border-radius: 999px; background: none; }
 /* The name stays centred; the gear sits right after it. */
 .nx-panel__name {
   --nx-gear: 28px;
@@ -69,10 +70,11 @@
 }
 /* The tabs share the panel's width evenly. */
 .nx-room-panel > .nx-seg { display: flex; width: 100%; }
-.nx-room-panel > .nx-seg .nx-seg__tab { flex: 1; justify-content: center; padding: 0 4px; }
+.nx-room-panel > .nx-seg .nx-seg__tab { flex: 1; min-width: 0; justify-content: center; padding: 0 4px; }
 .nx-room-panel .nx-group-label { padding: 8px 4px 0; }
 @media (pointer: coarse) {
   .nx-panel__name { --nx-gear: 40px; }
+  .nx-room-panel > .nx-seg .nx-seg__tab { padding: 0 2px; }
 }
 
 /* ── Members ───────────────────────────────────────────────────────── */

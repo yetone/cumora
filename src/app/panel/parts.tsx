@@ -7,6 +7,11 @@ export function Waiting({ label }: { label: string }) {
   return <div className="nx-center" aria-busy="true"><Spinner large label={label} /></div>
 }
 
+export function ComingSoon() {
+  const t = useT()
+  return <div className="nx-empty"><b>{t('panel.comingSoon')}</b></div>
+}
+
 /** An item that is gone, or that the viewer may not open; Close drops its level. */
 export function Gone({ title }: { title: string }) {
   const t = useT()

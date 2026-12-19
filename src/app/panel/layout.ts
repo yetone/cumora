@@ -7,9 +7,7 @@
 import { create } from 'zustand'
 import { useAuth } from '@/stores/auth'
 import { ownerOf } from '../chat/recentStore'
-
-export const TABS = ['routines', 'members'] as const
-export type Tab = (typeof TABS)[number]
+import { TABS, type Tab } from './tabs'
 
 interface Layout { open: boolean; tab: Tab }
 
