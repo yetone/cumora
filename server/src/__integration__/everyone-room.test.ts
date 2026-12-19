@@ -194,6 +194,7 @@ test('[integration] the 0017 move takes people out of Everyone and keeps their h
   assert.deepEqual(kept, { messages: 2, notices: 0, reads: 1, mutes: 1 })
   assert.deepEqual(await membersOf(team), [owner, a1], 'a room other than Everyone lost a person')
   assert.deepEqual(await membersOf(loneEveryone), [b1])
+  assert.ok((await listWhispers(lone)).some((w) => w.id === loneEveryone), 'Everyone with one agent left vanished')
 
   const message = await post(co, everyoneId, a2, 'Done')
   const event = { type: 'message.new', companyId: co, conversationId: everyoneId, message: { id: message } }

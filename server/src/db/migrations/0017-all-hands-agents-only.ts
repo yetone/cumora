@@ -10,8 +10,8 @@ import type { PoolClient } from 'pg'
  * read cursors and mutes stay where they are.
  *
  * Keep these strings immutable after release. The manifest stores their
- * SHA-256, and the boot sweep reuses the move for anyone an older pod added
- * while this release rolled out.
+ * SHA-256, and `sweepAllHandsPeople` reuses the move for anyone an older pod
+ * added while this release rolled out.
  */
 export const ALL_HANDS_PEOPLE_ARCHIVE_SQL = `
 CREATE TABLE all_hands_people_0017 (
@@ -72,10 +72,7 @@ WITH rooms AS (
   )
   SELECT conversation_id, company_id, participant_id, ordinal, joined_at
     FROM removed
-  ON CONFLICT (conversation_id, participant_id) DO UPDATE
-     SET ordinal = EXCLUDED.ordinal,
-         joined_at = EXCLUDED.joined_at,
-         removed_at = EXCLUDED.removed_at
+  ON CONFLICT (conversation_id, participant_id) DO NOTHING
 )
 SELECT conversation_id FROM removed
 `
@@ -83,7 +80,7 @@ SELECT conversation_id FROM removed
 /** Puts archived people back at the end of their room, because an agent that
  *  joined since may hold their old ordinal. Skips anyone who has left the
  *  workspace and keeps their row. Ship it with a revert of the code that keeps
- *  people out, or the boot sweep moves them out again. */
+ *  people out, or `sweepAllHandsPeople` moves them out again. */
 export const RESTORE_ALL_HANDS_PEOPLE_SQL = `
 WITH rooms AS (
   SELECT c.id

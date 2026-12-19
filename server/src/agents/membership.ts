@@ -185,8 +185,6 @@ export async function addConversationMember(args: {
         actorId: args.actorId,
       }))) return null
 
-      // A person in the Everyone room would turn it from a whisper back into
-      // that person's room: it would leave the owner's Whispers tab.
       const person = await client.query(
         `SELECT 1
            FROM companies co

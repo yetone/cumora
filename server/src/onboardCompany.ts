@@ -534,10 +534,10 @@ export async function backfillStarterAgents(): Promise<void> {
 }
 
 /**
- * Boot-time sweep: moves anyone found in an Everyone room into migration
- * 0017's archive, as that migration did. Catches people an older pod still
- * added while the release that made Everyone agents-only rolled out.
- * Idempotent — with nobody to move it only reads.
+ * Moves anyone found in an Everyone room into migration 0017's archive, as
+ * that migration did. Runs at boot and every few minutes, so it catches people
+ * an older pod still adds while the release that made Everyone agents-only
+ * rolls out. Idempotent — with nobody to move it only reads.
  */
 export async function sweepAllHandsPeople(): Promise<void> {
   const client = await pool.connect()

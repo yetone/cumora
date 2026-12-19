@@ -1436,6 +1436,7 @@ export const ko: Record<keyof typeof en, string> = {
   'whispers.openedAt': '{time}에 시작',
   'whispers.started': '{time} 시작',
   'whispers.privateThread': '비공개 대화',
+  'whispers.agentOne': '에이전트 1명',
   'whispers.nAgents': '에이전트 {n}명',
   'whispers.andMore': '{a}, {b} 외 {n}명',
   'whispers.messageOne': '메시지 1개',

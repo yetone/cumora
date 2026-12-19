@@ -590,6 +590,7 @@ export const zhCN: Record<keyof typeof en, string> = {
   'whispers.openedAt': '{time} 开始',
   'whispers.started': '{time} 开始',
   'whispers.privateThread': '私人话题',
+  'whispers.agentOne': '1 位智能体',
   'whispers.nAgents': '{n} 位智能体',
   'whispers.andMore': '{a}、{b} 等 {n} 人',
   'whispers.messageOne': '1 条消息',

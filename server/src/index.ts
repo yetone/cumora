@@ -55,7 +55,6 @@ async function runBootBackfill(): Promise<void> {
       await backfillStarterAgents()
       await backfillHumanGravatars()
       await backfillStarterAvatars()
-      await sweepAllHandsPeople()
     } finally {
       await client.query('SELECT pg_advisory_unlock($1)', [BOOT_BACKFILL_LOCK_KEY])
         .catch(() => { /* session teardown releases it anyway */ })
@@ -394,6 +393,16 @@ async function main() {
     }, 30_000)
     handle.unref()
     console.log('[boot] computer offline sweeper running every 30s')
+  }
+
+  {
+    const sweep = (): void => {
+      void sweepAllHandsPeople().catch((e) =>
+        console.warn('[onboard] Everyone sweep failed', e instanceof Error ? e.message : e))
+    }
+    setImmediate(sweep)
+    setInterval(sweep, 5 * 60_000).unref()
+    console.log('[boot] Everyone sweeper running every 5min')
   }
 
   // Graceful shutdown. Close sockets with a going-away frame, stop the

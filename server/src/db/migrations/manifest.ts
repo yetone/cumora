@@ -100,7 +100,7 @@ export const SCHEMA_MIGRATIONS = [
   {
     version: 17,
     name: '0017_all_hands_agents_only',
-    checksum: '7f6c2b6365dc2c07eaea24046856bbb7c3a55fccb5adc248d30f57081048c535',
+    checksum: 'cfabcbe9762a93b0cfce917f800dc61e6aa00bee75aef2d96d2524b462034687',
   },
 ] as const satisfies readonly MigrationMetadata[]
 

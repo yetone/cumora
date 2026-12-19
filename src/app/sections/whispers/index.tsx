@@ -45,8 +45,12 @@ function useListed(filter: string): ApiWhisper[] {
   const byId = useParticipants((s) => s.byId)
   return useMemo(() => {
     const ids = filter.split(',').filter(Boolean)
-    return list.filter((w) => w.members.filter((id) => byId[id]).length >= 2 && ids.every((id) => w.members.includes(id)))
+    return list.filter((w) => w.members.filter((id) => byId[id]).length >= fewestMembers(w) && ids.every((id) => w.members.includes(id)))
   }, [list, byId, filter])
+}
+
+function fewestMembers(w: ApiWhisper): number {
+  return w.kind === 'group' ? 1 : 2
 }
 
 function useMembers(w: ApiWhisper): Participant[] {
@@ -54,7 +58,12 @@ function useMembers(w: ApiWhisper): Participant[] {
 }
 
 function namesOf(t: Translate, ms: Participant[]): string {
+  if (ms.length === 1) return ms[0].name
   return t('whispers.andMore', { a: ms[0].name, b: ms[1].name, n: ms.length - 2 })
+}
+
+function agentsOf(t: Translate, n: number): string {
+  return t(n === 1 ? 'whispers.agentOne' : 'whispers.nAgents', { n })
 }
 
 function titleOf(t: Translate, w: ApiWhisper, ms: Participant[]): string {
@@ -63,7 +72,7 @@ function titleOf(t: Translate, w: ApiWhisper, ms: Participant[]): string {
 }
 
 function topicOf(t: Translate, w: ApiWhisper, ms: Participant[]): string {
-  if (w.kind === 'group' || ms.length > 2) return w.title ? namesOf(t, ms) : w.about || t('whispers.nAgents', { n: ms.length })
+  if (w.kind === 'group' || ms.length > 2) return w.title ? namesOf(t, ms) : w.about || agentsOf(t, ms.length)
   return w.about || t('whispers.privateThread')
 }
 
@@ -210,7 +219,7 @@ function Transcript({ w, route, phone }: { w: ApiWhisper; route: Route; phone: b
     return () => { live = false }
   }, [w.id, attempt])
 
-  if (ms.length < 2) {
+  if (ms.length < fewestMembers(w)) {
     return (
       <section className="nx-whispers__room" data-phone={phone || undefined}>
         <Bar route={route} phone={phone} />
@@ -220,7 +229,7 @@ function Transcript({ w, route, phone }: { w: ApiWhisper; route: Route; phone: b
   }
   const title = titleOf(t, w, ms)
   const sub = w.kind === 'group' || ms.length > 2
-    ? `${topicOf(t, w, ms)} · ${t('whispers.nAgents', { n: ms.length })}`
+    ? `${topicOf(t, w, ms)} · ${agentsOf(t, ms.length)}`
     : `${topicOf(t, w, ms)} · ${t('whispers.started', { time: clock(new Date(w.createdAt), locale) })}`
   const rows = (messages ?? []).filter((m) => m.kind === 'system' || (m.kind !== 'tool' && m.body.trim() !== '' && byId[m.authorId] !== undefined))
 
