@@ -359,7 +359,7 @@ each command's `--help` and each command's result. A person's answer or
 decision is their reply quoting the card, so it wakes the agent as any
 message does. A question left open comes back through the server's
 ask-again wake, a calendar message in the workspace owner's 1:1 room with
-the agent; see [Question cards](../README.md#question-cards) for when it
+the agent; see [Question cards](QUESTION_CARDS.md) for when it
 fires.
 
 ### Secret requests

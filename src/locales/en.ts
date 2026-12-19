@@ -6,7 +6,7 @@
  * or misses a key fails the typecheck instead of rendering blank.
  *
  * Keys are `area.thing`, where the area matches where the string lives
- * (`nav.`, `auth.`, `me.`, `mobileMe.`) and shared wording sits under
+ * (`nav.`, `auth.`, `me.`, `chat.`) and shared wording sits under
  * `common.`. Keep the English here identical to what the component used
  * to hardcode — a translation pass shouldn't quietly reword the product.
  */

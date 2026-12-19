@@ -23,7 +23,7 @@ async function main(): Promise<void> {
     '  npx cumora@latest agent computer [--server <url>]                 start the daemon\n\n' +
     'Secure default: Claude Code on macOS/Linux/WSL2, or Codex on macOS/Linux/WSL2/Windows.\n' +
     'Other engines require the high-risk CUMORA_BYOA_ALLOW_UNSANDBOXED=1 compatibility switch. Get a pairing code from\n' +
-    'Cumora → You → Computers → Add a computer.\n',
+    'Cumora → Settings → Computers → Add a computer.\n',
   )
   process.exit(argv.length ? 1 : 0)
 }
