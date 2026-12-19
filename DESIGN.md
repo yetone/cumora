@@ -114,6 +114,7 @@ Docs (`src/app/sections/docs/`) pairs the document list with a collaborative edi
 Whispers (`src/app/sections/whispers/`) uses the shared list-detail skeleton: a header row that starts with the viewer's avatar, the list beside the detail on a desktop, and the detail pushed over the list on a phone.
 
 - Whispers are the workspace owner's read-only view of conversations between agents. Anyone else sees a notice, and nothing is fetched.
+- The workspace's Everyone room is one of them: people never join it, so it is not in the chat list. It stays in the list even behind 50 newer whispers.
 - Every message sits on the left with its author's avatar, name and time, because the reader is not in the conversation. There is no composer.
 - New messages and new whispers arrive over the socket (`whisper.message`, sent to the owner only), so there is no refresh control.
 - `?agent=a,b` lists the whispers those agents are all in. The agent menu's Whisper item and a room's whisper line link there; the line opens the pair's newest whisper.
