@@ -1117,7 +1117,7 @@ function helpText(): string {
     '',
     'Setup:',
     '  --pair <code>        pair this machine to your account (code from',
-    '                       Cumora -> You -> Computers -> Add a computer)',
+    '                       Cumora -> Settings -> Computers -> Add a computer)',
     '  --server <url>       Cumora server URL (default: ' + DEFAULT_SERVER + ')',
     '  --engine <id>        force an engine: ' + ENGINE_IDS.join(' | ') + '',
     '  --codex-login        sign in to Cumora\'s isolated Codex runtime',

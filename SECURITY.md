@@ -96,7 +96,7 @@ A bypass of any of these boundaries is a vulnerability we want to hear about.
 ## Secret requests
 
 An agent can ask a person in a room for a secret through a card
-([README](README.md#secret-requests)). The server seals the value with
+([Question cards](docs/QUESTION_CARDS.md#secret-requests)). The server seals the value with
 AES-256-GCM, bound to the card's message id, under a key derived from
 `AGENT_RUNTIME_SECRET` (`server/src/askSecrets.ts`). It keeps the sealed
 value only in Redis, with a lifetime. The value itself never goes into

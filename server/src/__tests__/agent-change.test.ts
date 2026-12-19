@@ -117,7 +117,7 @@ test('prose passes in Korean and English: paths, links, versions, model ids, and
     'Authenticate with Bearer $GITHUB_TOKEN, and Bearer tokens expire after an hour.',
     '토큰은 `~/.credentials/t3code/<token file>`에 있습니다. 비밀번호는 관리자에게 물어보세요. DB 비밀번호는 $DB_PASSWORD 에 있습니다.',
     '- **시크릿:** `.env`에 두고, 답장에는 쓰지 않습니다. 이 토큰은 **토큰 사용량** 화면에 나오지 않습니다.',
-    'PR 제목은 feat: 에이전트 생성 요청 추가처럼 씁니다. Repo: kargnas/example-setup#136.',
+    'PR 제목은 feat: 에이전트 생성 요청 추가처럼 씁니다. Repo: kargnas/cumora-setup#136.',
     '토큰은 1시간 뒤 만료되고, 비밀번호는 90일마다 바꿉니다. The token is 24 hours old at most.',
     'Escalate in https://kargnas.slack.com/archives/C012AB3CD/p1733389440123456 before paging anyone.',
     'Use the token v2 flow for Slack. Keep the password manager open; the token expires daily.',

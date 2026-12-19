@@ -1,6 +1,6 @@
 # Design
 
-The app UI lives in `src/app/` — its screens, its components, and the CSS in `src/app/styles/` (originally adapted from kargnas's UI design). Read the existing screens in `src/app/` before you design or change one; where a shipped screen and a rule below disagree, follow the screen, unless that drops a feature or breaks a rule in `AGENTS.md`.
+The app UI lives in `src/app/` — its screens, its components, and the CSS in `src/app/styles/` (originally adapted from kargnas's fork). Read the existing screens in `src/app/` before you design or change one; where a shipped screen and a rule below disagree, follow the screen, unless that drops a feature or breaks a rule in `AGENTS.md`.
 
 The rules below are the app's design rules; the code-level rules (smoothness details, haptics, native shells, building blocks) live in [src/app/AGENTS.md](src/app/AGENTS.md).
 
@@ -110,7 +110,7 @@ Docs (`src/app/sections/docs/`) pairs the document list with a collaborative edi
 
 ## Whispers
 
-The maintainer chose one skeleton for the stage 9 screens (`src/app/sections/whispers/` first): a header row that starts with the viewer's avatar, the list beside the detail on a desktop, the detail pushed over the list on a phone.
+Whispers (`src/app/sections/whispers/`) uses the shared list-detail skeleton: a header row that starts with the viewer's avatar, the list beside the detail on a desktop, and the detail pushed over the list on a phone.
 
 - Whispers are the workspace owner's read-only view of conversations between agents. Anyone else sees a notice, and nothing is fetched.
 - Every message sits on the left with its author's avatar, name and time, because the reader is not in the conversation. There is no composer.
