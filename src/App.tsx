@@ -128,9 +128,11 @@ function AuthedApp() {
   // Attention is a live value: the window can go behind another app at any
   // moment, and the read decision has to follow it.
   const inView = useRoomInView()
+  const inViewExists = useConversations((s) =>
+    inView ? s.list.some((c) => c.id === inView) : false,
+  )
   const [attentive, setAttentive] = useState(() => isWindowAttentive())
   useEffect(() => subscribeWindowAttention(setAttentive), [])
-  const watching = convoId !== null && inView === convoId && attentive
 
   // Lazy-load messages when a conversation is selected. Loading is not reading:
   // this still runs while the thread is off screen, so coming back is instant.
@@ -141,18 +143,19 @@ function AuthedApp() {
 
   // Mark read exactly when the user starts watching — by any route: selecting
   // the conversation, returning to the conversations view, swiping back to the
-  // chat screen, or bringing the window to the front. Keying this on `watching`
-  // rather than on `convoId` is what keeps a badge earned off screen from
+  // chat screen, opening an email thread in Mail, or bringing the window to
+  // the front. Keying this on the room in view (router `inView`) rather than
+  // on the selected room is what keeps a badge earned off screen from
   // sticking once the user is actually looking at the messages.
   //
   // Clear the badge locally, then persist. The server response tells us nothing
   // the client doesn't already know, so refetching the whole list to learn that
   // one count went to zero is pure waste.
   useEffect(() => {
-    if (!convoId || !selectedConvoExists || !watching) return
-    useConversations.getState().markLocallyRead(convoId)
-    void api.markRead(convoId).catch(() => { /* swallow */ })
-  }, [convoId, selectedConvoExists, watching])
+    if (!inView || !inViewExists || !attentive) return
+    useConversations.getState().markLocallyRead(inView)
+    void api.markRead(inView).catch(() => { /* swallow */ })
+  }, [inView, inViewExists, attentive])
 
   // Cross-component "open updater" channel — Settings' "Check for
   // updates" button posts this event to ask AuthedApp to open the

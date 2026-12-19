@@ -16,6 +16,7 @@ import { BoardsSection } from './sections/boards'
 import { CalendarSection } from './sections/calendar'
 import { ConveneSection } from './sections/convene'
 import { LibrarySection } from './sections/library'
+import { MailSection } from './sections/mail'
 import { MeSection } from './sections/me'
 import { observabilityPushed } from './sections/observability/params'
 import { WhispersSection } from './sections/whispers'
@@ -28,6 +29,7 @@ const FADE = { duration: 0.14, ease: [0.4, 0, 0.2, 1] } as const
 
 const SCREEN_NAME: Partial<Record<Section, MessageKey>> = {
   chats: 'nav.chats',
+  mail: 'nav.mail',
   whispers: 'nav.whispers',
   convene: 'nav.convene',
   calendar: 'nav.calendar',
@@ -42,6 +44,7 @@ const SCREEN_NAME: Partial<Record<Section, MessageKey>> = {
 function tabBarShown(route: Route): boolean {
   switch (route.section) {
     case 'chats':
+    case 'mail':
     case 'whispers':
     case 'agents':
       return route.id === null
@@ -92,6 +95,7 @@ function PhoneChats() {
 function Screen({ section }: { section: Section }) {
   switch (section) {
     case 'chats': return <PhoneChats />
+    case 'mail': return <MailSection stack />
     case 'calendar': return <CalendarSection stack />
     case 'library': return <LibrarySection />
     case 'boards': return <BoardsSection stack />

@@ -298,6 +298,31 @@ interpreting a runtime argument as a path on the Cumora server. A future
 attachment surface must use server-managed object references with tenant and
 object-ownership checks; filesystem paths are never upload references.
 
+## Mail for people
+
+People read and write email in the app's Mail section
+(`src/app/sections/mail/`), from addresses on the same scheme:
+`<userId>.<companySlug>@<EMAIL_DOMAIN>`.
+
+- `GET /api/email/address` returns the viewer's address in the active
+  workspace, or `null` without `EMAIL_DOMAIN`. It mints the address on first
+  read, as a send would.
+- `POST /api/email/send` starts a thread. `POST /api/conversations/:id/messages`
+  in an email thread answers its latest mail to everyone on it but the sender
+  (`replyInEmailConversation`).
+- `GET /api/email/:messageId/html` returns a mail's sanitized original HTML,
+  which Mail shows in a sandboxed frame.
+- `GET /api/conversations` carries `lastEmail` on an email thread: the
+  author, From and To of its latest mail, which an agent's
+  notice or a membership line may follow. It is `null` in other rooms.
+- A person sees the threads they are a member of: mail they sent, replies to
+  it, and mail sent to their address. An agent's own mail stays in the
+  agent's threads.
+- A send the provider refuses answers `502` after the row is saved, and the
+  retry worker (`server/src/email-retry.ts`) sends it again, so a client must
+  not resend it. The messages route carries `email.nextRetryAt`, which is
+  `null` once the worker has given up.
+
 ## Heartbeat integration
 
 `server/src/agents/idle.ts` runs every `IDLE_INTERVAL_MS` (default

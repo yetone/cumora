@@ -367,37 +367,3 @@ test('[integration] an empty room list runs no open-card query', async () => {
   assert.equal(sql.filter((s) => /FROM conversations c\b/.test(s)).length, 1, 'the spy sees the route\'s own list query')
   assert.equal(sql.filter((s) => /FROM message_asks a\b/.test(s)).length, 0)
 })
-
-test('[integration] an email lastMessage still carries its envelope', async () => {
-  const companyId = 'c-list-email'
-  const conversationId = 'g-email-thread'
-  await pool.query(
-    `INSERT INTO companies (id, name, slug, owner_user_id)
-     VALUES ($1, 'List Email Co', 'list-email-co', $2)`,
-    [companyId, ME_USER_ID],
-  )
-  await seedUserMembership(ME_USER_ID, companyId, { displayName: 'Me' })
-  await pool.query(
-    `INSERT INTO conversations (id, kind, title, members, company_id)
-     VALUES ($1, 'group', 'Contracts', $2::jsonb, $3)`,
-    [conversationId, JSON.stringify([ME_USER_ID]), companyId],
-  )
-  await pool.query(
-    `INSERT INTO messages (id, conversation_id, author_id, kind, body, sequence, company_id)
-     VALUES ($1, $2, $3, 'email', 'body text', 1, $4)`,
-    ['m-email-1', conversationId, ME_USER_ID, companyId],
-  )
-  await pool.query(
-    `INSERT INTO email_messages
-       (message_id, conversation_id, company_id, direction, transport_status,
-        subject, from_addr, to_addrs)
-     VALUES ($1, $2, $3, 'in', 'received', 'Re: contract draft', 'ada@example.com', $4::jsonb)`,
-    ['m-email-1', conversationId, companyId, JSON.stringify(['me@example.com'])],
-  )
-
-  const rows = await listConversations(companyId)
-  const thread = rows.find((r) => r.id === conversationId)
-  // The envelope is a subquery nested inside the lateral now; the sidebar
-  // renders "↓ Re: contract draft" from it instead of a raw body excerpt.
-  assert.equal(thread?.lastMessage?.email?.subject, 'Re: contract draft')
-})

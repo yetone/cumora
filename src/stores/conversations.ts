@@ -43,7 +43,10 @@ function renderSystemPreview(
   resolveName: (id: string) => string | null,
 ): string | null {
   try {
-    const p = JSON.parse(raw) as { kind?: string; participantId?: string; actorId?: string; title?: string }
+    const p = JSON.parse(raw) as { kind?: string; participantId?: string; actorId?: string; title?: string; text?: unknown }
+    // An agent's notice, such as a failed turn, reads as its text, as the
+    // transcript draws it (SystemRow).
+    if (p.kind === 'notice' && typeof p.text === 'string') return p.text.slice(0, 100)
     if (p.kind === 'calendar_event') {
       const title = typeof p.title === 'string' && p.title.trim() ? p.title.trim() : 'Calendar event'
       return `Calendar fired: ${title}`
@@ -112,14 +115,9 @@ function previewOf(last: ApiConversation['lastMessage']): string {
       ? `${authorName}: used ${t.name ?? 'tool'}`
       : `used ${t.name ?? 'tool'}`
   }
-  if (last.kind === 'email' && last.email) {
-    // Subject leads — that's how mailbox apps preview a thread. Body
-    // excerpt follows in muted text only when there's room.
-    const arrow = last.email.direction === 'in' ? '↓' : '↑'
-    const subject = last.email.subject || '(no subject)'
-    const snippet = trimmedBody ? ` — ${trimmedBody.slice(0, 60)}` : ''
-    return `${arrow} ${subject}${snippet}`
-  }
+  // A mailbox row names the sender and the subject on lines of their own
+  // (lastEmail), so an email's preview is its text alone.
+  if (last.kind === 'email') return trimmedBody.slice(0, 100)
   if (last.kind === 'system') {
     // System rows ship as JSON bodies — translate to a short
     // human-readable line ("Bram joined the group" / "Scout removed
@@ -169,6 +167,7 @@ function fromApi(c: ApiConversation): Conversation {
     lastMessageId: last?.id ?? null,
     lastAtIso: last?.createdAt ?? c.updatedAt,
     preview: previewOf(last),
+    lastEmail: c.lastEmail ?? undefined,
     tag: (c.tag ?? undefined) as Conversation['tag'],
     pulledBy: c.pulledBy ?? undefined,
     projectId: c.projectId,
@@ -264,6 +263,9 @@ export const useConversations = create<ConversationsState>((set, get) => ({
       lastMessageId: last.id,
       lastAtIso: last.createdAt,
       preview: previewOf(last),
+      // The same fields the list's lastEmail carries; a notice or a membership
+      // line after the mail keeps the row on the mail.
+      lastEmail: message.email ? { authorId: message.authorId, from: message.email.from, to: message.email.to } : existing.lastEmail,
       unread,
       unreadMentions: opts.read
         ? undefined

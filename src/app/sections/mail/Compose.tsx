@@ -1,15 +1,19 @@
 /**
- * EmailComposer — the dialog for writing real email: the user picks
- * recipients (To/Cc), subject and body for a new thread.
+ * Compose — the dialog for writing a new email: the user picks recipients
+ * (To/Cc), subject and body for a new thread. A sheet that fills the screen
+ * on a phone.
  *
  * Recipient picker accepts either a bare address or a participant id
  * (resolved server-side against the active company's agents + workspace
  * humans). Pills render with avatar when the id resolves to a known
  * participant.
  *
- * Submission: POSTs to /api/email/send. On success it closes, opens the
- * resulting thread and reloads its messages so the new bubble shows up. On
- * failure it stays open with the error, so the user can edit and retry.
+ * Submission: POSTs to /api/email/send. On success it closes and opens the
+ * new thread in Mail. A 502 means the server saved the mail and the provider
+ * refused it; the server's retry worker sends it again, so the dialog does
+ * the same and the thread shows the mail as not sent yet. Sending it again
+ * from here would mail the recipients twice. Any other failure keeps the
+ * dialog open with the error, so the user can edit and retry.
  */
 import { useMemo, useRef, useState } from 'react'
 import { useApp } from '@/stores/app'
@@ -17,13 +21,15 @@ import { useParticipants } from '@/stores/participants'
 import { useConversations } from '@/stores/conversations'
 import { useMessages } from '@/stores/messages'
 import { useAuth } from '@/stores/auth'
-import { api } from '@/api/client'
+import { api, ApiError } from '@/api/client'
 import type { Participant } from '@/types'
 import { useT } from '@/lib/i18n'
+import { bytes } from '@/app/format'
 import { Avatar } from '@/app/ui/Avatar'
 import { IAlert, IClip, IMail, IX } from '@/app/ui/icons'
 import { Dialog, IconButton, Spinner } from '@/app/ui/primitives'
-import { openRoom } from '@/app/router'
+import { href, navigate } from '@/app/router'
+import { useMailAddress } from './address'
 
 /** Pending or completed file attachment in the composer. We track the
  *  upload lifecycle locally so the user gets immediate feedback (filename
@@ -42,12 +48,6 @@ interface ComposerAttachment {
   key?: string
   /** Set when state==='error'; surfaced inline next to the pill. */
   error?: string
-}
-
-function humanBytes(n: number): string {
-  if (n < 1024) return `${n} B`
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`
 }
 
 /** A single recipient pill. `entry` is either an address string (external)
@@ -173,21 +173,29 @@ function PillField({
   )
 }
 
-export function EmailComposer() {
+export function Compose({ phone }: { phone: boolean }) {
   const t = useT()
   const open = useApp((s) => s.composeEmail !== null)
   const close = useApp((s) => s.closeCompose)
   return (
-    <Dialog open={open} onClose={close} title={t('email.composerNewEmail')} wide bare className="nx-email">
+    <Dialog open={open} onClose={close} title={t('email.composerNewEmail')} wide full={phone} bare className="nx-email">
       <EmailForm onClose={close} />
     </Dialog>
   )
+}
+
+/** The new thread in Mail, with what the server saved for it. */
+async function openThread(conversationId: string): Promise<void> {
+  await useConversations.getState().reload()
+  await useMessages.getState().reloadConversation(conversationId)
+  navigate(href({ section: 'mail', id: conversationId }))
 }
 
 function EmailForm({ onClose }: { onClose: () => void }) {
   const t = useT()
   const byId = useParticipants((s) => s.byId)
   const me = useAuth((s) => s.user)
+  const from = useMailAddress()
 
   const [to, setTo] = useState<RecipientEntry[]>([])
   const [cc, setCc] = useState<RecipientEntry[]>([])
@@ -305,15 +313,16 @@ function EmailForm({ onClose }: { onClose: () => void }) {
         body: body.trim(),
         attachments: attachmentArgs.length ? attachmentArgs : undefined,
       })
-      // Reload conversations + the affected thread's messages so the new
-      // bubble appears immediately. The WS pubsub will also deliver the
-      // `message.new` event but a hard reload is simpler than racing it.
-      await useConversations.getState().reload()
-      await useMessages.getState().reloadConversation(result.conversationId)
-      openRoom(result.conversationId)
+      await openThread(result.conversationId)
       onClose()
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      const saved = err instanceof ApiError && err.status === 502 ? (err.body as { conversationId?: unknown } | undefined)?.conversationId : undefined
+      if (typeof saved === 'string') {
+        await openThread(saved)
+        onClose()
+      } else {
+        setError(err instanceof Error ? err.message : String(err))
+      }
     } finally {
       setSending(false)
     }
@@ -379,7 +388,7 @@ function EmailForm({ onClose }: { onClose: () => void }) {
               <span className="nx-person__text">
                 <b>{a.filename}</b>
                 <span>
-                  {a.mimeType} · {humanBytes(a.sizeBytes)}
+                  {a.mimeType} · {bytes(a.sizeBytes)}
                   {a.state === 'uploading' && ` · ${t('email.uploading')}`}
                   {a.state === 'error' && ` · ${a.error ?? t('email.uploadFailed')}`}
                 </span>
@@ -402,10 +411,12 @@ function EmailForm({ onClose }: { onClose: () => void }) {
           title={t('email.attachFile')}
         ><IClip />{t('email.attach')}</button>
         <span className="nx-email__from">
-          {t('email.fromLabel')} <span className="nx-mono">{me?.email ?? t('email.noAuthEmail')}</span>
+          {from === null
+            ? t('mail.offTitle')
+            : from && <>{t('email.fromLabel')} <span className="nx-mono">{from}</span></>}
         </span>
         <button type="button" className="nx-btn" onClick={onClose} disabled={sending}>{t('common.cancel')}</button>
-        <button type="button" className="nx-btn nx-btn--primary" onClick={() => void submit()} disabled={sending} aria-busy={sending || undefined}>
+        <button type="button" className="nx-btn nx-btn--primary" onClick={() => void submit()} disabled={sending || from === null} aria-busy={sending || undefined}>
           {sending && <Spinner />}{sending ? t('email.sending') : t('email.send')}
         </button>
       </footer>

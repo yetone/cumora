@@ -3534,6 +3534,7 @@ api.get('/conversations', async (req, res) => {
         (mu.user_id IS NOT NULL AND (mu.muted_until IS NULL OR mu.muted_until > NOW())) AS muted,
         mu.muted_until AS "mutedUntil",
         last_message.payload AS "lastMessage",
+        last_email.payload AS "lastEmail",
         COALESCE(unread.n, 0) AS "unreadCount",
         COALESCE(unread.mentions, 0) AS "unreadMentions"
       FROM conversations c
@@ -3568,20 +3569,7 @@ api.get('/conversations', async (req, res) => {
             CASE WHEN m.attachment IS NULL THEN '[]'::jsonb
                  ELSE jsonb_build_array(m.attachment) END
           ),
-          'createdAt', m.created_at,
-          -- For email messages, surface the subject + direction so the
-          -- sidebar preview can show "Re: contract draft" instead of a
-          -- raw body excerpt. NULL for non-email messages — the client
-          -- branches on last.kind === 'email'.
-          'email', (
-            SELECT jsonb_build_object(
-              'subject', em.subject,
-              'direction', em.direction,
-              'from', em.from_addr
-            )
-              FROM email_messages em
-             WHERE em.message_id = m.id
-          )
+          'createdAt', m.created_at
         ) AS payload
           FROM messages m
          WHERE m.conversation_id = c.id
@@ -3590,6 +3578,22 @@ api.get('/conversations', async (req, res) => {
          ORDER BY m.sequence DESC
          LIMIT 1
       ) last_message ON true
+      -- What a mailbox row names: an email thread's latest mail, which an
+      -- agent's failure notice or a membership line may follow.
+      LEFT JOIN LATERAL (
+        SELECT json_build_object(
+          'authorId', m.author_id,
+          'from', em.from_addr,
+          'to', em.to_addrs
+        ) AS payload
+          FROM messages m
+          JOIN email_messages em ON em.message_id = m.id
+         WHERE c.kind = 'email'
+           AND m.conversation_id = c.id
+           AND m.kind = 'email'
+         ORDER BY m.sequence DESC
+         LIMIT 1
+      ) last_email ON true
       -- Mentions are counted over the rows the unread count already visits.
       -- System rows are JSON payloads, never shown as text with mentions.
       -- strpos lets a body without an @ skip the regex, which measured about
@@ -4140,6 +4144,7 @@ api.get('/conversations/:id/messages', async (req, res) => {
               'direction', em.direction,
               'transportStatus', em.transport_status,
               'transportError', em.transport_error,
+              'nextRetryAt', em.next_retry_at,
               'smtpMessageId', em.smtp_message_id,
               'inReplyTo', em.in_reply_to,
               'hasHtml', em.html IS NOT NULL,
@@ -4776,6 +4781,22 @@ async function resolveHttpRecipient(raw: string, ctx: EmailRecipientResolveCtx):
   if (us[0]) return { addr: us[0].email, name: us[0].display_name }
   return null
 }
+
+/* GET /email/address — the address the viewer's mail leaves from in this
+ * workspace, and where outside mail reaches them. Minted on first read, as
+ * /email/send would. Null when the server has no EMAIL_DOMAIN. */
+api.get('/email/address', async (req, res) => {
+  try {
+    const { userId: me, companyId: tenant } = await requireCompany(req)
+    const { ensureParticipantAddress } = await import('../email.js')
+    const own = await ensureParticipantAddress(me, tenant)
+    res.json({ address: own?.email ?? null })
+  } catch (e) {
+    if (e instanceof HttpError) { res.status(e.status).json({ error: e.message }); return }
+    console.error('[email/address] failed', e)
+    res.status(500).json({ error: e instanceof Error ? e.message : String(e) })
+  }
+})
 
 api.post('/email/send', async (req, res) => {
   try {

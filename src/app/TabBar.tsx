@@ -8,9 +8,9 @@ import { Button, TabBar as GlassTabBar } from 'glisse'
 import { useT, type MessageKey } from '@/lib/i18n'
 import { useDevtools } from '@/stores/devtools'
 import { href, linkClick, navigate, useRoute, type Route } from './router'
-import { unreadBadge, useIsOwner, useUnreadTotal } from './shellState'
+import { unreadBadge, useIsOwner, useMailUnread, useUnreadTotal } from './shellState'
 import { Menu, useMenu } from './ui/primitives'
-import { IAgents, IBoard, ICalendar, IChat, IDoc, IGrid, IObserve, IShip, IWhisper } from './ui/icons'
+import { IAgents, IBoard, ICalendar, IChat, IDoc, IGrid, IMail, IObserve, IShip, IWhisper } from './ui/icons'
 
 /** The phone's library holds documents and boards, one at a time. */
 export type LibraryTab = 'documents' | 'boards'
@@ -21,7 +21,7 @@ export function libraryTabOf(route: Route): LibraryTab {
 
 const libraryHref = (tab: LibraryTab) => href({ section: 'library', params: { tab } })
 
-interface MoreItem { key: string; label: MessageKey; icon: JSX.Element; to: string }
+interface MoreItem { key: string; label: MessageKey; icon: JSX.Element; to: string; unread?: number }
 
 /** Tabs replace the history entry, so Back leaves the section instead of
  *  walking through every tab the user touched. */
@@ -40,11 +40,13 @@ export function TabBar() {
   const t = useT()
   const route = useRoute()
   const unread = useUnreadTotal()
+  const mailUnread = useMailUnread()
   const owner = useIsOwner()
   const devtools = useDevtools((s) => s.enabled)
   const menu = useMenu()
   const selected = selectedTab(route)
   const more: MoreItem[] = [
+    { key: 'mail', label: 'nav.mail', icon: <IMail />, to: href({ section: 'mail' }), unread: mailUnread },
     ...(owner ? [{ key: 'whispers', label: 'nav.whispers' as const, icon: <IWhisper />, to: href({ section: 'whispers' }) }] : []),
     { key: 'shipping', label: 'nav.ship', icon: <IShip />, to: href({ section: 'shipping' }) },
     { key: 'calendar', label: 'nav.calendar', icon: <ICalendar />, to: href({ section: 'calendar' }) },
@@ -77,7 +79,12 @@ export function TabBar() {
       />
       <Button
         className="nx-tabbar__more"
-        icon={<IGrid />}
+        icon={(
+          <span className="nx-tabbar__icon">
+            <IGrid />
+            {mailUnread > 0 && <span className="nx-badge nx-tabbar__badge">{unreadBadge(mailUnread)}</span>}
+          </span>
+        )}
         aria-label={t('nav.more')}
         aria-haspopup="menu"
         aria-current={moreActive ? 'page' : undefined}
@@ -93,6 +100,7 @@ export function TabBar() {
           key: m.key,
           label: t(m.label),
           icon: m.icon,
+          detail: m.unread ? <span className="nx-badge">{unreadBadge(m.unread)}</span> : undefined,
           onSelect: () => navigate(m.to, { replace: true }),
         }))}
       />

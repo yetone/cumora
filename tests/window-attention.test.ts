@@ -135,8 +135,8 @@ describe('the callers that depend on it', () => {
     const source = await readFile(new URL('../src/App.tsx', import.meta.url), 'utf8')
     assert.match(source, /subscribeWindowAttention\(/,
       'App no longer tracks attention, so a badge earned off screen can never clear')
-    assert.match(source, /\[convoId, selectedConvoExists, watching\]/,
-      'the read effect is keyed on selection again — returning to a thread you were already on would not clear its badge')
+    assert.match(source, /\[inView, inViewExists, attentive\]/,
+      'the read effect is keyed on selection again — returning to a thread you were already on, or opening one in Mail, would not clear its badge')
   })
 
   it('desktop toasts still ask the same question', async () => {

@@ -7,8 +7,8 @@
 import { lazy, Suspense, useEffect, useLayoutEffect } from 'react'
 // The screens load before ./document: the cascade follows import order, and
 // their stylesheets have always come before ui.css, which wins the ties.
-import { EmailComposer } from '@/components/EmailComposer'
 import { ChatsLayout } from './chat/ChatsLayout'
+import { Compose, MailSection } from './sections/mail'
 import { AgentsSection } from './sections/agents'
 import { BoardsSection } from './sections/boards'
 import { CalendarSection } from './sections/calendar'
@@ -24,8 +24,8 @@ import { useAppearanceStore, type Appearance } from '@/lib/theme'
 import { useConversations } from '@/stores/conversations'
 import { useDevtools } from '@/stores/devtools'
 import './document'
-import { href, layoutHref, linkClick, ME_SHEET, navigate, useRoute, useSelectedRoom, useShellRoute, type Section } from './router'
-import { unreadBadge, useIsOwner, useUnreadTotal } from './shellState'
+import { forgetRoom, href, layoutHref, linkClick, ME_SHEET, navigate, useRoute, useSelectedRoom, useShellRoute, type Section } from './router'
+import { unreadBadge, useIsOwner, useMailUnread, useUnreadTotal } from './shellState'
 import { Menu, Spinner, TooltipLayer, useMenu, useTooltip } from './ui/primitives'
 import { Palette } from './chat/Palette'
 import { openSettings } from './MeAvatar'
@@ -34,7 +34,7 @@ import { useRecentRooms, visitRoom } from './chat/recentStore'
 import { bindPressHaptics } from './haptics'
 import { ownTitleBar, TitleStrip } from './TitleStrip'
 import {
-  IAgents, IBoard, ICalendar, IChat, ICheck, IDoc, IMonitor, IMoon, IObserve, IShip, ISun, IWhisper,
+  IAgents, IBoard, ICalendar, IChat, ICheck, IDoc, IMail, IMonitor, IMoon, IObserve, IShip, ISun, IWhisper,
 } from './ui/icons'
 import 'glisse/styles.css'
 import './styles/shell.css'
@@ -47,6 +47,7 @@ export function AppShell() {
   useSettingsUrl(phone)
   useLayoutUrl(phone)
   useGoneRoomGuard()
+  useRoomSectionUrl()
   useRecentVisits()
   useDevtoolsGate()
   useEffect(() => bindPressHaptics(), [])
@@ -56,12 +57,8 @@ export function AppShell() {
     <TooltipLayer>
       {phone ? <PhoneShell /> : <DesktopShell />}
       <Palette />
-      {!phone && (
-        <>
-          <EmailComposer />
-          <SettingsDialog />
-        </>
-      )}
+      <Compose phone={phone} />
+      {!phone && <SettingsDialog />}
     </TooltipLayer>
   )
 }
@@ -122,6 +119,24 @@ function useGoneRoomGuard(): void {
   }, [route.section, loaded, exists])
 }
 
+/** An email thread lives in Mail and every other room in chats: a URL that
+ *  names one under the other section (an old link) opens it in its own. The
+ *  chats screen forgets an email thread, so the rail's Chats link does not
+ *  lead back to it. */
+function useRoomSectionUrl(): void {
+  const route = useRoute()
+  const home = useConversations((s) => {
+    if (route.section !== 'chats' && route.section !== 'mail') return null
+    const c = s.list.find((x) => x.id === route.id)
+    return c ? (c.kind === 'email' ? 'mail' : 'chats') : null
+  })
+  useLayoutEffect(() => {
+    if (!home || !route.id || home === route.section) return
+    if (home === 'mail') forgetRoom()
+    navigate(href({ section: home, id: route.id }), { replace: true })
+  }, [home, route.section, route.id])
+}
+
 /** Every room opened goes to the front of this device's recent rooms. */
 function useRecentVisits(): void {
   const route = useRoute()
@@ -147,6 +162,7 @@ const ObservabilitySection = lazy(() => import('./sections/observability').then(
 function DesktopScreen({ section }: { section: Section }) {
   switch (section) {
     case 'chats': return <ChatsLayout />
+    case 'mail': return <MailSection stack={false} />
     case 'agents': return <AgentsSection stack={false} />
     case 'boards': return <BoardsSection stack={false} />
     case 'calendar': return <CalendarSection stack={false} />
@@ -176,6 +192,7 @@ interface NavItem { section: Section; label: MessageKey; icon: JSX.Element }
 
 const NAV: NavItem[] = [
   { section: 'chats', label: 'nav.chats', icon: <IChat /> },
+  { section: 'mail', label: 'nav.mail', icon: <IMail /> },
   { section: 'whispers', label: 'nav.whispers', icon: <IWhisper /> },
   { section: 'shipping', label: 'nav.ship', icon: <IShip /> },
   { section: 'observability', label: 'nav.observe', icon: <IObserve /> },
@@ -211,7 +228,9 @@ function Rail() {
 function RailLink({ item, active }: { item: NavItem; active: boolean }) {
   const t = useT()
   const tip = useTooltip(t(item.label))
-  const unread = useUnreadTotal()
+  const chats = useUnreadTotal()
+  const mail = useMailUnread()
+  const unread = item.section === 'chats' ? chats : item.section === 'mail' ? mail : 0
   // Coming back to chats reopens the room that was open.
   const room = useSelectedRoom()
   return (
@@ -225,7 +244,7 @@ function RailLink({ item, active }: { item: NavItem; active: boolean }) {
       {...tip}
     >
       {item.icon}
-      {item.section === 'chats' && unread > 0 && <span className="nx-badge nx-rail__badge">{unreadBadge(unread)}</span>}
+      {unread > 0 && <span className="nx-badge nx-rail__badge">{unreadBadge(unread)}</span>}
     </a>
   )
 }

@@ -19,6 +19,8 @@ import { useParticipants } from '@/stores/participants'
 import type { Conversation, Participant } from '@/types'
 import { haptic } from '../haptics'
 import { goBack, href } from '../router'
+import { useUnreadTotal } from '../shellState'
+import { useListedRooms } from './Sidebar'
 import { Avatar, AvatarStack } from '../ui/Avatar'
 import { IconButton, T_QUICK, dialogOpen } from '../ui/primitives'
 import { IChevronDown, IChevronLeft, IHash, IMail, IPanelRight, ISearch, IX } from '../ui/icons'
@@ -246,10 +248,9 @@ export function ChatView({ convoId, phone = false }: { convoId: string; phone?: 
  *  jumps when poked, and how many rooms wait and how many messages are unread. */
 export function ChatEmpty() {
   const t = useT()
-  const list = useConversations((s) => s.list)
-  const total = list.length
-  // isMuted, not the raw flag: a mute that has run out silences nothing.
-  const unread = useMemo(() => list.reduce((n, c) => n + (isMuted(c) ? 0 : (c.unread ?? 0)), 0), [list])
+  // The same rooms and count as the chat list and the Chats badge.
+  const total = useListedRooms().length
+  const unread = useUnreadTotal()
   const [pop, setPop] = useState(false)
   const [blink, setBlink] = useState(0)
   useEffect(() => {

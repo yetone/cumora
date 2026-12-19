@@ -18,7 +18,8 @@
  */
 import { isCapacitorAndroid, isCapacitorNative } from './runtime'
 import { api } from '@/api/client'
-import { openRoom } from '@/app/router'
+import { href, navigate, openRoom } from '@/app/router'
+import { roomSection } from '@/app/shellState'
 import { usePrefs } from '@/stores/preferences'
 
 interface CapacitorPushNotifications {
@@ -112,7 +113,8 @@ function applyDeepLink(data: Record<string, unknown> | undefined): void {
   const kind = typeof data.kind === 'string' ? data.kind : 'message'
   if (kind === 'message') {
     const id = typeof data.conversationId === 'string' ? data.conversationId : null
-    if (id) openRoom(id)
+    if (id && roomSection(id) === 'mail') navigate(href({ section: 'mail', id }))
+    else if (id) openRoom(id)
   }
 }
 

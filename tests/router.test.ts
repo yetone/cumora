@@ -171,9 +171,11 @@ describe('whispers, live sessions, Ship and observability', () => {
     return parseRoute(p, q ? `?${q}` : '')
   }
 
-  it('names the open whisper, the live session’s room and the open feature', () => {
+  it('names the open whisper, the open email thread, the live session’s room and the open feature', () => {
     const w = at(href({ section: 'whispers', id: 'w 1' }))
     assert.deepEqual([w.section, w.id], ['whispers', 'w 1'])
+    const m = at(href({ section: 'mail', id: 'email-1' }))
+    assert.deepEqual([m.section, m.id], ['mail', 'email-1'])
     const c = at(href({ section: 'convene', params: { [CONVENE_ROOM]: 'r1' } }))
     assert.deepEqual([c.section, c.search.get(CONVENE_ROOM)], ['convene', 'r1'])
     const s = at(href({ section: 'shipping', id: 'f1' }))
@@ -204,13 +206,13 @@ describe('whispers, live sessions, Ship and observability', () => {
     assert.equal(cleared, '/observability?run=r1')
   })
 
-  it('steps a phone back from an open whisper or feature to its list', () => {
+  it('steps a phone back from an open email thread, whisper or feature to its list', () => {
     const back = () => {
       const e = { defaultPrevented: false, preventDefault() { this.defaultPrevented = true } } as unknown as Event
       handleHardwareBack(e, getRoute(), true)
       return e.defaultPrevented
     }
-    for (const section of ['whispers', 'shipping'] as const) {
+    for (const section of ['mail', 'whispers', 'shipping'] as const) {
       reset([href({ section }), { nxDepth: 0 }])
       navigate(href({ section, id: 'x1' }))
       assert.equal(back(), true)
@@ -328,6 +330,24 @@ describe('the selected room', () => {
     trackRoom(settings, false)
     assert.equal(roomInView(), null)
     trackRoom(parseRoute('/agents', ''), false)
+    assert.equal(roomInView(), null)
+    assert.equal(selectedRoom(), 'r1')
+  })
+
+  it('puts the email thread Mail shows in view without selecting it, so Chats does not reopen it', () => {
+    trackRoom(parseRoute('/c/r1', ''), false)
+    trackRoom(parseRoute('/mail/e1', ''), false)
+    assert.equal(roomInView(), 'e1')
+    assert.equal(selectedRoom(), 'r1')
+    trackRoom(parseRoute('/mail/e1', '?me=profile'), false)
+    assert.equal(roomInView(), null)
+    trackRoom(parseRoute('/mail/e1', ''), true)
+    assert.equal(roomInView(), 'e1')
+    trackRoom(parseRoute('/mail/e1', '?peek=doc:d1'), true)
+    assert.equal(roomInView(), null, 'a phone panel sheet covers the thread')
+    trackRoom(parseRoute('/mail/e1', '?peek=doc:d1'), false)
+    assert.equal(roomInView(), 'e1', 'a desktop panel sits beside it')
+    trackRoom(parseRoute('/mail', ''), true)
     assert.equal(roomInView(), null)
     assert.equal(selectedRoom(), 'r1')
   })

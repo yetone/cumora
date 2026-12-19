@@ -195,10 +195,10 @@ export interface ApiConversation {
     tool?: unknown
     attachment?: AttachmentDescriptor | readonly AttachmentDescriptor[] | null
     createdAt: string
-    /** Set when last message is an email — used to render "Re: subject"
-     *  previews in the sidebar instead of the raw body excerpt. */
-    email?: { subject: string; direction: 'in' | 'out'; from: string } | null
   } | null
+  /** An email thread's latest mail, which its mailbox row names. Null in
+   *  other rooms and in a thread with no mail yet. */
+  lastEmail: { authorId: string; from: string; to: string[] } | null
 }
 
 export interface ApiQuotaWindow {
@@ -1316,6 +1316,24 @@ export const api = {
       '/email/send',
       { method: 'POST', body: JSON.stringify(args) },
     ),
+  /** The address the viewer's mail leaves from in the active workspace,
+   *  where outside mail reaches them too. Null when the server has no mail
+   *  domain. */
+  emailAddress: () => http<{ address: string | null }>('/email/address'),
+  /** An email's original HTML, sanitized by the server. Null when the mail
+   *  had no HTML part. */
+  fetchEmailHtml: async (messageId: string): Promise<string | null> => {
+    const headers: Record<string, string> = {}
+    const token = getAuthToken()
+    if (token) headers.authorization = `Bearer ${token}`
+    const company = getActiveCompanyId()
+    if (company) headers['x-company-id'] = company
+    if (getDevModeEnabled()) headers['x-cumora-dev-mode'] = '1'
+    const res = await fetch(`${API}/email/${encodeURIComponent(messageId)}/html`, { headers })
+    if (res.status === 204) return null
+    if (!res.ok) throw new ApiError(`${res.status} ${res.statusText}`, res.status)
+    return res.text()
+  },
   /** Fetch upload-system capabilities. Cached on the client so repeat
    *  uploads in the same session don't re-probe the server. */
   uploadCapabilities: (() => {
