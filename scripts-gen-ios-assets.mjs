@@ -16,14 +16,11 @@ import { fileURLToPath } from 'node:url'
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 const ROOT = path.resolve(__dirname)
-// iOS auto-masks app icons with its own rounded-corner shape, so the
-// source must be a square, fully-opaque image. Using `build/icon.png`
-// (the Electron icon that already has rounded corners baked in) would
-// result in visible double-rounded corners on iOS. We composite the
-// raw cloud mascot from `public/logo.png` onto a soft solid square
-// background so iOS owns the rounding.
+// `build/icon.png` is a full-bleed opaque 1024×1024 square so iOS owns
+// the rounded-corner mask directly; `public/logo.png` supplies the
+// transparent standalone mascot for LaunchLogo and Splash.
+const SRC_ICON = path.join(ROOT, 'build', 'icon.png')
 const SRC_LOGO = path.join(ROOT, 'public', 'logo.png')
-const ICON_BG = '#EAF4FB' // soft sky — matches the welcome-screen wash
 const IOS_ASSETS = path.join(ROOT, 'ios', 'App', 'App', 'Assets.xcassets')
 const APPICON = path.join(IOS_ASSETS, 'AppIcon.appiconset')
 const SPLASH = path.join(IOS_ASSETS, 'Splash.imageset')
@@ -79,19 +76,18 @@ function buildSplashContentsJson() {
 }
 
 async function renderIconBuffer(sharp, sizePx) {
-  // Square solid background + centered cloud mascot at 80% of canvas.
-  // iOS will mask the corners — we just need an opaque square.
-  const innerPx = Math.round(sizePx * 0.8)
-  const mascot = await sharp(SRC_LOGO).resize(innerPx, innerPx, { fit: 'contain' }).png().toBuffer()
-  return sharp({
-    create: { width: sizePx, height: sizePx, channels: 4, background: ICON_BG },
-  })
-    .composite([{ input: mascot, gravity: 'center' }])
+  return sharp(SRC_ICON)
+    .resize(sizePx, sizePx, { fit: 'cover' })
+    .flatten({ background: '#D4DEF5' })
     .png()
     .toBuffer()
 }
 
 async function main() {
+  if (!fs.existsSync(SRC_ICON)) {
+    console.error(`Missing source icon: ${SRC_ICON}`)
+    process.exit(1)
+  }
   if (!fs.existsSync(SRC_LOGO)) {
     console.error(`Missing source logo: ${SRC_LOGO}`)
     process.exit(1)

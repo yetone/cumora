@@ -1,36 +1,28 @@
 """
-Composite the transparent cloud master into a macOS-style app icon.
-
-The output keeps the standard 1024×1024 icon canvas, but the rounded tile sits
-inside a transparent outer margin. macOS app icons should not make the visible
-rounded square consume the full bitmap; otherwise the app looks oversized in
-Finder, Launchpad, and the Dock compared with system app icons.
-
-The transparent cloud master is saved separately at build/icon.src.png so
-future edits keep the no-background source intact.
+Sync desktop icons (build/icons/*.png, icon.ico, icon.icns), standalone
+transparent logos (public/logo.png, website/assets/logo.png), and web/PWA icons
+from the full-bleed 1024×1024 app icon master (`build/icon.png`) and the
+transparent mascot master (`build/icon.src.png`).
 """
+from pathlib import Path
+import os
+import shutil
+import subprocess
+import tempfile
 from PIL import Image, ImageDraw
-import os, shutil
-import numpy as np
 
 SIZE = 1024
-TILE_INSET = 88                  # 848px tile in a 1024px macOS icon canvas.
-TILE_SIZE = SIZE - TILE_INSET * 2
-RADIUS = round(TILE_SIZE * 0.225)
-ARTWORK_SCALE = 1.0              # Fill the tile with the source composition.
 LOGO_SIZE = 512
 LOGO_PADDING = 24
+FAVICON_RADIUS_RATIO = 0.225
 
-# 1. Preserve transparent cloud master if not already saved.
 if not os.path.exists('build/icon.src.png'):
-    shutil.copy('build/icon.png', 'build/icon.src.png')
-    print('[mac-icon] saved transparent master → build/icon.src.png')
+    raise SystemExit('[mac-icon] missing transparent mascot master: build/icon.src.png')
+if not os.path.exists('build/icon.png'):
+    raise SystemExit('[mac-icon] missing full-bleed app icon master: build/icon.png')
 
+# 1. Standalone transparent logo for in-app and website branding.
 cloud = Image.open('build/icon.src.png').convert('RGBA')
-
-# Keep a standalone transparent logo for in-app branding. This is intentionally
-# separate from the app icon so compact header/logo uses do not inherit the
-# rounded-square tile.
 alpha_bbox = cloud.getchannel('A').getbbox()
 if alpha_bbox:
     logo = cloud.crop(alpha_bbox)
@@ -46,40 +38,67 @@ if alpha_bbox:
     logo_r = logo.resize((logo_w, logo_h), Image.LANCZOS)
     logo_canvas.alpha_composite(logo_r, dest=((LOGO_SIZE - logo_w) // 2, (LOGO_SIZE - logo_h) // 2))
     logo_canvas.save('public/logo.png', optimize=True)
-    print('[mac-icon] wrote public/logo.png (transparent standalone logo)')
+    if os.path.isdir('website/assets'):
+        logo_canvas.save('website/assets/logo.png', optimize=True)
+    print('[mac-icon] wrote public/logo.png + website/assets/logo.png (transparent standalone logo)')
 
-# 2. Pale sky-blue tile background — sky-50 → sky-100 vertical gradient.
-# Matches Cumora's palette tokens so the icon feels of-a-piece with the
-# app chrome instead of generic-white. No elliptical sheen or shadow
-# blobs — those read as cloud shapes and clash with the cloud subject.
-ys = np.arange(TILE_SIZE).reshape(-1, 1) / (TILE_SIZE - 1)
-top    = np.array([242, 250, 254], dtype=np.float32)  # --sky-50  #F2FAFE
-bottom = np.array([225, 243, 253], dtype=np.float32)  # --sky-100 #E1F3FD
-col = (top + (bottom - top) * ys).astype(np.uint8)
-grad = np.broadcast_to(col[:, None, :], (TILE_SIZE, TILE_SIZE, 3)).copy()
-alpha = np.full((TILE_SIZE, TILE_SIZE, 1), 255, dtype=np.uint8)
-bg = Image.fromarray(np.concatenate([grad, alpha], axis=2), 'RGBA')
+# 2. Keep build/icon.png as a 1024×1024 opaque full-bleed square master.
+master = Image.open('build/icon.png').convert('RGB')
+if master.size != (SIZE, SIZE):
+    master = master.resize((SIZE, SIZE), Image.LANCZOS)
+    master.save('build/icon.png', optimize=True)
 
-# 3. Place the source composition inside the tile, preserving its transparent
-# breathing room. Cropping to the alpha bbox makes the character too large.
-art_size = round(TILE_SIZE * ARTWORK_SCALE)
-cloud_ratio = cloud.width / cloud.height
-if cloud_ratio >= 1:
-    new_w = art_size
-    new_h = round(art_size / cloud_ratio)
+# 3. Desktop multi-size PNGs, Windows ICO, and macOS ICNS.
+icons_dir = Path('build/icons')
+icons_dir.mkdir(parents=True, exist_ok=True)
+for sz in (16, 24, 32, 48, 64, 128, 256, 512, 1024):
+    master.resize((sz, sz), Image.LANCZOS).save(icons_dir / f'{sz}x{sz}.png', optimize=True)
+
+master.save(
+    icons_dir / 'icon.ico',
+    format='ICO',
+    sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)],
+)
+
+if shutil.which('iconutil'):
+    with tempfile.TemporaryDirectory() as tmp:
+        iconset = Path(tmp) / 'Cumora.iconset'
+        iconset.mkdir()
+        slots = [
+            ('icon_16x16.png', 16),
+            ('icon_16x16@2x.png', 32),
+            ('icon_32x32.png', 32),
+            ('icon_32x32@2x.png', 64),
+            ('icon_128x128.png', 128),
+            ('icon_128x128@2x.png', 256),
+            ('icon_256x256.png', 256),
+            ('icon_256x256@2x.png', 512),
+            ('icon_512x512.png', 512),
+            ('icon_512x512@2x.png', 1024),
+        ]
+        for fname, px in slots:
+            master.resize((px, px), Image.LANCZOS).save(iconset / fname)
+        subprocess.run(['iconutil', '-c', 'icns', str(iconset), '-o', str(icons_dir / 'icon.icns')], check=True)
+    print('[mac-icon] built build/icons/*.png, icon.ico, and icon.icns')
 else:
-    new_h = art_size
-    new_w = round(art_size * cloud_ratio)
-cloud_r = cloud.resize((new_w, new_h), Image.LANCZOS)
-cx = (TILE_SIZE - new_w) // 2
-cy = (TILE_SIZE - new_h) // 2
-bg.alpha_composite(cloud_r, dest=(cx, cy))
+    print('[mac-icon] built build/icons/*.png and icon.ico (iconutil unavailable outside macOS)')
 
-# 4. Apply the tile mask inside the transparent 1024px canvas.
-mask = Image.new('L', (TILE_SIZE, TILE_SIZE), 0)
-ImageDraw.Draw(mask).rounded_rectangle([(0, 0), (TILE_SIZE - 1, TILE_SIZE - 1)], radius=RADIUS, fill=255)
-out = Image.new('RGBA', (SIZE, SIZE), (0, 0, 0, 0))
-out.paste(bg, (TILE_INSET, TILE_INSET), mask)
+# 4. Web/PWA icon derivatives from the full-bleed master.
+master.resize((512, 512), Image.LANCZOS).save('public/icon.png', optimize=True)
+icon_192 = master.resize((192, 192), Image.LANCZOS)
+icon_192.save('public/icon-192.png', optimize=True)
+if os.path.isdir('website/assets'):
+    icon_192.save('website/assets/icon-192.png', optimize=True)
 
-out.save('build/icon.png', optimize=True)
-print(f'[mac-icon] wrote build/icon.png ({TILE_SIZE}×{TILE_SIZE} tile in {SIZE}×{SIZE} canvas)')
+fav_ss = 128
+fav_img = master.resize((fav_ss, fav_ss), Image.LANCZOS).convert('RGBA')
+fav_mask = Image.new('L', (fav_ss, fav_ss), 0)
+ImageDraw.Draw(fav_mask).rounded_rectangle(
+    [(0, 0), (fav_ss - 1, fav_ss - 1)],
+    radius=round(fav_ss * FAVICON_RADIUS_RATIO),
+    fill=255,
+)
+fav_out = Image.new('RGBA', (fav_ss, fav_ss), (0, 0, 0, 0))
+fav_out.paste(fav_img, (0, 0), fav_mask)
+fav_out.resize((32, 32), Image.LANCZOS).save('public/favicon-32.png', optimize=True)
+print('[mac-icon] synced web/PWA icons from build/icon.png')
