@@ -1,8 +1,9 @@
+import { useEffect, useLayoutEffect } from 'react'
 import { useResizableWidth } from '@/lib/useResizableWidth'
 import { useConversations } from '@/stores/conversations'
 import { useRoute } from '../router'
 import { useMedia } from '../ui/primitives'
-import { panelWidthKey } from '../panel/layout'
+import { dockRoomPopup, panelWidthKey, setRoomPopup, usePanelDocked } from '../panel/layout'
 import { PanelStack } from '../panel/PanelStack'
 import { RightPanel, RoomPopup, useRoomPanelShown } from '../panel/RightPanel'
 import { ChatEmpty, ChatView } from './ChatView'
@@ -21,8 +22,15 @@ export function ChatsLayout() {
   const top = route.stack[route.stack.length - 1]
   const stackOpen = route.section === 'chats' && listed && top !== undefined
   const wide = top?.kind === 'doc' || top?.kind === 'board'
-  const docked = useMedia('(min-width: 1280px)')
+  const docked = usePanelDocked()
   const roomy = useMedia('(min-width: 1440px)')
+  useLayoutEffect(() => {
+    if (docked) dockRoomPopup()
+  }, [docked])
+  useEffect(() => {
+    if (!listed) setRoomPopup(false)
+  }, [listed])
+  useEffect(() => () => setRoomPopup(false), [])
   const listFolded = stackOpen && (!docked || (wide && !roomy))
   const rightOpen = stackOpen || (roomOpen && docked)
   const panel = useResizableWidth(panelWidthKey(), 360, { min: 320, max: Math.max(320, Math.round(window.innerWidth * 0.35)), dir: -1 })

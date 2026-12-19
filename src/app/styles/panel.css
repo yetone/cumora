@@ -29,7 +29,7 @@
 .nx-panel__grip:hover::after,
 .nx-panel__grip:active::after { background: var(--ring); }
 .nx-panel__bar { display: flex; justify-content: flex-end; min-height: 32px; }
-/* Below 1280px the panel floats over the chat (chat/ChatsLayout.tsx). */
+/* Below 1280px the panel floats over the chat when opened (chat/ChatsLayout.tsx). */
 .nx-panel-scrim { position: absolute; inset: 0; z-index: 29; }
 .nx-panel-pop {
   position: absolute;
