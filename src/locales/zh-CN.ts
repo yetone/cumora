@@ -2150,8 +2150,6 @@ export const zhCN: Record<keyof typeof en, string> = {
   'inviteAccept.joinFailed': '无法加入',
   'inviteAccept.openWorkspace': '打开 {name}',
   'workspace.emptyCreating': '正在创建…',
-  'web.getAppTitle': '桌面应用更快',
-  'web.openInApp': '在应用中打开',
   'notif.empty': '（空消息）',
   'notif.mentioned': '{name} 在“{doc}”中提到了你',
   'notif.startingNow': '马上开始',

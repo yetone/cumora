@@ -36,7 +36,6 @@ import { MAX_CATEGORY_NAME, OTHER_GROUP, byTileOrder, positionAt } from './layou
 import { alertsIn, alertsOf, buildSections, matchesFilter, peerLeft, STATIC_FILTERS, unreadOf, type ListFilter, type RoomGroup, type StaticFilter } from './listModel'
 import { InviteDialog } from '../sections/me/workspace'
 import { MeAvatar } from '../MeAvatar'
-import { GetAppLine } from './GetAppLine'
 import { AddMembersDialog, AddToGroupDialog, ConfirmDialog, CreateGroupDialog } from './RoomDialogs'
 import { RoomGlyph } from './RoomGlyph'
 import { useRoomLayout } from './roomLayout'
@@ -1297,7 +1296,6 @@ export function Sidebar({ phone = false, onResizeStart }: { phone?: boolean; onR
   return (
     <aside className="nx-sidebar" data-phone={phone || undefined} aria-label={t('nav.chats')}>
       <Header phone={phone} filter={filter} setFilter={setFilter} projects={projects} add={add} />
-      {!phone && <GetAppLine />}
       <RoomList
         filter={filter}
         phone={phone}
@@ -1305,7 +1303,6 @@ export function Sidebar({ phone = false, onResizeStart }: { phone?: boolean; onR
           <>
             <div className="nx-sidebar__clear" />
             <FilterChip filter={filter} setFilter={setFilter} projects={projects} />
-            <GetAppLine />
           </>
         )}
         activeId={activeId}

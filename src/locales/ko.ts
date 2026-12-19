@@ -2091,8 +2091,6 @@ export const ko: Record<keyof typeof en, string> = {
   'web.signedIn': '로그인했어요',
   'web.openingDesktop': '데스크톱에서 Cumora를 여는 중…',
   'web.onlyDesktopNote': 'Cumora는 데스크톱 앱으로만 실행돼요. 앱을 열거나 설치해 계속하세요.',
-  'web.getAppTitle': '데스크톱 앱이 더 빨라요',
-  'web.openInApp': '앱에서 열기',
   'download.forMac': 'macOS용 다운로드',
   'download.forWindows': 'Windows용 다운로드',
   'download.forLinux': 'Linux용 다운로드',

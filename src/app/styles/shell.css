@@ -238,23 +238,6 @@ html.nx {
   .nx-filter-chip::before { content: ''; position: absolute; inset: -8px -4px; }
 }
 .nx-dot { flex: none; width: 8px; height: 8px; margin: 0 4px; border-radius: 999px; }
-/* In a browser: the desktop app on offer until closed (chat/GetAppLine.tsx). */
-.nx-getapp {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0 8px 8px;
-  padding: 12px;
-  border-radius: var(--radius);
-  background: var(--card);
-  box-shadow: 0 0 0 1px var(--border), var(--shadow-card);
-  font-size: var(--text-caption);
-}
-.nx-getapp__head,
-.nx-getapp__acts { display: flex; align-items: center; gap: 8px; margin: 0; }
-.nx-getapp__head > svg { flex: none; width: 16px; height: 16px; color: var(--primary); }
-.nx-getapp__head b { flex: 1; min-width: 0; font-weight: 600; }
 .nx-sidebar__body { position: relative; flex: 1; min-height: 0; }
 .nx-sidebar__scroll { height: 100%; }
 .nx-sidebar__item { padding: 0 8px; }

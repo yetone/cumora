@@ -2145,8 +2145,6 @@ export const en = {
   'inviteAccept.joinFailed': 'Couldn’t join',
   'inviteAccept.openWorkspace': 'Open {name}',
   'workspace.emptyCreating': 'Creating…',
-  'web.getAppTitle': 'The desktop app is faster',
-  'web.openInApp': 'Open in app',
   'notif.empty': '(empty message)',
   'notif.mentioned': '{name} mentioned you in “{doc}”',
   'notif.startingNow': 'Starting now',
