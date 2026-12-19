@@ -10,7 +10,7 @@ import { useCallback, useEffect, useLayoutEffect, useSyncExternalStore, type Mou
 import { bindShellBack } from './hardwareBack'
 
 export type Section =
-  | 'chats' | 'whispers' | 'agents' | 'boards' | 'calendar' | 'docs'
+  | 'chats' | 'mail' | 'whispers' | 'agents' | 'boards' | 'calendar' | 'docs'
   | 'shipping' | 'library' | 'observability' | 'convene' | 'me'
 
 /** Query params of the sheets a room opens over its chat: the phone's room
@@ -36,7 +36,7 @@ export type Peek =
 
 export interface Route {
   section: Section
-  /** Conversation, whisper, agent, board, document or Ship feature id. */
+  /** Conversation, email thread, whisper, agent, board, document or Ship feature id. */
   id: string | null
   /** The panel's levels, bottom first, one repeated `peek` param each. */
   stack: Peek[]
@@ -45,6 +45,7 @@ export interface Route {
 
 const SECTION_SEGMENTS: Record<string, Section> = {
   c: 'chats',
+  mail: 'mail',
   whispers: 'whispers',
   agents: 'agents',
   boards: 'boards',
@@ -327,10 +328,10 @@ export function chatLayer(route: Route, stacked: boolean): 'list' | 'chat' | 'sh
  * `selected` is the room the chats screen shows, or showed last: another
  * section keeps it, so Chats reopens it and its messages stay loaded, and a
  * phone keeps it while its chat slides back to the list. `inView` is the room
- * a person can see right now. Only `inView` may mark messages read: a room
- * that is selected but off screen, under a sheet or behind the list would
- * otherwise mark read what nobody saw, and the server's read cursor never
- * moves back.
+ * a person can see right now: that chat, or the email thread Mail shows. Only
+ * `inView` may mark messages read: a room that is selected but off screen,
+ * under a sheet or behind the list would otherwise mark read what nobody saw,
+ * and the server's read cursor never moves back.
  */
 interface Rooms { selected: string | null; inView: string | null }
 
@@ -360,12 +361,14 @@ export function useRoomInView(): string | null {
 }
 
 /** Follow the route on screen. A desktop's empty chats screen clears the
- *  selection; a phone's chat list keeps it. */
+ *  selection; a phone's chat list keeps it. An open email thread is in view
+ *  but never selected, so the rail's Chats link does not reopen it. */
 export function trackRoom(route: Route, stacked: boolean): void {
   const chats = route.section === 'chats'
+  const mail = route.section === 'mail' && (stacked || !route.search.has(ME_SHEET))
   setRooms({
     selected: chats && (route.id !== null || !stacked) ? route.id : rooms.selected,
-    inView: chats && chatLayer(route, stacked) === 'chat' ? route.id : null,
+    inView: (chats && chatLayer(route, stacked) === 'chat') || mail ? route.id : null,
   })
 }
 
@@ -384,8 +387,7 @@ export function dropRoom(id: string): void {
 }
 
 /** Open a room from outside the chat list (a push notification, a group just
- *  made, an email just sent). It replaces an empty chats screen, so Back does
- *  not return to it. */
+ *  made). It replaces an empty chats screen, so Back does not return to it. */
 export function openRoom(id: string): void {
   const r = getRoute()
   navigate(href({ section: 'chats', id }), { replace: r.section === 'chats' && r.id === null })

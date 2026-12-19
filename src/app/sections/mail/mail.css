@@ -1,0 +1,161 @@
+/* Mail (sections/mail): the list beside the open thread. */
+.nx-mail { position: relative; display: grid; height: 100%; min-height: 0; overflow: hidden; background: var(--background); }
+.nx-mail__compose { margin-left: auto; }
+.nx-mail__blank { display: flex; flex-direction: column; height: 100%; }
+.nx-mail__blank > .nx-empty { flex: 1; }
+.nx-mail__subject {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-caption);
+}
+.nx-mail__letter { font-size: var(--text-caption); font-weight: 600; }
+.nx-mail__note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 16px 12px;
+  font-size: var(--text-caption);
+  color: var(--muted-foreground);
+}
+.nx-mail__note > span { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+/* An address is one word: it breaks nowhere, not even at its hyphens, and
+   the full one is in its title and behind the copy button. */
+.nx-mail__note .nx-mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--foreground); }
+@media (pointer: coarse) {
+  .nx-mail__list .nx-room { transition: background-color var(--duration-quick), transform var(--duration-quick); }
+  .nx-mail__list .nx-room:active { transform: scale(0.985); }
+}
+
+/* The open thread */
+.nx-mail__room { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; background: var(--card); }
+.nx-mail__bar { display: flex; align-items: center; gap: 12px; flex: none; height: 64px; padding: 0 16px; border-bottom: 1px solid var(--border); }
+.nx-mail__room[data-phone] .nx-mail__bar { gap: 4px; height: calc(56px + var(--safe-top)); padding: var(--safe-top) 12px 0 8px; }
+.nx-mail__title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.nx-mail__title > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-mail__title > b { font-size: var(--text-title); font-weight: 600; }
+.nx-mail__title > span { font-size: var(--text-caption); color: var(--muted-foreground); }
+.nx-mail__thread { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.nx-mail__fill { flex: 1; min-height: 160px; }
+.nx-mail__scroller { height: 100%; overscroll-behavior: contain; }
+.nx-mail__edge { height: 16px; }
+.nx-mail__older { display: flex; justify-content: center; padding: 16px; }
+/* Virtuoso ignores the scroller's padding, so each item carries its own. */
+.nx-mail__item { max-width: 820px; margin: 0 auto; padding: 0 16px 12px; }
+
+.nx-mail__card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+}
+.nx-mail__head { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.nx-mail__from { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.nx-mail__from > b { font-size: var(--text-title); font-weight: 600; overflow-wrap: anywhere; }
+.nx-mail__from > .nx-mono { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-caption); color: var(--muted-foreground); }
+.nx-mail__time { flex: none; align-self: flex-start; font-size: var(--text-micro); color: var(--muted-foreground); }
+.nx-mail__to { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: var(--text-caption); color: var(--muted-foreground); overflow-wrap: anywhere; }
+.nx-mail__state { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: var(--text-caption); color: var(--muted-foreground); overflow-wrap: anywhere; }
+.nx-mail__state[data-tone="error"] { color: var(--destructive-ink); }
+.nx-mail__state > svg { flex: none; width: 16px; height: 16px; }
+.nx-mail__body { font-size: var(--text-body); line-height: 1.6; overflow-wrap: anywhere; }
+/* A fixed height: a sandboxed frame cannot be measured from outside, so a
+   long original scrolls inside it. Mail is written for a light page. */
+.nx-mail__frame { display: block; width: 100%; height: min(60dvh, 560px); border: 1px solid var(--border); border-radius: var(--radius-sm); background: #fff; }
+.nx-mail__files { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.nx-mail__file { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: var(--text-caption); }
+.nx-mail__file > svg { flex: none; width: 16px; height: 16px; color: var(--muted-foreground); }
+.nx-mail__file > a,
+.nx-mail__file > span:not(.nx-mono) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-mail__file > .nx-mono { flex: none; font-size: var(--text-micro); color: var(--muted-foreground); }
+.nx-mail__toggle { align-self: flex-start; }
+
+/* The reply box, under the thread */
+.nx-mail__reply { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border); background: var(--card); }
+.nx-mail__room[data-phone] .nx-mail__reply { padding-bottom: max(12px, var(--safe-bottom)); }
+body.keyboard-open .nx-mail__reply { padding-bottom: calc(8px + var(--nx-kb)); }
+.nx-mail__reply-to { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-caption); color: var(--muted-foreground); }
+.nx-mail__reply-row { display: flex; align-items: flex-end; gap: 8px; }
+.nx-mail__reply-text {
+  flex: 1;
+  min-width: 0;
+  max-height: 40dvh;
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  box-shadow: inset 0 0 0 1px var(--input);
+  background: var(--background);
+  font-size: var(--text-body);
+  line-height: 1.5;
+  resize: none;
+}
+@media (pointer: coarse) {
+  .nx-mail__reply-text { font-size: 16px; }
+}
+
+/* Compose (Compose.tsx), a wide dialog; a full sheet on a phone. */
+.nx-dialog.nx-email { height: min(640px, 86dvh); }
+.nx-email__body { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.nx-email__title { display: flex; align-items: center; gap: 8px; }
+.nx-email__title svg { width: 16px; height: 16px; color: var(--muted-foreground); }
+.nx-email__row { position: relative; display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: start; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--border); }
+.nx-email__label { padding-top: 4px; font-size: var(--text-caption); color: var(--muted-foreground); }
+.nx-email__pills { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 28px; cursor: text; }
+.nx-email__pills input { flex: 1; min-width: 140px; height: 28px; background: none; font-size: var(--text-body); }
+.nx-email__pill { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; height: 24px; padding: 0 4px; border-radius: 999px; background: var(--muted); font-size: var(--text-caption); }
+.nx-email__pill > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-email__pill button { display: grid; place-items: center; flex: none; width: 16px; height: 16px; border-radius: 999px; color: var(--muted-foreground); }
+.nx-email__pill button svg { width: 12px; height: 12px; }
+@media (hover: hover) {
+  .nx-email__pill button:hover { background: var(--accent); color: var(--foreground); }
+}
+.nx-email__suggest {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 4px);
+  left: 88px;
+  right: 16px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 4px;
+  border-radius: var(--radius);
+  background: var(--popover);
+  box-shadow: var(--shadow-float);
+}
+.nx-email__cc { display: flex; justify-content: flex-end; padding: 4px 12px; border-bottom: 1px solid var(--border); }
+.nx-email__subject { height: 28px; background: none; font-size: var(--text-title); font-weight: 500; }
+.nx-email__text { flex: 1; min-height: 160px; padding: 12px 16px; background: none; font-size: var(--text-title); line-height: 1.55; resize: none; }
+.nx-email__files { display: flex; flex-direction: column; gap: 4px; padding: 8px 16px; border-top: 1px solid var(--border); }
+.nx-email__file { display: flex; align-items: center; gap: 8px; }
+.nx-email__file > svg { flex: none; width: 16px; height: 16px; color: var(--muted-foreground); }
+.nx-email__file[data-state="error"] > svg,
+.nx-email__file[data-state="error"] .nx-person__text span { color: var(--destructive); }
+.nx-email__file .nx-person__text b { font-size: var(--text-caption); }
+.nx-email__file .nx-person__text span { font-size: var(--text-micro); }
+.nx-email__error { padding: 8px 16px; border-top: 1px solid var(--border); }
+.nx-email__foot { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border); }
+.nx-email__from { flex: 1; min-width: 0; overflow: hidden; font-size: var(--text-caption); color: var(--muted-foreground); text-overflow: ellipsis; white-space: nowrap; }
+.nx-email__drop {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--primary);
+  border-radius: var(--radius-lg);
+  background: color-mix(in oklch, var(--primary) 10%, transparent);
+  pointer-events: none;
+  animation: nx-fade var(--duration-quick) ease-out;
+}
+.nx-email__drop span { display: inline-flex; align-items: center; gap: 8px; padding: 12px 16px; border-radius: var(--radius); background: var(--popover); box-shadow: var(--shadow-float); font-weight: 600; color: var(--primary-ink); }
+.nx-email__drop svg { width: 16px; height: 16px; }
+body.keyboard-open .nx-dialog--full.nx-email { padding-bottom: var(--nx-kb); }
+@media (pointer: coarse) {
+  .nx-email__pills input,
+  .nx-email__subject,
+  .nx-email__text { font-size: 16px; }
+}

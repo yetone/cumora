@@ -133,6 +133,13 @@ export interface Participant {
 
 export type ConversationKind = 'group' | 'direct' | 'whisper' | 'email'
 
+/** Addresses are "Name <addr@host>" or a bare "addr@host", as sent. */
+export interface LastEmail {
+  direction: 'in' | 'out'
+  from: string
+  to: string[]
+}
+
 export interface Conversation {
   id: string
   kind: ConversationKind
@@ -167,6 +174,8 @@ export interface Conversation {
    *  client-side re-sort uses real time rather than the display label. */
   lastAtIso: string
   preview: string
+  /** An email thread's latest mail, which its mailbox row names. */
+  lastEmail?: LastEmail
   /** optional special tag */
   tag?: 'team' | 'whisper' | 'human' | 'fresh-pulled'
   /** if pulled by an agent: the convener id and reason */
@@ -240,6 +249,9 @@ export interface EmailFields {
    *  failed-state badge and the "still being sent" spinner. */
   transportStatus: string
   transportError?: string | null
+  /** When the server's retry worker sends a failed mail again; null once it
+   *  has given up. Absent from a live event and from an older server. */
+  nextRetryAt?: string | null
   /** RFC 5322 Message-ID, bracket-less. Useful for debug overlays + the
    *  reply-thread anchor when the renderer eventually adds compose. */
   smtpMessageId?: string | null

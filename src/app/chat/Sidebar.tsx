@@ -36,7 +36,7 @@ import {
 import { anchorFrom, IconButton, Menu, MOD, Spinner, useCoarse, useMenu, useTooltip, Dialog, type MenuAnchor, type MenuEntry } from '../ui/primitives'
 import { MAX_CATEGORY_NAME, OTHER_GROUP, byTileOrder, positionAt } from './layoutModel'
 import {
-  alertsIn, alertsOf, buildSections, matchesFilter, peerLeft, pickRoom, prunePicks, STATIC_FILTERS, unreadOf,
+  alertsIn, alertsOf, buildSections, inChatList, matchesFilter, pickRoom, prunePicks, STATIC_FILTERS, unreadOf,
   type ListFilter, type Picks, type RoomGroup, type StaticFilter,
 } from './listModel'
 import { OffboardDialog, refreshRoster } from '../sections/agents/shared'
@@ -52,7 +52,6 @@ const FILTER_LABEL: Record<StaticFilter, MessageKey> = {
   agents: 'convo.filterAgents',
   humans: 'convo.filterHumans',
   groups: 'convo.filterGroups',
-  email: 'convo.filterEmail',
   whispers: 'convo.filterWhispers',
 }
 
@@ -145,20 +144,20 @@ function prefetch(id: string): void {
 }
 
 /** Members who have left the workspace: off-boarded agents, removed people. */
-/** The rooms the client holds, without 1:1 rooms whose other member has left
- *  (listModel `peerLeft`). The list, the tiles, the palette and the recent
- *  rooms all read rooms through it. */
+/** The chat's rooms (listModel `inChatList`): no email threads, and no 1:1
+ *  rooms whose other member has left. The list, the tiles, the palette and
+ *  the recent rooms all read rooms through it. */
 export function useListedRooms(): Conversation[] {
   const list = useConversations((s) => s.list)
   const gone = useDepartedIds()
-  return useMemo(() => list.filter((c) => !peerLeft(c, gone)), [list, gone])
+  return useMemo(() => list.filter((c) => inChatList(c, gone)), [list, gone])
 }
 
 /** The tiles' ids as they are on screen right now. */
 function tileIds(): string[] {
   const byId = useParticipants.getState().byId
   const gone = new Set(Object.values(byId).filter((p) => p.departedAt).map((p) => p.id))
-  const pinned = useConversations.getState().list.filter((c) => c.pinned && c.kind !== 'whisper' && !peerLeft(c, gone))
+  const pinned = useConversations.getState().list.filter((c) => c.pinned && c.kind !== 'whisper' && inChatList(c, gone))
   return byTileOrder(pinned, useRoomLayout.getState().pinOrder).map((c) => c.id)
 }
 
@@ -417,7 +416,6 @@ function roomEntries(c: Conversation, ctx: {
           leave]
       : []),
     ...(dm.length > 0 ? ['sep' as const, ...dm] : []),
-    ...(c.kind === 'email' ? ['sep' as const, leave] : []),
   ]
 }
 
@@ -1375,8 +1373,7 @@ function Header({ phone, filter, setFilter, projects, add }: {
         anchor={add.anchor}
         onClose={add.close}
         entries={[
-          // The email composer is a desktop drawer (AppShell.tsx).
-          ...(phone ? [] : [{ key: 'mail', label: t('chats.newEmail'), icon: <IMail />, onSelect: () => useApp.getState().openComposeNew() }]),
+          { key: 'mail', label: t('chats.newEmail'), icon: <IMail />, onSelect: () => useApp.getState().openComposeNew() },
           // The Agents section opens its hire dialog for ?new=1 (sections/agents).
           { key: 'agent', label: t('chats.hireAgent'), icon: <IAgents />, onSelect: () => navigate(href({ section: 'agents', params: { new: '1' } })) },
           ...(admin ? [{ key: 'invite', label: t('chats.invite'), icon: <IPlus />, onSelect: () => openDialog('invite', null) }] : []),

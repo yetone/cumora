@@ -60,22 +60,23 @@ describe('WS payload → last-message shape', () => {
     assert.equal(last.createdAt, '2026-03-01T11:00:00.000Z')
   })
 
-  it('carries the email envelope through, so the preview reads as a subject', () => {
+  it('carries the email envelope through, so the mailbox row names who it is from or to', () => {
     const last = lastMessageFromWs(wsMessage({
       kind: 'email',
       email: {
         subject: 'Re: contract draft',
-        direction: 'in',
-        from: 'ada@example.com',
-        to: [],
-        cc: [],
-        transportStatus: 'received',
+        direction: 'out',
+        from: 'Me <me@cumora.test>',
+        to: ['Ada <ada@example.com>'],
+        cc: ['bob@example.com'],
+        transportStatus: 'sent',
       },
     } as Partial<ApiMessage>))
     assert.deepEqual(last.email, {
       subject: 'Re: contract draft',
-      direction: 'in',
-      from: 'ada@example.com',
+      direction: 'out',
+      from: 'Me <me@cumora.test>',
+      to: ['Ada <ada@example.com>'],
     })
   })
 

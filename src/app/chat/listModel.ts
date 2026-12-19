@@ -7,7 +7,7 @@ import { isMuted } from '@/lib/conversationRow'
 import type { Conversation, Participant } from '@/types'
 import { byTileOrder, OTHER_GROUP, type Category, type RoomLayout } from './layoutModel'
 
-export const STATIC_FILTERS = ['all', 'unread', 'agents', 'humans', 'groups', 'email', 'whispers'] as const
+export const STATIC_FILTERS = ['all', 'unread', 'agents', 'humans', 'groups', 'whispers'] as const
 export type StaticFilter = (typeof STATIC_FILTERS)[number]
 /** A static filter, or one project's rooms. */
 export type ListFilter = StaticFilter | `project:${string}`
@@ -21,7 +21,6 @@ export function matchesFilter(c: Conversation, f: ListFilter, byId: Record<strin
     // Mute means "stop nagging me": a muted room keeps its own badge but stays out of Unread.
     case 'unread': return (c.unread ?? 0) > 0 && !isMuted(c)
     case 'groups': return c.kind === 'group'
-    case 'email': return c.kind === 'email'
     case 'whispers': return false
   }
   const human = c.tag === 'human' || c.members.every((m) => byId[m]?.kind === 'human')
@@ -33,6 +32,12 @@ export function matchesFilter(c: Conversation, f: ListFilter, byId: Record<strin
  *  back, but no list, tile, palette or recent room shows it meanwhile. */
 export function peerLeft(c: Conversation, gone: ReadonlySet<string>): boolean {
   return c.kind === 'direct' && c.members.some((m) => gone.has(m))
+}
+
+/** A room the chat list, the tiles, the palette, the recent rooms and the
+ *  Chats badge count. Email threads live in Mail instead. */
+export function inChatList(c: Conversation, gone: ReadonlySet<string>): boolean {
+  return c.kind !== 'email' && !peerLeft(c, gone)
 }
 
 /** Unread rooms the user hears about: muted ones stay out of every total. */

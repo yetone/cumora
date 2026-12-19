@@ -5,7 +5,7 @@ import { useComputers } from '@/stores/computers'
 import { useConversations } from '@/stores/conversations'
 import { useMemo } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { peerLeft, unreadOf } from './chat/listModel'
+import { inChatList, unreadOf } from './chat/listModel'
 import { useParticipants } from '@/stores/participants'
 import type { Participant } from '@/types'
 
@@ -18,11 +18,17 @@ export function useDepartedIds(): ReadonlySet<string> {
 }
 
 /** Unread rooms the user hears about: muted rooms and the hidden 1:1 rooms
- *  of departed members stay out, so the badge matches the list. */
+ *  of departed members stay out, so the badge matches the list. Email
+ *  threads count on Mail's badge instead. */
 export function useUnreadTotal(): number {
   const list = useConversations((s) => s.list)
   const gone = useDepartedIds()
-  return useMemo(() => unreadOf(list.filter((c) => !peerLeft(c, gone))), [list, gone])
+  return useMemo(() => unreadOf(list.filter((c) => inChatList(c, gone))), [list, gone])
+}
+
+export function useMailUnread(): number {
+  const list = useConversations((s) => s.list)
+  return useMemo(() => unreadOf(list.filter((c) => c.kind === 'email')), [list])
 }
 
 export function unreadBadge(n: number): string {

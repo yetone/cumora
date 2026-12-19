@@ -29,7 +29,7 @@ export function lastMessageFromWs(m: ApiMessage): NonNullable<ApiConversation['l
     attachment: previewAttachmentsFromMessage(m),
     createdAt: m.createdAt ?? m.at,
     email: m.email
-      ? { subject: m.email.subject, direction: m.email.direction, from: m.email.from }
+      ? { subject: m.email.subject, direction: m.email.direction, from: m.email.from, to: m.email.to }
       : null,
   }
 }
