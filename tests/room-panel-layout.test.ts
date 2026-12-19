@@ -5,10 +5,7 @@
  */
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
-import { fileURLToPath } from 'node:url'
-import { createServer, type ViteDevServer } from 'vite'
 
-let server: ViteDevServer
 let auth: typeof import('../src/stores/auth')['useAuth']
 let layout: typeof import('../src/app/panel/layout')
 const storage = new Map<string, string>()
@@ -29,21 +26,13 @@ before(async () => {
       removeEventListener() {},
     }),
   } })
-  server = await createServer({
-    configFile: false,
-    root: fileURLToPath(new URL('..', import.meta.url)),
-    resolve: { alias: { '@': fileURLToPath(new URL('../src', import.meta.url)) } },
-    server: { middlewareMode: true, watch: null },
-    appType: 'custom',
-  })
-  auth = (await server.ssrLoadModule('/src/stores/auth.ts')).useAuth
+  auth = (await import('../src/stores/auth')).useAuth
   auth.setState({ user: { id: 'u1' } as never, activeCompanyId: 'w1' })
   storage.set('nx.roomPanel:u1:w1', JSON.stringify({ open: true, tab: 'members' }))
-  layout = await server.ssrLoadModule('/src/app/panel/layout.ts')
+  layout = await import('../src/app/panel/layout')
 })
 
-after(async () => {
-  await server?.close()
+after(() => {
   if (storageDescriptor) Object.defineProperty(globalThis, 'localStorage', storageDescriptor)
   else Reflect.deleteProperty(globalThis, 'localStorage')
   if (windowDescriptor) Object.defineProperty(globalThis, 'window', windowDescriptor)
