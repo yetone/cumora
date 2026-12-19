@@ -40,7 +40,7 @@
 .nx-entry__mark[data-tone="bad"] { color: var(--destructive); }
 
 .nx-entry__title { margin: 16px 0 4px; font-size: var(--text-title); font-weight: 600; text-wrap: balance; overflow-wrap: anywhere; }
-/* Documented exception, as in the fork's sign-in: the one welcome heading of
+/* Documented exception: the one welcome heading of
    the sign-in, invite and web pages takes the 24px step of the scale. */
 .nx-entry__title.nx-entry__title--hero { font-size: var(--text-kpi); letter-spacing: -0.02em; }
 .nx-entry__sub { margin: 0; color: var(--muted-foreground); overflow-wrap: anywhere; }
@@ -89,7 +89,7 @@
 /* The session check shows nothing for its first moment, then a spinner. */
 .nx-entry__loading { display: grid; color: var(--muted-foreground); animation: nx-fade var(--duration-fast) var(--ease-smooth-out) 400ms both; }
 
-/* ── Provider buttons (opgginc/cumora styles/shell.css) ───────────── */
+/* ── Provider buttons ────────────────────────────────────────────── */
 .nx-signin__providers { display: flex; flex-direction: column; gap: 8px; width: 100%; margin-top: 16px; }
 .nx-signin__provider {
   display: flex;

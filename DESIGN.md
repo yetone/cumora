@@ -1,8 +1,8 @@
 # Design
 
-The app UI follows what the redesign of [opgginc/cumora](https://github.com/opgginc/cumora) actually ships in `src/next/` as of commit `7ad3acd`: its screens, its components and the CSS in `src/next/styles/`. Read the same screen there before you design one here; the fork's `src/next/` is this repo's `src/app/`. Where the fork's shipped screen and a rule below disagree, follow the screen, unless that drops a feature or breaks a rule in AGENTS.md.
+The app UI lives in `src/app/` — its screens, its components, and the CSS in `src/app/styles/` (originally adapted from kargnas's UI design). Read the existing screens in `src/app/` before you design or change one; where a shipped screen and a rule below disagree, follow the screen, unless that drops a feature or breaks a rule in `AGENTS.md`.
 
-The rules below are the fork's own design rules, from its `src/next/AGENTS.md`. Port later changes to them into this file; the code-level rules from the same file (smoothness details, haptics, native shells, building blocks) live in [src/app/AGENTS.md](src/app/AGENTS.md).
+The rules below are the app's design rules; the code-level rules (smoothness details, haptics, native shells, building blocks) live in [src/app/AGENTS.md](src/app/AGENTS.md).
 
 ## Building blocks
 
@@ -39,7 +39,7 @@ The rules below are the fork's own design rules, from its `src/next/AGENTS.md`. 
 
 ## Shell
 
-The maintainer chose a different shell header from the fork's: no top-level screen shows its section's title, and the rail has no avatar.
+No top-level screen shows its section's title, and the rail has no avatar.
 
 - Every top-level screen, its loading and failure states included, shows the viewer's own avatar (`src/app/MeAvatar.tsx`) at the left of its header row, with the screen's buttons on the right. On a phone it opens Settings; on a desktop it opens a menu with Settings and Sign out.
 - A landmark with no visible heading is named with its section's `nav.*` label.
@@ -48,7 +48,7 @@ The maintainer chose a different shell header from the fork's: no top-level scre
 
 The maintainer chose one frame for what a person meets before or outside the app (`src/app/auth/`): sign-in, an invite link, no workspace, the waitlist and suspended notices, the public web host and the session check.
 
-- One card, 340px wide, in the middle of the window: a 56px mark (the app's cloud, a workspace's initial or a state's icon), a title, a line, then buttons. The sign-in, invite and web headings take the 24px step, as in the fork's sign-in; every other title is 14px. A signed-in screen adds a header row with the viewer's avatar, whose menu signs out.
+- One card, 340px wide, in the middle of the window: a 56px mark (the app's cloud, a workspace's initial or a state's icon), a title, a line, then buttons. The sign-in, invite and web headings take the 24px step; every other title is 14px. A signed-in screen adds a header row with the viewer's avatar, whose menu signs out.
 - An invite link's page is its sign-in: who invited you, the workspace and the note above the provider buttons. One sign-in joins and lands in the chat list. In a browser, the chat list offers the desktop app (open it, download it) until the person closes the offer.
 - The API server switch is a line at the bottom of the sign-in card that opens a popover (a sheet on touch).
 - The session check signs out only when the server refuses the session (a 4xx other than 408 and 429). Offline, a server that does not answer and a rate limit each show a card that tries again by itself, 10 s per try with a growing pause, with Try again and Sign out.
@@ -74,7 +74,7 @@ The admin console (`src/app/admin/`) lives at `admin.<host>` or under `/admin` o
 
 ## Room panel
 
-The maintainer chose a panel that stacks what a message points at, in place of the fork's panel that shows one thing at a time (`src/app/panel/`: `PanelStack.tsx`, `PanelSheet.tsx`, `stack.tsx`).
+The room panel stacks what a message points at instead of showing only one item at a time (`src/app/panel/`: `PanelStack.tsx`, `PanelSheet.tsx`, `stack.tsx`).
 
 - A reply thread, a person, a document, a board or a calendar event opens beside the room. A link clicked inside the panel goes on top of the stack; one clicked anywhere else starts a new stack. The URL holds the whole stack, one `peek` param per level (`src/app/router.ts`).
 - The header row shows the top item and, under it, the trail of the levels below, starting from the room; a crumb steps back to its level. The back arrow and Back step down one level. The close button closes the whole stack, and so does Escape on a desktop; focus goes back to the message the panel came from, which the room tints while the panel is open.
@@ -83,7 +83,7 @@ The maintainer chose a panel that stacks what a message points at, in place of t
 
 ## Schedule
 
-The Schedule screen (`src/app/sections/calendar/`) departs from the fork's calendar section, which draws every event in one calendar. Agents book a job several times a day as one event per time, so a busy workspace can fire hundreds of agent runs a day (one the maintainer showed ran about a thousand), and drawn as calendar blocks they bury the people's events. The screen has two tabs: Agent jobs and Personal.
+The Schedule screen (`src/app/sections/calendar/`) separates agent runs from human events rather than drawing every event in one calendar. Agents book a job several times a day as one event per time, so a busy workspace can fire hundreds of agent runs a day (one workspace ran about a thousand), and drawn as calendar blocks they bury the people's events. The screen has two tabs: Agent jobs and Personal.
 
 - Draw agent work per job or per time bucket, never one block per run.
 - The calendar grid holds people's events. Each day shows its agent runs as one count, which opens that day's jobs.
@@ -91,7 +91,7 @@ The Schedule screen (`src/app/sections/calendar/`) departs from the fork's calen
 
 ## Boards
 
-The maintainer chose a different board from the fork's (`src/app/sections/boards/`): a card opens beside the board instead of over it, and a phone moves cards from a sheet instead of by dragging.
+On Boards (`src/app/sections/boards/`), a card opens beside the board instead of over it, and a phone moves cards from a sheet instead of by dragging.
 
 - A card opens in a 400px column beside the board, with no scrim, at every desktop width, so the board stays in view and its cards still drag. Below 1440px the board list folds while a card is open, and the board header then starts with the viewer's avatar and a button that brings the list back.
 - A card's face and due label are one component (`CardFace` in `parts.tsx`) on the board and in the room panel's board.
@@ -100,7 +100,7 @@ The maintainer chose a different board from the fork's (`src/app/sections/boards
 
 ## Docs and Library
 
-The maintainer chose a rebuilt editor beside the document list (`src/app/sections/docs/`) in place of the fork's Docs, which still mounts the classic editor, and the chat list's header for the phone's Library (`src/app/sections/library/`) in place of the fork's titled tab screen.
+Docs (`src/app/sections/docs/`) pairs the document list with a collaborative editor, and the phone's Library (`src/app/sections/library/`) reuses the chat list's floating header.
 
 - `/docs` shows the document list beside the editor. The list resizes (220-480px), searches titles and sorts by Recently edited or Title; the search and the sort stay in the URL (`?q=`, `?sort=title`). With no document in the URL, the newest opens.
 - One editor (`DocEditor` in `Editor.tsx`) serves `/docs`, the room panel's document and the phone's sheet. On `/docs` its header renames the title in place, shows up to six collaborators' avatars and the sync state in words, and holds the document menu; the panel and the sheet name the document in their own header, so there the editor starts with the presence row. The toolbar sits under the header on a pointer screen and at the bottom on touch, above the keyboard. Collaborators' carets are drawn in their avatar's color.
@@ -148,7 +148,7 @@ Observability (`src/app/sections/observability/`) is the developer view of what 
 
 ## Settings
 
-The maintainer chose a different look for Settings (`src/app/sections/me/`): the settings rules of [magpie](https://github.com/yetone/magpie), which follow macOS System Settings, in place of the fork's screen. Colors and fonts still come from `tokens.css`; `me.css` sets the rest.
+Settings (`src/app/sections/me/`) follows the settings rules of [magpie](https://github.com/yetone/magpie), which follow macOS System Settings. Colors and fonts still come from `tokens.css`; `me.css` sets the rest.
 
 - On a desktop, Settings is a dialog over the screen it opened from, with the groups in a sidebar beside the open group. A phone shows the group list as a screen and pushes a group over it. Neither shows a title: the desktop sidebar starts with the account row, and a phone screen's bar holds only its Back button.
 - Settings are grouped rows in lists. A row gets a line under its name only when the name does not say enough. Changes apply at once, with no Save button.
