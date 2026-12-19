@@ -47,7 +47,7 @@ export function AppShell() {
   useSettingsUrl(phone)
   useLayoutUrl(phone)
   useGoneRoomGuard()
-  useMailRoomUrl()
+  useRoomSectionUrl()
   useRecentVisits()
   useDevtoolsGate()
   useEffect(() => bindPressHaptics(), [])
@@ -119,17 +119,22 @@ function useGoneRoomGuard(): void {
   }, [route.section, loaded, exists])
 }
 
-/** An email thread lives in Mail: a chats URL that names one (a push
- *  notification, a toast, an old link) opens it there. The chats screen
- *  forgets it, so the rail's Chats link does not lead back to it. */
-function useMailRoomUrl(): void {
+/** An email thread lives in Mail and every other room in chats: a URL that
+ *  names one under the other section (an old link) opens it in its own. The
+ *  chats screen forgets an email thread, so the rail's Chats link does not
+ *  lead back to it. */
+function useRoomSectionUrl(): void {
   const route = useRoute()
-  const mail = useConversations((s) => route.section === 'chats' && s.list.some((c) => c.id === route.id && c.kind === 'email'))
+  const home = useConversations((s) => {
+    if (route.section !== 'chats' && route.section !== 'mail') return null
+    const c = s.list.find((x) => x.id === route.id)
+    return c ? (c.kind === 'email' ? 'mail' : 'chats') : null
+  })
   useLayoutEffect(() => {
-    if (!mail || !route.id) return
-    forgetRoom()
-    navigate(href({ section: 'mail', id: route.id }), { replace: true })
-  }, [mail, route.id])
+    if (!home || !route.id || home === route.section) return
+    if (home === 'mail') forgetRoom()
+    navigate(href({ section: home, id: route.id }), { replace: true })
+  }, [home, route.section, route.id])
 }
 
 /** Every room opened goes to the front of this device's recent rooms. */

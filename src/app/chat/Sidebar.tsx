@@ -960,7 +960,7 @@ function swipeActions(c: Conversation, t: Translate): SwipeAction[] {
       onClick: () => act(() => api.setMute(c.id, !muted, null)),
     },
     { label: c.pinned ? t('mclist.swipeUnpin') : t('mclist.swipePin'), background: 'var(--warn)', color: '#000', onClick: () => setPinned(c.id, !c.pinned) },
-    ...(c.kind === 'group' || c.kind === 'email'
+    ...(c.kind === 'group'
       ? [{ label: t('mclist.swipeLeave'), background: 'var(--destructive)', onClick: () => openDialog('leave', { room: c.id }) }]
       : []),
   ]

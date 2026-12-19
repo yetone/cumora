@@ -74,6 +74,9 @@
 .nx-mail__file > span:not(.nx-mono) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nx-mail__file > .nx-mono { flex: none; font-size: var(--text-micro); color: var(--muted-foreground); }
 .nx-mail__toggle { align-self: flex-start; }
+@media (pointer: coarse) {
+  .nx-mail__file > a { display: inline-flex; align-items: center; min-height: 44px; }
+}
 
 /* The reply box, under the thread */
 .nx-mail__reply { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border); background: var(--card); }
@@ -158,4 +161,7 @@ body.keyboard-open .nx-dialog--full.nx-email { padding-bottom: var(--nx-kb); }
   .nx-email__pills input,
   .nx-email__subject,
   .nx-email__text { font-size: 16px; }
+  /* A 44px target around the 16px remove button, drawn outside the pill. */
+  .nx-email__pill button { position: relative; }
+  .nx-email__pill button::before { content: ''; position: absolute; inset: -14px; }
 }

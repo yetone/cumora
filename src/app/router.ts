@@ -365,7 +365,9 @@ export function useRoomInView(): string | null {
  *  but never selected, so the rail's Chats link does not reopen it. */
 export function trackRoom(route: Route, stacked: boolean): void {
   const chats = route.section === 'chats'
-  const mail = route.section === 'mail' && (stacked || !route.search.has(ME_SHEET))
+  // As with a chat: a phone's panel sheet covers the thread, a desktop's
+  // panel sits beside it and only Settings covers it.
+  const mail = route.section === 'mail' && (stacked ? route.stack.length === 0 : !route.search.has(ME_SHEET))
   setRooms({
     selected: chats && (route.id !== null || !stacked) ? route.id : rooms.selected,
     inView: (chats && chatLayer(route, stacked) === 'chat') || mail ? route.id : null,

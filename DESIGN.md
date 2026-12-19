@@ -113,7 +113,7 @@ Docs (`src/app/sections/docs/`) pairs the document list with a collaborative edi
 
 Mail (`src/app/sections/mail/`) holds the person's email threads apart from the chat list, on the shared list-detail skeleton. The rail lists it after Chats, and a phone reaches it from More.
 
-- An email thread never shows in the chat list, its tiles, the palette or the recent rooms, and its unread count sits on Mail's badge, not on Chats'. A chats URL that names one opens it in Mail.
+- An email thread never shows in the chat list, its tiles, the palette or the recent rooms, and its unread count sits on Mail's badge, not on Chats' (on a phone, on More). Notifications open a thread in Mail; a chats URL that names one opens it in Mail, and a Mail URL that names any other room opens it in chats.
 - A row names who the latest mail is from, or who it went to, then the subject and the text. Nothing opens a thread by itself, because opening a thread reads it.
 - A thread shows each mail as a card: the sender and their address, To and Cc, the time, and for mail that failed to go out, the reason and when Cumora tries again. Mail the server could not tie to a member is authored by `external:<address>`; its name is whatever the sender wrote, so it carries the External mark and never a member's face.
 - The original HTML stays behind Show original, in a sandboxed frame of fixed height that runs no script.

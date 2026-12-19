@@ -79,7 +79,12 @@ export function TabBar() {
       />
       <Button
         className="nx-tabbar__more"
-        icon={<IGrid />}
+        icon={(
+          <span className="nx-tabbar__icon">
+            <IGrid />
+            {mailUnread > 0 && <span className="nx-badge nx-tabbar__badge">{unreadBadge(mailUnread)}</span>}
+          </span>
+        )}
         aria-label={t('nav.more')}
         aria-haspopup="menu"
         aria-current={moreActive ? 'page' : undefined}

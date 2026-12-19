@@ -17,6 +17,11 @@ describe('mail addresses', () => {
     assert.equal(shownName('sam@example.org'), 'sam@example.org')
   })
 
+  it('never shows a name that imitates an address in place of the real one', () => {
+    assert.equal(shownName('"ceo@corp.example" <x@evil.example>'), 'x@evil.example')
+    assert.equal(shownName('Pat Example <pat@example.org>'), 'Pat Example')
+  })
+
   it('names the sender of mail that came in and the recipients of mail that went out', () => {
     assert.deepEqual(counterpart({ direction: 'in', from: 'Pat <pat@example.org>', to: ['me@cumora.test'] }), { out: false, names: ['Pat'] })
     assert.deepEqual(

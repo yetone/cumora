@@ -18,6 +18,7 @@ import { useParticipants } from '@/stores/participants'
 import { hiddenFromTranscript } from '../chat/model'
 import { relative } from '../format'
 import { href, navigate } from '../router'
+import { roomSection } from '../shellState'
 import { Avatar } from '../ui/Avatar'
 import { ICalendar, IX } from '../ui/icons'
 import '../styles/notify.css'
@@ -44,7 +45,7 @@ interface Toast {
   count: number
 }
 
-const openConversation = (id: string) => navigate(href({ section: 'chats', id }))
+const openConversation = (id: string) => navigate(href({ section: roomSection(id), id }))
 
 /** A live message notifies the viewer when someone else wrote it and people see it. */
 export function notifies(m: ApiMessage, meId: string | null): boolean {

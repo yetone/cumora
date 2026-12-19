@@ -26,6 +26,11 @@ export function useUnreadTotal(): number {
   return useMemo(() => unreadOf(list.filter((c) => inChatList(c, gone))), [list, gone])
 }
 
+/** Where a conversation opens: Mail for an email thread, chats otherwise. */
+export function roomSection(id: string): 'chats' | 'mail' {
+  return useConversations.getState().list.some((c) => c.id === id && c.kind === 'email') ? 'mail' : 'chats'
+}
+
 export function useMailUnread(): number {
   const list = useConversations((s) => s.list)
   return useMemo(() => unreadOf(list.filter((c) => c.kind === 'email')), [list])

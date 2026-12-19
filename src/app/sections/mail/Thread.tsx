@@ -23,7 +23,7 @@ import { Avatar } from '../../ui/Avatar'
 import { IAlert, IChevronLeft, IClip, IExit, IMore } from '../../ui/icons'
 import { IconButton, Menu, Spinner, useMenu } from '../../ui/primitives'
 import { useMailAddress } from './address'
-import { parseMailbox, replyAudience, shownName } from './model'
+import { displayOf, parseMailbox, replyAudience, shownName } from './model'
 
 type Translate = ReturnType<typeof useT>
 
@@ -79,6 +79,7 @@ function Delivery({ e }: { e: EmailFields }) {
 function framed(html: string): string {
   return '<!doctype html><html><head><meta charset="utf-8">'
     + '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src https: data:; style-src \'unsafe-inline\'; font-src https: data:">'
+    + '<meta name="referrer" content="no-referrer">'
     + '<base target="_blank"><style>'
     + 'html,body{margin:0}body{padding:12px;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#1f2328;background:#fff;overflow-wrap:anywhere}'
     + 'img,table{max-width:100%!important;height:auto}'
@@ -133,12 +134,13 @@ function Sender({ m }: { m: Message }) {
   const member = useParticipants((s) => s.byId[m.authorId])
   const from = m.email ? parseMailbox(m.email.from) : null
   const external = m.authorId.startsWith('external:')
+  const label = (!external && member?.name) || (from ? displayOf(from) : m.authorId)
   return (
     <>
       {member && !external ? <Avatar p={member} size={32} /> : <Letter raw={m.email?.from ?? m.authorId} size={32} />}
       <span className="nx-mail__from">
-        <b>{(!external && member?.name) || from?.name || from?.addr}</b>
-        {from && <span className="nx-mono" title={from.addr}>{from.addr}</span>}
+        <b>{label}</b>
+        {from && from.addr !== label && <span className="nx-mono" title={from.addr}>{from.addr}</span>}
         {external && <span className="nx-chip">{t('mail.external')}</span>}
       </span>
     </>
@@ -225,9 +227,10 @@ function ReplyBox({ c, latest }: { c: Conversation; latest: EmailFields | undefi
       await api.sendMessage(c.id, body)
       sent()
     } catch (e) {
-      // 502: the server saved the reply and the provider refused it; the
+      // A 502 that names the saved reply means the provider refused it; the
       // retry worker sends it again, so sending it from here would mail twice.
-      if (e instanceof ApiError && e.status === 502) sent()
+      // A 502 without one came from a proxy, and nothing was saved.
+      if (e instanceof ApiError && e.status === 502 && typeof (e.body as { id?: unknown } | undefined)?.id === 'string') sent()
       else {
         haptic('error')
         setError(e instanceof Error ? e.message : String(e))
@@ -236,7 +239,7 @@ function ReplyBox({ c, latest }: { c: Conversation; latest: EmailFields | undefi
       setBusy(false)
     }
   }
-  const to = audience.map((p) => p.name ?? p.addr).join(', ')
+  const to = audience.map(displayOf).join(', ')
   return (
     <form className="nx-mail__reply" onSubmit={(e) => { e.preventDefault(); void send() }}>
       {to && <p className="nx-mail__reply-to">{t('mail.replyTo', { names: to })}</p>}
@@ -308,21 +311,37 @@ export function Thread({ c, phone }: { c: Conversation; phone: boolean }) {
   const error = useMessages((s) => s.errors[c.id])
   const older = useMessages((s) => s.hasMoreOlder[c.id] ?? false)
   const loadingOlder = useMessages((s) => s.loadingOlder.has(c.id))
-  useEffect(() => { void useMessages.getState().loadConversation(c.id) }, [c.id])
+  // A reconnect keeps only the selected chat loaded (stores/messages), and a
+  // Mail thread is never selected, so it loads again whenever it is not.
+  useEffect(() => {
+    if (!loaded) void useMessages.getState().loadConversation(c.id)
+  }, [c.id, loaded])
 
   const rows = useMemo(() => (messages ?? []).filter((m) => !hiddenFromTranscript(m) && (m.kind === 'email' || m.kind === 'system')), [messages])
   const latest = useMemo(() => [...rows].reverse().find((m) => m.email)?.email, [rows])
   const count = rows.filter((m) => m.kind === 'email').length
 
+  // The retry worker publishes nothing, so a failed mail on screen is read
+  // again just after the time the server said it would send it.
+  const retryAt = useMemo(() => {
+    const times = rows.flatMap((m) => (m.email?.transportStatus === 'failed' && m.email.nextRetryAt ? [Date.parse(m.email.nextRetryAt)] : []))
+    return times.length > 0 ? Math.min(...times) : null
+  }, [rows])
+  useEffect(() => {
+    if (retryAt === null) return
+    const timer = window.setTimeout(() => void useMessages.getState().reloadConversation(c.id), Math.max(0, retryAt - Date.now()) + 5000)
+    return () => window.clearTimeout(timer)
+  }, [c.id, retryAt])
+
   let body: ReactNode
-  if (error && !loaded) {
+  if (error && !messages) {
     body = (
       <div className="nx-empty nx-mail__fill" role="alert">
         <b>{t('mail.threadFailed')}</b>
         <button type="button" className="nx-btn nx-btn--outline nx-btn--sm" onClick={() => void useMessages.getState().retryLoad(c.id)}>{t('common.tryAgain')}</button>
       </div>
     )
-  } else if (!loaded) {
+  } else if (!messages) {
     body = <div className="nx-empty nx-mail__fill" aria-busy="true"><Spinner large />{t('mail.threadLoading')}</div>
   } else {
     body = (
@@ -351,7 +370,7 @@ export function Thread({ c, phone }: { c: Conversation; phone: boolean }) {
         <ThreadMenu c={c} />
       </Bar>
       <div className="nx-mail__thread">{body}</div>
-      {loaded && <ReplyBox c={c} latest={latest} />}
+      {messages && <ReplyBox c={c} latest={latest} />}
     </section>
   )
 }

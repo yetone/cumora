@@ -19,10 +19,15 @@ export function parseMailbox(raw: string): Mailbox {
   return { name: null, addr: raw.trim().toLowerCase() }
 }
 
-/** The name an address carries, else the address. */
+/** The name a mailbox carries, else its address. A name that looks like an
+ *  address shows the real address instead: `"ceo@corp.example" <x@evil.example>`
+ *  reads as x@evil.example, not as the address it imitates. */
+export function displayOf(p: Mailbox): string {
+  return p.name && !p.name.includes('@') ? p.name : p.addr
+}
+
 export function shownName(raw: string): string {
-  const p = parseMailbox(raw)
-  return p.name ?? p.addr
+  return displayOf(parseMailbox(raw))
 }
 
 /** Who a mailbox row names: the sender of mail that came in, the recipients
