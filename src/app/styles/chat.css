@@ -1521,13 +1521,22 @@ html.nx .nx-composer__input:focus-visible { outline: none; }
   will-change: transform;
 }
 /* A drag image covers the dragged element and the full box of every
-   descendant with its own layer, overflow clips ignored (Chromium, WebKit).
-   The strip is as tall as all of its frames, so a dragged room with an emoji
-   in its preview took the rows around it along. While an engine snapshots a
-   dragged element, the strip shrinks to one still frame. */
+   descendant with its own layer, overflow clips ignored (Chromium, WebKit),
+   and Chromium paints whatever lies inside that box. The emoji and its strip
+   are both layers, so a dragged room grew by the strip's height, or out to an
+   emoji clipped past the end of a long preview, and took the rows or the chat
+   around it along. While an engine snapshots a dragged element, the emoji is
+   a plain box with one still frame and no layer of its own. */
+:-webkit-drag .nx-skype {
+  position: static;
+  overflow: visible;
+}
 :-webkit-drag .nx-skype::before {
+  position: static;
+  display: block;
   height: 100%;
   animation: none;
+  will-change: auto;
 }
 
 /* Emoji picker. Emoji glyphs are drawn at icon sizes, not text sizes. */
