@@ -366,6 +366,19 @@ export interface ApiAttachment {
   key?: string
 }
 
+/** A message in a room's file list, with the files it carries that match the asked kind. */
+export interface ApiRoomFiles {
+  messageId: string
+  sequence: number
+  authorId: string
+  createdAt: string
+  /** A mail's From line; its sender may have no participant. */
+  from: string | null
+  files: AttachmentDescriptor[]
+}
+
+export type RoomFileKind = 'all' | 'photos' | 'files'
+
 export interface UploadCapabilities {
   mode: 'local' | 'r2'
   presignSupported: boolean
@@ -1211,6 +1224,17 @@ export const api = {
     return http<ApiMessage[]>(
       `/conversations/${encodeURIComponent(conversationId)}/messages${q ? `?${q}` : ''}`,
     )
+  },
+  /** A room's files, newest message first. Paged by message: `before` is the
+   *  smallest sequence already held, and a page shorter than `limit` is the last. */
+  getRoomFiles: (
+    conversationId: string,
+    opts: { kind: RoomFileKind; before?: number; limit?: number },
+  ) => {
+    const qs = new URLSearchParams({ kind: opts.kind })
+    if (opts.before !== undefined) qs.set('before', String(opts.before))
+    if (opts.limit !== undefined) qs.set('limit', String(opts.limit))
+    return http<ApiRoomFiles[]>(`/conversations/${encodeURIComponent(conversationId)}/files?${qs}`)
   },
   /** All direct replies to a root message (i.e. messages whose quoted_message_id
    *  equals rootId). Used by the thread drawer. */

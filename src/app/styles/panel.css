@@ -82,6 +82,40 @@
 .nx-people__search { margin-bottom: 6px; }
 .nx-people__none { margin: 0; padding: 16px 8px; color: var(--muted-foreground); font-size: var(--text-caption); text-align: center; }
 
+/* ── Files ─────────────────────────────────────────────────────────── */
+.nx-files { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.nx-files__chips { display: flex; gap: 8px; }
+.nx-files__chip {
+  position: relative;
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--input);
+  color: var(--foreground);
+  font: 500 var(--text-caption) / 1 var(--font-sans);
+  white-space: nowrap;
+  transition: background-color var(--duration-quick), color var(--duration-quick);
+}
+.nx-files__chip[aria-pressed="true"] { background: var(--foreground); box-shadow: none; color: var(--background); }
+/* Virtuoso measures each line, so lines space themselves with padding, not margin. */
+.nx-files__line { padding-bottom: 4px; }
+.nx-files__photos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.nx-files__photo { aspect-ratio: 1; padding: 0; overflow: hidden; border: 0; border-radius: var(--radius-sm); background: var(--muted); }
+.nx-files__photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.nx-files__icon { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: var(--radius-sm); background: var(--muted); color: var(--muted-foreground); }
+.nx-files__icon svg { width: 16px; height: 16px; }
+.nx-files__wait,
+.nx-files__more { height: auto; padding: 16px 0; }
+@media (hover: hover) {
+  .nx-files__chip:hover:not([aria-pressed="true"]) { background: var(--accent); }
+  .nx-files__photo:hover img { opacity: 0.85; }
+}
+@media (pointer: coarse) {
+  .nx-files__chip::before { content: ''; position: absolute; inset: -8px -4px; }
+}
+
 /* ── Routines ──────────────────────────────────────────────────────── */
 .nx-routines { display: flex; flex-direction: column; gap: 8px; }
 /* Every list in the tab and in what it opens is one card. */

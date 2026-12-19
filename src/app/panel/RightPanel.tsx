@@ -20,6 +20,7 @@ import { Avatar } from '../ui/Avatar'
 import { Dialog, IconButton, Segmented, dialogOpen } from '../ui/primitives'
 import { IHash, IMail, ISettings, IX } from '../ui/icons'
 import { openEdit } from './EditDialog'
+import { FilesTab } from './FilesTab'
 import { isPanelDocked, roomPanelOpen, setRoomPanel, setRoomPopup, usePanelDocked, useRoomPanel } from './layout'
 import { MembersTab } from './MembersTab'
 import { ComingSoon } from './parts'
@@ -99,9 +100,9 @@ function TabBody({ tab, c, phone }: { tab: Tab; c: Conversation; phone: boolean 
   switch (tab) {
     case 'routines': return <RoutinesTab c={c} phone={phone} />
     case 'members': return <MembersTab c={c} />
+    case 'files': return <FilesTab key={c.id} c={c} phone={phone} />
     case 'coding':
-    case 'computer':
-    case 'files': return <ComingSoon />
+    case 'computer': return <ComingSoon />
     default: {
       const _exhaustive: never = tab
       return _exhaustive

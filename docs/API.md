@@ -33,9 +33,10 @@ is the server's text, not a stable error code. The question-card routes
 differ: a 409 from them also carries the card, and the agent-change and
 secret routes add a stable `code`; see [Question cards](#question-cards).
 
-Pagination is not one vocabulary. Message history uses `before` (a sequence)
-and `limit`. Admin collections use `limit` and `offset` and return `total`.
-Other lists are unpaged. Clients must not assume a cursor field exists.
+Pagination is not one vocabulary. Message history and a room's files
+(`GET /api/conversations/:id/files`, one row per message that carries files)
+use `before` (a sequence) and `limit`. Admin collections use `limit` and
+`offset` and return `total`. Other lists are unpaged. Clients must not assume a cursor field exists.
 
 Some creates accept a client `requestId` and store it in a partial unique
 index (`uniq_messages_client_id`, `uniq_participants_agent_creation_request`,

@@ -61,8 +61,8 @@ Ask again (`server/src/askAgain.ts`):
 There is no HTTP rate-limit middleware on the API, the runtime, or the
 inbound-email webhook. Admin aggregation responses are cached in process
 without evicting expired keys (`server/src/api/admin-router.ts`). List
-endpoints do not share one page size; messages take `before` and `limit`,
-admin lists take `limit` and `offset`, and some lists return the whole
+endpoints do not share one page size; messages and a room's files take
+`before` and `limit`, admin lists take `limit` and `offset`, and some lists return the whole
 tenant set.
 
 Rejection is per call site: a parser limit is a 4xx from the body parser,
