@@ -6,14 +6,15 @@ import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, sep } from 'node:path'
 import { promisify } from 'node:util'
 import {
-  CODING_COMMAND_MAX_CHARS, CODING_EXIT_REASON_MAX_CHARS, CODING_OUTPUT_MAX_CHARS, CODING_STDERR_MAX_CHARS,
-  codingEngine, codingKey, codingKeyFromRepoUrl, codingProjects, codingSha,
-  normalizeCodingRepoUrl, normalizeCodingSingleLine, truncateCodingTail,
-  type CodingProject, type CodingWork, type CodingWorkProgress, type CodingWorkResult,
+  CODING_COMMAND_MAX_CHARS, CODING_DEFAULT_MAX_RUNTIME_SEC, CODING_EXIT_REASON_MAX_CHARS,
+  CODING_OUTPUT_MAX_CHARS, CODING_STDERR_MAX_CHARS, codingEngine, codingKey, codingKeyFromRepoUrl,
+  codingProjects, codingSha, normalizeCodingRepoUrl, normalizeCodingSingleLine, truncateCodingTail,
+  type CodingControlDirective, type CodingEndReason, type CodingProject, type CodingWork,
+  type CodingWorkProgress, type CodingWorkResult,
 } from '../../../../shared/coding.js'
 import { redact } from '../../redact.js'
 import {
-  allowUnsandboxedByoa, CodingTurnError, isByoaNetworkAllowed, runCodingWorktreeTurn,
+  allowUnsandboxedByoa, CodingTurnAbortedError, CodingTurnError, isByoaNetworkAllowed, runCodingWorktreeTurn,
   type CodingTurnTelemetry, type CodingWorktreeTurnInput, type CodingWorktreeTurnResult,
 } from './engine.js'
 import {
@@ -829,6 +830,45 @@ export async function gcCodingRepoCache(
   return result
 }
 
+const DEFAULT_MAX_CONCURRENT_CODING_TURNS = 8
+const DEFAULT_TIMEOUT_FORCE_GRACE_MS = 5_000
+const repoAdminLocks = new Map<string, Promise<void>>()
+
+/** Serialize brief git admin mutations (clone/fetch/worktree add/remove/branch -D)
+ *  on the same repository while keeping long-running coding turns fully concurrent
+ *  across independent session worktrees. */
+async function withRepoAdminLock<T>(repoKey: string, fn: () => Promise<T>): Promise<T> {
+  const prev = repoAdminLocks.get(repoKey) ?? Promise.resolve()
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  const tail = prev.then(() => gate, () => gate)
+  repoAdminLocks.set(repoKey, tail)
+  await prev.catch(() => {})
+  try {
+    return await fn()
+  } finally {
+    release()
+    if (repoAdminLocks.get(repoKey) === tail) repoAdminLocks.delete(repoKey)
+  }
+}
+
+function formatTimeoutDuration(ms: number): string {
+  const secs = Math.max(1, Math.round(ms / 1000))
+  if (secs % 3600 === 0) return `${secs / 3600}h`
+  if (secs % 60 === 0) return `${secs / 60}m`
+  if (secs >= 60) return `${Math.floor(secs / 60)}m ${secs % 60}s`
+  return `${secs}s`
+}
+
+export interface RunCodingWorkOptions {
+  /** Separate SIGKILL signal when two-stage stop -> force kill is used. */
+  forceSignal?: AbortSignal
+  /** Called when the engine turn begins and whenever stdout/stderr activity arrives. */
+  onActivity?: () => void
+  /** Called once the engine turn exits (before host git add/commit) so idle timeout only guards the turn itself. */
+  onTurnEnd?: () => void
+}
+
 export async function runCodingWork(
   work: CodingWork,
   project: LocalCodingProject | null,
@@ -840,6 +880,7 @@ export async function runCodingWork(
   resolveRemoteUrl: (canonicalUrl: string) => string = (url) => url,
   githubAuthFile = githubAuthPath,
   onProgress?: (progress: CodingWorkProgress) => void,
+  options?: RunCodingWorkOptions,
 ): Promise<CodingWorkResult> {
   const op = work.operation
   const storedGithub = await readStoredGithubAuth(githubAuthFile).catch(() => null)
@@ -918,15 +959,17 @@ export async function runCodingWork(
         }
       }
       if (bareRepo) {
-        if (wtStat) {
-          await gitBare(bareRepo, ['worktree', 'remove', '--force', wt], signal).catch(async () => {
-            await rm(wt, { recursive: true, force: true })
+        await withRepoAdminLock(bareRepo, async () => {
+          if (wtStat) {
+            await gitBare(bareRepo, ['worktree', 'remove', '--force', wt], signal).catch(async () => {
+              await rm(wt, { recursive: true, force: true })
+              await gitBare(bareRepo, ['worktree', 'prune'], signal)
+            })
+          } else {
             await gitBare(bareRepo, ['worktree', 'prune'], signal)
-          })
-        } else {
-          await gitBare(bareRepo, ['worktree', 'prune'], signal)
-        }
-        await gitBare(bareRepo, ['branch', '-D', '--', work.branch], signal).catch(() => {})
+          }
+          await gitBare(bareRepo, ['branch', '-D', '--', work.branch], signal).catch(() => {})
+        })
       } else if (wtStat) {
         await rm(wt, { recursive: true, force: true })
       }
@@ -949,41 +992,65 @@ export async function runCodingWork(
 
     let base: string
     if (op.kind === 'launch') {
-      if (await lstat(wt).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error })) {
-        throw new Error('coding worktree already exists')
-      }
-      const hasCache = Boolean(await lstat(bareRepo).catch(() => null))
-      emitStep({ command: `${hasCache ? 'git fetch' : 'git clone'} ${canonicalUrl}` }, ownedReposRoot)
-      try {
-        base = await syncCachedBareRepo(bareRepo, canonicalUrl, remoteUrl, signal, authToken, githubAuthFile)
-        emitStep({ command: `git worktree add ${work.branch}` }, ownedReposRoot)
-        await gitBare(bareRepo, ['check-ref-format', `refs/heads/${work.branch}`], signal)
-        try {
-          await gitBare(bareRepo, ['worktree', 'add', '--no-track', '-b', work.branch, wt, `refs/remotes/origin/${base}`], signal)
-          await writeJsonMeta(sessionMetaPath, {
-            version: 1, sessionId: work.sessionId, repoUrl: canonicalUrl, base,
-          })
-        } catch (error) {
-          await gitBare(bareRepo, ['worktree', 'remove', '--force', wt], signal).catch(async () => {
-            await rm(wt, { recursive: true, force: true }).catch(() => {})
-            await gitBare(bareRepo, ['worktree', 'prune'], signal).catch(() => {})
-          })
-          await gitBare(bareRepo, ['branch', '-D', '--', work.branch], signal).catch(() => {})
+      base = await withRepoAdminLock(bareRepo, async () => {
+        const existingWt = await lstat(wt).catch((error: NodeJS.ErrnoException) => {
+          if (error.code === 'ENOENT') return null
           throw error
+        })
+        if (existingWt) {
+          if (!op.retry) throw new Error('coding worktree already exists')
+          if (existingWt.isSymbolicLink()) throw new Error('refusing to remove symlinked worktree path')
+          const bareExists = await lstat(bareRepo).then((s) => !s.isSymbolicLink() && s.isDirectory()).catch(() => false)
+          if (bareExists) {
+            await gitBare(bareRepo, ['worktree', 'remove', '--force', wt], signal).catch(async () => {
+              await rm(wt, { recursive: true, force: true })
+              await gitBare(bareRepo, ['worktree', 'prune'], signal)
+            })
+          } else {
+            await rm(wt, { recursive: true, force: true })
+          }
         }
-      } catch (error) {
-        const msg = sanitizeWorkerError(error instanceof Error ? error.message : 'coding launch failed', ownedReposRoot, null, authToken)
-        throw new CodingTurnError(msg, sanitizeErrorTelemetry(error, telemetry, ownedReposRoot, null, authToken))
-      }
+        const hasCache = Boolean(await lstat(bareRepo).catch(() => null))
+        emitStep({ command: `${hasCache ? 'git fetch' : 'git clone'} ${canonicalUrl}` }, ownedReposRoot)
+        try {
+          const syncedBase = await syncCachedBareRepo(bareRepo, canonicalUrl, remoteUrl, signal, authToken, githubAuthFile)
+          emitStep({ command: `git worktree add ${work.branch}` }, ownedReposRoot)
+          await gitBare(bareRepo, ['check-ref-format', `refs/heads/${work.branch}`], signal)
+          if (op.retry) {
+            await gitBare(bareRepo, ['worktree', 'prune'], signal).catch(() => {})
+            await gitBare(bareRepo, ['branch', '-D', '--', work.branch], signal).catch(() => {})
+          }
+          try {
+            await gitBare(bareRepo, ['worktree', 'add', '--no-track', '-b', work.branch, wt, `refs/remotes/origin/${syncedBase}`], signal)
+            await writeJsonMeta(sessionMetaPath, {
+              version: 1, sessionId: work.sessionId, repoUrl: canonicalUrl, base: syncedBase,
+            })
+          } catch (error) {
+            await gitBare(bareRepo, ['worktree', 'remove', '--force', wt], signal).catch(async () => {
+              await rm(wt, { recursive: true, force: true }).catch(() => {})
+              await gitBare(bareRepo, ['worktree', 'prune'], signal).catch(() => {})
+            })
+            await gitBare(bareRepo, ['branch', '-D', '--', work.branch], signal).catch(() => {})
+            throw error
+          }
+          return syncedBase
+        } catch (error) {
+          if (error instanceof CodingTurnAbortedError) throw error
+          const msg = sanitizeWorkerError(error instanceof Error ? error.message : 'coding launch failed', ownedReposRoot, null, authToken)
+          throw new CodingTurnError(msg, sanitizeErrorTelemetry(error, telemetry, ownedReposRoot, null, authToken))
+        }
+      })
     } else {
-      await verifyOwnedBareRepo(bareRepo, remoteUrl, signal)
-      const sessionMeta = await readUrlSessionMeta(sessionMetaPath)
-      if (sessionMeta.sessionId !== work.sessionId || sessionMeta.repoUrl !== canonicalUrl) {
-        throw new Error('coding session metadata mismatch')
-      }
-      base = sessionMeta.base
-      await writeJsonMeta(join(bareRepo, REPO_CACHE_META_FILE), {
-        version: 1, repoUrl: canonicalUrl, lastUsedAt: Date.now(),
+      base = await withRepoAdminLock(bareRepo, async () => {
+        await verifyOwnedBareRepo(bareRepo, remoteUrl, signal)
+        const sessionMeta = await readUrlSessionMeta(sessionMetaPath)
+        if (sessionMeta.sessionId !== work.sessionId || sessionMeta.repoUrl !== canonicalUrl) {
+          throw new Error('coding session metadata mismatch')
+        }
+        await writeJsonMeta(join(bareRepo, REPO_CACHE_META_FILE), {
+          version: 1, repoUrl: canonicalUrl, lastUsedAt: Date.now(),
+        })
+        return sessionMeta.base
       })
     }
 
@@ -999,6 +1066,9 @@ export async function runCodingWork(
       sanitizePath: ownedReposRoot,
       ghCwd: ownedRoot,
       signal,
+      forceSignal: options?.forceSignal,
+      onActivity: options?.onActivity,
+      onTurnEnd: options?.onTurnEnd,
       turn,
       providersFile,
       authToken,
@@ -1029,16 +1099,18 @@ export async function runCodingWork(
     if (stat?.isSymbolicLink()) throw new Error('refusing to remove symlinked worktree path')
     const common = project && projectMatches ? await repoGit(project.path).catch(() => null) : null
     if (common && project) {
-      if (stat) {
-        await git(common, project.path, ['worktree', 'remove', '--force', wt], signal).catch(async () => {
-          await rm(wt, { recursive: true, force: true })
+      await withRepoAdminLock(common, async () => {
+        if (stat) {
+          await git(common, project.path, ['worktree', 'remove', '--force', wt], signal).catch(async () => {
+            await rm(wt, { recursive: true, force: true })
+            await git(common, project.path, ['worktree', 'prune'], signal)
+          })
+        } else {
           await git(common, project.path, ['worktree', 'prune'], signal)
-        })
-      } else {
-        await git(common, project.path, ['worktree', 'prune'], signal)
-      }
-      // Reclaim the session's local branch so repeated sessions do not leak refs.
-      await git(common, project.path, ['branch', '-D', '--', work.branch], signal).catch(() => {})
+        }
+        // Reclaim the session's local branch so repeated sessions do not leak refs.
+        await git(common, project.path, ['branch', '-D', '--', work.branch], signal).catch(() => {})
+      })
       return {
         ok: true,
         detail: 'Worktree and local session branch removed',
@@ -1066,14 +1138,29 @@ export async function runCodingWork(
   const admin = join(common, 'worktrees', basename(wt))
 
   if (op.kind === 'launch') {
-    emitStep({ command: `git worktree add ${work.branch}` }, project.path)
-    // Bootstrap uses the registered clone before a linked worktree exists.
-    await checkCodingBranch(common, project.path, work.branch)
-    await checkCodingBranch(common, project.path, project.base)
-    if (await lstat(wt).catch((e: NodeJS.ErrnoException) => { if (e.code !== 'ENOENT') throw e })) {
-      throw new Error('coding worktree already exists')
-    }
-    await git(common, project.path, ['worktree', 'add', '-b', work.branch, wt, `refs/heads/${project.base}`], signal)
+    await withRepoAdminLock(common, async () => {
+      emitStep({ command: `git worktree add ${work.branch}` }, project.path)
+      // Bootstrap uses the registered clone before a linked worktree exists.
+      await checkCodingBranch(common, project.path, work.branch)
+      await checkCodingBranch(common, project.path, project.base)
+      const existingWt = await lstat(wt).catch((e: NodeJS.ErrnoException) => {
+        if (e.code === 'ENOENT') return null
+        throw e
+      })
+      if (existingWt) {
+        if (!op.retry) throw new Error('coding worktree already exists')
+        if (existingWt.isSymbolicLink()) throw new Error('refusing to remove symlinked worktree path')
+        await git(common, project.path, ['worktree', 'remove', '--force', wt], signal).catch(async () => {
+          await rm(wt, { recursive: true, force: true })
+          await git(common, project.path, ['worktree', 'prune'], signal)
+        })
+      }
+      if (op.retry) {
+        await git(common, project.path, ['worktree', 'prune'], signal).catch(() => {})
+        await git(common, project.path, ['branch', '-D', '--', work.branch], signal).catch(() => {})
+      }
+      await git(common, project.path, ['worktree', 'add', '-b', work.branch, wt, `refs/heads/${project.base}`], signal)
+    })
   }
 
   return executeWorktreeOperation({
@@ -1088,6 +1175,9 @@ export async function runCodingWork(
     sanitizePath: project.path,
     ghCwd: project.path,
     signal,
+    forceSignal: options?.forceSignal,
+    onActivity: options?.onActivity,
+    onTurnEnd: options?.onTurnEnd,
     turn,
     providersFile,
     authToken,
@@ -1109,6 +1199,9 @@ async function executeWorktreeOperation(ctx: {
   sanitizePath: string
   ghCwd: string
   signal: AbortSignal
+  forceSignal?: AbortSignal
+  onActivity?: () => void
+  onTurnEnd?: () => void
   turn: (input: CodingWorktreeTurnInput) => Promise<CodingWorktreeTurnResult>
   providersFile: string
   authToken: string | null
@@ -1118,7 +1211,7 @@ async function executeWorktreeOperation(ctx: {
 }): Promise<CodingWorkResult> {
   const {
     work, op, common, wt, admin, remote, base, remoteDigest, sanitizePath, ghCwd,
-    signal, turn, providersFile, authToken, githubAuthFile, telemetry, emitStep,
+    signal, forceSignal, onActivity, onTurnEnd, turn, providersFile, authToken, githubAuthFile, telemetry, emitStep,
   } = ctx
   const workGit = async (args: string[], gitSignal?: AbortSignal, withAuth = false) => {
     await verifyCodingGitFile(wt, admin)
@@ -1130,7 +1223,8 @@ async function executeWorktreeOperation(ctx: {
   if (await workGit(['symbolic-ref', 'HEAD'], signal) !== `refs/heads/${work.branch}`) {
     throw new Error('coding worktree branch changed')
   }
-  signal.throwIfAborted()
+  if (forceSignal?.aborted) throw new CodingTurnAbortedError('force')
+  if (signal.aborted) throw new CodingTurnAbortedError('graceful')
 
   if (op.kind === 'launch' || op.kind === 'send') {
     let profile: ProviderProfile | null = null
@@ -1160,12 +1254,19 @@ async function executeWorktreeOperation(ctx: {
         ? ['claude', ...(model ? ['--model', model] : [])].join(' ')
         : ['codex exec', ...(model ? ['--model', model] : [])].join(' ')
       emitStep({ command: initialEngineCmd }, sanitizePath, profile)
-      const result = await turn({
-        engine: work.engine, worktree: wt, repoGitDir: common, workerTmp,
-        prompt, resumeId: work.resumeId, signal, baseEnv, model, fastModel,
-        onProgress: (update) => emitStep(update, sanitizePath, profile),
-      })
-      signal.throwIfAborted()
+      onActivity?.()
+      let result: CodingWorktreeTurnResult
+      try {
+        result = await turn({
+          engine: work.engine, worktree: wt, repoGitDir: common, workerTmp,
+          prompt, resumeId: work.resumeId, signal, forceSignal, onActivity, baseEnv, model, fastModel,
+          onProgress: (update) => emitStep(update, sanitizePath, profile),
+        })
+      } finally {
+        onTurnEnd?.()
+      }
+      if (forceSignal?.aborted) throw new CodingTurnAbortedError('force', undefined, sanitizeErrorTelemetry(null, telemetry, sanitizePath, profile, authToken))
+      if (signal.aborted) throw new CodingTurnAbortedError('graceful', undefined, sanitizeErrorTelemetry(null, telemetry, sanitizePath, profile, authToken))
       const turnCommand = result.command
         ? sanitizeCodingCommand(result.command, sanitizePath, profile, authToken)
         : telemetry.command
@@ -1194,6 +1295,13 @@ async function executeWorktreeOperation(ctx: {
         lastActivityAt: result.lastActivityAt ?? new Date().toISOString(),
       }
     } catch (error) {
+      if (error instanceof CodingTurnAbortedError) {
+        throw new CodingTurnAbortedError(
+          error.mode,
+          sanitizeWorkerError(error.message, sanitizePath, profile, authToken),
+          sanitizeErrorTelemetry(error, telemetry, sanitizePath, profile, authToken),
+        )
+      }
       const msg = sanitizeWorkerError(
         error instanceof Error ? error.message : 'coding turn failed',
         sanitizePath, profile, authToken,
@@ -1385,48 +1493,343 @@ function isTerminalClientError(error: unknown): boolean {
   return code >= 400 && code < 500 && code !== 408 && code !== 429
 }
 
+export interface CreateCodingWorkerOptions {
+  /** Override the coding turn runner (for deterministic tests with fake sessions). */
+  turn?: (input: CodingWorktreeTurnInput) => Promise<CodingWorktreeTurnResult>
+  /** Maximum concurrent non-cleanup coding jobs per computer (default 8). Cleanup jobs never wait on this cap. */
+  maxConcurrentTurns?: number
+  /** Delay between SIGTERM and SIGKILL when a timeout fires (default 5s). */
+  timeoutForceGraceMs?: number
+  /** Override remote URL resolution for URL-cloned repos (used by local git tests). */
+  resolveRemoteUrl?: (canonicalUrl: string) => string
+}
+
+interface ActiveCodingJob {
+  workId: string
+  sessionId: string
+  isCleanup: boolean
+  gracefulController: AbortController
+  forceController: AbortController
+  requestedEndReason: CodingEndReason | null
+  timeoutKind: 'idle' | 'max_runtime' | null
+  timeoutMs: number | null
+  idleTimer: ReturnType<typeof setTimeout> | null
+  maxRuntimeTimer: ReturnType<typeof setTimeout> | null
+  forceEscalationTimer: ReturnType<typeof setTimeout> | null
+  promise: Promise<void>
+  requestGracefulStop: (reason?: CodingEndReason) => void
+  requestForceKill: (reason?: CodingEndReason) => void
+  resetIdleTimer: () => void
+  clearIdleTimer: () => void
+  clearTimers: () => void
+}
+
 export function createCodingWorker(
   api: CodingApi,
   projectsFile = registryPath,
   reposDir = repoCacheRoot,
   worktreesDir = worktreeRoot,
-  turn: (input: CodingWorktreeTurnInput) => Promise<CodingWorktreeTurnResult> = runCodingWorktreeTurn,
+  options: CreateCodingWorkerOptions = {},
 ) {
   const stop = new AbortController()
+  const turnRunner = options.turn ?? runCodingWorktreeTurn
+  const maxConcurrentTurns = Math.max(1, options.maxConcurrentTurns ?? DEFAULT_MAX_CONCURRENT_CODING_TURNS)
+  const timeoutForceGraceMs = Math.max(10, options.timeoutForceGraceMs ?? DEFAULT_TIMEOUT_FORCE_GRACE_MS)
+  const resolveRemoteUrl = options.resolveRemoteUrl ?? ((url: string) => url)
   let stopping = false
-  let active: Promise<void> | undefined
-  let busy = false
-  const activeRepoDirs = new Set<string>()
+  let claiming: Promise<void> | undefined
   let requested = false
   let lastGcAt = 0
-  let pending: { id: string; result: CodingWorkResult } | undefined
 
-  const report = async () => {
-    const current = pending
-    if (!current) return
-    try {
-      await api(`/api/computers/me/coding/work/${current.id}/result`, current.result)
-      pending = undefined
-    } catch (error) {
-      // A terminal 4xx (e.g. session/room deleted while job ran) will never succeed on retry;
-      // drop it so one deleted session cannot permanently deadlock subsequent work.
-      if (isTerminalClientError(error)) {
-        console.warn(`[coding] dropping unreportable result for job ${current.id}: ${error instanceof Error ? error.message : String(error)}`)
-        pending = undefined
-        return
+  /** Active jobs keyed by sessionId so one stalled session never blocks others. */
+  const activeJobs = new Map<string, ActiveCodingJob>()
+  /** Controls arriving slightly before a job registers or during reconnects. */
+  const queuedControls = new Map<string, 'stop' | 'kill'>()
+  /** Reference counts of bare repo cache directories currently in use by concurrent jobs. */
+  const activeRepoCounts = new Map<string, number>()
+  /** Finished job results waiting for delivery to the server, keyed by workId. */
+  const pendingReports = new Map<string, CodingWorkResult>()
+  let flushingReports: Promise<void> | null = null
+
+  const trackRepoDir = (dir: string | null) => {
+    if (!dir) return
+    activeRepoCounts.set(dir, (activeRepoCounts.get(dir) ?? 0) + 1)
+  }
+  const untrackRepoDir = (dir: string | null) => {
+    if (!dir) return
+    const next = (activeRepoCounts.get(dir) ?? 1) - 1
+    if (next <= 0) activeRepoCounts.delete(dir)
+    else activeRepoCounts.set(dir, next)
+  }
+
+  const reportAll = async () => {
+    if (flushingReports) {
+      await flushingReports
+      return
+    }
+    flushingReports = (async () => {
+      let transientError: unknown = null
+      for (const [workId, result] of [...pendingReports.entries()]) {
+        try {
+          await api(`/api/computers/me/coding/work/${workId}/result`, result)
+          pendingReports.delete(workId)
+        } catch (error) {
+          // A terminal 4xx (e.g. session/room deleted while job ran) will never succeed on retry;
+          // drop it so one deleted session cannot permanently deadlock subsequent work.
+          if (isTerminalClientError(error)) {
+            console.warn(`[coding] dropping unreportable result for job ${workId}: ${error instanceof Error ? error.message : String(error)}`)
+            pendingReports.delete(workId)
+            continue
+          }
+          transientError ??= error
+        }
       }
-      throw error
+      if (transientError) throw transientError
+    })().finally(() => { flushingReports = null })
+    await flushingReports
+  }
+
+  const controlJob = (sessionId: string, workId: string, action: 'stop' | 'kill'): boolean => {
+    const job = activeJobs.get(sessionId)
+    if (!job || job.workId !== workId) {
+      const existing = queuedControls.get(workId)
+      if (existing !== 'kill') queuedControls.set(workId, action)
+      if (queuedControls.size > 200) {
+        const oldest = queuedControls.keys().next().value
+        if (oldest) queuedControls.delete(oldest)
+      }
+      return false
+    }
+    if (action === 'kill') job.requestForceKill('force_kill')
+    else job.requestGracefulStop('graceful_stop')
+    return true
+  }
+
+  const applyControls = (controls: readonly CodingControlDirective[] | undefined) => {
+    if (!Array.isArray(controls)) return
+    for (const directive of controls) {
+      controlJob(directive.sessionId, directive.workId, directive.mode === 'force' ? 'kill' : 'stop')
     }
   }
 
-  const drain = async () => {
+  const startJob = (work: CodingWork, project: LocalCodingProject | null) => {
+    const previousJob = activeJobs.get(work.sessionId)
+    if (previousJob) {
+      // A new operation for the SAME session (e.g., admin close+cleanup after cancelling a
+      // running job) must wait until the previous child exits before touching its worktree.
+      previousJob.requestForceKill('cancelled')
+    }
+
+    const isCleanup = work.operation.kind === 'cleanup'
+    const isTurn = work.operation.kind === 'launch' || work.operation.kind === 'send'
+    const idleTimeoutMs = isTurn && typeof work.idleTimeoutMs === 'number' && work.idleTimeoutMs > 0
+      ? work.idleTimeoutMs
+      : null
+    const maxRuntimeMs = typeof work.maxRuntimeMs === 'number' && work.maxRuntimeMs > 0
+      ? work.maxRuntimeMs
+      : CODING_DEFAULT_MAX_RUNTIME_SEC * 1000
+
+    const gracefulController = new AbortController()
+    const forceController = new AbortController()
+
+    const job: ActiveCodingJob = {
+      workId: work.id,
+      sessionId: work.sessionId,
+      isCleanup,
+      gracefulController,
+      forceController,
+      requestedEndReason: null,
+      timeoutKind: null,
+      timeoutMs: null,
+      idleTimer: null,
+      maxRuntimeTimer: null,
+      forceEscalationTimer: null,
+      promise: Promise.resolve(),
+      clearTimers() {
+        if (this.idleTimer) { clearTimeout(this.idleTimer); this.idleTimer = null }
+        if (this.maxRuntimeTimer) { clearTimeout(this.maxRuntimeTimer); this.maxRuntimeTimer = null }
+        if (this.forceEscalationTimer) { clearTimeout(this.forceEscalationTimer); this.forceEscalationTimer = null }
+      },
+      requestGracefulStop(reason = 'graceful_stop') {
+        if (this.forceController.signal.aborted) return
+        if (!this.requestedEndReason) this.requestedEndReason = reason
+        if (!this.gracefulController.signal.aborted) this.gracefulController.abort()
+      },
+      requestForceKill(reason = 'force_kill') {
+        if (this.timeoutKind === null) this.requestedEndReason = reason
+        if (this.forceEscalationTimer) { clearTimeout(this.forceEscalationTimer); this.forceEscalationTimer = null }
+        if (!this.gracefulController.signal.aborted) this.gracefulController.abort()
+        if (!this.forceController.signal.aborted) this.forceController.abort()
+      },
+      resetIdleTimer() {
+        if (this.idleTimer) { clearTimeout(this.idleTimer); this.idleTimer = null }
+        if (!idleTimeoutMs || this.gracefulController.signal.aborted || this.forceController.signal.aborted) return
+        this.idleTimer = setTimeout(() => {
+          triggerTimeout('idle', idleTimeoutMs)
+        }, idleTimeoutMs)
+        this.idleTimer.unref?.()
+      },
+      clearIdleTimer() {
+        if (this.idleTimer) { clearTimeout(this.idleTimer); this.idleTimer = null }
+      },
+    }
+
+    const triggerTimeout = (kind: 'idle' | 'max_runtime', ms: number) => {
+      if (job.forceController.signal.aborted || job.timeoutKind !== null) return
+      job.timeoutKind = kind
+      job.timeoutMs = ms
+      job.requestedEndReason = 'timeout'
+      if (!job.gracefulController.signal.aborted) job.gracefulController.abort()
+      if (!job.forceEscalationTimer) {
+        job.forceEscalationTimer = setTimeout(() => {
+          job.forceEscalationTimer = null
+          if (!job.forceController.signal.aborted) job.forceController.abort()
+        }, timeoutForceGraceMs)
+        job.forceEscalationTimer.unref?.()
+      }
+    }
+
+    const trackedRepoDir = work.repoUrl && normalizeCodingRepoUrl(work.repoUrl) === work.repoUrl
+      ? codingRepoCachePath(reposDir, work.repoUrl)
+      : null
+    trackRepoDir(trackedRepoDir)
+    activeJobs.set(work.sessionId, job)
+
+    const pendingControl = queuedControls.get(work.id)
+    if (pendingControl) {
+      queuedControls.delete(work.id)
+      if (pendingControl === 'kill') job.requestForceKill('force_kill')
+      else job.requestGracefulStop('graceful_stop')
+    }
+
+    job.promise = (async () => {
+      const progress = createCodingProgressReporter(api, work.id)
+      let result: CodingWorkResult
+      try {
+        if (previousJob) await previousJob.promise.catch(() => {})
+        if (stop.signal.aborted) job.requestForceKill(job.requestedEndReason ?? 'graceful_stop')
+
+        job.maxRuntimeTimer = setTimeout(() => {
+          triggerTimeout('max_runtime', maxRuntimeMs)
+        }, maxRuntimeMs)
+        job.maxRuntimeTimer.unref?.()
+
+        if (!work.repoUrl && !project && work.operation.kind !== 'cleanup') {
+          throw new Error('coding project is no longer registered')
+        }
+        result = await runCodingWork(
+          work,
+          project,
+          job.gracefulController.signal,
+          worktreesDir,
+          turnRunner,
+          providersPath,
+          reposDir,
+          resolveRemoteUrl,
+          githubAuthPath,
+          (update) => progress.push(update),
+          {
+            forceSignal: job.forceController.signal,
+            onActivity: () => job.resetIdleTimer(),
+            onTurnEnd: () => job.clearIdleTimer(),
+          },
+        )
+      } catch (error) {
+        const errTelemetry = error instanceof CodingTurnError || error instanceof CodingTurnAbortedError
+          ? error.telemetry
+          : undefined
+        const sharedTelemetry = errTelemetry
+          ? {
+              command: errTelemetry.command,
+              recentOutput: errTelemetry.recentOutput,
+              stderr: errTelemetry.stderr,
+              lastActivityAt: errTelemetry.lastActivityAt ?? new Date().toISOString(),
+            }
+          : { lastActivityAt: new Date().toISOString() }
+        if (job.timeoutKind) {
+          const duration = formatTimeoutDuration(job.timeoutMs ?? maxRuntimeMs)
+          const detail = job.timeoutKind === 'idle'
+            ? `Coding session timed out after ${duration} without activity`
+            : `Coding session timed out after ${duration} (max runtime limit)`
+          const exitReason = job.timeoutKind === 'idle'
+            ? `Timed out (${duration} without activity)`
+            : `Timed out (${duration} max runtime)`
+          result = { ok: false, endReason: 'timeout', exitReason, detail, ...sharedTelemetry }
+        } else if (
+          job.requestedEndReason === 'force_kill' ||
+          (error instanceof CodingTurnAbortedError && error.mode === 'force')
+        ) {
+          result = {
+            ok: false,
+            endReason: 'force_kill',
+            exitReason: 'Force killed',
+            detail: 'Coding session force-killed',
+            ...sharedTelemetry,
+          }
+        } else if (
+          job.requestedEndReason === 'graceful_stop' ||
+          (error instanceof CodingTurnAbortedError && error.mode === 'graceful')
+        ) {
+          result = {
+            ok: false,
+            endReason: 'graceful_stop',
+            exitReason: 'Stopped gracefully',
+            detail: 'Coding session stopped gracefully',
+            ...sharedTelemetry,
+          }
+        } else if (job.requestedEndReason === 'cancelled') {
+          result = {
+            ok: false,
+            endReason: 'cancelled',
+            exitReason: 'Cancelled',
+            detail: 'Coding session cancelled',
+            ...sharedTelemetry,
+          }
+        } else {
+          const msg = error instanceof Error ? error.message : 'coding work failed'
+          const sanitized = sanitizeWorkerError(msg, project?.path ?? '')
+          if (errTelemetry) {
+            result = {
+              ok: false,
+              detail: sanitized,
+              command: errTelemetry.command,
+              recentOutput: errTelemetry.recentOutput,
+              exitReason: errTelemetry.exitReason,
+              stderr: errTelemetry.stderr,
+              lastActivityAt: errTelemetry.lastActivityAt,
+            }
+          } else {
+            result = {
+              ok: false,
+              detail: sanitized,
+              exitReason: normalizeCodingSingleLine(sanitized, CODING_EXIT_REASON_MAX_CHARS),
+              lastActivityAt: new Date().toISOString(),
+            }
+          }
+        }
+      } finally {
+        await progress.close()
+        job.clearTimers()
+        untrackRepoDir(trackedRepoDir)
+        if (activeJobs.get(work.sessionId) === job) activeJobs.delete(work.sessionId)
+      }
+
+      pendingReports.set(work.id, { ...result, detail: result.detail.slice(0, 4000) })
+      await reportAll().catch(() => {
+        console.warn('[coding] could not report coding work result; will retry on next heartbeat')
+      })
+      if (!stopping && !stop.signal.aborted) scheduleClaim()
+    })()
+  }
+
+  const claimLoop = async () => {
     do {
       requested = false
-      await report()
+      await reportAll()
       if (stopping || stop.signal.aborted) return
       if (Date.now() - lastGcAt >= CODING_REPO_GC_INTERVAL_MS) {
         lastGcAt = Date.now()
-        await gcCodingRepoCache(reposDir, { activeRepoDirs }).catch((error) => {
+        await gcCodingRepoCache(reposDir, { activeRepoDirs: new Set(activeRepoCounts.keys()) }).catch((error) => {
           console.warn(`[coding] repository cache GC warning: ${error instanceof Error ? error.message : String(error)}`)
         })
       }
@@ -1437,77 +1840,57 @@ export function createCodingWorker(
         console.warn(`[coding] invalid coding-projects.json: ${error instanceof Error ? error.message : String(error)}`)
         return
       }
-      // Always claim even with zero pre-registered projects so URL-based coding sessions work out of the box.
-      const { work } = await api<{ work: CodingWork | null }>('/api/computers/me/coding/claim', {
-        projects: projects.map(({ key, label, ...entry }) => ({ key, label, binding: codingProjectBinding({ key, label, ...entry }) })),
-      })
-      if (!work) continue
-      const project = work.repoUrl ? null : (projects.find((p) => p.key === work.projectKey) ?? null)
-      const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(45 * 60_000)])
-      const progress = createCodingProgressReporter(api, work.id)
-      busy = true
-      let trackedRepoDir: string | null = null
-      if (work.repoUrl && normalizeCodingRepoUrl(work.repoUrl) === work.repoUrl) {
-        trackedRepoDir = codingRepoCachePath(reposDir, work.repoUrl)
-        activeRepoDirs.add(trackedRepoDir)
+      for (;;) {
+        if (stopping || stop.signal.aborted) return
+        const activeTurnCount = [...activeJobs.values()].filter((j) => !j.isCleanup).length
+        const { work, controls } = await api<{
+          work: CodingWork | null
+          controls?: CodingControlDirective[]
+        }>('/api/computers/me/coding/claim', {
+          projects: projects.map(({ key, label, ...entry }) => ({ key, label, binding: codingProjectBinding({ key, label, ...entry }) })),
+          maxConcurrentTurns,
+          activeTurns: activeTurnCount,
+        })
+        applyControls(controls)
+        if (!work) break
+        if (activeJobs.get(work.sessionId)?.workId === work.id) break
+        const project = work.repoUrl ? null : (projects.find((p) => p.key === work.projectKey) ?? null)
+        startJob(work, project)
       }
-      let result: CodingWorkResult
-      try {
-        if (!work.repoUrl && !project && work.operation.kind !== 'cleanup') throw new Error('coding project is no longer registered')
-        result = await runCodingWork(
-          work, project, signal, worktreesDir, turn, providersPath, reposDir,
-          (url) => url, githubAuthPath, (update) => progress.push(update),
-        )
-      } catch (error) {
-        const msg = error instanceof Error ? error.message : 'coding work failed'
-        const sanitized = sanitizeWorkerError(msg, project?.path ?? '')
-        if (error instanceof CodingTurnError) {
-          result = {
-            ok: false,
-            detail: sanitized,
-            command: error.telemetry.command,
-            recentOutput: error.telemetry.recentOutput,
-            exitReason: error.telemetry.exitReason,
-            stderr: error.telemetry.stderr,
-            lastActivityAt: error.telemetry.lastActivityAt,
-          }
-        } else {
-          result = {
-            ok: false,
-            detail: sanitized,
-            exitReason: normalizeCodingSingleLine(sanitized, CODING_EXIT_REASON_MAX_CHARS),
-            lastActivityAt: new Date().toISOString(),
-          }
-        }
-      } finally {
-        await progress.close()
-        busy = false
-        if (trackedRepoDir) activeRepoDirs.delete(trackedRepoDir)
-      }
-      pending = { id: work.id, result: { ...result, detail: result.detail.slice(0, 4000) } }
-      requested = true
-    } while (requested || pending)
+    } while (requested)
+  }
+
+  const scheduleClaim = () => {
+    if (stopping || stop.signal.aborted) return
+    requested = true
+    claiming ??= claimLoop().catch(() => {
+      console.warn('[coding] could not pull or report coding work; retry on the next heartbeat')
+    }).finally(() => { claiming = undefined })
   }
 
   return {
-    get isBusy(): boolean { return busy },
+    get isBusy(): boolean { return activeJobs.size > 0 },
+    get activeSessionIds(): string[] { return [...activeJobs.keys()] },
     pull(_force = false) {
-      if (stopping || stop.signal.aborted) return
-      requested = true
-      active ??= drain().catch(() => {
-        console.warn('[coding] could not pull or report coding work; retry on the next heartbeat')
-      }).finally(() => { active = undefined })
+      scheduleClaim()
     },
-    /** Stop accepting new jobs while letting an in-flight coding turn finish during shutdown grace. */
+    control(sessionId: string, workId: string, action: 'stop' | 'kill'): boolean {
+      return controlJob(sessionId, workId, action)
+    },
+    /** Stop accepting new jobs while letting in-flight coding turns finish during shutdown grace. */
     beginStop() {
       stopping = true
     },
     async stop() {
       stopping = true
       stop.abort()
-      await active
-      // Report a completed operation before exit even when shutdown aborted the next pull.
-      if (pending) await report().catch(() => console.warn('[coding] could not report final coding work before exit'))
+      for (const job of activeJobs.values()) job.requestForceKill('graceful_stop')
+      await claiming
+      await Promise.allSettled([...activeJobs.values()].map((j) => j.promise))
+      // Report completed operations before exit even when shutdown aborted the next pull.
+      if (pendingReports.size > 0) {
+        await reportAll().catch(() => console.warn('[coding] could not report final coding work before exit'))
+      }
     },
   }
 }

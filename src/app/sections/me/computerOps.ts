@@ -8,6 +8,7 @@ import { api, getPairingServerOrigin } from '@/api/client'
 import type { MessageKey } from '@/lib/i18n'
 import { useComputers } from '@/stores/computers'
 import type { Computer } from '@/types'
+import type { CodingTimeouts } from '../../../../shared/coding'
 import { ENGINE_UPDATE_TTL_SECONDS } from '../../../../shared/engine-update'
 import {
   GITHUB_AUTH_DEVICE_TTL_SECONDS,
@@ -208,4 +209,11 @@ export async function applyNetworkAccess(c: Computer, enabled: boolean, t: Trans
     }
   }
   return t('me.network.unconfirmed')
+}
+
+/** Save per-computer coding session inactivity and max-runtime timeout overrides. */
+export async function applyCodingTimeouts(c: Computer, timeouts: CodingTimeouts, t: Translate): Promise<string> {
+  await api.setComputerCodingTimeouts(c.id, timeouts)
+  await useComputers.getState().refresh()
+  return t('me.codingTimeouts.saved')
 }

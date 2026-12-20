@@ -162,6 +162,10 @@ function SessionDetail({
   const [error, setError] = useState<string | null>(null)
   const [trustBusy, setTrustBusy] = useState(false)
   const [trustErr, setTrustErr] = useState<string | null>(null)
+  const [controlBusy, setControlBusy] = useState<'stop' | 'retry' | null>(null)
+  const [controlErr, setControlErr] = useState<string | null>(null)
+  const [confirmForceKill, setConfirmForceKill] = useState(false)
+  const [confirmCancelQueued, setConfirmCancelQueued] = useState(false)
   const [confirmCancel, setConfirmCancel] = useState(false)
   const copyDetail = useCopy()
   const copyOutput = useCopy()
@@ -248,6 +252,56 @@ function SessionDetail({
     }
   }
 
+  const stopSession = async () => {
+    setControlBusy('stop')
+    setControlErr(null)
+    try {
+      await api.stopCodingSession(s.id)
+      haptic('success')
+      await load()
+      onChanged()
+    } catch (e) {
+      haptic('error')
+      setControlErr(errorMessage(e))
+    } finally {
+      setControlBusy(null)
+    }
+  }
+
+  const forceKillSession = async () => {
+    setControlErr(null)
+    await api.killCodingSession(s.id)
+    haptic('success')
+    setConfirmForceKill(false)
+    await load()
+    onChanged()
+  }
+
+  const cancelQueued = async () => {
+    setControlErr(null)
+    await api.cancelQueuedCodingWork(s.id)
+    haptic('success')
+    setConfirmCancelQueued(false)
+    await load()
+    onChanged()
+  }
+
+  const retrySession = async () => {
+    setControlBusy('retry')
+    setControlErr(null)
+    try {
+      await api.retryCodingSession(s.id)
+      haptic('success')
+      await load()
+      onChanged()
+    } catch (e) {
+      haptic('error')
+      setControlErr(errorMessage(e))
+    } finally {
+      setControlBusy(null)
+    }
+  }
+
   const cancelSession = async () => {
     await api.cancelCodingSession(s.id)
     haptic('success')
@@ -255,6 +309,12 @@ function SessionDetail({
     await load()
     onChanged()
   }
+
+  const stopNotice = s.standing === 'running' && s.stopRequested === 'graceful'
+    ? t('coding.stopRequestedNotice')
+    : s.standing === 'running' && s.stopRequested === 'force'
+      ? t('coding.forceKillRequestedNotice')
+      : null
 
   return (
     <div className="nx-job">
@@ -277,6 +337,11 @@ function SessionDetail({
         </span>
       </p>
 
+      {stopNotice && (
+        <p className="nx-coding-detail__notice" role="status">{stopNotice}</p>
+      )}
+      {controlErr && <p className="nx-field__error" role="alert">{controlErr}</p>}
+
       <div className="nx-coding-detail__acts">
         {link && linkLabel && (
           <a
@@ -293,8 +358,68 @@ function SessionDetail({
             {t('coding.quote')}
           </button>
         )}
+        {isAdmin && s.standing === 'running' && (
+          <>
+            <button
+              type="button"
+              className="nx-btn nx-btn--outline nx-btn--sm"
+              disabled={controlBusy !== null || s.stopRequested !== null}
+              aria-busy={controlBusy === 'stop' || s.stopRequested === 'graceful' || undefined}
+              onClick={() => void stopSession()}
+            >
+              {(controlBusy === 'stop' || s.stopRequested === 'graceful') && <Spinner />}
+              {t(controlBusy === 'stop' || s.stopRequested === 'graceful' ? 'coding.stopping' : 'coding.stopSession')}
+            </button>
+            {s.backend === 'byoa' && (
+              <button
+                type="button"
+                className="nx-btn nx-btn--outline nx-btn--danger nx-btn--sm"
+                disabled={controlBusy !== null || s.stopRequested === 'force'}
+                aria-busy={s.stopRequested === 'force' || undefined}
+                onClick={() => setConfirmForceKill(true)}
+              >
+                {s.stopRequested === 'force' && <Spinner />}
+                {t(s.stopRequested === 'force' ? 'coding.forceKilling' : 'coding.forceKillSession')}
+              </button>
+            )}
+          </>
+        )}
+        {isAdmin && s.standing === 'queued' && (
+          <>
+            <button
+              type="button"
+              className="nx-btn nx-btn--outline nx-btn--sm"
+              disabled={controlBusy !== null}
+              aria-busy={controlBusy === 'retry' || undefined}
+              onClick={() => void retrySession()}
+            >
+              {controlBusy === 'retry' && <Spinner />}
+              {t(controlBusy === 'retry' ? 'coding.retrying' : 'coding.retryQueued')}
+            </button>
+            <button
+              type="button"
+              className="nx-btn nx-btn--outline nx-btn--danger nx-btn--sm"
+              disabled={controlBusy !== null}
+              onClick={() => setConfirmCancelQueued(true)}
+            >
+              {t('coding.cancelQueued')}
+            </button>
+          </>
+        )}
+        {isAdmin && s.standing === 'failed' && detail?.canRetry && (
+          <button
+            type="button"
+            className="nx-btn nx-btn--outline nx-btn--sm"
+            disabled={controlBusy !== null}
+            aria-busy={controlBusy === 'retry' || undefined}
+            onClick={() => void retrySession()}
+          >
+            {controlBusy === 'retry' && <Spinner />}
+            {t(controlBusy === 'retry' ? 'coding.retrying' : 'coding.retrySession')}
+          </button>
+        )}
         {isAdmin && s.standing !== 'closed' && (
-          <button type="button" className="nx-btn nx-btn--outline nx-btn--sm" onClick={() => setConfirmCancel(true)}>
+          <button type="button" className="nx-btn nx-btn--outline nx-btn--sm" disabled={controlBusy !== null} onClick={() => setConfirmCancel(true)}>
             {t('coding.closeSession')}
           </button>
         )}
@@ -459,6 +584,26 @@ function SessionDetail({
       )}
 
       {error && <p className="nx-field__error" role="alert">{error}</p>}
+
+      <ConfirmDialog
+        open={confirmForceKill}
+        title={t('coding.forceKillConfirmTitle')}
+        body={t(s.stopRequested === 'graceful' ? 'coding.forceKillConfirmBodyAfterStop' : 'coding.forceKillConfirmBody')}
+        action={t('coding.forceKillSession')}
+        busyLabel={t('coding.forceKilling')}
+        onClose={() => setConfirmForceKill(false)}
+        onConfirm={forceKillSession}
+      />
+
+      <ConfirmDialog
+        open={confirmCancelQueued}
+        title={t('coding.cancelQueuedConfirmTitle')}
+        body={t('coding.cancelQueuedConfirmBody')}
+        action={t('coding.cancelQueued')}
+        busyLabel={t('coding.cancellingQueued')}
+        onClose={() => setConfirmCancelQueued(false)}
+        onConfirm={cancelQueued}
+      />
 
       <ConfirmDialog
         open={confirmCancel}

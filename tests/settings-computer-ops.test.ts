@@ -276,3 +276,23 @@ test('pollGithubAuthJob returns cancelled without timeout-cancel when aborted by
     mock.timers.reset()
   }
 })
+
+test('coding timeouts save immediately and refresh the computers store', async () => {
+  let sent: unknown = null
+  let refreshed = 0
+  const saved = mock.method(api, 'setComputerCodingTimeouts', async (id: string, body: unknown) => {
+    assert.equal(id, 'computer')
+    sent = body
+    return { ok: true, idleTimeoutSec: 600, maxRuntimeSec: 3600 }
+  })
+  const restore = fakeRefresh(async () => { refreshed++ })
+  try {
+    const notice = await ops.applyCodingTimeouts(computer, { idleTimeoutSec: 600, maxRuntimeSec: 3600 }, t)
+    assert.equal(notice, 'me.codingTimeouts.saved')
+    assert.deepEqual(sent, { idleTimeoutSec: 600, maxRuntimeSec: 3600 })
+    assert.equal(refreshed, 1)
+  } finally {
+    saved.mock.restore()
+    restore()
+  }
+})

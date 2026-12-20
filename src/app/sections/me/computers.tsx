@@ -27,10 +27,11 @@ import {
   OffOnRow, openSheet, Pending, PopUp, Row, SkeletonRows, Status, type Tone,
 } from './parts'
 import {
-  applyCompatibility, applyNetworkAccess, compatState, DAEMON_COMMAND, disconnectGithubAuth,
+  applyCodingTimeouts, applyCompatibility, applyNetworkAccess, compatState, DAEMON_COMMAND, disconnectGithubAuth,
   githubAuthState, networkState, pairCommand, pollGithubAuthJob, pollPendingMode, rescanEngines,
   runEngineUpdate, supportsGithubAuth, supportsNetworkMode,
 } from './computerOps'
+import { CODING_DEFAULT_MAX_RUNTIME_SEC } from '../../../../shared/coding'
 import type { GithubAuthJob } from '../../../../shared/github-auth'
 
 /** The order people look for engines in; anything unknown goes last. */
@@ -265,8 +266,25 @@ function GithubAccountRow({ c, onNotice }: { c: Computer; onNotice: (message: st
   )
 }
 
-/** Host-wide sandbox toggles for one computer: sandboxed internet access (applies
- *  live on idle session recycle) and compatibility mode (lifts the sandbox on restart). */
+const CODING_IDLE_TIMEOUT_PRESETS: ReadonlyArray<{ key: string; sec: number | null; label: MessageKey }> = [
+  { key: 'off', sec: null, label: 'me.codingTimeouts.offDefault' },
+  { key: '300', sec: 300, label: 'me.codingTimeouts.min5' },
+  { key: '600', sec: 600, label: 'me.codingTimeouts.min10' },
+  { key: '900', sec: 900, label: 'me.codingTimeouts.min15' },
+  { key: '1800', sec: 1800, label: 'me.codingTimeouts.min30' },
+  { key: '3600', sec: 3600, label: 'me.codingTimeouts.min60' },
+]
+
+const CODING_MAX_RUNTIME_PRESETS: ReadonlyArray<{ key: string; sec: number | null; label: MessageKey }> = [
+  { key: '900', sec: 900, label: 'me.codingTimeouts.min15' },
+  { key: '1800', sec: 1800, label: 'me.codingTimeouts.min30' },
+  { key: 'default', sec: null, label: 'me.codingTimeouts.min45Default' },
+  { key: '3600', sec: 3600, label: 'me.codingTimeouts.min60' },
+  { key: '7200', sec: 7200, label: 'me.codingTimeouts.hour2' },
+  { key: '14400', sec: 14400, label: 'me.codingTimeouts.hour4' },
+]
+
+/** Host-wide sandbox toggles and coding session timeout settings for one computer. */
 function Compatibility({ c, onNotice }: { c: Computer; onNotice: (message: string) => void }) {
   const t = useT()
   const [busy, setBusy] = useState(false)
@@ -277,9 +295,32 @@ function Compatibility({ c, onNotice }: { c: Computer; onNotice: (message: strin
   const [netError, setNetError] = useState<string | null>(null)
   const [askingNet, setAskingNet] = useState<boolean | null>(null)
   const shownNet = useLastPresent(askingNet)
+  const [timeoutBusy, setTimeoutBusy] = useState(false)
+  const [timeoutError, setTimeoutError] = useState<string | null>(null)
   const mode = compatState(c)
   const net = networkState(c)
   const netSupported = supportsNetworkMode(c)
+  const idleSec = c.codingIdleTimeoutSec ?? null
+  const maxSec = c.codingMaxRuntimeSec ?? null
+  const idleKey = idleSec === null ? 'off' : String(idleSec)
+  const maxKey = maxSec === null || maxSec === CODING_DEFAULT_MAX_RUNTIME_SEC ? 'default' : String(maxSec)
+  const timeoutsChanged = idleSec !== null || (maxSec !== null && maxSec !== CODING_DEFAULT_MAX_RUNTIME_SEC)
+
+  const idleItems = useMemo(() => {
+    const items = CODING_IDLE_TIMEOUT_PRESETS.map((p) => ({ key: p.key, label: t(p.label) }))
+    if (idleSec !== null && !CODING_IDLE_TIMEOUT_PRESETS.some((p) => p.sec === idleSec)) {
+      items.push({ key: String(idleSec), label: t('me.codingTimeouts.customMinutes', { count: Math.round(idleSec / 60) }) })
+    }
+    return items
+  }, [idleSec, t])
+
+  const maxItems = useMemo(() => {
+    const items = CODING_MAX_RUNTIME_PRESETS.map((p) => ({ key: p.key, label: t(p.label) }))
+    if (maxSec !== null && maxSec !== CODING_DEFAULT_MAX_RUNTIME_SEC && !CODING_MAX_RUNTIME_PRESETS.some((p) => p.sec === maxSec)) {
+      items.push({ key: String(maxSec), label: t('me.codingTimeouts.customMinutes', { count: Math.round(maxSec / 60) }) })
+    }
+    return items
+  }, [maxSec, t])
   const toggle = async (enabled: boolean) => {
     setBusy(true)
     setError(null)
@@ -302,8 +343,21 @@ function Compatibility({ c, onNotice }: { c: Computer; onNotice: (message: strin
       setNetBusy(false)
     }
   }
+  const saveTimeouts = async (nextIdleSec: number | null, nextMaxSec: number | null) => {
+    setTimeoutBusy(true)
+    setTimeoutError(null)
+    try {
+      onNotice(await applyCodingTimeouts(c, { idleTimeoutSec: nextIdleSec, maxRuntimeSec: nextMaxSec }, t))
+      haptic('success')
+    } catch (e) {
+      haptic('error')
+      setTimeoutError(errorText(e))
+    } finally {
+      setTimeoutBusy(false)
+    }
+  }
   return (
-    <Advanced changed={mode.on || net.on}>
+    <Advanced changed={mode.on || net.on || timeoutsChanged}>
       <List>
         {!netSupported && !net.on ? (
           <Row label={t('me.network.title')} hint={t('me.network.updateRequiredHint')}>
@@ -329,6 +383,41 @@ function Compatibility({ c, onNotice }: { c: Computer; onNotice: (message: strin
           error={error}
           onChange={setAsking}
         />
+        <Row
+          find={false}
+          label={t('me.codingTimeouts.idleTitle')}
+          hint={t('me.codingTimeouts.idleHint')}
+        >
+          {timeoutBusy && <Spinner />}
+          <PopUp
+            label={t('me.codingTimeouts.idleTitle')}
+            value={idleKey}
+            disabled={timeoutBusy}
+            items={idleItems}
+            onChange={(key) => {
+              const nextIdle = key === 'off' ? null : Number(key)
+              void saveTimeouts(nextIdle, maxSec)
+            }}
+          />
+        </Row>
+        <Row
+          find={false}
+          label={t('me.codingTimeouts.maxTitle')}
+          hint={t('me.codingTimeouts.maxHint')}
+        >
+          {timeoutBusy && <Spinner />}
+          <PopUp
+            label={t('me.codingTimeouts.maxTitle')}
+            value={maxKey}
+            disabled={timeoutBusy}
+            items={maxItems}
+            onChange={(key) => {
+              const nextMax = key === 'default' ? null : Number(key)
+              void saveTimeouts(idleSec, nextMax)
+            }}
+          />
+        </Row>
+        {timeoutError && <ErrorLine message={timeoutError} />}
       </List>
       <ConfirmDialog
         open={askingNet !== null}

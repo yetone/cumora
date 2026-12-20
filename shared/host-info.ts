@@ -11,6 +11,7 @@ import { sanitizeGithubAuthStatus, type ComputerGithubAuthStatus } from './githu
  *  `server/src/agents/computer/control-event.ts`. */
 export const COMPUTER_CAPABILITIES = [
   'coding.work',
+  'coding.control',
   'engine.detect',
   'engine.update',
   'security.mode',

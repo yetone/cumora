@@ -115,6 +115,15 @@ html.nx:not([data-input="pointer"]) .nx-coding-row:has(.nx-coding-row__open:focu
   color: var(--muted-foreground);
 }
 .nx-coding-detail__agent { display: inline-flex; align-items: center; gap: 6px; color: var(--foreground); font-weight: 500; }
+.nx-coding-detail__notice {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  background: var(--muted);
+  color: var(--foreground);
+  font-size: var(--text-caption);
+  line-height: 1.45;
+}
 .nx-coding-detail__acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .nx-coding-detail__copy {
   display: inline-flex;

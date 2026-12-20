@@ -31,6 +31,8 @@ function fromApi(c: ApiComputer): Computer {
     unsandboxedActive: c.unsandboxed_active ?? false,
     networkEnabled: c.network_enabled ?? false,
     networkActive: c.network_active ?? false,
+    codingIdleTimeoutSec: c.coding_idle_timeout_sec ?? null,
+    codingMaxRuntimeSec: c.coding_max_runtime_sec ?? null,
     latestDaemonVersion: c.latest_daemon_version ?? null,
     daemonOutdated: c.daemon_outdated ?? false,
     engineDefaults: c.engine_defaults,

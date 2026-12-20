@@ -248,7 +248,7 @@ CAPABILITIES — every other capability is a subcommand of the \`cumora\` CLI on
     bash("cumora coding projects <convo_id>")             — list pre-registered repositories
     bash("cumora coding launch <convo_id> <project-or-https-url> --title '<title>' -- '<prompt>'")
                                                           — launch on a registered project or any HTTPS Git URL (deleted on cleanup / 24h GC)
-    bash("cumora coding help")                            — list/read/send/publish/cleanup commands
+    bash("cumora coding help")                            — list/read/send/stop/kill/cancel/retry/publish/cleanup commands
 
   bash("cumora help") for the full reference. You can pipe / grep / redirect — it's a real bash shell.
 

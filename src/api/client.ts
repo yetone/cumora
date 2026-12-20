@@ -4,7 +4,7 @@ import type { GithubAuthJob } from '../../shared/github-auth'
 import type { AttachmentDescriptor } from '../../shared/attachments'
 import type { HostInfo } from '../../shared/host-info'
 import type { AgentRequestStyle } from '../../shared/agentChange'
-import type { CodingPublishAction, CodingSession } from '../../shared/coding'
+import type { CodingPublishAction, CodingSession, CodingStopMode, CodingTimeouts, CodingWorkSummary } from '../../shared/coding'
 import type {
   BoardCardComment, BoardCardLookup, BoardSnapshot, BoardSummary,
   CalendarDispatch, CalendarEvent, CalendarEventKind, CalendarEventStatus,
@@ -283,6 +283,8 @@ export interface ApiComputer {
   unsandboxed_active?: boolean
   network_enabled?: boolean
   network_active?: boolean
+  coding_idle_timeout_sec?: number | null
+  coding_max_runtime_sec?: number | null
   /** Newest published cumora daemon version, for the upgrade banner. */
   latest_daemon_version?: string | null
   /** True when this BYOA daemon is behind the latest version → show upgrade banner. */
@@ -1108,6 +1110,11 @@ export const api = {
     http<{ ok: boolean; delivered: boolean; supervised: boolean | null; active: boolean; online: boolean }>(
       `/computers/${encodeURIComponent(id)}/network-mode`,
       { method: 'PUT', body: JSON.stringify({ enabled }) }),
+  /** Persist per-computer coding session inactivity and max-runtime timeout overrides. */
+  setComputerCodingTimeouts: (id: string, timeouts: CodingTimeouts) =>
+    http<{ ok: boolean; idleTimeoutSec: number | null; maxRuntimeSec: number | null }>(
+      `/computers/${encodeURIComponent(id)}/coding-timeouts`,
+      { method: 'PUT', body: JSON.stringify(timeouts) }),
   /** Start one update; its operation id distinguishes completion from scans. */
   updateComputerEngine: (id: string, engine: string) =>
     http<{ ok: boolean; updateId: string }>(
@@ -1645,6 +1652,19 @@ export const api = {
     http<{ enabled: boolean }>(`/coding/sessions/${encodeURIComponent(sessionId)}/trust`, {
       method: 'PUT', body: JSON.stringify({ enabled }),
     }),
+  stopCodingSession: (sessionId: string) =>
+    http<{ id: string; workId?: string; mode: CodingStopMode; status: string; delivered: boolean }>(
+      `/coding/sessions/${encodeURIComponent(sessionId)}/stop`, { method: 'POST', body: '{}' }),
+  killCodingSession: (sessionId: string) =>
+    http<{ id: string; workId: string; mode: 'force'; status: string; delivered: boolean }>(
+      `/coding/sessions/${encodeURIComponent(sessionId)}/kill`,
+      { method: 'POST', body: JSON.stringify({ confirm: true }) }),
+  cancelQueuedCodingWork: (sessionId: string) =>
+    http<{ id: string; workId: string; cancelledKind: string; endReason: 'cancelled' }>(
+      `/coding/sessions/${encodeURIComponent(sessionId)}/queued/cancel`, { method: 'POST', body: '{}' }),
+  retryCodingSession: (sessionId: string) =>
+    http<{ id: string; workId: string; operationKind: string; retriedFrom: 'queued' | 'failed' }>(
+      `/coding/sessions/${encodeURIComponent(sessionId)}/retry`, { method: 'POST', body: '{}' }),
   cancelCodingSession: (sessionId: string) =>
     http<{ ok: boolean }>(`/coding/sessions/${encodeURIComponent(sessionId)}/cancel`, {
       method: 'POST',
@@ -1662,6 +1682,9 @@ export interface ApiCodingPublishRequest {
 export interface ApiCodingSessionDetail extends CodingSession {
   trusted: boolean
   requests: ApiCodingPublishRequest[]
+  activeWork?: CodingWorkSummary | null
+  lastWork?: CodingWorkSummary | null
+  canRetry?: boolean
 }
 
 export interface ApiDocument {

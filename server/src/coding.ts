@@ -5,18 +5,19 @@ import { BlockList, isIP } from 'node:net'
 import type { Request, Response, Router } from 'express'
 import type { PoolClient } from 'pg'
 import {
-  CODING_COMMAND_MAX_CHARS, CODING_EXIT_REASON_MAX_CHARS, CODING_OUTPUT_MAX_CHARS,
-  CODING_PUBLISH_ACTIONS, CODING_STDERR_MAX_CHARS, codingEngine, codingKeyFromRepoUrl,
-  codingProjects, codingSha, computeCodingElapsedMs, normalizeCodingRepoUrl,
-  normalizeCodingSingleLine, truncateCodingTail,
-  type CodingOperation, type CodingPublishAction, type CodingSession, type CodingStanding,
-  type CodingWork, type CodingWorkProgress, type CodingWorkResult,
+  CODING_COMMAND_MAX_CHARS, CODING_DEFAULT_MAX_RUNTIME_SEC, CODING_EXIT_REASON_MAX_CHARS,
+  CODING_OUTPUT_MAX_CHARS, CODING_PUBLISH_ACTIONS, CODING_STDERR_MAX_CHARS,
+  codingEngine, codingKeyFromRepoUrl, codingProjects, codingSha, computeCodingElapsedMs,
+  isCodingEndReason, normalizeCodingRepoUrl, normalizeCodingSingleLine, truncateCodingTail,
+  type CodingControlDirective, type CodingEndReason, type CodingOperation, type CodingPublishAction,
+  type CodingSession, type CodingStanding, type CodingStopMode, type CodingWork,
+  type CodingWorkProgress, type CodingWorkResult, type CodingWorkSummary,
 } from '../../shared/coding.js'
 import { sanitizeGithubAuthStatus, type ComputerGithubAuthStatus } from '../../shared/github-auth.js'
 import { computerSupportsCapability, sanitizeHostInfo } from '../../shared/host-info.js'
 import { joinBodyArgs, type ParsedArgs } from './agents/cli-parse.js'
 import type { CliResult } from './agents/cli-result.js'
-import { deliverCodingWork } from './agents/computer/control-bus.js'
+import { deliverCodingControl, deliverCodingWork } from './agents/computer/control-bus.js'
 import { sanitizeDetectedEngines } from './agents/computer/registry.js'
 import { wakeAgent } from './agents/scheduler.js'
 import { stripLoneSurrogates } from './agents/text-safety.js'
@@ -32,6 +33,9 @@ import { CH_CODING, CH_MESSAGE_NEW } from './redis.js'
 const PROTOCOL = '2025-06-18'
 const MAX_ROOM_ACTIVE_SESSIONS = 20
 const MAX_COMPANY_ACTIVE_SESSIONS = 100
+const MAX_COMPUTER_CONCURRENT_TURNS = 8
+const FORCE_KILL_SWEEP_GRACE_SEC = 15
+const RETRYABLE_WORK_KINDS = new Set<CodingOperation['kind']>(['launch', 'send', 'cleanup'])
 /** Reminder cadences modeled on opgginc/cumora's coding poller: quiet running
  *  check at 30m; undecided resting sessions at 30m -> 3h -> every 6h; waiting
  *  approvals/questions at 3h -> every 6h (bounded to 7 days). */
@@ -52,6 +56,10 @@ const CODING_USAGE = [
   'cumora coding list <room>',
   'cumora coding read <session>',
   'cumora coding send <session> -- <prompt>',
+  'cumora coding stop <session>',
+  'cumora coding kill <session> --confirm',
+  'cumora coding cancel <session>',
+  'cumora coding retry <session>',
   'cumora coding publish <session> <push|pr|delete_branch>',
   'cumora coding cleanup <session>',
   '',
@@ -63,19 +71,26 @@ export function codingRepoUrlBinding(canonicalRepoUrl: string): string {
 }
 
 type Agent = { companyId: string; agentId: string }
+type SessionControlCaller =
+  | { kind: 'agent'; companyId: string; agentId: string }
+  | { kind: 'admin'; companyId: string; userId: string }
 type Server = { id: string; company_id: string; url: string; sealed_token: string; label: string }
 type Session = {
   id: string; company_id: string; conversation_id: string; agent_id: string
   computer_id: string | null; server_id: string | null; project_key: string; project_binding: string | null
   repo_url: string | null
   title: string; engine: CodingWork['engine'] | null; standing: CodingStanding
+  end_reason: CodingEndReason | null
   branch: string | null; head_sha: string | null; resume_id: string | null; thread_id: string | null
   detail: string | null; link: string | null
   started_at: Date | null; finished_at: Date | null; last_activity_at: Date | null
   current_command: string | null; recent_output: string | null; exit_reason: string | null; stderr: string | null
   version: string; updated_at: Date
 }
-type Work = { id: string; operation: CodingOperation; publish_id: string | null; state: string }
+type Work = {
+  id: string; operation: CodingOperation; publish_id: string | null; state: 'queued' | 'running' | 'completed' | 'failed'
+  cancel_mode: CodingStopMode | null; cancel_requested_at: Date | null; claimed_at: Date | null; created_at: Date
+}
 type T3Thread = {
   threadId: string
   status?: string
@@ -202,6 +217,7 @@ interface CodingBackend {
   projects(): Promise<Array<{ key: string; label: string }>>
   launch(projectId: string, title: string, prompt: string, id: string): Promise<{ threadId: string; link?: string }>
   send(threadId: string, prompt: string, id: string): Promise<void>
+  interrupt(threadId: string): Promise<void>
   read(threadId: string, projectId?: string): Promise<{
     standing: CodingStanding
     branch?: string | null
@@ -568,6 +584,9 @@ function t3Backend(server: Server): CodingBackend {
     send: (threadId, prompt, id) => call(async (rpc) => {
       await rpc.call('t3_thread_send', { threadId, message: `${WORKER_BRIEF}\n\n${prompt}`, mode: 'queue', clientRequestId: id })
     }),
+    interrupt: (threadId) => call(async (rpc) => {
+      await rpc.call('t3_thread_interrupt', { threadId })
+    }),
     read: (threadId, projectId) => call(async (rpc) => {
       const timeline = await rpc.call<{
         thread: T3Thread
@@ -600,7 +619,7 @@ function t3Backend(server: Server): CodingBackend {
   }
 }
 
-const view = (s: Session): CodingSession => {
+const view = (s: Session & { active_cancel_mode?: CodingStopMode | null }): CodingSession => {
   const startedAt = s.started_at ? s.started_at.toISOString() : null
   const finishedAt = s.finished_at ? s.finished_at.toISOString() : null
   const lastActivityAt = s.last_activity_at ? s.last_activity_at.toISOString() : null
@@ -614,6 +633,8 @@ const view = (s: Session): CodingSession => {
     repoUrl: s.repo_url ?? null,
     title: s.title,
     standing: s.standing,
+    endReason: s.end_reason ?? null,
+    stopRequested: s.standing === 'running' ? (s.active_cancel_mode ?? null) : null,
     branch: s.branch,
     headSha: s.head_sha,
     link: s.link,
@@ -629,6 +650,16 @@ const view = (s: Session): CodingSession => {
     updatedAt,
   }
 }
+
+const toWorkSummary = (w: Work): CodingWorkSummary => ({
+  id: w.id,
+  kind: w.operation.kind,
+  state: w.state,
+  cancelMode: w.cancel_mode ?? null,
+  cancelRequestedAt: w.cancel_requested_at ? w.cancel_requested_at.toISOString() : null,
+  claimedAt: w.claimed_at ? w.claimed_at.toISOString() : null,
+  createdAt: w.created_at.toISOString(),
+})
 
 async function change(client: PoolClient, s: Pick<Session, 'id' | 'company_id' | 'conversation_id'>) {
   await enqueueBroadcast(client, CH_CODING, {
@@ -657,11 +688,13 @@ async function roomMember(companyId: string, participantId: string, room: string
   return row
 }
 
-export const LIST_CODING_SESSIONS_SQL = `SELECT * FROM coding_sessions
-   WHERE company_id = $1 AND conversation_id = $2
-     AND standing <> 'closed'
-   ORDER BY updated_at DESC
-   LIMIT 100`
+export const LIST_CODING_SESSIONS_SQL = `SELECT s.*, w.cancel_mode AS active_cancel_mode
+   FROM coding_sessions s
+   LEFT JOIN coding_work w ON w.session_id = s.id AND w.state = 'running'
+  WHERE s.company_id = $1 AND s.conversation_id = $2
+    AND standing <> 'closed'
+  ORDER BY s.updated_at DESC
+  LIMIT 100`
 
 export const SWEEP_IDLE_BYOA_SESSIONS_SQL = `SELECT s.* FROM coding_sessions s
    JOIN computers c ON c.id = s.computer_id AND c.company_id = s.company_id AND c.revoked_at IS NULL
@@ -674,7 +707,7 @@ export const SWEEP_IDLE_BYOA_SESSIONS_SQL = `SELECT s.* FROM coding_sessions s
 
 async function listCoding(companyId: string, participantId: string, conversationId: string) {
   await roomMember(companyId, participantId, conversationId)
-  const { rows } = await pool.query<Session>(
+  const { rows } = await pool.query<Session & { active_cancel_mode: CodingStopMode | null }>(
     LIST_CODING_SESSIONS_SQL,
     [companyId, conversationId],
   )
@@ -789,15 +822,38 @@ async function readCoding(companyId: string, participantId: string, id: string) 
   if (!session) throw new HttpError(404, 'coding session not found')
   // Uniform 404 prevents cross-room session existence probing inside the same tenant.
   await roomMember(companyId, participantId, session.conversation_id, 'coding session not found')
-  const { rows: requests } = await pool.query(
-    'SELECT id, message_id AS "messageId", action, state, approved_head_sha AS "headSha" FROM coding_publish_requests WHERE session_id = $1 ORDER BY created_at DESC LIMIT 30',
-    [id],
-  )
-  const [trusted, computer] = await Promise.all([
+  const [requestsRes, workRes, trusted, computer] = await Promise.all([
+    pool.query<{ id: string; messageId: string | null; action: CodingPublishAction; state: string; headSha: string }>(
+      'SELECT id, message_id AS "messageId", action, state, approved_head_sha AS "headSha" FROM coding_publish_requests WHERE session_id = $1 ORDER BY created_at DESC LIMIT 30',
+      [id],
+    ),
+    pool.query<Work>(
+      'SELECT * FROM coding_work WHERE session_id = $1 ORDER BY created_at DESC LIMIT 5',
+      [id],
+    ),
     hasActiveTrust(pool, session),
     readComputerDiagnostics(companyId, session.computer_id),
   ])
-  return { ...view(session), trusted, requests, ...(computer ? { computer } : {}) }
+  const requests = requestsRes.rows
+  const activeWork = workRes.rows.find((w) => w.state === 'queued' || w.state === 'running') ?? null
+  const lastWork = workRes.rows[0] ?? null
+  const hasActivePublish = requests.some((r) => r.state === 'pending' || r.state === 'queued' || r.state === 'running')
+  const canRetry = activeWork?.state === 'queued' || (
+    session.standing === 'failed' &&
+    !activeWork &&
+    !hasActivePublish &&
+    lastWork !== null &&
+    RETRYABLE_WORK_KINDS.has(lastWork.operation.kind)
+  )
+  return {
+    ...view({ ...session, active_cancel_mode: activeWork?.state === 'running' ? activeWork.cancel_mode : null }),
+    trusted,
+    requests,
+    activeWork: activeWork ? toWorkSummary(activeWork) : null,
+    lastWork: lastWork ? toWorkSummary(lastWork) : null,
+    canRetry,
+    ...(computer ? { computer } : {}),
+  }
 }
 
 async function queue(client: PoolClient, s: Session, operation: CodingOperation, publishId: string | null = null) {
@@ -806,16 +862,18 @@ async function queue(client: PoolClient, s: Session, operation: CodingOperation,
     "INSERT INTO coding_work(id, session_id, publish_id, operation, state) VALUES ($1, $2, $3, $4, 'queued')",
     [id, s.id, publishId, JSON.stringify(operation)],
   )
+  // Preserve a prior termination reason while running cleanup; clear it when starting new work.
   await client.query(
     `UPDATE coding_sessions
         SET standing = 'queued',
             started_at = NULL,
             finished_at = NULL,
             last_activity_at = now(),
+            end_reason = CASE WHEN $2 THEN end_reason ELSE NULL END,
             version = version + 1,
             updated_at = now()
       WHERE id = $1`,
-    [s.id],
+    [s.id, operation.kind === 'cleanup'],
   )
   await change(client, s)
   return { computerId: s.computer_id, id }
@@ -1141,8 +1199,299 @@ export async function handleCodingApprovalDecision(
   return { nudge: work }
 }
 
+async function lockControlledSession(client: PoolClient, caller: SessionControlCaller, id: string): Promise<Session> {
+  if (caller.kind === 'agent') {
+    const params = [id, caller.companyId, caller.agentId]
+    const where = 'WHERE id = $1 AND company_id = $2 AND agent_id = $3'
+    const { rows: [candidate] } = await client.query<Session>(`SELECT * FROM coding_sessions ${where}`, params)
+    if (!candidate) throw new HttpError(404, 'coding session not found')
+    await lockAuthorAndRoom(client, { companyId: caller.companyId, authorId: caller.agentId, conversationId: candidate.conversation_id })
+    const { rows: [locked] } = await client.query<Session>(`SELECT * FROM coding_sessions ${where} FOR UPDATE`, params)
+    if (!locked) throw new HttpError(404, 'coding session not found')
+    return locked
+  }
+  const { rows: [locked] } = await client.query<Session>(
+    'SELECT * FROM coding_sessions WHERE company_id = $1 AND id = $2 FOR UPDATE',
+    [caller.companyId, id],
+  )
+  if (!locked) throw new HttpError(404, 'coding session not found')
+  await roomMember(caller.companyId, caller.userId, locked.conversation_id, 'coding session not found')
+  return locked
+}
+
+async function ensureComputerRunnable(
+  client: PoolClient,
+  s: Session,
+  allowReassignedCleanup: boolean,
+): Promise<void> {
+  if (!s.computer_id) return
+  const { rowCount: alive } = await client.query(
+    `SELECT 1 FROM computers c
+       JOIN participants p ON p.company_id = c.company_id AND p.id = $3 AND p.kind = 'agent' AND p.departed_at IS NULL
+      WHERE c.id = $1 AND c.company_id = $2 AND c.revoked_at IS NULL
+        AND ($4::boolean OR p.computer_id = c.id)`,
+    [s.computer_id, s.company_id, s.agent_id, allowReassignedCleanup],
+  )
+  if (!alive) throw new HttpError(409, 'assigned coding computer is revoked or agent moved to another computer')
+}
+
+async function stopCodingSession(caller: SessionControlCaller, id: string) {
+  const plan = await withOutboxTransaction(async (client) => {
+    const s = await lockControlledSession(client, caller, id)
+    if (s.standing === 'closed') throw new HttpError(409, 'coding session is already closed')
+    const { rows: [active] } = await client.query<Work>(
+      "SELECT * FROM coding_work WHERE session_id = $1 AND state IN ('queued', 'running') FOR UPDATE",
+      [s.id],
+    )
+    if (active?.state === 'queued') {
+      throw new HttpError(409, 'coding session is queued; cancel queued work instead of stopping')
+    }
+    if (s.server_id) {
+      if (s.standing !== 'running' || !s.thread_id) throw new HttpError(409, 'coding session is not running')
+      return { backend: 't3' as const, session: s }
+    }
+    if (!s.computer_id || !active || active.state !== 'running') {
+      throw new HttpError(409, 'coding session is not running')
+    }
+    const { rows: [updated] } = await client.query<{ cancel_mode: CodingStopMode }>(
+      `UPDATE coding_work
+          SET cancel_mode = COALESCE(cancel_mode, 'graceful'),
+              cancel_requested_at = COALESCE(cancel_requested_at, now())
+        WHERE id = $1
+        RETURNING cancel_mode`,
+      [active.id],
+    )
+    await client.query(
+      'UPDATE coding_sessions SET version = version + 1, updated_at = now() WHERE id = $1',
+      [s.id],
+    )
+    await change(client, s)
+    return {
+      backend: 'byoa' as const,
+      computerId: s.computer_id,
+      sessionId: s.id,
+      workId: active.id,
+      mode: updated.cancel_mode,
+    }
+  })
+
+  if (plan.backend === 't3') {
+    const srv = await serverFor(plan.session.company_id, plan.session.server_id!)
+    await t3Backend(srv).interrupt(plan.session.thread_id!).catch(() => {
+      throw new HttpError(502, 'T3 Code did not confirm stop request')
+    })
+    await withOutboxTransaction(async (client) => {
+      const { rows: [s] } = await client.query<Session>(
+        'SELECT * FROM coding_sessions WHERE id = $1 FOR UPDATE',
+        [plan.session.id],
+      )
+      if (!s || s.standing === 'closed') return
+      await client.query(
+        `UPDATE coding_sessions
+            SET standing = 'failed',
+                end_reason = 'graceful_stop',
+                exit_reason = 'Stopped gracefully',
+                detail = 'Coding session stopped gracefully in T3 Code',
+                finished_at = now(),
+                last_activity_at = now(),
+                version = version + 1,
+                updated_at = now()
+          WHERE id = $1`,
+        [s.id],
+      )
+      await change(client, s)
+    })
+    return { id, mode: 'graceful' as const, status: 'stopped' as const, delivered: true }
+  }
+
+  const delivered = (await deliverCodingControl(plan.computerId, {
+    action: plan.mode === 'force' ? 'kill' : 'stop',
+    sessionId: plan.sessionId,
+    workId: plan.workId,
+  }).catch(() => 0)) > 0
+  return {
+    id,
+    workId: plan.workId,
+    mode: plan.mode,
+    status: plan.mode === 'force' ? 'kill_requested' as const : 'stop_requested' as const,
+    delivered,
+  }
+}
+
+async function killCodingSession(caller: SessionControlCaller, id: string) {
+  const plan = await withOutboxTransaction(async (client) => {
+    const s = await lockControlledSession(client, caller, id)
+    if (s.standing === 'closed') throw new HttpError(409, 'coding session is already closed')
+    if (!s.computer_id) {
+      throw new HttpError(409, 'force kill is only supported for BYOA coding sessions; use stop for T3 Code threads')
+    }
+    const { rows: [active] } = await client.query<Work>(
+      "SELECT * FROM coding_work WHERE session_id = $1 AND state IN ('queued', 'running') FOR UPDATE",
+      [s.id],
+    )
+    if (active?.state === 'queued') {
+      throw new HttpError(409, 'coding session is queued; cancel queued work instead of force killing')
+    }
+    if (!active || active.state !== 'running') {
+      throw new HttpError(409, 'coding session is not running')
+    }
+    await client.query(
+      "UPDATE coding_work SET cancel_mode = 'force', cancel_requested_at = now() WHERE id = $1",
+      [active.id],
+    )
+    const { rows: [comp] } = await client.query<{ status: string; revoked_at: Date | null }>(
+      'SELECT status, revoked_at FROM computers WHERE id = $1 AND company_id = $2',
+      [s.computer_id, s.company_id],
+    )
+    if (!comp || comp.revoked_at !== null || comp.status === 'offline') {
+      await finishWork(client, s, active, {
+        ok: false,
+        endReason: 'force_kill',
+        exitReason: 'Force killed (computer offline)',
+        detail: 'Coding session force-killed (computer was offline)',
+      })
+      return { computerId: s.computer_id, sessionId: s.id, workId: active.id, finalized: true }
+    }
+    await client.query(
+      'UPDATE coding_sessions SET version = version + 1, updated_at = now() WHERE id = $1',
+      [s.id],
+    )
+    await change(client, s)
+    return { computerId: s.computer_id, sessionId: s.id, workId: active.id, finalized: false }
+  })
+
+  const delivered = (await deliverCodingControl(plan.computerId, {
+    action: 'kill',
+    sessionId: plan.sessionId,
+    workId: plan.workId,
+  }).catch(() => 0)) > 0
+  return {
+    id,
+    workId: plan.workId,
+    mode: 'force' as const,
+    status: plan.finalized ? 'killed' as const : 'kill_requested' as const,
+    delivered,
+  }
+}
+
+async function cancelQueuedCodingWork(caller: SessionControlCaller, id: string) {
+  return withOutboxTransaction(async (client) => {
+    const s = await lockControlledSession(client, caller, id)
+    if (s.standing === 'closed') throw new HttpError(409, 'coding session is already closed')
+    const { rows: [cancelled] } = await client.query<Work>(
+      `UPDATE coding_work
+          SET state = 'failed', cancel_mode = 'graceful', cancel_requested_at = now()
+        WHERE session_id = $1 AND state = 'queued'
+        RETURNING *`,
+      [s.id],
+    )
+    if (!cancelled) {
+      const { rowCount: running } = await client.query(
+        "SELECT 1 FROM coding_work WHERE session_id = $1 AND state = 'running'",
+        [s.id],
+      )
+      if (running) throw new HttpError(409, 'coding session is already running; use stop or kill instead')
+      throw new HttpError(409, 'coding session has no queued job to cancel')
+    }
+    if (cancelled.publish_id) {
+      await client.query("UPDATE coding_publish_requests SET state = 'failed' WHERE id = $1", [cancelled.publish_id])
+    }
+    await client.query(
+      `UPDATE coding_sessions
+          SET standing = 'failed',
+              end_reason = 'cancelled',
+              exit_reason = 'Cancelled',
+              detail = $2,
+              finished_at = now(),
+              last_activity_at = now(),
+              wake_pending = false,
+              version = version + 1,
+              updated_at = now()
+        WHERE id = $1`,
+      [s.id, `Queued ${cancelled.operation.kind} job cancelled`],
+    )
+    await change(client, s)
+    return {
+      id: s.id,
+      workId: cancelled.id,
+      cancelledKind: cancelled.operation.kind,
+      endReason: 'cancelled' as const,
+    }
+  })
+}
+
+async function retryCodingSession(caller: SessionControlCaller, id: string) {
+  const result = await withOutboxTransaction(async (client) => {
+    const s = await lockControlledSession(client, caller, id)
+    if (s.standing === 'closed') throw new HttpError(409, 'coding session is already closed')
+    const { rows: [active] } = await client.query<Work>(
+      "SELECT * FROM coding_work WHERE session_id = $1 AND state IN ('queued', 'running') FOR UPDATE",
+      [s.id],
+    )
+    if (active?.state === 'running') {
+      throw new HttpError(409, 'coding session is currently running; stop or kill it before retrying')
+    }
+    if (active?.state === 'queued') {
+      await ensureComputerRunnable(client, s, active.operation.kind === 'cleanup')
+      await client.query(
+        'UPDATE coding_work SET created_at = now(), cancel_mode = NULL, cancel_requested_at = NULL WHERE id = $1',
+        [active.id],
+      )
+      await client.query(
+        `UPDATE coding_sessions
+            SET standing = 'queued',
+                end_reason = CASE WHEN $2 THEN end_reason ELSE NULL END,
+                version = version + 1,
+                updated_at = now()
+          WHERE id = $1`,
+        [s.id, active.operation.kind === 'cleanup'],
+      )
+      await change(client, s)
+      return {
+        work: { computerId: s.computer_id, id: active.id },
+        operationKind: active.operation.kind,
+        retriedFrom: 'queued' as const,
+      }
+    }
+    if (s.standing !== 'failed') {
+      throw new HttpError(409, 'only queued or failed coding sessions can be retried')
+    }
+    const { rowCount: pendingPublish } = await client.query(
+      "SELECT 1 FROM coding_publish_requests WHERE session_id = $1 AND state IN ('pending', 'queued', 'running')",
+      [s.id],
+    )
+    if (pendingPublish) throw new HttpError(409, 'coding session has an active publish request')
+    const { rows: [last] } = await client.query<Work>(
+      'SELECT * FROM coding_work WHERE session_id = $1 ORDER BY created_at DESC LIMIT 1',
+      [s.id],
+    )
+    if (!last) throw new HttpError(409, 'coding session has no previous operation to retry')
+    if (!RETRYABLE_WORK_KINDS.has(last.operation.kind)) {
+      throw new HttpError(409, 'external publish operations cannot be retried automatically; request publish again')
+    }
+    await ensureComputerRunnable(client, s, last.operation.kind === 'cleanup')
+    const retryOperation: CodingOperation = last.operation.kind === 'launch'
+      ? { kind: 'launch', prompt: last.operation.prompt, retry: true }
+      : last.operation
+    const work = await queue(client, s, retryOperation)
+    return {
+      work,
+      operationKind: retryOperation.kind,
+      retriedFrom: 'failed' as const,
+    }
+  })
+  await nudgeCodingWork(result.work)
+  return {
+    id,
+    workId: result.work.id,
+    operationKind: result.operationKind,
+    retriedFrom: result.retriedFrom,
+  }
+}
+
 type CodingCommand =
-  | { command: 'projects' | 'list' | 'read' | 'cleanup'; target: string }
+  | { command: 'projects' | 'list' | 'read' | 'cleanup' | 'stop' | 'cancel' | 'retry'; target: string }
+  | { command: 'kill'; target: string; confirm: boolean }
   | { command: 'send'; target: string; prompt: string }
   | { command: 'publish'; target: string; action: CodingPublishAction }
   | { command: 'launch'; target: string; options: Parameters<typeof launch>[2] }
@@ -1151,13 +1500,30 @@ export function parseCodingCli(parsed: ParsedArgs): CodingCommand {
   const [command, target, argument] = parsed.positional
   const flagKeys = Object.keys(parsed.flags)
   // Global `--as` is handled by `runCli` before delegating to `runCodingCli`.
-  const allowedFlags = command === 'launch' ? new Set(['as', 'title', 'engine', 'server']) : new Set(['as'])
+  const allowedFlags = command === 'launch'
+    ? new Set(['as', 'title', 'engine', 'server'])
+    : command === 'kill'
+      ? new Set(['as', 'confirm'])
+      : new Set(['as'])
   for (const flag of flagKeys) {
     if (!allowedFlags.has(flag)) throw new HttpError(400, `unknown flag --${flag}\n${CODING_USAGE}`)
   }
   const count = parsed.literalFrom ?? parsed.positional.length
-  if (['projects', 'list', 'read', 'cleanup'].includes(command) && target && count === 2 && parsed.literalFrom === undefined) {
-    return { command, target: lineField(target, 128, 'target') } as { command: 'projects' | 'list' | 'read' | 'cleanup'; target: string }
+  if (['projects', 'list', 'read', 'cleanup', 'stop', 'cancel', 'retry'].includes(command) && target && count === 2 && parsed.literalFrom === undefined) {
+    return { command, target: lineField(target, 128, 'target') } as {
+      command: 'projects' | 'list' | 'read' | 'cleanup' | 'stop' | 'cancel' | 'retry'
+      target: string
+    }
+  }
+  if (command === 'kill' && target && count === 2 && parsed.literalFrom === undefined) {
+    const confirm = parsed.flags.confirm === true || parsed.flags.confirm === 'true'
+    if (!confirm) {
+      throw new HttpError(
+        400,
+        `Force killing terminates only this coding session immediately (SIGKILL) and may lose unsaved changes. Try \`cumora coding stop ${target}\` first; to confirm force kill, re-run \`cumora coding kill ${target} --confirm\`.`,
+      )
+    }
+    return { command: 'kill', target: lineField(target, 128, 'session'), confirm: true }
   }
   if (command === 'send' && target && parsed.positional.length > 2) {
     return { command, target: lineField(target, 128, 'session'), prompt: promptText(joinBodyArgs(parsed, 2)) }
@@ -1229,6 +1595,10 @@ export async function runCodingCli(parsed: ParsedArgs, actor: Agent): Promise<Cl
       case 'read': result = await readCoding(actor.companyId, actor.agentId, command.target); break
       case 'launch': result = await launch(actor, command.target, command.options); break
       case 'send': result = await nextOperation(actor, command.target, { kind: 'send', prompt: command.prompt }); break
+      case 'stop': result = await stopCodingSession({ kind: 'agent', ...actor }, command.target); break
+      case 'kill': result = await killCodingSession({ kind: 'agent', ...actor }, command.target); break
+      case 'cancel': result = await cancelQueuedCodingWork({ kind: 'agent', ...actor }, command.target); break
+      case 'retry': result = await retryCodingSession({ kind: 'agent', ...actor }, command.target); break
       case 'cleanup': result = await nextOperation(actor, command.target, { kind: 'cleanup' }); break
       case 'publish': result = await requestPublish(actor, command.target, command.action); break
     }
@@ -1273,7 +1643,12 @@ function resolveCodingModelPins(row: {
   return { providerProfile: null, model, fastModel }
 }
 
-async function claimComputer(computerId: string, companyId: string, input: unknown): Promise<CodingWork | null> {
+async function claimComputer(
+  computerId: string,
+  companyId: string,
+  input: unknown,
+  opts?: { maxConcurrentTurns?: unknown },
+): Promise<{ work: CodingWork | null; controls: CodingControlDirective[] }> {
   const inventory = (() => {
     try {
       return codingProjects(input).map((project, i) => {
@@ -1283,14 +1658,21 @@ async function claimComputer(computerId: string, companyId: string, input: unkno
       })
     } catch { throw new HttpError(400, 'invalid coding project inventory') }
   })()
+  const rawMax = typeof opts?.maxConcurrentTurns === 'number' && Number.isInteger(opts.maxConcurrentTurns)
+    ? opts.maxConcurrentTurns
+    : MAX_COMPUTER_CONCURRENT_TURNS
+  const maxConcurrentTurns = Math.min(MAX_COMPUTER_CONCURRENT_TURNS, Math.max(1, rawMax))
+
   return withOutboxTransaction(async (client) => {
     // Lock the computer row to serialize competing daemons, and update `coding_projects`
     // only when changed to avoid WAL write churn on every 30s heartbeat.
     const { rows: [comp] } = await client.query<{
       id: string; available_engines: string[]; detected_engines: unknown; engine_defaults: unknown
+      coding_idle_timeout_sec: number | null; coding_max_runtime_sec: number | null
     }>(
       `SELECT id, available_engines, COALESCE(detected_engines, '[]'::jsonb) AS detected_engines,
-              COALESCE(engine_defaults, '{}'::jsonb) AS engine_defaults
+              COALESCE(engine_defaults, '{}'::jsonb) AS engine_defaults,
+              coding_idle_timeout_sec, coding_max_runtime_sec
          FROM computers WHERE id = $1 AND company_id = $2 AND revoked_at IS NULL FOR NO KEY UPDATE`,
       [computerId, companyId],
     )
@@ -1299,6 +1681,31 @@ async function claimComputer(computerId: string, companyId: string, input: unkno
       'UPDATE computers SET coding_projects = $3::jsonb WHERE id = $1 AND company_id = $2 AND coding_projects IS DISTINCT FROM $3::jsonb',
       [computerId, companyId, JSON.stringify(inventory)],
     )
+    // Surface pending stop/force-kill controls on every poll so a daemon that missed an
+    // SSE event during reconnect still stops or force-kills targeted running jobs.
+    const { rows: controlRows } = await client.query<{
+      work_id: string; session_id: string; cancel_mode: CodingStopMode
+    }>(
+      `SELECT w.id AS work_id, w.session_id, w.cancel_mode
+         FROM coding_work w
+         JOIN coding_sessions s ON s.id = w.session_id
+        WHERE s.computer_id = $1 AND s.company_id = $2
+          AND w.cancel_mode IS NOT NULL
+          AND (
+            w.state = 'running'
+            OR (w.cancel_mode = 'force' AND w.cancel_requested_at > now() - interval '10 minutes')
+          )`,
+      [computerId, companyId],
+    )
+    const controls: CodingControlDirective[] = controlRows.map((row) => ({
+      workId: row.work_id,
+      sessionId: row.session_id,
+      mode: row.cancel_mode,
+    }))
+
+    // Sessions claim independently per session_id (enforced by idx_coding_work_active):
+    // one stalled session never blocks cleanup, send, or new launches for other sessions.
+    // Cleanup jobs always claim ahead of turns and never wait on the turn concurrency cap.
     const { rows: [s] } = await client.query<Session & {
       provider_profile: string | null; agent_model: string | null; agent_fast_model: string | null
     }>(
@@ -1307,20 +1714,26 @@ async function claimComputer(computerId: string, companyId: string, input: unkno
          JOIN coding_work w ON w.session_id = s.id AND w.state = 'queued'
          JOIN participants p ON p.company_id = s.company_id AND p.id = s.agent_id AND p.kind = 'agent'
         WHERE s.computer_id = $1 AND s.company_id = $2
-          AND NOT EXISTS (SELECT 1 FROM coding_work busy JOIN coding_sessions b ON b.id = busy.session_id
-                           WHERE b.computer_id = $1 AND busy.state = 'running')
+          AND (
+            w.operation->>'kind' = 'cleanup'
+            OR (SELECT count(*) FROM coding_work busy
+                  JOIN coding_sessions b ON b.id = busy.session_id
+                 WHERE b.computer_id = $1 AND busy.state = 'running'
+                   AND busy.operation->>'kind' <> 'cleanup') < $3
+          )
           AND (
             w.operation->>'kind' = 'cleanup'
             OR (p.departed_at IS NULL AND p.computer_id = s.computer_id
                 AND EXISTS (SELECT 1 FROM conversation_members cm
                              WHERE cm.company_id = p.company_id AND cm.participant_id = p.id AND cm.conversation_id = s.conversation_id))
           )
-        ORDER BY w.created_at LIMIT 1 FOR UPDATE OF s SKIP LOCKED`,
-      [computerId, companyId],
+        ORDER BY (w.operation->>'kind' = 'cleanup') DESC, w.created_at
+        LIMIT 1 FOR UPDATE OF s SKIP LOCKED`,
+      [computerId, companyId, maxConcurrentTurns],
     )
-    if (!s?.engine || !s.branch || !s.project_binding) return null
+    if (!s?.engine || !s.branch || !s.project_binding) return { work: null, controls }
     const work = await claimWork(client, s)
-    if (!work) return null
+    if (!work) return { work: null, controls }
     const pins = resolveCodingModelPins({
       engine: s.engine,
       provider_profile: s.provider_profile,
@@ -1331,17 +1744,22 @@ async function claimComputer(computerId: string, companyId: string, input: unkno
       engine_defaults: comp.engine_defaults,
     })
     return {
-      id: work.id,
-      sessionId: s.id,
-      projectKey: s.project_key,
-      projectBinding: s.project_binding,
-      repoUrl: s.repo_url ?? null,
-      engine: s.engine,
-      branch: s.branch,
-      title: s.title,
-      resumeId: s.resume_id,
-      ...pins,
-      operation: work.operation,
+      controls,
+      work: {
+        id: work.id,
+        sessionId: s.id,
+        projectKey: s.project_key,
+        projectBinding: s.project_binding,
+        repoUrl: s.repo_url ?? null,
+        engine: s.engine,
+        branch: s.branch,
+        title: s.title,
+        resumeId: s.resume_id,
+        ...pins,
+        idleTimeoutMs: comp.coding_idle_timeout_sec ? comp.coding_idle_timeout_sec * 1000 : null,
+        maxRuntimeMs: (comp.coding_max_runtime_sec ?? CODING_DEFAULT_MAX_RUNTIME_SEC) * 1000,
+        operation: work.operation,
+      },
     }
   })
 }
@@ -1418,10 +1836,21 @@ async function finishWork(
   const standing = !result.ok ? 'failed' : threadId ? 'running' : work.operation.kind === 'cleanup' ? 'closed' : 'completed'
   const shouldWake = standing !== 'running'
   const terminal = standing === 'completed' || standing === 'failed' || standing === 'closed'
+  const keepCleanupReason = work.operation.kind === 'cleanup' && result.ok
+  const endReason: CodingEndReason | null = result.ok ? null : (result.endReason ?? null)
+  const endReasonExitLabel = endReason === 'graceful_stop'
+    ? 'Stopped gracefully'
+    : endReason === 'force_kill'
+      ? 'Force killed'
+      : endReason === 'timeout'
+        ? 'Timed out'
+        : endReason === 'cancelled'
+          ? 'Cancelled'
+          : null
   const defaultExitReason = !terminal
     ? null
     : !result.ok
-      ? 'Failed'
+      ? (endReasonExitLabel ?? 'Failed')
       : work.operation.kind === 'cleanup'
         ? 'Cleaned up'
         : 'Completed'
@@ -1447,6 +1876,7 @@ async function finishWork(
             recent_output = COALESCE($10, recent_output),
             exit_reason = CASE WHEN $11::boolean THEN $12 ELSE NULL END,
             stderr = COALESCE($13, stderr),
+            end_reason = CASE WHEN $15::boolean THEN end_reason ELSE $16 END,
             finished_at = CASE WHEN $11::boolean THEN now() ELSE NULL END,
             last_activity_at = GREATEST(COALESCE(last_activity_at, '-infinity'::timestamptz), COALESCE($14, now())),
             wake_pending = wake_pending OR $8,
@@ -1458,7 +1888,7 @@ async function finishWork(
     [
       s.id, standing, redact(result.detail), result.headSha ?? null, result.resumeId ?? null,
       safeCodingLink(result.link, serverOrigin), threadId ?? null, shouldWake,
-      command, recentOutput, terminal, exitReason, stderr, activityAt,
+      command, recentOutput, terminal, exitReason, stderr, activityAt, keepCleanupReason, endReason,
     ],
   )
   await change(client, s)
@@ -1511,6 +1941,7 @@ async function reportProgress(computerId: string, companyId: string, id: string,
 
 async function reportComputer(computerId: string, companyId: string, id: string, input: CodingWorkResult) {
   if (typeof input?.ok !== 'boolean' || typeof input.detail !== 'string' || input.detail.length > 4000 ||
+      input.endReason !== undefined && !isCodingEndReason(input.endReason) ||
       input.headSha !== undefined && !codingSha(input.headSha) ||
       input.resumeId !== undefined && (typeof input.resumeId !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(input.resumeId))) {
     throw new HttpError(400, 'invalid coding work result')
@@ -1538,6 +1969,7 @@ async function reportComputer(computerId: string, companyId: string, id: string,
     await finishWork(client, s, work, {
       ok: input.ok,
       detail: stripLoneSurrogates(input.detail.replaceAll('\0', '')),
+      endReason: input.ok ? undefined : input.endReason,
       headSha: turn && input.ok ? input.headSha : undefined,
       resumeId: turn ? input.resumeId : undefined,
       link: input.link,
@@ -1550,43 +1982,62 @@ async function reportComputer(computerId: string, companyId: string, id: string,
   })
 }
 
-async function sweepCodingWork() {
+export async function sweepCodingWork() {
   await withOutboxTransaction(async (client) => {
-    const { rows } = await client.query<Session & { work_id: string; unclaimable: boolean }>(
+    const { rows } = await client.query<Session & {
+      work_id: string; unclaimable: boolean; force_kill_expired: boolean
+    }>(
       `SELECT s.*, w.id AS work_id,
+              (w.state = 'running' AND w.cancel_mode = 'force'
+               AND w.cancel_requested_at < now() - make_interval(secs => $2)) AS force_kill_expired,
               (w.state = 'queued' AND s.computer_id IS NOT NULL AND w.operation->>'kind' <> 'cleanup'
                AND NOT EXISTS (
-                 SELECT 1 FROM computers c
-                   JOIN participants p ON p.company_id = c.company_id AND p.id = s.agent_id
-                    AND p.kind = 'agent' AND p.departed_at IS NULL AND p.computer_id = c.id
-                  WHERE c.id = s.computer_id AND c.company_id = s.company_id AND c.revoked_at IS NULL
+                 SELECT 1 FROM computers c2
+                   JOIN participants p ON p.company_id = c2.company_id AND p.id = s.agent_id
+                    AND p.kind = 'agent' AND p.departed_at IS NULL AND p.computer_id = c2.id
+                  WHERE c2.id = s.computer_id AND c2.company_id = s.company_id AND c2.revoked_at IS NULL
                )) AS unclaimable
-         FROM coding_work w JOIN coding_sessions s ON s.id = w.session_id
-        WHERE (w.state = 'running' AND w.claimed_at < now() - interval '1 hour')
+         FROM coding_work w
+         JOIN coding_sessions s ON s.id = w.session_id
+         LEFT JOIN computers c ON c.id = s.computer_id AND c.company_id = s.company_id
+        WHERE (w.state = 'running' AND w.cancel_mode = 'force'
+               AND w.cancel_requested_at < now() - make_interval(secs => $2))
+           OR (w.state = 'running'
+               AND w.claimed_at < now() - make_interval(secs => COALESCE(c.coding_max_runtime_sec, $1) + 900))
            OR (w.state = 'queued' AND w.created_at < now() - interval '1 day')
            OR (w.state = 'queued' AND s.computer_id IS NOT NULL AND w.operation->>'kind' <> 'cleanup'
                AND NOT EXISTS (
-                 SELECT 1 FROM computers c
-                   JOIN participants p ON p.company_id = c.company_id AND p.id = s.agent_id
-                    AND p.kind = 'agent' AND p.departed_at IS NULL AND p.computer_id = c.id
-                  WHERE c.id = s.computer_id AND c.company_id = s.company_id AND c.revoked_at IS NULL
+                 SELECT 1 FROM computers c2
+                   JOIN participants p ON p.company_id = c2.company_id AND p.id = s.agent_id
+                    AND p.kind = 'agent' AND p.departed_at IS NULL AND p.computer_id = c2.id
+                  WHERE c2.id = s.computer_id AND c2.company_id = s.company_id AND c2.revoked_at IS NULL
                ))
         ORDER BY w.created_at LIMIT 20 FOR UPDATE OF s SKIP LOCKED`,
+      [CODING_DEFAULT_MAX_RUNTIME_SEC, FORCE_KILL_SWEEP_GRACE_SEC],
     )
     for (const s of rows) {
       const { rows: [work] } = await client.query<Work>('SELECT * FROM coding_work WHERE id = $1', [s.work_id])
       // A crash after an external mutation has an unknown outcome. Never replay it.
-      const detail = s.unclaimable
-        ? 'Coding computer was revoked or the agent moved before this job could run.'
-        : work.state === 'queued'
-          ? 'Coding machine did not claim this job within one day.'
-          : 'Coding machine did not report a result. Check its state before retrying.'
-      const exitReason = s.unclaimable
-        ? 'Computer revoked or agent reassigned'
-        : work.state === 'queued'
-          ? 'Timed out waiting to be claimed (24h)'
-          : 'Timed out waiting for result (1h)'
-      await finishWork(client, s, work, { ok: false, detail, exitReason })
+      const endReason: CodingEndReason = s.force_kill_expired
+        ? 'force_kill'
+        : s.unclaimable
+          ? 'cancelled'
+          : 'timeout'
+      const detail = s.force_kill_expired
+        ? 'Coding session force-killed (daemon did not confirm before grace period elapsed).'
+        : s.unclaimable
+          ? 'Coding computer was revoked or the agent moved before this job could run.'
+          : work.state === 'queued'
+            ? 'Coding machine did not claim this job within one day.'
+            : 'Coding machine did not report a result before timeout. Check its state before retrying.'
+      const exitReason = s.force_kill_expired
+        ? 'Force killed (daemon unconfirmed)'
+        : s.unclaimable
+          ? 'Computer revoked or agent reassigned'
+          : work.state === 'queued'
+            ? 'Timed out waiting to be claimed (24h)'
+            : 'Timed out waiting for result'
+      await finishWork(client, s, work, { ok: false, endReason, detail, exitReason })
     }
   })
   // Automatically reclaim worktree disk space for BYOA coding sessions (both
@@ -2003,10 +2454,29 @@ export function registerCodingRoutes(api: Router, auth: {
     const { companyId, userId } = await auth.requireCompany(req)
     res.json(await readCoding(companyId, userId, String(req.params.id)))
   })
+  api.post('/coding/sessions/:id/stop', async (req: AuthRequest, res: Response) => {
+    const { companyId, userId } = await auth.requireCompanyRole(req)
+    res.json(await stopCodingSession({ kind: 'admin', companyId, userId }, String(req.params.id)))
+  })
+  api.post('/coding/sessions/:id/kill', async (req: AuthRequest, res: Response) => {
+    const { companyId, userId } = await auth.requireCompanyRole(req)
+    if (req.body?.confirm !== true) {
+      throw new HttpError(400, 'confirm: true is required to force kill a coding session')
+    }
+    res.json(await killCodingSession({ kind: 'admin', companyId, userId }, String(req.params.id)))
+  })
+  api.post('/coding/sessions/:id/queued/cancel', async (req: AuthRequest, res: Response) => {
+    const { companyId, userId } = await auth.requireCompanyRole(req)
+    res.json(await cancelQueuedCodingWork({ kind: 'admin', companyId, userId }, String(req.params.id)))
+  })
+  api.post('/coding/sessions/:id/retry', async (req: AuthRequest, res: Response) => {
+    const { companyId, userId } = await auth.requireCompanyRole(req)
+    res.json(await retryCodingSession({ kind: 'admin', companyId, userId }, String(req.params.id)))
+  })
   api.post('/coding/sessions/:id/cancel', async (req: AuthRequest, res: Response) => {
     const { companyId, userId } = await auth.requireCompanyRole(req)
     const sessionId = String(req.params.id)
-    const work = await withOutboxTransaction(async (client) => {
+    const outcome = await withOutboxTransaction(async (client) => {
       const { rows: [s] } = await client.query<Session>(
         'SELECT * FROM coding_sessions WHERE company_id = $1 AND id = $2 FOR UPDATE',
         [companyId, sessionId],
@@ -2027,20 +2497,47 @@ export function registerCodingRoutes(api: Router, auth: {
           [askIds, userId],
         )
       }
-      await client.query(
-        "UPDATE coding_work SET state = 'failed' WHERE session_id = $1 AND state IN ('queued','running')",
+      const { rows: [runningWork] } = await client.query<{ id: string }>(
+        `UPDATE coding_work
+            SET state = 'failed', cancel_mode = 'force', cancel_requested_at = now()
+          WHERE session_id = $1 AND state = 'running'
+          RETURNING id`,
         [s.id],
       )
-      if (s.computer_id && s.standing !== 'closed') {
+      const { rows: [queuedWork] } = await client.query<{ operation: CodingOperation }>(
+        `UPDATE coding_work
+            SET state = 'failed', cancel_mode = 'graceful', cancel_requested_at = now()
+          WHERE session_id = $1 AND state = 'queued'
+          RETURNING operation`,
+        [s.id],
+      )
+      const neverCreatedWorktree = !runningWork && !s.head_sha && !s.resume_id && queuedWork?.operation.kind === 'launch'
+      const wasActive = Boolean(runningWork || queuedWork || s.standing === 'running' || s.standing === 'queued' || s.standing === 'waiting')
+      if (wasActive) {
+        await client.query(
+          `UPDATE coding_sessions
+              SET end_reason = COALESCE(end_reason, 'cancelled')
+            WHERE id = $1`,
+          [s.id],
+        )
+      }
+      if (s.computer_id && s.standing !== 'closed' && !neverCreatedWorktree) {
         const { rowCount: alive } = await client.query(
           'SELECT 1 FROM computers WHERE id = $1 AND company_id = $2 AND revoked_at IS NULL',
           [s.computer_id, s.company_id],
         )
-        if (alive) return queue(client, s, { kind: 'cleanup' })
+        if (alive) {
+          const cleanupWork = await queue(client, s, { kind: 'cleanup' })
+          return {
+            cleanupWork,
+            killTarget: runningWork ? { computerId: s.computer_id, sessionId: s.id, workId: runningWork.id } : null,
+          }
+        }
       }
       await client.query(
         `UPDATE coding_sessions
             SET standing = 'closed',
+                end_reason = CASE WHEN $2 THEN COALESCE(end_reason, 'cancelled') ELSE end_reason END,
                 detail = 'Closed by workspace admin',
                 exit_reason = 'Closed by workspace admin',
                 finished_at = now(),
@@ -2048,12 +2545,26 @@ export function registerCodingRoutes(api: Router, auth: {
                 version = version + 1,
                 updated_at = now()
           WHERE id = $1`,
-        [s.id],
+        [s.id, wasActive],
       )
       await change(client, s)
-      return null
+      return {
+        cleanupWork: null,
+        killTarget: runningWork && s.computer_id
+          ? { computerId: s.computer_id, sessionId: s.id, workId: runningWork.id }
+          : null,
+      }
     })
-    await nudgeCodingWork(work)
+    if (outcome.killTarget) {
+      await deliverCodingControl(outcome.killTarget.computerId, {
+        action: 'kill',
+        sessionId: outcome.killTarget.sessionId,
+        workId: outcome.killTarget.workId,
+      }).catch(() => {
+        console.warn('[coding] immediate kill signal during close failed; daemon poll will apply it')
+      })
+    }
+    await nudgeCodingWork(outcome.cleanupWork)
     res.json({ ok: true })
   })
   api.get('/coding/servers', async (req: AuthRequest, res: Response) => {
@@ -2171,7 +2682,9 @@ export function registerCodingRoutes(api: Router, auth: {
   })
   api.post('/computers/me/coding/claim', async (req: AuthRequest, res: Response) => {
     const { companyId, computerId } = await auth.requireDevice(req)
-    res.json({ work: await claimComputer(computerId, companyId, req.body?.projects) })
+    res.json(await claimComputer(computerId, companyId, req.body?.projects, {
+      maxConcurrentTurns: req.body?.maxConcurrentTurns,
+    }))
   })
   api.post('/computers/me/coding/work/:id/progress', async (req: AuthRequest, res: Response) => {
     const { companyId, computerId } = await auth.requireDevice(req)

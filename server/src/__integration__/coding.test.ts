@@ -1,16 +1,25 @@
 import assert from 'node:assert/strict'
+import { execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { createServer, type Server } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { after, before, beforeEach, test } from 'node:test'
 import type { CodingWork } from '../../../shared/coding.js'
 import { runCli } from '../agents/cli.js'
 import { answerAsk, closeAsk, dismissAsk, openCounts, openQuestions } from '../asks.js'
+import { codingProjectBinding, createCodingWorker, type LocalCodingProject } from '../agents/computer/coding-worker.js'
+import { parseComputerControlEvent } from '../agents/computer/control-event.js'
+import { CodingTurnAbortedError } from '../agents/computer/engine.js'
 import {
   cancelGithubAuthJob, claimGithubPatSecret, getGithubAuthJob, GITHUB_AUTH_QUEUE_TIMEOUT_ERROR,
   reportGithubAuthJob, startGithubAuthJob,
 } from '../agents/computer/github-auth-jobs.js'
 import { COMPUTER_CAPABILITIES } from '../../../shared/host-info.js'
 import { GITHUB_AUTH_QUEUE_TIMEOUT_MS } from '../../../shared/github-auth.js'
+import { parseSseStream } from '../agents/runtime/sse-parse.js'
+import { sweepCodingWork } from '../coding.js'
 import { pool } from '../db/pool.js'
 import { redis } from '../redis.js'
 import { buildApiTestApp, ensureSchemaOnce, resetAllTables, teardownAll } from './_helpers.js'
@@ -643,4 +652,397 @@ test('[integration] coding session live progress, secret redaction, output tail 
   assert.equal(doneCli.exitReason, 'Completed')
   assert.equal(doneCli.recentOutput, 'PASS all tests')
   assert.ok(doneCli.finishedAt)
+})
+
+test('[integration] stalled session control: independent concurrent sessions, stop -> confirmed kill, queued cancel/retry, timeouts, and sweeper', async () => {
+  await seedWorkspace()
+
+  // 1. Repro Nova incident: Session A stalls in `running`, while Session B launches, sends, and cleans up independently.
+  const launchA = await runCli(['coding', 'launch', ROOM_A, 'app', '--title', 'Stalled A', '--as', AGENT_ID, '--', 'Hang forever'])
+  assert.equal(launchA.ok, true, launchA.text)
+  const { id: sessionA } = JSON.parse(launchA.text) as { id: string }
+
+  const claimA = await devicePost('/computers/me/coding/claim', {
+    projects: [{ key: 'app', label: 'App', binding: BINDING }],
+  })
+  assert.equal(claimA.status, 200)
+  const workA = claimA.body.work
+  assert.ok(workA)
+  assert.equal(workA.sessionId, sessionA)
+  // Default timeouts preserve historical behavior: idle off (null), max runtime 45 minutes.
+  assert.equal(workA.idleTimeoutMs, null)
+  assert.equal(workA.maxRuntimeMs, 45 * 60_000)
+
+  // While Session A is still `running`, Session B launches and is immediately claimed (NOT blocked as queued!).
+  const launchB = await runCli(['coding', 'launch', ROOM_A, 'app', '--title', 'Independent B', '--as', AGENT_ID, '--', 'Do work'])
+  assert.equal(launchB.ok, true, launchB.text)
+  const { id: sessionB } = JSON.parse(launchB.text) as { id: string }
+
+  const claimB = await devicePost('/computers/me/coding/claim', {
+    projects: [{ key: 'app', label: 'App', binding: BINDING }],
+  })
+  assert.equal(claimB.status, 200)
+  assert.ok(claimB.body.work, 'Session B must claim while Session A is stalled in running state')
+  assert.equal(claimB.body.work.sessionId, sessionB)
+  await devicePost(`/computers/me/coding/work/${claimB.body.work.id}/result`, {
+    ok: true, detail: 'B launched', headSha: SHA_1, resumeId: 'sess_b',
+  })
+
+  // Session B `send` and `cleanup` also succeed independently while Session A is STILL stuck running!
+  const sendB = await runCli(['coding', 'send', sessionB, '--as', AGENT_ID, '--', 'Follow up'])
+  assert.equal(sendB.ok, true, sendB.text)
+  const claimSendB = await devicePost('/computers/me/coding/claim', {
+    projects: [{ key: 'app', label: 'App', binding: BINDING }],
+  })
+  assert.equal(claimSendB.body.work?.operation.kind, 'send')
+  await devicePost(`/computers/me/coding/work/${claimSendB.body.work!.id}/result`, {
+    ok: true, detail: 'B updated', headSha: SHA_2, resumeId: 'sess_b',
+  })
+
+  const cleanupB = await runCli(['coding', 'cleanup', sessionB, '--as', AGENT_ID])
+  assert.equal(cleanupB.ok, true, cleanupB.text)
+  const claimCleanupB = await devicePost('/computers/me/coding/claim', {
+    projects: [{ key: 'app', label: 'App', binding: BINDING }],
+  })
+  assert.equal(claimCleanupB.body.work?.operation.kind, 'cleanup')
+  await devicePost(`/computers/me/coding/work/${claimCleanupB.body.work!.id}/result`, {
+    ok: true, detail: 'Cleaned B',
+  })
+
+  // 2. Graceful stop -> confirmed force kill flow on stalled Session A.
+  const stopA = await runCli(['coding', 'stop', sessionA, '--as', AGENT_ID])
+  assert.equal(stopA.ok, true, stopA.text)
+  const stopAPayload = JSON.parse(stopA.text) as { mode: string; status: string }
+  assert.equal(stopAPayload.mode, 'graceful')
+  assert.equal(stopAPayload.status, 'stop_requested')
+
+  const readStoppingA = await runCli(['coding', 'read', sessionA, '--as', AGENT_ID])
+  const stoppingAData = JSON.parse(readStoppingA.text) as { standing: string; stopRequested: string | null }
+  assert.equal(stoppingAData.standing, 'running')
+  assert.equal(stoppingAData.stopRequested, 'graceful')
+
+  // Polling claim surfaces pending graceful control to the daemon even if SSE dropped.
+  const pollStop = await devicePost('/computers/me/coding/claim', {
+    projects: [{ key: 'app', label: 'App', binding: BINDING }],
+  })
+  const pollStopBody = pollStop.body as { controls?: Array<{ workId: string; sessionId: string; mode: string }> }
+  assert.deepEqual(pollStopBody.controls, [{ workId: workA.id, sessionId: sessionA, mode: 'graceful' }])
+
+  // Force kill without confirmation is refused in both CLI and HTTP API.
+  const unconfirmedCliKill = await runCli(['coding', 'kill', sessionA, '--as', AGENT_ID])
+  assert.equal(unconfirmedCliKill.ok, false)
+  assert.match(unconfirmedCliKill.text, /--confirm/)
+
+  const unconfirmedHttpKill = await fetch(`${ownerBase}/api/coding/sessions/${sessionA}/kill`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-company-id': COMPANY_ID },
+    body: JSON.stringify({}),
+  })
+  assert.equal(unconfirmedHttpKill.status, 400)
+
+  // Non-admin member cannot stop/kill/cancel/retry via HTTP.
+  const memberKill = await fetch(`${memberBase}/api/coding/sessions/${sessionA}/kill`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-company-id': COMPANY_ID },
+    body: JSON.stringify({ confirm: true }),
+  })
+  assert.equal(memberKill.status, 403)
+
+  // Confirmed force kill escalates cancel_mode to `force` and delivers control on poll.
+  const confirmedKill = await runCli(['coding', 'kill', sessionA, '--confirm', '--as', AGENT_ID])
+  assert.equal(confirmedKill.ok, true, confirmedKill.text)
+  const pollKill = await devicePost('/computers/me/coding/claim', {
+    projects: [{ key: 'app', label: 'App', binding: BINDING }],
+  })
+  const pollKillBody = pollKill.body as { controls?: Array<{ workId: string; sessionId: string; mode: string }> }
+  assert.deepEqual(pollKillBody.controls, [{ workId: workA.id, sessionId: sessionA, mode: 'force' }])
+
+  // Daemon reports force_kill -> Session A moves to `failed` with `endReason: 'force_kill'` and is no longer busy!
+  const reportKillA = await devicePost(`/computers/me/coding/work/${workA.id}/result`, {
+    ok: false, endReason: 'force_kill', detail: 'Coding session force-killed',
+  })
+  assert.equal(reportKillA.status, 200)
+  const readKilledA = await runCli(['coding', 'read', sessionA, '--as', AGENT_ID])
+  const killedAData = JSON.parse(readKilledA.text) as { standing: string; endReason: string | null; canRetry: boolean }
+  assert.equal(killedAData.standing, 'failed')
+  assert.equal(killedAData.endReason, 'force_kill')
+  assert.equal(killedAData.canRetry, true)
+
+  // Cleanup on previously-stalled Session A now works immediately (no 409 busy!) and preserves endReason.
+  const cleanupA = await runCli(['coding', 'cleanup', sessionA, '--as', AGENT_ID])
+  assert.equal(cleanupA.ok, true, cleanupA.text)
+  const claimCleanupA = await devicePost('/computers/me/coding/claim', {
+    projects: [{ key: 'app', label: 'App', binding: BINDING }],
+  })
+  assert.equal(claimCleanupA.body.work?.operation.kind, 'cleanup')
+  await devicePost(`/computers/me/coding/work/${claimCleanupA.body.work!.id}/result`, { ok: true, detail: 'Cleaned A' })
+  const readClosedA = await runCli(['coding', 'read', sessionA, '--as', AGENT_ID])
+  const closedAData = JSON.parse(readClosedA.text) as { standing: string; endReason: string | null }
+  assert.equal(closedAData.standing, 'closed')
+  assert.equal(closedAData.endReason, 'force_kill', 'cleanup preserves why the session ended')
+
+  // 3. Queued job retry & cancel, then retry from cancelled state.
+  const launchC = await runCli(['coding', 'launch', ROOM_A, 'app', '--title', 'Queued C', '--as', AGENT_ID, '--', 'Build C'])
+  const { id: sessionC } = JSON.parse(launchC.text) as { id: string }
+
+  const retryQueuedRes = await fetch(`${ownerBase}/api/coding/sessions/${sessionC}/retry`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-company-id': COMPANY_ID },
+    body: '{}',
+  })
+  assert.equal(retryQueuedRes.status, 200)
+  const retryQueuedBody = await retryQueuedRes.json() as { retriedFrom: string }
+  assert.equal(retryQueuedBody.retriedFrom, 'queued')
+
+  const cancelQueuedRes = await fetch(`${ownerBase}/api/coding/sessions/${sessionC}/queued/cancel`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-company-id': COMPANY_ID },
+    body: '{}',
+  })
+  assert.equal(cancelQueuedRes.status, 200)
+  const readCancelledC = await runCli(['coding', 'read', sessionC, '--as', AGENT_ID])
+  const cancelledCData = JSON.parse(readCancelledC.text) as { standing: string; endReason: string | null; canRetry: boolean }
+  assert.equal(cancelledCData.standing, 'failed')
+  assert.equal(cancelledCData.endReason, 'cancelled')
+  assert.equal(cancelledCData.canRetry, true)
+
+  const retryFailedC = await runCli(['coding', 'retry', sessionC, '--as', AGENT_ID])
+  assert.equal(retryFailedC.ok, true, retryFailedC.text)
+  const claimRetriedC = await devicePost('/computers/me/coding/claim', {
+    projects: [{ key: 'app', label: 'App', binding: BINDING }],
+  })
+  assert.ok(claimRetriedC.body.work)
+  assert.equal(claimRetriedC.body.work.sessionId, sessionC)
+  assert.equal(claimRetriedC.body.work.operation.kind, 'launch')
+  assert.equal((claimRetriedC.body.work.operation as { retry?: boolean }).retry, true)
+  await devicePost(`/computers/me/coding/work/${claimRetriedC.body.work!.id}/result`, {
+    ok: true, detail: 'C succeeded on retry', headSha: SHA_1, resumeId: 'sess_c',
+  })
+
+  // 4. Configurable per-computer coding timeouts: role/bounds validation, persistence, claim delivery, and sweeper timeout.
+  const memberTimeoutRes = await fetch(`${memberBase}/api/computers/${COMPUTER_ID}/coding-timeouts`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json', 'x-company-id': COMPANY_ID },
+    body: JSON.stringify({ idleTimeoutSec: 300, maxRuntimeSec: 1800 }),
+  })
+  assert.equal(memberTimeoutRes.status, 403)
+
+  const badTimeoutRes = await fetch(`${ownerBase}/api/computers/${COMPUTER_ID}/coding-timeouts`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json', 'x-company-id': COMPANY_ID },
+    body: JSON.stringify({ idleTimeoutSec: 10, maxRuntimeSec: 1800 }),
+  })
+  assert.equal(badTimeoutRes.status, 400)
+
+  const setTimeoutRes = await fetch(`${ownerBase}/api/computers/${COMPUTER_ID}/coding-timeouts`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json', 'x-company-id': COMPANY_ID },
+    body: JSON.stringify({ idleTimeoutSec: 300, maxRuntimeSec: 1800 }),
+  })
+  assert.equal(setTimeoutRes.status, 200)
+  assert.deepEqual(await setTimeoutRes.json(), { ok: true, idleTimeoutSec: 300, maxRuntimeSec: 1800 })
+
+  const launchD = await runCli(['coding', 'launch', ROOM_A, 'app', '--title', 'Timed D', '--as', AGENT_ID, '--', 'Run with timeouts'])
+  const { id: sessionD } = JSON.parse(launchD.text) as { id: string }
+  const claimD = await devicePost('/computers/me/coding/claim', {
+    projects: [{ key: 'app', label: 'App', binding: BINDING }],
+  })
+  assert.equal(claimD.body.work?.idleTimeoutMs, 300_000)
+  assert.equal(claimD.body.work?.maxRuntimeMs, 1_800_000)
+
+  // Backdate claimed_at past configured maxRuntimeSec (1800s) + 900s grace -> sweeper finalizes with end_reason = 'timeout'.
+  await pool.query("UPDATE coding_work SET claimed_at = now() - interval '50 minutes' WHERE id = $1", [claimD.body.work!.id])
+  await sweepCodingWork()
+  const readTimedD = await runCli(['coding', 'read', sessionD, '--as', AGENT_ID])
+  const timedDData = JSON.parse(readTimedD.text) as { standing: string; endReason: string | null }
+  assert.equal(timedDData.standing, 'failed')
+  assert.equal(timedDData.endReason, 'timeout')
+
+  // 5. Offline computer force-kill finalizes immediately in DB with end_reason = 'force_kill'.
+  const launchE = await runCli(['coding', 'launch', ROOM_A, 'app', '--title', 'Offline E', '--as', AGENT_ID, '--', 'Run E'])
+  const { id: sessionE } = JSON.parse(launchE.text) as { id: string }
+  const claimE = await devicePost('/computers/me/coding/claim', {
+    projects: [{ key: 'app', label: 'App', binding: BINDING }],
+  })
+  assert.ok(claimE.body.work)
+  await pool.query("UPDATE computers SET status = 'offline' WHERE id = $1", [COMPUTER_ID])
+  const offlineKillRes = await fetch(`${ownerBase}/api/coding/sessions/${sessionE}/kill`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-company-id': COMPANY_ID },
+    body: JSON.stringify({ confirm: true }),
+  })
+  assert.equal(offlineKillRes.status, 200)
+  const offlineKillBody = await offlineKillRes.json() as { status: string }
+  assert.equal(offlineKillBody.status, 'killed')
+  const readOfflineE = await runCli(['coding', 'read', sessionE, '--as', AGENT_ID])
+  const offlineEData = JSON.parse(readOfflineE.text) as { standing: string; endReason: string | null }
+  assert.equal(offlineEData.standing, 'failed')
+  assert.equal(offlineEData.endReason, 'force_kill')
+})
+
+test('[integration] live end-to-end hung fake session over real SSE control stream -> graceful stop trapped -> force kill -> sibling unaffected', { skip: process.platform === 'win32' }, async (t) => {
+  await seedWorkspace()
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'cumora-e2e-stall-')))
+  t.after(() => rm(root, { recursive: true, force: true }))
+
+  const repo = join(root, 'primary')
+  const remote = join(root, 'remote.git')
+  const worktrees = join(root, 'worktrees')
+  const projectsFile = join(root, 'coding-projects.json')
+  execFileSync('git', ['init', '-b', 'main', repo], { stdio: 'ignore' })
+  execFileSync('git', ['init', '--bare', remote], { stdio: 'ignore' })
+  execFileSync('git', ['config', 'user.name', 'Cumora Test'], { cwd: repo, stdio: 'ignore' })
+  execFileSync('git', ['config', 'user.email', 'cumora-test@example.invalid'], { cwd: repo, stdio: 'ignore' })
+  execFileSync('git', ['remote', 'add', 'origin', remote], { cwd: repo, stdio: 'ignore' })
+  await writeFile(join(repo, 'README.md'), 'init\n')
+  execFileSync('git', ['add', 'README.md'], { cwd: repo, stdio: 'ignore' })
+  execFileSync('git', ['commit', '-m', 'init'], { cwd: repo, stdio: 'ignore' })
+
+  const project: LocalCodingProject = {
+    key: 'app', label: 'App', path: repo, base: 'main', remote: 'origin',
+    remoteDigest: createHash('sha256').update(remote).digest('hex'),
+  }
+  const binding = codingProjectBinding(project)
+  await writeFile(projectsFile, JSON.stringify({ version: 1, projects: [project] }), { mode: 0o600 })
+  await pool.query(
+    'UPDATE computers SET coding_projects = $2::jsonb WHERE id = $1',
+    [COMPUTER_ID, JSON.stringify([{ key: 'app', label: 'App', binding }])],
+  )
+  // Clear seeded provider_profile so the live worker runs directly without host providers.json.
+  await pool.query('UPDATE participants SET provider_profile = NULL WHERE id = $1', [AGENT_ID])
+
+  const trappedMarker = join(root, 'sigterm-trapped')
+  const worker = createCodingWorker(
+    async <T>(path: string, body: object) => {
+      const res = await fetch(`${ownerBase}${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${DEVICE_TOKEN}` },
+        body: JSON.stringify(body),
+      })
+      if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status })
+      return await res.json() as T
+    },
+    projectsFile,
+    join(root, 'repos'),
+    worktrees,
+    {
+      turn: async (input) => new Promise((resolve, reject) => {
+        const isHung = input.prompt.includes('INTENTIONAL_HANG')
+        const script = isHung
+          ? `const fs = require('node:fs');
+             process.on('SIGTERM', () => fs.writeFileSync(${JSON.stringify(trappedMarker)}, 'trapped'));
+             setInterval(() => {}, 1000);`
+          : `const fs = require('node:fs');
+             const path = require('node:path');
+             fs.writeFileSync(path.join(process.cwd(), 'sibling.txt'), 'ok\\n');
+             console.log('sibling done');`
+        const child = spawn(process.execPath, ['-e', script], {
+          cwd: input.worktree,
+          detached: true,
+          stdio: ['ignore', 'pipe', 'pipe'],
+        })
+        const onStop = () => { if (child.pid) try { process.kill(-child.pid, 'SIGTERM') } catch {} }
+        const onKill = () => { if (child.pid) try { process.kill(-child.pid, 'SIGKILL') } catch {} }
+        input.signal.addEventListener('abort', onStop, { once: true })
+        input.forceSignal?.addEventListener('abort', onKill, { once: true })
+        child.once('exit', (code) => {
+          input.signal.removeEventListener('abort', onStop)
+          input.forceSignal?.removeEventListener('abort', onKill)
+          if (input.forceSignal?.aborted) reject(new CodingTurnAbortedError('force'))
+          else if (input.signal.aborted) reject(new CodingTurnAbortedError('graceful'))
+          else if (code === 0) resolve({ detail: 'Sibling finished cleanly', resumeId: 'e2e-resume-ok' })
+          else reject(new Error(`exit ${code}`))
+        })
+      }),
+    },
+  )
+
+  // Connect real SSE control stream to deliver `coding.work` and `coding.control` over real Redis.
+  const sseAbort = new AbortController()
+  let sseReady!: () => void
+  const sseReadyPromise = new Promise<void>((r) => { sseReady = r })
+  const sseTask = (async () => {
+    try {
+      const res = await fetch(`${ownerBase}/api/computers/me/control-stream`, {
+        headers: { authorization: `Bearer ${DEVICE_TOKEN}`, accept: 'text/event-stream' },
+        signal: sseAbort.signal,
+      })
+      assert.equal(res.status, 200)
+      assert.ok(res.body)
+      for await (const ev of parseSseStream(res.body as unknown as AsyncIterable<unknown>)) {
+        if (ev.event === 'ready') { sseReady(); continue }
+        const sig = ev.data ? parseComputerControlEvent(ev.data) : null
+        if (sig?.kind === 'coding.work') worker.pull(true)
+        else if (sig?.kind === 'coding.control') worker.control(sig.sessionId, sig.workId, sig.action)
+      }
+    } catch { /* aborted at teardown */ }
+  })()
+
+  const waitUntil = async (fn: () => Promise<boolean>, timeoutMs = 8_000) => {
+    const deadline = Date.now() + timeoutMs
+    while (Date.now() < deadline) {
+      if (await fn()) return
+      await new Promise((r) => setTimeout(r, 30))
+    }
+    throw new Error('timed out waiting for e2e condition')
+  }
+
+  try {
+    await sseReadyPromise
+
+    // Launch intentionally hung session 1.
+    const l1 = await runCli(['coding', 'launch', ROOM_A, 'app', '--title', 'Hung 1', '--as', AGENT_ID, '--', 'INTENTIONAL_HANG'])
+    assert.equal(l1.ok, true, l1.text)
+    const { id: s1 } = JSON.parse(l1.text) as { id: string }
+
+    await waitUntil(async () => worker.activeSessionIds.includes(s1))
+
+    // While session 1 is hung, launch sibling session 2 -> claims, commits, and completes independently!
+    const l2 = await runCli(['coding', 'launch', ROOM_A, 'app', '--title', 'Fast 2', '--as', AGENT_ID, '--', 'FAST_SIBLING'])
+    assert.equal(l2.ok, true, l2.text)
+    const { id: s2 } = JSON.parse(l2.text) as { id: string }
+
+    await waitUntil(async () => {
+      const r = await runCli(['coding', 'read', s2, '--as', AGENT_ID])
+      return (JSON.parse(r.text) as { standing: string }).standing === 'completed'
+    })
+
+    // Request graceful stop on hung session 1 -> delivered over live Redis SSE -> SIGTERM trapped!
+    const stopRes = await fetch(`${ownerBase}/api/coding/sessions/${s1}/stop`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-company-id': COMPANY_ID },
+      body: '{}',
+    })
+    assert.equal(stopRes.status, 200)
+    assert.equal(((await stopRes.json()) as { delivered: boolean }).delivered, true)
+    await waitUntil(async () => (await readFile(trappedMarker, 'utf8').catch(() => '')) === 'trapped')
+    assert.ok(worker.activeSessionIds.includes(s1), 'trapped hung session remains alive until force kill')
+
+    // Escalate to confirmed force kill -> delivered over live Redis SSE -> SIGKILL kills session 1 and records end_reason='force_kill'!
+    const killRes = await fetch(`${ownerBase}/api/coding/sessions/${s1}/kill`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-company-id': COMPANY_ID },
+      body: JSON.stringify({ confirm: true }),
+    })
+    assert.equal(killRes.status, 200)
+    assert.equal(((await killRes.json()) as { delivered: boolean }).delivered, true)
+
+    await waitUntil(async () => {
+      const r = await runCli(['coding', 'read', s1, '--as', AGENT_ID])
+      const d = JSON.parse(r.text) as { standing: string; endReason: string | null; exitReason: string | null }
+      return d.standing === 'failed' && d.endReason === 'force_kill' && d.exitReason === 'Force killed'
+    })
+
+    // Cleanup on force-killed session 1 now succeeds immediately through the live worker!
+    const clean1 = await runCli(['coding', 'cleanup', s1, '--as', AGENT_ID])
+    assert.equal(clean1.ok, true, clean1.text)
+    await waitUntil(async () => {
+      const r = await runCli(['coding', 'read', s1, '--as', AGENT_ID])
+      return (JSON.parse(r.text) as { standing: string }).standing === 'closed'
+    })
+  } finally {
+    sseAbort.abort()
+    await worker.stop()
+    await sseTask
+  }
 })

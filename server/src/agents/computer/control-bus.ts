@@ -108,6 +108,22 @@ export function deliverCodingWork(computerId: string, id: string): Promise<numbe
   return redis.publish(CH_COMPUTER_CONTROL_PREFIX + computerId, JSON.stringify(event))
 }
 
+/** Low-latency targeted stop/force-kill signal for one running coding session on a paired computer. */
+export function deliverCodingControl(
+  computerId: string,
+  control: { action: 'stop' | 'kill'; sessionId: string; workId: string },
+): Promise<number> {
+  const event: ComputerControlEvent = {
+    kind: 'coding.control',
+    id: `coding.control-${randomUUID()}`,
+    at: Date.now(),
+    action: control.action,
+    sessionId: control.sessionId,
+    workId: control.workId,
+  }
+  return redis.publish(CH_COMPUTER_CONTROL_PREFIX + computerId, JSON.stringify(event))
+}
+
 /** Tell a supervised daemon to restart and re-read its host-wide security mode. */
 export async function deliverComputerSecurityMode(computerId: string, unsandboxed: boolean): Promise<number> {
   const event: ComputerControlEvent = {

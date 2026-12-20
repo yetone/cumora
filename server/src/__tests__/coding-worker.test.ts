@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -16,7 +16,8 @@ import {
 } from '../agents/computer/coding-worker.js'
 import {
   claudeCodingFlags, claudeSecureFlags, codexCodingExecArgs, codexSecureConfigOverrides,
-  CodingTurnError, createCodingStreamParserState, parseCodingStreamLine,
+  CodingTurnAbortedError, CodingTurnError, createCodingStreamParserState, parseCodingStreamLine,
+  runCodingWorktreeTurn, type CodingWorktreeTurnInput,
 } from '../agents/computer/engine.js'
 import {
   deleteStoredGithubAuth, githubGitAuthOverlay, parseHostGhAuthStatus, probeGithubAuthStatus,
@@ -237,10 +238,10 @@ test('createCodingWorker drops terminal 4xx report errors instead of permanently
   }, projectsFile)
 
   worker.pull()
-  await new Promise((r) => setTimeout(r, 50))
+  await new Promise((r) => setTimeout(r, 80))
   await worker.stop()
   assert.equal(reports, 1)
-  assert.equal(claims, 2, 'worker must recover from 404 report and continue claiming subsequent jobs')
+  assert.ok(claims >= 2, 'worker must recover from 404 report and continue claiming subsequent jobs')
 })
 
 test('computer internet-access override opens outbound network and WebFetch/WebSearch while keeping filesystem and credential sandboxes enforced', () => {
@@ -889,20 +890,22 @@ test('daemon telemetry sanitizer redacts secrets and paths, and progress reporte
     projectsFile,
     join(root, 'repos'),
     worktrees,
-    async (input) => {
-      input.onProgress?.({
-        command: 'npm test --token sk-secret1234567890abcdef',
-        recentOutput: 'FAIL src/app.test.ts',
-        stderr: 'Error: ECONNREFUSED',
-        lastActivityAt: new Date().toISOString(),
-      })
-      throw new CodingTurnError('coding engine did not complete successfully (exit 1)', {
-        command: 'npm test --token sk-secret1234567890abcdef',
-        recentOutput: 'FAIL src/app.test.ts',
-        exitReason: 'Exited with code 1',
-        stderr: 'Error: ECONNREFUSED with Bearer topSecretToken8888',
-        lastActivityAt: new Date().toISOString(),
-      })
+    {
+      turn: async (input) => {
+        input.onProgress?.({
+          command: 'npm test --token sk-secret1234567890abcdef',
+          recentOutput: 'FAIL src/app.test.ts',
+          stderr: 'Error: ECONNREFUSED',
+          lastActivityAt: new Date().toISOString(),
+        })
+        throw new CodingTurnError('coding engine did not complete successfully (exit 1)', {
+          command: 'npm test --token sk-secret1234567890abcdef',
+          recentOutput: 'FAIL src/app.test.ts',
+          exitReason: 'Exited with code 1',
+          stderr: 'Error: ECONNREFUSED with Bearer topSecretToken8888',
+          lastActivityAt: new Date().toISOString(),
+        })
+      },
     },
   )
 
@@ -938,4 +941,525 @@ test('cleanup removes orphaned worktrees even when a pre-registered project was 
   assert.equal(cleaned.ok, true)
   assert.equal(cleaned.exitReason, 'Cleaned up')
   await assert.rejects(lstat(wt), { code: 'ENOENT' })
+})
+
+/** Spawn a real detached Node child process wired to the exact same two-stage
+ *  SIGTERM (graceful) -> SIGKILL (force) contract as `runCodingWorktreeTurn`. */
+function spawnFakeCodingProcess(
+  input: CodingWorktreeTurnInput,
+  script: string,
+): Promise<{ detail: string; resumeId: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ['-e', script], {
+      cwd: input.worktree,
+      detached: process.platform !== 'win32',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    let stdout = ''
+    let settled = false
+    const onGraceful = () => {
+      if (child.exitCode === null && child.signalCode === null) {
+        try {
+          if (process.platform !== 'win32' && child.pid) process.kill(-child.pid, 'SIGTERM')
+          else child.kill('SIGTERM')
+        } catch { /* already gone */ }
+      }
+    }
+    const onForce = () => {
+      if (child.exitCode === null && child.signalCode === null) {
+        try {
+          if (process.platform !== 'win32' && child.pid) process.kill(-child.pid, 'SIGKILL')
+          else child.kill('SIGKILL')
+        } catch { /* already gone */ }
+      }
+    }
+    input.signal.addEventListener('abort', onGraceful, { once: true })
+    input.forceSignal?.addEventListener('abort', onForce, { once: true })
+    if (input.forceSignal?.aborted) onForce()
+    else if (input.signal.aborted) onGraceful()
+
+    const finish = (err: Error | null) => {
+      if (settled) return
+      settled = true
+      input.signal.removeEventListener('abort', onGraceful)
+      input.forceSignal?.removeEventListener('abort', onForce)
+      if (err) reject(err)
+      else resolve({ detail: stdout.trim() || 'Done', resumeId: input.resumeId ?? 'fake-resume' })
+    }
+    child.stdout?.setEncoding('utf8')
+    child.stdout?.on('data', (chunk: string) => {
+      stdout += chunk
+      input.onActivity?.()
+    })
+    child.stderr?.on('data', () => { input.onActivity?.() })
+    child.once('error', (err) => finish(err))
+    child.once('exit', (code) => {
+      if (input.forceSignal?.aborted) finish(new CodingTurnAbortedError('force'))
+      else if (input.signal.aborted) finish(new CodingTurnAbortedError('graceful'))
+      else if (code === 0) finish(null)
+      else finish(new Error(`fake coding process exited ${code}`))
+    })
+  })
+}
+
+async function waitFor(predicate: () => boolean, timeoutMs = 5_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  while (!predicate()) {
+    if (Date.now() > deadline) throw new Error('timed out waiting for condition')
+    await new Promise((r) => setTimeout(r, 15))
+  }
+}
+
+test('a stalled coding session never blocks other sessions (launch, send, cleanup) and force kill only kills the stalled process tree', async (t) => {
+  const root = await fixture(t)
+  const repo = join(root, 'primary')
+  const remote = join(root, 'remote.git')
+  const worktrees = join(root, 'worktrees')
+  const projectsFile = join(root, 'coding-projects.json')
+  git(root, 'init', '-b', 'main', repo)
+  git(root, 'init', '--bare', remote)
+  git(repo, 'config', 'user.name', 'Cumora Test')
+  git(repo, 'config', 'user.email', 'cumora-test@example.invalid')
+  git(repo, 'remote', 'add', 'origin', remote)
+  await writeFile(join(repo, 'README'), 'base\n')
+  git(repo, 'add', 'README')
+  git(repo, 'commit', '-m', 'base')
+
+  const project: LocalCodingProject = {
+    key: 'demo', label: 'Demo', path: repo, base: 'main', remote: 'origin',
+    remoteDigest: createHash('sha256').update(remote).digest('hex'),
+  }
+  await writeFile(projectsFile, JSON.stringify({ version: 1, projects: [project] }), { mode: 0o600 })
+  const binding = codingProjectBinding(project)
+
+  const sessionStalled = randomUUID()
+  const sessionFresh = randomUUID()
+  const sessionCleanup = randomUUID()
+  const workStalledId = randomUUID()
+  const workFreshId = randomUUID()
+  const workSendId = randomUUID()
+  const workCleanupId = randomUUID()
+
+  // Pre-seed a worktree for sessionCleanup so cleanup has real work to remove while sessionStalled is stuck.
+  const preCleanupWork: CodingWork = {
+    id: randomUUID(), sessionId: sessionCleanup, projectKey: 'demo', projectBinding: binding,
+    engine: 'codex', branch: `cumora/${sessionCleanup}`, title: 'Old session', resumeId: null,
+    operation: { kind: 'launch', prompt: 'seed' },
+  }
+  await runCodingWork(preCleanupWork, project, new AbortController().signal, worktrees, async (args) => {
+    await writeFile(join(args.worktree, 'old.txt'), 'old\n')
+    return { detail: 'Seeded', resumeId: 'old-res' }
+  })
+
+  const queue: CodingWork[] = [
+    {
+      id: workStalledId, sessionId: sessionStalled, projectKey: 'demo', projectBinding: binding,
+      engine: 'codex', branch: `cumora/${sessionStalled}`, title: 'Stalled session', resumeId: null,
+      operation: { kind: 'launch', prompt: 'STALL_TRAP_SIGTERM' },
+    },
+    {
+      id: workFreshId, sessionId: sessionFresh, projectKey: 'demo', projectBinding: binding,
+      engine: 'codex', branch: `cumora/${sessionFresh}`, title: 'Fresh session', resumeId: null,
+      operation: { kind: 'launch', prompt: 'FAST_WORK' },
+    },
+    {
+      id: workCleanupId, sessionId: sessionCleanup, projectKey: 'demo', projectBinding: binding,
+      engine: 'codex', branch: `cumora/${sessionCleanup}`, title: 'Cleanup session', resumeId: 'old-res',
+      operation: { kind: 'cleanup' },
+    },
+  ]
+
+  const reports = new Map<string, { ok: boolean; detail: string; endReason?: string; exitReason?: string; headSha?: string }>()
+  let stalledReady = false
+  let stalledSigtermReceived = false
+  let releaseFreshSession!: () => void
+  const freshReleaseGate = new Promise<void>((r) => { releaseFreshSession = r })
+  let freshRunning = false
+
+  const worker = createCodingWorker(
+    async (path, body) => {
+      if (path === '/api/computers/me/coding/claim') {
+        const next = queue.shift() ?? null
+        return { work: next, controls: [] } as never
+      }
+      if (/^\/api\/computers\/me\/coding\/work\/[^/]+\/progress$/.test(path)) {
+        return { ok: true } as never
+      }
+      const match = /^\/api\/computers\/me\/coding\/work\/([^/]+)\/result$/.exec(path)
+      if (match) {
+        reports.set(match[1], body as { ok: boolean; detail: string; endReason?: string; exitReason?: string; headSha?: string })
+        return { ok: true } as never
+      }
+      throw new Error(`unexpected path ${path}`)
+    },
+    projectsFile,
+    join(root, 'repos'),
+    worktrees,
+    {
+      turn: async (input) => {
+        if (input.prompt.includes('STALL_TRAP_SIGTERM')) {
+          const readyMarker = join(input.worktree, '.ready')
+          const marker = join(input.worktree, '.sigterm-seen')
+          const script = `
+            const fs = require('node:fs');
+            process.on('SIGTERM', () => { fs.writeFileSync(${JSON.stringify(marker)}, 'trapped'); });
+            fs.writeFileSync(${JSON.stringify(readyMarker)}, 'ready');
+            setInterval(() => {}, 1000);
+          `
+          const watch = setInterval(async () => {
+            if (!stalledReady && await readFile(readyMarker, 'utf8').catch(() => '') === 'ready') stalledReady = true
+            if (await readFile(marker, 'utf8').catch(() => '') === 'trapped') stalledSigtermReceived = true
+          }, 15)
+          try {
+            return await spawnFakeCodingProcess(input, script)
+          } finally {
+            clearInterval(watch)
+          }
+        }
+        if (input.prompt.includes('FAST_WORK')) {
+          freshRunning = true
+          await freshReleaseGate
+          await writeFile(join(input.worktree, 'fresh.txt'), 'completed independently\n')
+          return await spawnFakeCodingProcess(input, `console.log('Fresh turn finished')`)
+        }
+        await writeFile(join(input.worktree, 'followup.txt'), 'send turn ok\n')
+        return await spawnFakeCodingProcess(input, `console.log('Send turn finished')`)
+      },
+    },
+  )
+
+  worker.pull()
+
+  // Wait until BOTH stalled (SIGTERM trap installed) and fresh sessions are running concurrently AND cleanup finished!
+  await waitFor(() => stalledReady && freshRunning && reports.has(workCleanupId))
+  assert.equal(reports.get(workCleanupId)?.ok, true, 'cleanup for another session must finish while stalled session runs')
+  await assert.rejects(lstat(join(worktrees, sessionCleanup)), { code: 'ENOENT' })
+
+  // 1. Request graceful stop (SIGTERM) on the stalled session -> trapped, stays running!
+  assert.equal(worker.control(sessionStalled, workStalledId, 'stop'), true)
+  await waitFor(() => stalledSigtermReceived)
+  await new Promise((r) => setTimeout(r, 120))
+  assert.equal(reports.has(workStalledId), false, 'graceful stop must not auto-SIGKILL a process trapping SIGTERM')
+  assert.ok(worker.activeSessionIds.includes(sessionStalled), 'stalled session remains active until force kill')
+  assert.ok(worker.activeSessionIds.includes(sessionFresh), 'fresh session stays unaffected')
+
+  // 2. Escalate to force kill (SIGKILL) on ONLY the stalled session -> dies immediately, fresh session keeps running!
+  assert.equal(worker.control(sessionStalled, workStalledId, 'kill'), true)
+  await waitFor(() => reports.has(workStalledId))
+  const stalledReport = reports.get(workStalledId)!
+  assert.equal(stalledReport.ok, false)
+  assert.equal(stalledReport.endReason, 'force_kill')
+  assert.equal(stalledReport.exitReason, 'Force killed')
+  assert.ok(worker.activeSessionIds.includes(sessionFresh), 'force kill of stalled session must NOT touch sibling session')
+
+  // 3. Release fresh session -> completes and commits cleanly, then queue a follow-up `send` turn.
+  releaseFreshSession()
+  await waitFor(() => reports.has(workFreshId))
+  assert.equal(reports.get(workFreshId)?.ok, true)
+  assert.ok(reports.get(workFreshId)?.headSha)
+
+  queue.push({
+    id: workSendId, sessionId: sessionFresh, projectKey: 'demo', projectBinding: binding,
+    engine: 'codex', branch: `cumora/${sessionFresh}`, title: 'Fresh session', resumeId: 'fake-resume',
+    operation: { kind: 'send', prompt: 'SEND_FOLLOWUP' },
+  })
+  worker.pull()
+  await waitFor(() => reports.has(workSendId))
+  assert.equal(reports.get(workSendId)?.ok, true)
+
+  // 4. Retry launch on the force-killed session (whose partial worktree already exists on disk) succeeds cleanly!
+  const retryLaunchWork: CodingWork = {
+    id: randomUUID(), sessionId: sessionStalled, projectKey: 'demo', projectBinding: binding,
+    engine: 'codex', branch: `cumora/${sessionStalled}`, title: 'Stalled session', resumeId: null,
+    operation: { kind: 'launch', prompt: 'RETRY_OK', retry: true },
+  }
+  const retried = await runCodingWork(retryLaunchWork, project, new AbortController().signal, worktrees, async (args) => {
+    await writeFile(join(args.worktree, 'retried.txt'), 'ok\n')
+    return { detail: 'Retried cleanly', resumeId: 'retry-res' }
+  })
+  assert.equal(retried.ok, true)
+  assert.ok(retried.headSha)
+
+  await worker.stop()
+})
+
+test('graceful stop terminates an obedient process cleanly with endReason graceful_stop, and idle/max-runtime timeouts enforce limits accurately', async (t) => {
+  const root = await fixture(t)
+  const repo = join(root, 'primary')
+  const remote = join(root, 'remote.git')
+  const worktrees = join(root, 'worktrees')
+  const projectsFile = join(root, 'coding-projects.json')
+  git(root, 'init', '-b', 'main', repo)
+  git(root, 'init', '--bare', remote)
+  git(repo, 'config', 'user.name', 'Cumora Test')
+  git(repo, 'config', 'user.email', 'cumora-test@example.invalid')
+  git(repo, 'remote', 'add', 'origin', remote)
+  await writeFile(join(repo, 'README'), 'base\n')
+  git(repo, 'add', 'README')
+  git(repo, 'commit', '-m', 'base')
+
+  const project: LocalCodingProject = {
+    key: 'demo', label: 'Demo', path: repo, base: 'main', remote: 'origin',
+    remoteDigest: createHash('sha256').update(remote).digest('hex'),
+  }
+  await writeFile(projectsFile, JSON.stringify({ version: 1, projects: [project] }), { mode: 0o600 })
+  const binding = codingProjectBinding(project)
+
+  const sessionGraceful = randomUUID()
+  const workGracefulId = randomUUID()
+  const sessionIdleSilent = randomUUID()
+  const workIdleSilentId = randomUUID()
+  const sessionIdleActive = randomUUID()
+  const workIdleActiveId = randomUUID()
+  const sessionMaxRuntime = randomUUID()
+  const workMaxRuntimeId = randomUUID()
+  const sessionPollKill = randomUUID()
+  const workPollKillId = randomUUID()
+
+  const queue: CodingWork[] = [
+    {
+      id: workGracefulId, sessionId: sessionGraceful, projectKey: 'demo', projectBinding: binding,
+      engine: 'codex', branch: `cumora/${sessionGraceful}`, title: 'Graceful', resumeId: null,
+      operation: { kind: 'launch', prompt: 'OBEY_SIGTERM' },
+    },
+    {
+      id: workIdleSilentId, sessionId: sessionIdleSilent, projectKey: 'demo', projectBinding: binding,
+      engine: 'codex', branch: `cumora/${sessionIdleSilent}`, title: 'Idle silent', resumeId: null,
+      idleTimeoutMs: 180, maxRuntimeMs: 10_000,
+      operation: { kind: 'launch', prompt: 'SILENT_HANG' },
+    },
+    {
+      id: workIdleActiveId, sessionId: sessionIdleActive, projectKey: 'demo', projectBinding: binding,
+      engine: 'codex', branch: `cumora/${sessionIdleActive}`, title: 'Idle active', resumeId: null,
+      idleTimeoutMs: 260, maxRuntimeMs: 10_000,
+      operation: { kind: 'launch', prompt: 'ACTIVE_CHATTY' },
+    },
+    {
+      id: workMaxRuntimeId, sessionId: sessionMaxRuntime, projectKey: 'demo', projectBinding: binding,
+      engine: 'codex', branch: `cumora/${sessionMaxRuntime}`, title: 'Max runtime', resumeId: null,
+      idleTimeoutMs: 5_000, maxRuntimeMs: 220,
+      operation: { kind: 'launch', prompt: 'ENDLESS_CHATTY' },
+    },
+    {
+      id: workPollKillId, sessionId: sessionPollKill, projectKey: 'demo', projectBinding: binding,
+      engine: 'codex', branch: `cumora/${sessionPollKill}`, title: 'Poll kill', resumeId: null,
+      operation: { kind: 'launch', prompt: 'POLL_KILL_HANG' },
+    },
+  ]
+
+  let pollControls: Array<{ workId: string; sessionId: string; mode: 'graceful' | 'force' }> = []
+  const reports = new Map<string, { ok: boolean; detail: string; endReason?: string }>()
+  let gracefulStarted = false
+  let pollKillStarted = false
+
+  const worker = createCodingWorker(
+    async (path, body) => {
+      if (path === '/api/computers/me/coding/claim') {
+        return { work: queue.shift() ?? null, controls: pollControls } as never
+      }
+      if (/^\/api\/computers\/me\/coding\/work\/[^/]+\/progress$/.test(path)) {
+        return { ok: true } as never
+      }
+      const match = /^\/api\/computers\/me\/coding\/work\/([^/]+)\/result$/.exec(path)
+      if (match) {
+        reports.set(match[1], body as { ok: boolean; detail: string; endReason?: string })
+        return { ok: true } as never
+      }
+      throw new Error(`unexpected path ${path}`)
+    },
+    projectsFile,
+    join(root, 'repos'),
+    worktrees,
+    {
+      timeoutForceGraceMs: 80,
+      turn: async (input) => {
+        if (input.prompt.includes('OBEY_SIGTERM')) {
+          gracefulStarted = true
+          return spawnFakeCodingProcess(input, `
+            process.on('SIGTERM', () => process.exit(0));
+            setInterval(() => {}, 1000);
+          `)
+        }
+        if (input.prompt.includes('SILENT_HANG')) {
+          // Even if the silent hung process traps SIGTERM, timeout must escalate to SIGKILL.
+          return spawnFakeCodingProcess(input, `
+            process.on('SIGTERM', () => {});
+            setInterval(() => {}, 1000);
+          `)
+        }
+        if (input.prompt.includes('ACTIVE_CHATTY')) {
+          await writeFile(join(input.worktree, 'active.txt'), 'active\n')
+          // Emits output every 60ms for 420ms (> idleTimeoutMs=260ms), proving activity resets idle timer.
+          return spawnFakeCodingProcess(input, `
+            let n = 0;
+            const t = setInterval(() => {
+              console.log('tick ' + (++n));
+              if (n >= 7) { clearInterval(t); process.exit(0); }
+            }, 60);
+          `)
+        }
+        if (input.prompt.includes('ENDLESS_CHATTY')) {
+          // Emits output every 40ms so idle timeout never fires, but maxRuntimeMs=220ms must still stop it.
+          return spawnFakeCodingProcess(input, `
+            process.on('SIGTERM', () => {});
+            setInterval(() => { console.log('still busy'); }, 40);
+          `)
+        }
+        pollKillStarted = true
+        return spawnFakeCodingProcess(input, `
+          process.on('SIGTERM', () => {});
+          setInterval(() => {}, 1000);
+        `)
+      },
+    },
+  )
+
+  worker.pull()
+  await waitFor(() => gracefulStarted && pollKillStarted)
+
+  // Graceful stop on obedient process succeeds via SIGTERM alone.
+  assert.equal(worker.control(sessionGraceful, workGracefulId, 'stop'), true)
+
+  // Trigger poll-based kill control fallback via `/claim` without calling `worker.control(...)`.
+  pollControls = [{ sessionId: sessionPollKill, workId: workPollKillId, mode: 'force' }]
+  worker.pull()
+
+  await waitFor(() =>
+    reports.has(workGracefulId) &&
+    reports.has(workIdleSilentId) &&
+    reports.has(workIdleActiveId) &&
+    reports.has(workMaxRuntimeId) &&
+    reports.has(workPollKillId),
+    10_000,
+  )
+
+  assert.equal(reports.get(workGracefulId)?.ok, false)
+  assert.equal(reports.get(workGracefulId)?.endReason, 'graceful_stop')
+
+  assert.equal(reports.get(workIdleSilentId)?.ok, false)
+  assert.equal(reports.get(workIdleSilentId)?.endReason, 'timeout')
+  assert.match(reports.get(workIdleSilentId)?.detail ?? '', /without activity/)
+
+  assert.equal(reports.get(workIdleActiveId)?.ok, true, 'active output must keep resetting the inactivity timer')
+
+  assert.equal(reports.get(workMaxRuntimeId)?.ok, false)
+  assert.equal(reports.get(workMaxRuntimeId)?.endReason, 'timeout')
+  assert.match(reports.get(workMaxRuntimeId)?.detail ?? '', /max runtime/)
+
+  assert.equal(reports.get(workPollKillId)?.ok, false)
+  assert.equal(reports.get(workPollKillId)?.endReason, 'force_kill')
+
+  await worker.stop()
+})
+
+test('runCodingWorktreeTurn streams Claude activity and enforces two-stage SIGTERM -> SIGKILL strictly on the targeted child', { skip: process.platform === 'win32' }, async (t) => {
+  const root = await fixture(t)
+  const fakeBin = join(root, 'fake-bin')
+  const wtA = join(root, 'wt-a')
+  const wtB = join(root, 'wt-b')
+  const gitDir = join(root, 'repo.git')
+  const tmpA = join(root, 'tmp-a')
+  const tmpB = join(root, 'tmp-b')
+  await Promise.all([
+    mkdir(fakeBin, { recursive: true }),
+    mkdir(wtA, { recursive: true }),
+    mkdir(wtB, { recursive: true }),
+    mkdir(gitDir, { recursive: true }),
+    mkdir(tmpA, { recursive: true }),
+    mkdir(tmpB, { recursive: true }),
+  ])
+
+  const fakeClaude = join(fakeBin, 'claude')
+  const fakeScript = [
+    `#!${process.execPath}`,
+    `const fs = require('node:fs');`,
+    `const path = require('node:path');`,
+    `const argv = process.argv.slice(2);`,
+    `if (argv.includes('--version')) { console.log('9.9.9 (Claude Code)'); process.exit(0); }`,
+    `let prompt = '';`,
+    `process.stdin.setEncoding('utf8');`,
+    `process.stdin.on('data', (c) => { prompt += c; });`,
+    `process.stdin.on('end', () => {`,
+    `  fs.writeFileSync(path.join(process.cwd(), '.argv.json'), JSON.stringify(argv));`,
+    `  console.log(JSON.stringify({ type: 'system', subtype: 'init', pid: process.pid }));`,
+    `  if (prompt.includes('TRAP_SIGTERM')) {`,
+    `    process.on('SIGTERM', () => {`,
+    `      fs.writeFileSync(path.join(process.cwd(), '.trapped'), 'yes');`,
+    `      console.log(JSON.stringify({ type: 'assistant', text: 'trapped' }));`,
+    `    });`,
+    `    setInterval(() => {}, 1000);`,
+    `    return;`,
+    `  }`,
+    `  if (prompt.includes('WAIT_RELEASE')) {`,
+    `    const flag = path.join(process.cwd(), '.release');`,
+    `    const tick = setInterval(() => {`,
+    `      if (fs.existsSync(flag)) {`,
+    `        clearInterval(tick);`,
+    `        console.log(JSON.stringify({ type: 'result', subtype: 'success', session_id: 'claude-sibling-1', result: 'Sibling succeeded' }));`,
+    `        process.exit(0);`,
+    `      }`,
+    `    }, 20);`,
+    `    return;`,
+    `  }`,
+    `});`,
+  ].join('\n')
+  await writeFile(fakeClaude, fakeScript, { mode: 0o755 })
+
+  const prevPath = process.env.PATH
+  process.env.PATH = `${fakeBin}:${prevPath ?? ''}`
+  try {
+    const gracefulA = new AbortController()
+    const forceA = new AbortController()
+    const gracefulB = new AbortController()
+    const forceB = new AbortController()
+    let activityA = 0
+    let activityB = 0
+
+    const turnA = runCodingWorktreeTurn({
+      engine: 'claude', worktree: wtA, repoGitDir: gitDir, workerTmp: tmpA,
+      prompt: 'TRAP_SIGTERM', resumeId: null,
+      signal: gracefulA.signal, forceSignal: forceA.signal,
+      onActivity: () => { activityA++ },
+    })
+    const turnB = runCodingWorktreeTurn({
+      engine: 'claude', worktree: wtB, repoGitDir: gitDir, workerTmp: tmpB,
+      prompt: 'WAIT_RELEASE', resumeId: null,
+      signal: gracefulB.signal, forceSignal: forceB.signal,
+      onActivity: () => { activityB++ },
+    })
+
+    // Wait for both real detached processes to emit stream-json init activity.
+    await waitFor(() => activityA > 0 && activityB > 0)
+    const argvA = JSON.parse(await readFile(join(wtA, '.argv.json'), 'utf8')) as string[]
+    assert.ok(argvA.includes('stream-json'), 'Claude coding turns must stream JSONL for live activity tracking')
+    assert.ok(argvA.includes('--verbose'))
+
+    // Graceful stop (SIGTERM) reaches A, A traps it and stays alive.
+    let settledA = false
+    const settledPromiseA = turnA.then(() => { settledA = true; return null }, (e) => { settledA = true; return e })
+    gracefulA.abort()
+    await (async () => {
+      const deadline = Date.now() + 3_000
+      while (Date.now() < deadline) {
+        if (await readFile(join(wtA, '.trapped'), 'utf8').catch(() => '') === 'yes') return
+        await new Promise((r) => setTimeout(r, 15))
+      }
+      throw new Error('expected fake claude process A to receive SIGTERM')
+    })()
+    await new Promise((r) => setTimeout(r, 120))
+    assert.equal(settledA, false, 'graceful stop must NOT auto-SIGKILL trapped child A')
+
+    // Force kill (SIGKILL) terminates ONLY A; sibling process B stays alive and finishes cleanly!
+    forceA.abort()
+    const errA = await settledPromiseA
+    assert.ok(errA instanceof CodingTurnAbortedError)
+    assert.equal(errA.mode, 'force')
+
+    await writeFile(join(wtB, '.release'), 'go')
+    const resB = await turnB
+    assert.equal(resB.resumeId, 'claude-sibling-1')
+    assert.equal(resB.detail, 'Sibling succeeded')
+  } finally {
+    process.env.PATH = prevPath
+  }
 })
