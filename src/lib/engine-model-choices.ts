@@ -29,16 +29,22 @@ export interface ModelChoiceOption {
   value: string
   label: string
   hint?: string
+  description?: string
+  keywords?: string
 }
 
 export interface ModelChoiceCatalog {
   models: ReadonlyArray<{
     id: string
     label: string
+    description?: string | null
+    resolvedModel?: string | null
     recommendedFor?: ReadonlyArray<'big' | 'small'>
   }>
   /** Absent or null both mean "the engine names no default". */
   defaultModel?: string | null
+  /** Display name for the engine's default when no selectable model id matches. */
+  defaultModelLabel?: string | null
   defaultFastModel?: string | null
   /** How the daemon got this list. Absent on catalogs the app synthesises
    *  itself (a provider profile), which is why `catalogTrust` treats absent as
@@ -76,6 +82,53 @@ export function catalogTrust(catalog: ModelChoiceCatalog | undefined): CatalogTr
   return catalog.source === 'presets' ? 'guessed' : 'unverified'
 }
 
+function strip1mSuffix(label: string): string {
+  return label.replace(/\s*(?:with\s+1m\s+context|\(1m\s+context\))\s*$/i, '').trim() || label
+}
+
+/**
+ * Resolve a stored model id (such as `opus`, `opus[1m]`, or `haiku`) to the
+ * display name reported by the computer's engine catalog. Returns `modelId`
+ * unchanged when the catalog is unverified or has no richer label for it.
+ */
+export function resolveModelLabel(catalog: ModelChoiceCatalog | undefined, modelId: string): string {
+  const trimmed = modelId.trim()
+  if (!trimmed || catalogTrust(catalog) !== 'reported') return modelId
+  const models = catalog?.models ?? []
+  const lower = trimmed.toLowerCase()
+
+  const exact = models.find((m) => m.id.toLowerCase() === lower)
+  if (exact) return exact.label
+
+  const byResolved = models.find((m) => m.resolvedModel?.toLowerCase() === lower)
+  if (byResolved) return byResolved.label
+
+  if (/\[1m\]$/i.test(trimmed)) {
+    const base = trimmed.slice(0, -4).toLowerCase()
+    const match = models.find((m) => m.id.toLowerCase() === base || m.resolvedModel?.toLowerCase() === base)
+    if (match) return /\b1m\b/i.test(match.label) ? match.label : `${match.label} (1M context)`
+  } else {
+    const with1m = `${lower}[1m]`
+    const match = models.find((m) => m.id.toLowerCase() === with1m || m.resolvedModel?.toLowerCase() === with1m)
+    if (match) return strip1mSuffix(match.label)
+  }
+
+  return modelId
+}
+
+/** Display metadata for a saved model id that is not currently one of the
+ * picker's rows (e.g. `opus[1m]` saved earlier on a Claude Code version that
+ * now lists `opus`). Returns null when no richer label is known. */
+export function resolveUnlistedModelOption(
+  catalog: ModelChoiceCatalog | undefined,
+  modelId: string,
+): { label: string; hint: string } | null {
+  const trimmed = modelId.trim()
+  if (!trimmed) return null
+  const label = resolveModelLabel(catalog, trimmed)
+  return label !== trimmed ? { label, hint: trimmed } : null
+}
+
 /**
  * First row is the empty value — "no Cumora-side default" — hinted with the
  * model the engine would fall back to, so the operator can see what blank
@@ -102,8 +155,11 @@ export function engineModelChoices(
 ): ModelChoiceOption[] {
   if (catalogTrust(catalog) !== 'reported') return [{ value: '', label: labels.follow }]
   const fallback = tier === 'big' ? catalog?.defaultModel : catalog?.defaultFastModel
+  const fallbackLabel = fallback
+    ? resolveModelLabel(catalog, fallback)
+    : tier === 'big' ? (catalog?.defaultModelLabel ?? null) : null
   return [
-    { value: '', label: labels.follow, hint: fallback ? labels.localDefault(fallback) : undefined },
+    { value: '', label: labels.follow, hint: fallbackLabel ? labels.localDefault(fallbackLabel) : undefined },
     ...(catalog?.models ?? []).map((model) => ({
       value: model.id,
       label: model.label,
@@ -111,6 +167,8 @@ export function engineModelChoices(
         model.label !== model.id ? model.id : null,
         model.recommendedFor?.includes(tier) ? labels.recommended : null,
       ].filter(Boolean).join(' · ') || undefined,
+      ...(model.description ? { description: model.description } : {}),
+      ...(model.resolvedModel && model.resolvedModel !== model.id ? { keywords: model.resolvedModel } : {}),
     })),
   ]
 }

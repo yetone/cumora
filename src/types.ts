@@ -16,6 +16,7 @@ export interface EngineModelOption {
   id: string
   label: string
   description?: string | null
+  resolvedModel?: string | null
   recommendedFor?: Array<'big' | 'small'>
   supportsFastMode?: boolean
   /** Explicit capability claim from the paired daemon. Missing is unknown. */
@@ -25,6 +26,7 @@ export interface EngineModelOption {
 export interface EngineModelCatalog {
   models: EngineModelOption[]
   defaultModel: string | null
+  defaultModelLabel?: string | null
   defaultFastModel: string | null
   prefersLocalDefault?: boolean
   supportsCustom: boolean

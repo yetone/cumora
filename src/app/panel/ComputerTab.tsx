@@ -16,7 +16,7 @@ import { useParticipants } from '@/stores/participants'
 import type { Conversation, Participant } from '@/types'
 import { bytes, dateTime, relative } from '../format'
 import { useCopy } from '../hooks'
-import { defaultModelOf, engineOf, providerLabel } from '../sections/agents/model'
+import { defaultModelLabelOf, engineOf, modelLabelOf, providerLabel } from '../sections/agents/model'
 import { ICheck, ICopy } from '../ui/icons'
 import { Waiting } from './parts'
 import './computer.css'
@@ -129,14 +129,16 @@ function AgentComputer({ agent }: { agent: Participant }) {
   }
 
   const engine = engineOf(agent, host)
-  const fallback = engine ? defaultModelOf(agent, host, engine.id) : null
+  const fallback = engine ? defaultModelLabelOf(agent, host, engine.id) : null
+  const modelLabel = agent.model ? (engine ? modelLabelOf(agent, host, engine.id, agent.model) : agent.model) : null
+  const fastModelLabel = agent.fastModel ? (engine ? modelLabelOf(agent, host, engine.id, agent.fastModel) : agent.fastModel) : null
   const provider = providerLabel(agent, host)
   const sep = info?.platform === 'win32' ? '\\' : '/'
   const agentFacts: Fact[] = [
     { label: t('agents.engine'), value: engine ? engineLabel(engine.id) : t('agents.unknown') },
-    { label: t('agents.model'), value: agent.model ?? (fallback ? t('agents.modelDefaultIs', { model: fallback }) : t('agents.modelDefault')), mono: !!agent.model },
+    { label: t('agents.model'), value: modelLabel ?? (fallback ? t('agents.modelDefaultIs', { model: fallback }) : t('agents.modelDefault')), mono: !!modelLabel && modelLabel === agent.model },
     ...(provider ? [{ label: t('agents.provider'), value: provider }] : []),
-    ...(agent.fastModel ? [{ label: t('agents.fastModel'), value: agent.fastModel, mono: true }] : []),
+    ...(fastModelLabel ? [{ label: t('agents.fastModel'), value: fastModelLabel, mono: fastModelLabel === agent.fastModel }] : []),
     ...(info?.agentsDir ? [{ label: t('computer.workdir'), value: `${info.agentsDir}${sep}${agent.id}`, mono: true, wide: true }] : []),
     ...(info?.user ? [{ label: t('computer.user'), value: info.user, mono: true }] : []),
     ...(info?.home ? [{ label: t('computer.home'), value: info.home, mono: true }] : []),

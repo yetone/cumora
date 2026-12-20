@@ -1,4 +1,5 @@
 import type { AgentCreateInput, AgentInput } from '@/api/client'
+import { catalogTrust, resolveModelLabel } from '@/lib/engine-model-choices'
 import type { Computer, Conversation, EngineId, Participant, Status } from '@/types'
 
 export type AgentState = Status | 'offline' | 'departed'
@@ -48,13 +49,25 @@ export function engineOf(p: Participant, host: Computer | undefined): { id: Engi
   return id ? { id, inherited } : null
 }
 
-/** The model an unpinned agent gets: its provider profile's, else the
- *  computer's per-engine default, else what the engine's CLI reports. */
-export function defaultModelOf(p: Participant, host: Computer | undefined, engine: EngineId): string | null {
+/** Display label for a stored model id on an agent, resolving against the
+ *  host engine's reported catalog unless the agent uses a provider profile. */
+export function modelLabelOf(p: Participant, host: Computer | undefined, engine: EngineId, modelId: string): string {
+  if (p.providerProfile) return modelId
+  const catalog = host?.detectedEngines?.find((e) => e.id === engine)?.modelCatalog
+  return resolveModelLabel(catalog, modelId)
+}
+
+/** Display label for the model an unpinned agent inherits. */
+export function defaultModelLabelOf(p: Participant, host: Computer | undefined, engine: EngineId): string | null {
   if (!host) return null
   const detected = host.detectedEngines?.find((e) => e.id === engine)
   if (p.providerProfile) return detected?.providerProfiles?.find((x) => x.id === p.providerProfile)?.model ?? null
-  return host.engineDefaults?.[engine]?.model ?? detected?.modelCatalog?.defaultModel ?? null
+  const catalog = detected?.modelCatalog
+  const pinned = host.engineDefaults?.[engine]?.model
+  if (pinned) return resolveModelLabel(catalog, pinned)
+  if (catalogTrust(catalog) !== 'reported') return catalog?.defaultModel ?? null
+  if (catalog?.defaultModel) return resolveModelLabel(catalog, catalog.defaultModel)
+  return catalog?.defaultModelLabel ?? null
 }
 
 export function providerLabel(p: Participant, host: Computer | undefined): string | null {

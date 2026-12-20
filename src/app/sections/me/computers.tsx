@@ -7,7 +7,7 @@
 import { memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { api } from '@/api/client'
-import { catalogTrust, engineModelChoices } from '@/lib/engine-model-choices'
+import { catalogTrust, engineModelChoices, resolveModelLabel, resolveUnlistedModelOption } from '@/lib/engine-model-choices'
 import { ENGINE_BIN, RUNNABLE_ENGINES, RUNNABLE_ENGINE_IDS, engineLabel, type RunnableEngineId } from '@/lib/engines'
 import { useT, type MessageKey } from '@/lib/i18n'
 import { useAuth } from '@/stores/auth'
@@ -81,6 +81,8 @@ function EngineRow({ c, row, updating, onUpdate }: {
   const defaults = id ? c.engineDefaults?.[id] : undefined
   const main = defaults?.model?.trim()
   const fast = defaults?.fastModel?.trim()
+  const mainLabel = main ? resolveModelLabel(row.modelCatalog, main) : null
+  const fastLabel = fast ? resolveModelLabel(row.modelCatalog, fast) : null
   const versions = [
     row.version ? t('me.engines.installed', { version: row.version }) : t('me.engines.unknown'),
     row.latest ? t('me.engines.latest', { version: row.latest }) : null,
@@ -108,8 +110,8 @@ function EngineRow({ c, row, updating, onUpdate }: {
             {row.blockedReason && <span className="nx-me-row__line nx-me-row__bad">{t('me.engines.blockedReason', { reason: row.blockedReason })}</span>}
             {id && (
               <span className="nx-me-row__line">
-                {main || fast
-                  ? [main, fast && t('me.engines.fast', { model: fast })].filter(Boolean).join(' · ')
+                {mainLabel || fastLabel
+                  ? [mainLabel, fastLabel && t('me.engines.fast', { model: fastLabel })].filter(Boolean).join(' · ')
                   : t('me.engines.modelsDefault')}
               </span>
             )}
@@ -506,6 +508,7 @@ function ModelsForm({ computer, engine }: { computer: Computer; engine: EngineId
           searchPlaceholder={t('agent.searchModels')}
           allowCustom={custom}
           customLabel={(model) => t('agent.useCustomModel', { model })}
+          unlistedOption={(model) => resolveUnlistedModelOption(catalog, model)}
           disabled={busy}
         />
       </div>
@@ -522,6 +525,7 @@ function ModelsForm({ computer, engine }: { computer: Computer; engine: EngineId
             searchPlaceholder={t('agent.searchModels')}
             allowCustom={custom}
             customLabel={(model) => t('agent.useCustomModel', { model })}
+            unlistedOption={(model) => resolveUnlistedModelOption(catalog, model)}
             disabled={busy}
           />
         </div>

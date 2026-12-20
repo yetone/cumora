@@ -200,10 +200,12 @@ function sanitizeModelCatalog(raw: unknown): EngineModelCatalog | undefined {
       const recommendedFor = Array.isArray(model.recommendedFor)
         ? model.recommendedFor.filter((tier): tier is 'big' | 'small' => tier === 'big' || tier === 'small').slice(0, 2)
         : undefined
+      const resolvedModel = typeof model.resolvedModel === 'string' ? modelIdOrNull(model.resolvedModel) : null
       models.push({
         id,
         label: displayString(model.label, 160) ?? id,
         description: displayString(model.description, 320),
+        ...(resolvedModel ? { resolvedModel } : {}),
         ...(recommendedFor?.length ? { recommendedFor } : {}),
         ...(typeof model.supportsFastMode === 'boolean' ? { supportsFastMode: model.supportsFastMode } : {}),
         ...(model.vision === 'supported' || model.vision === 'unsupported' || model.vision === 'unknown'
@@ -212,9 +214,11 @@ function sanitizeModelCatalog(raw: unknown): EngineModelCatalog | undefined {
       })
     }
   }
+  const defaultModelLabel = displayString(rec.defaultModelLabel, 160)
   return {
     models,
     defaultModel: displayString(rec.defaultModel, 160),
+    ...(defaultModelLabel ? { defaultModelLabel } : {}),
     defaultFastModel: displayString(rec.defaultFastModel, 160),
     ...(rec.prefersLocalDefault === true ? { prefersLocalDefault: true } : {}),
     supportsCustom: rec.supportsCustom !== false,
