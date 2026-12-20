@@ -1,18 +1,20 @@
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type MutableRefObject, type ReactNode } from 'react'
 import { engineLabel } from '@/lib/engines'
 import { useT } from '@/lib/i18n'
 import { useMe } from '@/stores/auth'
 import { useParticipants } from '@/stores/participants'
 import type { Computer, Participant } from '@/types'
 import { useCopy } from '../../hooks'
-import { linkClick, type Route } from '../../router'
+import type { AgentTab } from '../../router'
 import { Avatar } from '../../ui/Avatar'
-import { Spinner } from '../../ui/primitives'
-import { ICheck, ICompose, ICopy, IExit, IPencil, IRepeat } from '../../ui/icons'
+import { Segmented, Spinner } from '../../ui/primitives'
+import { ICheck, ICompose, ICopy, IRepeat } from '../../ui/icons'
 import { PrefsGate } from '../me/parts'
 import { useAutonomy } from '../me/trust'
-import { agentState, defaultModelOf, engineOf, providerLabel } from './model'
-import { dialogHref, listHref, LoadError, StateText, useHost, type AgentActions, type Roster } from './shared'
+import { AgentEditor } from './Editor'
+import { agentState, defaultModelOf, engineOf, providerLabel, type LeaveGuard } from './model'
+import { LoadError, refreshRoster, StateText, useHost, type AgentActions, type Roster } from './shared'
+import './agents.css'
 
 function Block({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -32,7 +34,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-function Actions({ p, route, actions }: { p: Participant; route: Route; actions: AgentActions }) {
+function Actions({ p, actions }: { p: Participant; actions: AgentActions }) {
   const t = useT()
   const me = useMe()
   const busy = actions.busy === p.id
@@ -46,18 +48,10 @@ function Actions({ p, route, actions }: { p: Participant; route: Route; actions:
           {t('agents.rehire')}
         </button>
       ) : (
-        <>
-          <button type="button" className="nx-btn nx-btn--primary" disabled={busy} onClick={() => actions.message(p.id)}>
-            {busy ? <Spinner /> : <ICompose />}
-            {t('agents.message')}
-          </button>
-          {p.kind === 'agent' && (
-            <a className="nx-btn nx-btn--outline" href={dialogHref(route, 'edit')} onClick={linkClick}>
-              <IPencil />
-              {t('agents.edit')}
-            </a>
-          )}
-        </>
+        <button type="button" className="nx-btn nx-btn--primary" disabled={busy} onClick={() => actions.message(p.id)}>
+          {busy ? <Spinner /> : <ICompose />}
+          {t('agents.message')}
+        </button>
       )}
       {failure && <p className="nx-agents-error" role="alert">{t(failure.key, { error: failure.error })}</p>}
     </div>
@@ -140,7 +134,7 @@ function Autonomy({ p }: { p: Participant }) {
   )
 }
 
-function Profile({ p, route, actions }: { p: Participant; route: Route; actions: AgentActions }) {
+function ProfileOverview({ p, actions }: { p: Participant; actions: AgentActions }) {
   const t = useT()
   const host = useHost(p)
   const isAgent = p.kind === 'agent'
@@ -154,7 +148,7 @@ function Profile({ p, route, actions }: { p: Participant; route: Route; actions:
         {(p.role || !isAgent) && <span className="nx-agents-hero__role">{p.role ?? t('agents.teammate')}</span>}
         {isAgent && <StateText p={p} state={agentState(p, host)} />}
       </header>
-      <Actions p={p} route={route} actions={actions} />
+      <Actions p={p} actions={actions} />
       {isAgent && (p.bio || p.systemPrompt) && (
         <Block title={t('agents.about')}>
           {p.bio && <p className="nx-agents-about">{p.bio}</p>}
@@ -171,43 +165,111 @@ function Profile({ p, route, actions }: { p: Participant; route: Route; actions:
       )}
       {p.email && <Email email={p.email} />}
       {isAgent && !departed && <Autonomy p={p} />}
-      {isAgent && !departed && (
-        <a className="nx-btn nx-btn--danger nx-btn--block nx-agents-offboard" href={dialogHref(route, 'offboard')} onClick={linkClick}>
-          <IExit />
-          {t('agents.offboard', { name: p.name })}
-        </a>
-      )}
     </article>
   )
 }
 
 function ProfileSkeleton() {
   return (
-    <div className="nx-agents-profile" aria-hidden>
-      <div className="nx-agents-hero">
-        <span className="nx-skel" style={{ width: 80, height: 80, borderRadius: 999 }} />
-        <span className="nx-skel" style={{ width: 120, height: 20, marginTop: 8 }} />
-        <span className="nx-skel" style={{ width: 88, height: 12 }} />
+    <div className="nx-agents-pane nx-scroll">
+      <div className="nx-agents-profile" aria-hidden>
+        <div className="nx-agents-hero">
+          <span className="nx-skel" style={{ width: 80, height: 80, borderRadius: 999 }} />
+          <span className="nx-skel" style={{ width: 120, height: 20, marginTop: 8 }} />
+          <span className="nx-skel" style={{ width: 88, height: 12 }} />
+        </div>
+        <span className="nx-skel" style={{ height: 132 }} />
       </div>
-      <span className="nx-skel" style={{ height: 132 }} />
     </div>
   )
 }
 
-export function AgentProfile({ id, route, roster, actions }: { id: string; route: Route; roster: Roster; actions: AgentActions }) {
+export function AgentProfile({ id, tab = 'profile', onTab, roster, actions, onRefresh, guard, notFoundAction }: {
+  id: string
+  tab?: AgentTab
+  onTab?: (tab: AgentTab) => void
+  roster: Roster
+  actions: AgentActions
+  onRefresh?: () => Promise<void>
+  guard?: MutableRefObject<LeaveGuard | null>
+  notFoundAction?: ReactNode
+}) {
   const t = useT()
   const p = useParticipants((s) => s.byId[id])
+  const editorGuard = useRef<LeaveGuard | null>(null)
+  const editable = p?.kind === 'agent' && !p.departedAt
+  const activeTab: AgentTab = editable && onTab ? tab : 'profile'
+
+  useEffect(() => {
+    if (p && !editable && tab === 'edit') onTab?.('profile')
+  }, [p, editable, tab, onTab])
+
+  useEffect(() => {
+    if (!guard) return
+    if (activeTab !== 'edit') {
+      guard.current = null
+      return
+    }
+    guard.current = (proceed) => {
+      if (editorGuard.current) editorGuard.current(proceed)
+      else proceed()
+    }
+    return () => { guard.current = null }
+  }, [guard, activeTab])
+
   if (roster.state === 'loading') return <ProfileSkeleton />
   if (roster.state === 'error') return <LoadError onRetry={roster.retry} />
   if (!p) {
     return (
       <div className="nx-empty nx-agents-fill">
         <b>{t('agents.notFound')}</b>
-        <a className="nx-btn nx-btn--outline nx-btn--sm" href={listHref(route)} onClick={(e) => linkClick(e, { replace: true })}>
-          {t('agents.allAgents')}
-        </a>
+        {notFoundAction}
       </div>
     )
   }
-  return <Profile p={p} route={route} actions={actions} />
+
+  const switchTab = (next: AgentTab) => {
+    if (!onTab || next === activeTab) return
+    if (activeTab === 'edit' && editorGuard.current) editorGuard.current(() => onTab(next))
+    else onTab(next)
+  }
+  const finish = async () => {
+    await (onRefresh ?? refreshRoster)()
+    onTab?.('profile')
+  }
+
+  return (
+    <div className="nx-agents-shell">
+      {editable && onTab && (
+        <div className="nx-agents-tabs">
+          <Segmented<AgentTab>
+            label={p.name}
+            value={activeTab}
+            onChange={switchTab}
+            items={[
+              { key: 'profile', label: t('panel.profile') },
+              { key: 'edit', label: t('agents.edit') },
+            ]}
+          />
+        </div>
+      )}
+      {activeTab === 'edit' ? (
+        <div className="nx-agents-tab-body" role="tabpanel">
+          <AgentEditor
+            key={p.id}
+            agent={p}
+            inline
+            onCancel={() => onTab?.('profile')}
+            onSaved={finish}
+            onOffboarded={finish}
+            guard={editorGuard}
+          />
+        </div>
+      ) : (
+        <div className="nx-agents-pane nx-scroll" role={editable && onTab ? 'tabpanel' : undefined}>
+          <ProfileOverview p={p} actions={actions} />
+        </div>
+      )}
+    </div>
+  )
 }

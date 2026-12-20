@@ -353,6 +353,7 @@ html.nx:not([data-input="pointer"]) .nx-routine:has(.nx-routine__open:focus-visi
 @keyframes nx-stack-in { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: none; } }
 @keyframes nx-stack-back { from { opacity: 0; transform: translateX(-16px); } to { opacity: 1; transform: none; } }
 .nx-stack__scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.nx-stack__profile { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .nx-stack__doc { flex: 1; min-height: 0; }
 .nx-stack__gone { flex: 1; justify-content: center; }
 .nx-stack__you {
