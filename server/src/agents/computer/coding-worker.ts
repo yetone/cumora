@@ -1845,6 +1845,10 @@ export function createCodingWorker(
       for (;;) {
         if (stopping || stop.signal.aborted) return
         const activeTurnCount = [...activeJobs.values()].filter((j) => !j.isCleanup).length
+        const activeWorkIds = [...new Set([
+          ...[...activeJobs.values()].map((j) => j.workId),
+          ...pendingReports.keys(),
+        ])]
         const { work, controls } = await api<{
           work: CodingWork | null
           controls?: CodingControlDirective[]
@@ -1852,6 +1856,7 @@ export function createCodingWorker(
           projects: projects.map(({ key, label, ...entry }) => ({ key, label, binding: codingProjectBinding({ key, label, ...entry }) })),
           maxConcurrentTurns,
           activeTurns: activeTurnCount,
+          activeWorkIds,
         })
         applyControls(controls)
         if (!work) break

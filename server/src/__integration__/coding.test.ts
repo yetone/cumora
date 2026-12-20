@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -1060,4 +1060,129 @@ test('[integration] live end-to-end hung fake session over real SSE control stre
     await worker.stop()
     await sseTask
   }
+})
+
+test('[integration] orphan reconciliation (activeWorkIds + offline/T3 sweeper), outdated daemon control 409, and T3 close fail-closed interrupt', async () => {
+  await seedWorkspace()
+
+  // 1. BYOA daemon orphan reconciliation via activeWorkIds.
+  const lOrphan = await runCli(['coding', 'launch', ROOM_A, 'app', '--title', 'Orphan BYOA', '--as', AGENT_ID, '--', 'Work'])
+  assert.equal(lOrphan.ok, true, lOrphan.text)
+  const { id: sOrphan } = JSON.parse(lOrphan.text) as { id: string }
+  const claimOrphan = await devicePost('/computers/me/coding/claim', {
+    projects: [{ key: 'app', label: 'App', binding: BINDING }],
+    activeWorkIds: [],
+  })
+  const orphanWorkId = claimOrphan.body.work?.id
+  assert.ok(orphanWorkId)
+
+  // Backdate claimed_at past the 60s grace window.
+  await pool.query("UPDATE coding_work SET claimed_at = now() - interval '2 minutes' WHERE id = $1", [orphanWorkId])
+
+  // While daemon still reports orphanWorkId as active, claim leaves it running.
+  await devicePost('/computers/me/coding/claim', {
+    projects: [{ key: 'app', label: 'App', binding: BINDING }],
+    activeWorkIds: [orphanWorkId],
+  })
+  const stillLive = await runCli(['coding', 'read', sOrphan, '--as', AGENT_ID])
+  assert.equal((JSON.parse(stillLive.text) as { standing: string }).standing, 'running')
+
+  // Once daemon restarts and reports activeWorkIds: [], server reconciles the orphan immediately.
+  await devicePost('/computers/me/coding/claim', {
+    projects: [{ key: 'app', label: 'App', binding: BINDING }],
+    activeWorkIds: [],
+  })
+  const reconciled = await runCli(['coding', 'read', sOrphan, '--as', AGENT_ID])
+  const reconciledData = JSON.parse(reconciled.text) as { standing: string; endReason: string | null; canRetry: boolean }
+  assert.equal(reconciledData.standing, 'failed')
+  assert.equal(reconciledData.endReason, 'cancelled')
+  assert.equal(reconciledData.canRetry, true)
+
+  // 2. Outdated daemon missing `coding.control` returns 409 for stop and kill while online.
+  const lOld = await runCli(['coding', 'launch', ROOM_A, 'app', '--title', 'Old daemon job', '--as', AGENT_ID, '--', 'Hang'])
+  const { id: sOld } = JSON.parse(lOld.text) as { id: string }
+  const claimOld = await devicePost('/computers/me/coding/claim', {
+    projects: [{ key: 'app', label: 'App', binding: BINDING }],
+  })
+  assert.ok(claimOld.body.work)
+  await pool.query(
+    `UPDATE computers
+        SET host_info = '{"hostname":"old-mac.local","capabilities":["coding.work"],"restricted":false}'::jsonb
+      WHERE id = $1`,
+    [COMPUTER_ID],
+  )
+  const stopOld = await fetch(`${ownerBase}/api/coding/sessions/${sOld}/stop`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-company-id': COMPANY_ID },
+    body: '{}',
+  })
+  assert.equal(stopOld.status, 409)
+  assert.match(await stopOld.text(), /outdated daemon/i)
+
+  const killOld = await fetch(`${ownerBase}/api/coding/sessions/${sOld}/kill`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-company-id': COMPANY_ID },
+    body: JSON.stringify({ confirm: true }),
+  })
+  assert.equal(killOld.status, 409)
+  assert.match(await killOld.text(), /outdated daemon/i)
+
+  // 3. Offline BYOA host (>15m offline) is swept cleanly even when coding_max_runtime_sec is NULL.
+  await pool.query(
+    "UPDATE computers SET status = 'offline', last_seen_at = now() - interval '20 minutes' WHERE id = $1",
+    [COMPUTER_ID],
+  )
+  await sweepCodingWork()
+  const sweptOffline = await runCli(['coding', 'read', sOld, '--as', AGENT_ID])
+  const sweptOfflineData = JSON.parse(sweptOffline.text) as { standing: string; endReason: string | null; exitReason: string | null }
+  assert.equal(sweptOfflineData.standing, 'failed')
+  assert.equal(sweptOfflineData.endReason, 'timeout')
+  assert.match(sweptOfflineData.exitReason ?? '', /offline or revoked/i)
+
+  // 4. Orphaned T3 running work (>1h) is swept cleanly, and closing an active T3 session fails closed if interrupt fails.
+  const t3ServerId = randomUUID()
+  const t3OrphanId = randomUUID()
+  const t3ActiveId = randomUUID()
+  const t3DoneId = randomUUID()
+  await pool.query(
+    `INSERT INTO coding_servers (id, company_id, label, url, sealed_token)
+     VALUES ($1, $2, 'T3 Test', 'https://127.0.0.1:1/mcp', 'bad-token')`,
+    [t3ServerId, COMPANY_ID],
+  )
+  await pool.query(
+    `INSERT INTO coding_sessions
+       (id, company_id, conversation_id, agent_id, server_id, project_key, title, standing, thread_id)
+     VALUES
+       ($1, $4, $5, $6, $7, 't3proj', 'Orphan T3', 'running', NULL),
+       ($2, $4, $5, $6, $7, 't3proj', 'Active T3', 'running', 'thr-live-1'),
+       ($3, $4, $5, $6, $7, 't3proj', 'Done T3', 'completed', 'thr-done-1')`,
+    [t3OrphanId, t3ActiveId, t3DoneId, COMPANY_ID, ROOM_A, AGENT_ID, t3ServerId],
+  )
+  await pool.query(
+    `INSERT INTO coding_work (id, session_id, operation, state, claimed_at)
+     VALUES ($1, $2, '{"kind":"launch","prompt":"hi"}'::jsonb, 'running', now() - interval '2 hours')`,
+    [randomUUID(), t3OrphanId],
+  )
+  await sweepCodingWork()
+  const sweptT3 = await runCli(['coding', 'read', t3OrphanId, '--as', AGENT_ID])
+  assert.equal((JSON.parse(sweptT3.text) as { standing: string }).standing, 'failed')
+  assert.equal((JSON.parse(sweptT3.text) as { endReason: string | null }).endReason, 'timeout')
+
+  // Closing an active T3 session fails closed with 502 when T3 interrupt fails (session remains running).
+  const closeActiveT3 = await fetch(`${ownerBase}/api/coding/sessions/${t3ActiveId}/cancel`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-company-id': COMPANY_ID },
+  })
+  assert.equal(closeActiveT3.status, 502)
+  const activeT3After = await runCli(['coding', 'read', t3ActiveId, '--as', AGENT_ID])
+  assert.equal((JSON.parse(activeT3After.text) as { standing: string }).standing, 'running')
+
+  // Closing an already-completed T3 session succeeds without requiring interrupt.
+  const closeDoneT3 = await fetch(`${ownerBase}/api/coding/sessions/${t3DoneId}/cancel`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-company-id': COMPANY_ID },
+  })
+  assert.equal(closeDoneT3.status, 200)
+  const doneT3After = await runCli(['coding', 'read', t3DoneId, '--as', AGENT_ID])
+  assert.equal((JSON.parse(doneT3After.text) as { standing: string }).standing, 'closed')
 })

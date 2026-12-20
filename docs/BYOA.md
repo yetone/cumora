@@ -910,7 +910,9 @@ npx cumora@latest agent computer --pair <code> [--server <url>]
   **Allow internet access** per computer in Settings (`PUT /api/computers/:id/network-mode`).
   This keeps filesystem and credential env-var sandboxing enforced while
   enabling outbound network and built-in `WebFetch`/`WebSearch` (`web_search="live"`
-  on Codex) for both chat agents and coding workers, applying live as idle
+  on Codex) for chat agents (and enabling `WebFetch`/`WebSearch` in coding
+  workers, whose command sandbox already allows outbound network for package
+  installs and git inspection), applying live as idle
   persistent sessions recycle. `cumora secret` remains allowed because the
   filesystem sandbox stays active; the UI warns that an agent with outbound
   network could transmit stored secrets if prompt-injected.
