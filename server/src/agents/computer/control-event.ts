@@ -1,3 +1,5 @@
+import type { ComputerCapability } from '../../../../shared/host-info.js'
+
 /** Wire protocol shared by the API server and the standalone Computer daemon. */
 export type ComputerControlEvent =
   /** Opaque nudge only; the daemon pulls full coding work over authenticated HTTPS. */
@@ -10,8 +12,47 @@ export type ComputerControlEvent =
   /** Opaque nudge only; PAT secrets are never carried on the control stream. */
   | { kind: 'github.auth'; id: string; at: number; action: 'device' | 'pat' | 'logout' | 'cancel' }
 
+type ControlEventsMatchCapabilities =
+  Exclude<ComputerControlEvent['kind'], ComputerCapability> extends never
+    ? Exclude<ComputerCapability, ComputerControlEvent['kind']> extends never
+      ? true
+      : never
+    : never
+const CONTROL_EVENTS_MATCH_CAPABILITIES: ControlEventsMatchCapabilities = true
+void CONTROL_EVENTS_MATCH_CAPABILITIES
+
 const ENGINE_ID = /^[a-z][a-z0-9-]{0,31}$/
 const GITHUB_AUTH_ACTIONS = new Set(['device', 'pat', 'logout', 'cancel'])
+// Strictly lowercase dotted/hyphenated identifiers: rejects tokens (ghp_...,
+// github_pat_...), spaces, control characters, and arbitrary payload text.
+const SAFE_EVENT_KIND = /^[a-z][a-z0-9.-]{0,63}$/
+
+export function describeUnrecognizedControlEventKind(
+  sseEvent: string | undefined,
+  rawData: string | undefined,
+): string {
+  if (rawData) {
+    try {
+      const parsed = JSON.parse(rawData) as { kind?: unknown } | null
+      if (parsed && typeof parsed === 'object' && typeof parsed.kind === 'string') {
+        const trimmed = parsed.kind.trim()
+        if (SAFE_EVENT_KIND.test(trimmed)) return trimmed
+      }
+    } catch { /* malformed JSON */ }
+  }
+  if (typeof sseEvent === 'string') {
+    const trimmed = sseEvent.trim()
+    if (SAFE_EVENT_KIND.test(trimmed)) return trimmed
+  }
+  return 'unknown'
+}
+
+export function formatUnrecognizedControlEventWarning(
+  sseEvent: string | undefined,
+  rawData: string | undefined,
+): string {
+  return `[computer] ignoring unrecognized control event (${describeUnrecognizedControlEventKind(sseEvent, rawData)}) — daemon may need updating`
+}
 
 export function parseComputerControlEvent(raw: string): ComputerControlEvent | null {
   try {

@@ -13,6 +13,7 @@ import {
   GITHUB_AUTH_LOGOUT_TTL_SECONDS,
   GITHUB_AUTH_PAT_SECRET_TTL_SECONDS,
   GITHUB_AUTH_PAT_TTL_SECONDS,
+  GITHUB_AUTH_QUEUE_TIMEOUT_MS,
   sanitizeGithubLogin,
   type GithubAuthJob,
   type GithubAuthJobMode,
@@ -24,7 +25,12 @@ import { redis } from '../../redis.js'
 export interface GithubAuthJobRecord extends GithubAuthJob {
   companyId: string
   computerId: string
+  /** Epoch milliseconds when this job was queued; used to fast-fail unclaimed jobs. */
+  createdAt?: number
 }
+
+export const GITHUB_AUTH_QUEUE_TIMEOUT_ERROR =
+  'The daemon did not pick up this request in time. It may be running an outdated version or have lost its connection — update or restart the daemon and try again.'
 
 const jobKey = (id: string) => `cumora:github-auth:job:${id}`
 const activeKey = (computerId: string) => `cumora:github-auth:active:${computerId}`
@@ -108,9 +114,54 @@ export function publicGithubAuthJob(record: GithubAuthJobRecord): GithubAuthJob 
   }
 }
 
-export async function getGithubAuthJob(id: string): Promise<GithubAuthJobRecord | null> {
+async function readRawGithubAuthJob(id: string): Promise<GithubAuthJobRecord | null> {
   const raw = await redis.get(jobKey(id))
   return raw ? JSON.parse(raw) as GithubAuthJobRecord : null
+}
+
+/** Atomically fail a job that stayed `queued` past `queueTimeoutMs` and purge
+ *  any waiting sealed PAT so an old or half-open daemon never stalls callers
+ *  until the full client timeout. Uses CAS so a concurrent daemon claim wins. */
+async function expireQueuedGithubAuthJob(
+  job: GithubAuthJobRecord,
+  now: number,
+  queueTimeoutMs: number,
+): Promise<GithubAuthJobRecord> {
+  if (job.status !== 'queued' || typeof job.createdAt !== 'number' || now - job.createdAt < queueTimeoutMs) {
+    return job
+  }
+  const next: GithubAuthJobRecord = {
+    ...job,
+    status: 'failed',
+    error: GITHUB_AUTH_QUEUE_TIMEOUT_ERROR,
+  }
+  const saved = await redis.eval(
+    `local raw = redis.call('GET', KEYS[1])
+     if not raw or raw ~= ARGV[1] then return 0 end
+     redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])
+     redis.call('DEL', KEYS[3])
+     if redis.call('GET', KEYS[2]) == ARGV[4] then
+       redis.call('DEL', KEYS[2])
+     end
+     return 1`,
+    3, jobKey(job.id), activeKey(job.computerId), patKey(job.id),
+    JSON.stringify(job), JSON.stringify(next), String(ttlFor(job.mode)), job.id,
+  )
+  if (saved) return next
+  return (await readRawGithubAuthJob(job.id)) ?? next
+}
+
+export async function getGithubAuthJob(
+  id: string,
+  options: { now?: number; queueTimeoutMs?: number } = {},
+): Promise<GithubAuthJobRecord | null> {
+  const job = await readRawGithubAuthJob(id)
+  if (!job) return null
+  return expireQueuedGithubAuthJob(
+    job,
+    options.now ?? Date.now(),
+    options.queueTimeoutMs ?? GITHUB_AUTH_QUEUE_TIMEOUT_MS,
+  )
 }
 
 /** Start a GitHub auth job for one computer. If an earlier job is still open on
@@ -122,6 +173,7 @@ export async function startGithubAuthJob(args: {
   companyId: string
   mode: GithubAuthJobMode
   patToken?: string
+  now?: number
 }): Promise<{ job: GithubAuthJobRecord; replacedJobId: string | null }> {
   const { computerId, companyId, mode } = args
   if (mode === 'pat' && !isValidGithubPatInput(args.patToken)) {
@@ -134,13 +186,14 @@ export async function startGithubAuthJob(args: {
     computerId,
     mode,
     status: 'queued',
+    createdAt: args.now ?? Date.now(),
   }
 
   let replacedJobId: string | null = null
   const previousId = await redis.get(activeKey(computerId))
   if (previousId) {
     replacedJobId = previousId
-    const prev = await getGithubAuthJob(previousId)
+    const prev = await readRawGithubAuthJob(previousId)
     if (prev && prev.computerId === computerId && !['succeeded', 'failed', 'cancelled'].includes(prev.status)) {
       await redis.set(
         jobKey(previousId),
@@ -178,23 +231,32 @@ async function releaseActive(computerId: string, id: string): Promise<void> {
   )
 }
 
-/** Single-use PAT claim by the owning daemon. Atomically deletes the sealed
- *  secret from Redis (`GETDEL`) and transitions the job from `queued` to `running`. */
-export async function claimGithubPatSecret(computerId: string, id: string): Promise<string | null> {
-  const job = await getGithubAuthJob(id)
+/** Single-use PAT claim by the owning daemon. Atomically verifies the job is
+ *  still `queued`, deletes the sealed secret from Redis, and transitions the
+ *  job to `running` in one Lua script so expiry/cancel cannot race with claim. */
+export async function claimGithubPatSecret(
+  computerId: string,
+  id: string,
+  options: { now?: number; queueTimeoutMs?: number } = {},
+): Promise<string | null> {
+  const job = await getGithubAuthJob(id, options)
   if (!job || job.computerId !== computerId || job.mode !== 'pat' || job.status !== 'queued') {
     return null
   }
+  const next: GithubAuthJobRecord = { ...job, status: 'running' }
   const sealed = await redis.eval(
-    "local v = redis.call('GET', KEYS[1]); if v then redis.call('DEL', KEYS[1]) end; return v",
-    1, patKey(id),
+    `local raw = redis.call('GET', KEYS[1])
+     if not raw or raw ~= ARGV[1] then return nil end
+     local secret = redis.call('GET', KEYS[2])
+     if not secret then return nil end
+     redis.call('DEL', KEYS[2])
+     redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])
+     return secret`,
+    2, jobKey(id), patKey(id),
+    JSON.stringify(job), JSON.stringify(next), String(ttlFor('pat')),
   ) as string | null
   if (!sealed) return null
-  const token = unsealPat(sealed, computerId, id)
-  if (!token) return null
-  const next: GithubAuthJobRecord = { ...job, status: 'running' }
-  await redis.set(jobKey(id), JSON.stringify(next), 'EX', ttlFor('pat'))
-  return token
+  return unsealPat(sealed, computerId, id)
 }
 
 const ALLOWED_TRANSITIONS: Record<GithubAuthJobStatus, ReadonlySet<GithubAuthJobStatus>> = {
@@ -219,7 +281,7 @@ export async function reportGithubAuthJob(
     error?: unknown
   },
 ): Promise<boolean> {
-  const job = await getGithubAuthJob(id)
+  const job = await readRawGithubAuthJob(id)
   if (!job || job.computerId !== computerId) return false
   if (!ALLOWED_TRANSITIONS[job.status].has(update.status)) return false
 
@@ -263,9 +325,12 @@ export async function reportGithubAuthJob(
 }
 
 export async function cancelGithubAuthJob(companyId: string, computerId: string, id: string): Promise<boolean> {
-  const job = await getGithubAuthJob(id)
+  const job = await readRawGithubAuthJob(id)
   if (!job || job.companyId !== companyId || job.computerId !== computerId) return false
-  if (['succeeded', 'failed', 'cancelled'].includes(job.status)) return true
+  if (['succeeded', 'failed', 'cancelled'].includes(job.status)) {
+    await redis.del(patKey(id)).catch(() => {})
+    return true
+  }
   const next: GithubAuthJobRecord = { ...job, status: 'cancelled' }
   await redis.set(jobKey(id), JSON.stringify(next), 'EX', 60)
   await redis.del(patKey(id)).catch(() => {})

@@ -23,7 +23,7 @@ import { CH_STATUS } from '../../redis.js'
 import { enqueueBroadcast, nudgeRealtimeOutbox } from '../../realtime-outbox.js'
 import { normalizeTier, type Tier } from '../../tier.js'
 import { signAgentToken } from '../runtime/jwt.js'
-import type { HostInfo } from '../../../../shared/host-info.js'
+import { sanitizeHostInfo, type HostInfo } from '../../../../shared/host-info.js'
 import type { EngineModelCatalog, EngineModelOption, FastModelScope, ModelCatalogSource } from './model-catalog.js'
 
 export type ComputerKind = 'cloud' | 'local' | 'vps'
@@ -1311,14 +1311,22 @@ export async function requestEngineDetect(args: {
 export async function canConfigureComputer(args: {
   computerId: string
   companyId: string
-}): Promise<{ id: string; name: string; online: boolean } | null> {
-  const { rows } = await pool.query<{ id: string; name: string; status: string }>(
-    `SELECT id, name, status FROM computers
+}): Promise<{ id: string; name: string; online: boolean; hostInfo: HostInfo | null; networkEnabled: boolean } | null> {
+  const { rows } = await pool.query<{
+    id: string; name: string; status: string; host_info: unknown; network_enabled: boolean
+  }>(
+    `SELECT id, name, status, host_info, network_enabled FROM computers
       WHERE id = $1 AND company_id = $2 AND kind <> 'cloud' AND revoked_at IS NULL LIMIT 1`,
     [args.computerId, args.companyId],
   )
   const row = rows[0]
-  return row ? { id: row.id, name: row.name, online: row.status !== 'offline' } : null
+  return row ? {
+    id: row.id,
+    name: row.name,
+    online: row.status !== 'offline',
+    hostInfo: sanitizeHostInfo(row.host_info),
+    networkEnabled: Boolean(row.network_enabled),
+  } : null
 }
 
 /** Authorize an app-initiated engine update. The computer must be this

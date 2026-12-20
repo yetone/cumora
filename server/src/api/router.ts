@@ -88,7 +88,7 @@ import {
 } from '../idempotent-create.js'
 import { mentionPattern } from '../../../shared/mentions.js'
 import { normalizeAttachments, type AttachmentDescriptor } from '../../../shared/attachments.js'
-import { restrictHostInfo, sanitizeHostInfo } from '../../../shared/host-info.js'
+import { computerSupportsCapability, restrictHostInfo, sanitizeHostInfo } from '../../../shared/host-info.js'
 
 /** Re-export so older imports (server/index.ts, agents/cli.ts) keep working
  *  after the storage abstraction moved this constant. */
@@ -1369,14 +1369,26 @@ api.put('/computers/:id/unsandboxed-mode', safe(async (req, res) => {
 api.put('/computers/:id/network-mode', safe(async (req, res) => {
   const { companyId } = await requireCompanyRole(req)
   if (typeof req.body?.enabled !== 'boolean') throw new HttpError(400, 'enabled must be a boolean')
+  const computerId = String(req.params.id)
+  const comp = await canConfigureComputer({ computerId, companyId })
+  if (!comp) throw new HttpError(404, 'computer not found or not configurable')
+  // Reject turning on (or toggling from default off) when the paired daemon
+  // does not handle `network.mode`, while still letting an admin clear a
+  // previously stuck enabled flag back to false.
+  if (!computerSupportsCapability(comp.hostInfo, 'network.mode') && (req.body.enabled || !comp.networkEnabled)) {
+    throw new HttpError(
+      409,
+      `${comp.name} runs an outdated daemon that does not support internet access controls. Update the daemon and try again.`,
+    )
+  }
   const mode = await setComputerNetworkMode({
-    computerId: String(req.params.id), companyId, enabled: req.body.enabled,
+    computerId, companyId, enabled: req.body.enabled,
   })
   if (!mode) throw new HttpError(404, 'computer not found or not configurable')
   let delivered = mode.active === mode.enabled
   if (!delivered && mode.online) {
     try {
-      delivered = (await deliverComputerNetworkMode(String(req.params.id), req.body.enabled)) > 0
+      delivered = (await deliverComputerNetworkMode(computerId, req.body.enabled)) > 0
     } catch (error) {
       console.warn('[computers] network mode signal failed:', error instanceof Error ? error.message : String(error))
     }
@@ -1439,6 +1451,12 @@ api.post('/computers/:id/github-auth/device', safe(async (req, res) => {
   const computerId = String(req.params.id)
   const comp = await canConfigureComputer({ computerId, companyId })
   if (!comp) throw new HttpError(404, 'computer not found or not configurable')
+  if (!computerSupportsCapability(comp.hostInfo, 'github.auth')) {
+    throw new HttpError(
+      409,
+      `${comp.name} runs an outdated daemon that does not support GitHub sign-in. Update the daemon and try again.`,
+    )
+  }
   const { job, replacedJobId } = await startGithubAuthJob({ computerId, companyId, mode: 'device' })
   if (replacedJobId) {
     await deliverComputerGithubAuth(computerId, 'cancel', replacedJobId).catch(() => {})
@@ -1461,6 +1479,12 @@ api.post('/computers/:id/github-auth/pat', safe(async (req, res) => {
   const computerId = String(req.params.id)
   const comp = await canConfigureComputer({ computerId, companyId })
   if (!comp) throw new HttpError(404, 'computer not found or not configurable')
+  if (!computerSupportsCapability(comp.hostInfo, 'github.auth')) {
+    throw new HttpError(
+      409,
+      `${comp.name} runs an outdated daemon that does not support GitHub sign-in. Update the daemon and try again.`,
+    )
+  }
   const token = req.body?.token
   if (!isValidGithubPatInput(token)) {
     throw new HttpError(400, 'enter a valid GitHub personal access token without spaces or line breaks')
@@ -1489,6 +1513,12 @@ api.delete('/computers/:id/github-auth', safe(async (req, res) => {
   const computerId = String(req.params.id)
   const comp = await canConfigureComputer({ computerId, companyId })
   if (!comp) throw new HttpError(404, 'computer not found or not configurable')
+  if (!computerSupportsCapability(comp.hostInfo, 'github.auth')) {
+    throw new HttpError(
+      409,
+      `${comp.name} runs an outdated daemon that does not support GitHub sign-in. Update the daemon and try again.`,
+    )
+  }
   const { job, replacedJobId } = await startGithubAuthJob({ computerId, companyId, mode: 'logout' })
   if (replacedJobId) {
     await deliverComputerGithubAuth(computerId, 'cancel', replacedJobId).catch(() => {})
