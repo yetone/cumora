@@ -125,7 +125,7 @@
   border-radius: var(--radius-sm);
   background: none;
   color: var(--muted-foreground);
-  font: 400 var(--text-caption) / 1 var(--font-sans);
+  font: 400 var(--text-caption) / 1.4 var(--font-sans);
   white-space: nowrap;
   transition: background-color var(--duration-quick), color var(--duration-quick);
 }
