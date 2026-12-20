@@ -20,6 +20,11 @@ export const SETTINGS_SHEET = 'settings'
 /** Query param of the desktop's Settings, a dialog over the screen it opened
  *  from (sections/me); it names the open group. A phone keeps `/me/<group>`. */
 export const ME_SHEET = 'me'
+
+/** True while Settings is open on screen (desktop `?me=` dialog or phone `/me`). */
+export function isSettingsOpen(route: Pick<Route, 'section' | 'search'>): boolean {
+  return route.section === 'me' || route.search.has(ME_SHEET)
+}
 /** Query param of the room whose live session `/convene` shows. */
 export const CONVENE_ROOM = 'conversation'
 /** Query param of Ship's new-feature form. */

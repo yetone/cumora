@@ -65,11 +65,11 @@ g.history = {
 g.Event = class { constructor(public type: string) {} }
 
 const {
-  href, parseRoute, withRoute, navigate, getRoute,
+  href, parseRoute, withRoute, navigate, getRoute, isSettingsOpen,
   openPeek, popPeek, closePanel, markPanelClick, handleHardwareBack, fullHref, layoutHref,
   encodePeek, peekBodyKey, setAgentPeekTab,
   chatLayer, trackRoom, selectedRoom, roomInView, dropRoom, forgetRoom, openRoom,
-  CONVENE_ROOM, SHIP_NEW,
+  CONVENE_ROOM, ME_SHEET, SHIP_NEW,
 } = await import('../src/app/router')
 const { observabilityParams, observabilityQuery } = await import('../src/app/sections/observability/params')
 
@@ -135,6 +135,17 @@ describe('routes', () => {
     const r = parseRoute('/c/r1', '?peek=agent:a1&tab=x')
     assert.equal(withRoute(r, { id: 'r2' }), '/c/r2?tab=x')
     assert.equal(withRoute(r, { params: { tab: 'y' } }), '/c/r1?peek=agent%3Aa1&tab=y')
+  })
+
+  it('detects when Settings is open across desktop query params and phone paths', () => {
+    assert.equal(isSettingsOpen(parseRoute('/', '')), false)
+    assert.equal(isSettingsOpen(parseRoute('/c/r1', '?peek=thread:m1')), false)
+    assert.equal(isSettingsOpen(parseRoute('/boards/b1', '?card=c1')), false)
+    assert.equal(isSettingsOpen(parseRoute('/', `?${ME_SHEET}=profile`)), true)
+    assert.equal(isSettingsOpen(parseRoute('/c/r1', `?peek=thread:m1&${ME_SHEET}=workspace`)), true)
+    assert.equal(isSettingsOpen(parseRoute('/boards/b1', `?${ME_SHEET}=computers`)), true)
+    assert.equal(isSettingsOpen(parseRoute('/me', '')), true)
+    assert.equal(isSettingsOpen(parseRoute('/me/general', '')), true)
   })
 })
 

@@ -19,10 +19,11 @@ import {
   ensureRailPrefsLoaded, updateRailLayout, useRailDrag, useRailEditable, useRailLayout,
   type DropSide,
 } from './railStore'
-import { href, linkClick, navigate, selectedRoom, useRoute, useSelectedRoom } from './router'
+import { openSettings } from './MeAvatar'
+import { href, isSettingsOpen, linkClick, navigate, selectedRoom, useRoute, useSelectedRoom } from './router'
 import { unreadBadge, useIsOwner, useMailUnread, useUnreadTotal } from './shellState'
 import {
-  IAgents, IArrowDown, IArrowUp, IBoard, ICalendar, IChat, ICheck, IDoc, IEye, IEyeOff,
+  IAgents, IArrowDown, IArrowUp, IBoard, ICalendar, IChat, ICheck, IDoc, IEye, IEyeOff, IGear,
   IMail, IMonitor, IMoon, IObserve, IRefresh, IShip, ISun, IWhisper,
 } from './ui/icons'
 import {
@@ -73,6 +74,7 @@ export function Rail() {
   const layout = useRailLayout()
   const editable = useRailEditable()
   const route = useRoute()
+  const settingsOpen = isSettingsOpen(route)
 
   const { visible, hidden } = useMemo(
     () => partitionRailSections(available, layout),
@@ -238,7 +240,7 @@ export function Rail() {
         railHold.onTouchStart(e)
       }}
       onContextMenu={(e) => {
-        if (e.target instanceof Element && e.target.closest('[data-rail-section]')) return
+        if (e.target instanceof Element && e.target.closest('[data-rail-section], .nx-rail__foot')) return
         railHold.onContextMenu(e)
       }}
     >
@@ -252,7 +254,7 @@ export function Rail() {
           <RailLink
             key={section}
             section={section}
-            active={route.section === section}
+            active={!settingsOpen && route.section === section}
             visible={visible}
             editable={editable}
             onOpenMenu={openItemMenu}
@@ -262,7 +264,10 @@ export function Rail() {
           <RestoreHiddenButton onOpen={(anchor) => openEmptyMenu(anchor)} />
         )}
       </div>
-      <AppearanceButton />
+      <div className="nx-rail__foot">
+        <AppearanceButton />
+        <SettingsButton active={settingsOpen} />
+      </div>
       <Menu
         open={menuState.anchor !== null}
         anchor={menuState.anchor}
@@ -424,5 +429,26 @@ function AppearanceButton() {
         ]}
       />
     </>
+  )
+}
+
+/** Direct Settings entry pinned at the bottom of the desktop rail. */
+export function SettingsButton({ active }: { active: boolean }) {
+  const t = useT()
+  const label = t('nav.me')
+  const tip = useTooltip(label)
+  return (
+    <button
+      type="button"
+      className="nx-rail__item"
+      data-haptic
+      aria-label={label}
+      aria-current={active ? 'page' : undefined}
+      aria-haspopup="dialog"
+      onClick={() => openSettings()}
+      {...tip}
+    >
+      <IGear />
+    </button>
   )
 }
