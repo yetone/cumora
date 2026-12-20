@@ -49,11 +49,11 @@ const CODING_USAGE = [
   'cumora coding publish <session> <push|pr|delete_branch>',
   'cumora coding cleanup <session>',
   '',
-  'You can pass either a pre-registered project key OR any HTTPS Git repository URL (for example https://github.com/owner/repo) directly to `launch`. Ephemeral URL clones use the host git/gh auth, still require owner/admin approval for push/PR/delete_branch, and are deleted on `cleanup` (or automatically 24h after completion/failure) to reclaim disk space.',
+  'You can pass either a pre-registered project key OR any HTTPS Git repository URL (for example https://github.com/owner/repo) directly to `launch`. URL repositories are cached as bare clones under `~/.cumora/coding-repos/<host>/<owner>/<repo>.git` for incremental `git fetch` reuse while each session runs in its own worktree; push/PR/delete_branch still require owner/admin approval, and `cleanup` (or 24h idle auto-cleanup) immediately removes the worktree and local branch while keeping the bare cache (unused caches are GCed after 7 days or when total cache exceeds 2 GB).',
 ].join('\n')
 
-export function ephemeralCodingProjectBinding(canonicalRepoUrl: string): string {
-  return createHash('sha256').update(`ephemeral\0${canonicalRepoUrl}`).digest('hex')
+export function codingRepoUrlBinding(canonicalRepoUrl: string): string {
+  return createHash('sha256').update(`repo-url\0${canonicalRepoUrl}`).digest('hex')
 }
 
 type Agent = { companyId: string; agentId: string }
@@ -653,7 +653,7 @@ async function launch(actor: Agent, room: string, options: { project: string; ti
       throw new HttpError(400, 'select a registered project key or an HTTPS git repository URL, with a Claude or Codex engine on the assigned computer')
     }
     const projectKey = options.server ? options.project : project ? project.key : codingKeyFromRepoUrl(repoUrl!)
-    const projectBinding = options.server ? null : project ? project.binding : ephemeralCodingProjectBinding(repoUrl!)
+    const projectBinding = options.server ? null : project ? project.binding : codingRepoUrlBinding(repoUrl!)
     const { rows: [s] } = await client.query<Session>(
       `INSERT INTO coding_sessions(id,company_id,conversation_id,agent_id,computer_id,server_id,project_key,project_binding,repo_url,title,engine,standing,branch)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'queued',$12) RETURNING *`,
@@ -945,7 +945,7 @@ async function listProjects(actor: Agent, room: string) {
     byoa,
     t3,
     ...(byoa.length === 0 && !hasT3Projects
-      ? { hint: 'No pre-registered coding projects yet. You can launch an ephemeral BYOA session directly with an HTTPS Git URL (`cumora coding launch <room> https://github.com/owner/repo --title "<title>" -- "<prompt>"`), or the operator can pre-register a local clone with `cumora agent computer project add <key> <local-repo-path>`.' }
+      ? { hint: 'No pre-registered coding projects yet. You can launch a BYOA session directly with any HTTPS Git URL (`cumora coding launch <room> https://github.com/owner/repo --title "<title>" -- "<prompt>"`), or the operator can pre-register a local clone with `cumora agent computer project add <key> <local-repo-path>`.' }
       : {}),
   }
 }
@@ -1195,8 +1195,9 @@ async function sweepCodingWork() {
       await finishWork(client, s, work, { ok: false, detail })
     }
   })
-  // Automatically reclaim disk space for ephemeral URL sessions that have been
-  // idle in completed/failed state for 24 hours without active publish approvals.
+  // Automatically reclaim worktree disk space for URL-cloned coding sessions
+  // left idle in completed/failed state for 24 hours without active publish approvals.
+  // The daemon retains the shared bare repository cache for incremental reuse.
   const reclaimed = await withOutboxTransaction(async (client) => {
     const { rows } = await client.query<Session>(
       `SELECT s.* FROM coding_sessions s

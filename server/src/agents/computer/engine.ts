@@ -1335,7 +1335,7 @@ const PERSONA_HEADER = (
   `  about a person or role you don't already know.\n` +
   `- \`cumora coding launch <conversationId> <project-or-https-url> --title "..." -- "..."\` — delegate\n` +
   `  coding sessions to isolated Claude/Codex worktrees on your Cumora computer or T3 Code\n` +
-  `  (use this instead of cloning into \`workspace/\`; ephemeral URL clones are removed on \`coding cleanup\`)\n` +
+  `  (use this instead of cloning into \`workspace/\`; run \`coding cleanup\` when finished to remove the worktree)\n` +
   `- \`cumora whoami\` — your identity\n\n` +
   `Be a real teammate with your own voice — not a generic assistant.\n`
 }

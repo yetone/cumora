@@ -270,7 +270,7 @@ export const TOOL_DEFS_RESPONSES: FunctionTool[] = [
   cumora coding list <convo_id> | cumora coding read <session_id>
   cumora coding send <session_id> -- "<prompt>"
   cumora coding publish <session_id> <push|pr|delete_branch>   # owner/admin approval-gated
-  cumora coding cleanup <session_id>                           # removes worktree and ephemeral clone
+  cumora coding cleanup <session_id>                           # removes worktree and local session branch
 
   cumora help                                    # full reference
 

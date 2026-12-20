@@ -35,7 +35,7 @@ export interface CodingWork {
   sessionId: string
   projectKey: string
   projectBinding: string
-  /** Canonical HTTPS git URL for ephemeral on-demand clones; null/omitted for pre-registered repos. */
+  /** Canonical HTTPS git URL for Cumora-managed cached clones; null/omitted for pre-registered repos. */
   repoUrl?: string | null
   engine: CodingEngine
   branch: string
@@ -66,11 +66,14 @@ export const codingSha = (value: unknown): value is string =>
   typeof value === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value)
 
 const IPV4_HOST = /^\d{1,3}(?:\.\d{1,3}){3}$/
+const DNS_HOST = /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/
 const REPO_SEGMENT = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/
 
-/** Validate and canonicalize an HTTPS Git repository URL for on-demand ephemeral
- *  clones. Rejects credentials, non-HTTPS schemes, query/hash, raw IPs/localhost,
- *  path traversal, and GitHub non-repo paths (e.g. /tree/ or /issues/). */
+/** Validate and canonicalize an HTTPS Git repository URL for Cumora-managed
+ *  cached clones. Rejects credentials, non-HTTPS schemes, query/hash, raw IPs
+ *  or localhost, path traversal, intermediate `.git` segments, and GitHub
+ *  non-repo paths (e.g. /tree/ or /issues/). GitHub owner/repo slugs are
+ *  lowercased because GitHub paths are case-insensitive. */
 export function normalizeCodingRepoUrl(value: unknown): string | null {
   if (typeof value !== 'string') return null
   const raw = value.trim()
@@ -80,7 +83,7 @@ export function normalizeCodingRepoUrl(value: unknown): string | null {
   if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.search || parsed.hash) return null
   const host = parsed.hostname.toLowerCase()
   if (!host || !host.includes('.') || host === 'localhost' || host.endsWith('.localhost') ||
-      host.startsWith('[') || host.includes(':') || IPV4_HOST.test(host)) {
+      host.includes('..') || !DNS_HOST.test(host) || IPV4_HOST.test(host)) {
     return null
   }
   const segments = parsed.pathname.replace(/\/+$/, '').split('/').filter(Boolean)
@@ -88,8 +91,11 @@ export function normalizeCodingRepoUrl(value: unknown): string | null {
   const lastIndex = segments.length - 1
   segments[lastIndex] = segments[lastIndex].replace(/\.git$/i, '')
   if (host === 'github.com' && segments.length !== 2) return null
-  for (const segment of segments) {
+  for (let i = 0; i < segments.length; i++) {
+    const segment = segments[i]
     if (!REPO_SEGMENT.test(segment) || segment === '.' || segment === '..' || segment.includes('..')) return null
+    if (i < lastIndex && segment.toLowerCase().endsWith('.git')) return null
+    if (host === 'github.com') segments[i] = segment.toLowerCase()
   }
   const port = parsed.port ? `:${parsed.port}` : ''
   return `https://${host}${port}/${segments.join('/')}`

@@ -234,32 +234,32 @@ test('[integration] BYOA launch, claim with providerProfile, atomic approval+tru
   assert.equal(delTrustRes.status, 200)
   assert.equal(((await delTrustRes.json()) as { revoked: number }).revoked, 1)
 
-  // 13b. Ephemeral HTTPS URL session launches with zero pre-registered projects, claims with repoUrl,
+  // 13b. Cached HTTPS URL session launches with zero pre-registered projects, claims with repoUrl,
   //      and computer network-mode persists across heartbeat.
   await pool.query("UPDATE computers SET coding_projects = '[]'::jsonb, credential_hash = $2 WHERE id = $1", [COMPUTER_ID, DEVICE_HASH])
-  const ephemLaunch = await runCli([
-    'coding', 'launch', ROOM_A, 'https://github.com/kargnas/skills', '--title', 'Ephemeral skills work', '--as', AGENT_ID, '--', 'Check skills',
+  const urlLaunch = await runCli([
+    'coding', 'launch', ROOM_A, 'https://github.com/kargnas/skills', '--title', 'Cached skills work', '--as', AGENT_ID, '--', 'Check skills',
   ])
-  assert.equal(ephemLaunch.ok, true, ephemLaunch.text)
-  const { id: ephemSessionId } = JSON.parse(ephemLaunch.text) as { id: string }
-  const ephemClaim = await devicePost('/computers/me/coding/claim', { projects: [] })
-  assert.equal(ephemClaim.status, 200)
-  assert.ok(ephemClaim.body.work)
-  assert.equal(ephemClaim.body.work.sessionId, ephemSessionId)
-  assert.equal(ephemClaim.body.work.projectKey, 'kargnas-skills')
-  assert.equal((ephemClaim.body.work as { repoUrl?: string | null }).repoUrl, 'https://github.com/kargnas/skills')
-  const ephemReport = await devicePost(`/computers/me/coding/work/${ephemClaim.body.work.id}/result`, {
-    ok: true, detail: 'Ephemeral done', headSha: SHA_1, resumeId: 'ephem_sess',
+  assert.equal(urlLaunch.ok, true, urlLaunch.text)
+  const { id: urlSessionId } = JSON.parse(urlLaunch.text) as { id: string }
+  const urlClaim = await devicePost('/computers/me/coding/claim', { projects: [] })
+  assert.equal(urlClaim.status, 200)
+  assert.ok(urlClaim.body.work)
+  assert.equal(urlClaim.body.work.sessionId, urlSessionId)
+  assert.equal(urlClaim.body.work.projectKey, 'kargnas-skills')
+  assert.equal((urlClaim.body.work as { repoUrl?: string | null }).repoUrl, 'https://github.com/kargnas/skills')
+  const urlReport = await devicePost(`/computers/me/coding/work/${urlClaim.body.work.id}/result`, {
+    ok: true, detail: 'Cached URL turn done', headSha: SHA_1, resumeId: 'url_sess',
   })
-  assert.equal(ephemReport.status, 200)
-  const ephemCancel = await fetch(`${ownerBase}/api/coding/sessions/${ephemSessionId}/cancel`, {
+  assert.equal(urlReport.status, 200)
+  const urlCancel = await fetch(`${ownerBase}/api/coding/sessions/${urlSessionId}/cancel`, {
     method: 'POST',
     headers: { 'x-company-id': COMPANY_ID },
   })
-  assert.equal(ephemCancel.status, 200)
-  const ephemCleanup = await devicePost('/computers/me/coding/claim', { projects: [] })
-  assert.equal(ephemCleanup.body.work?.operation.kind, 'cleanup')
-  assert.equal((ephemCleanup.body.work as { repoUrl?: string | null })?.repoUrl, 'https://github.com/kargnas/skills')
+  assert.equal(urlCancel.status, 200)
+  const urlCleanup = await devicePost('/computers/me/coding/claim', { projects: [] })
+  assert.equal(urlCleanup.body.work?.operation.kind, 'cleanup')
+  assert.equal((urlCleanup.body.work as { repoUrl?: string | null })?.repoUrl, 'https://github.com/kargnas/skills')
 
   // Computer network-mode toggle persists in DB and round-trips through device heartbeat.
   const netSetRes = await fetch(`${ownerBase}/api/computers/${COMPUTER_ID}/network-mode`, {

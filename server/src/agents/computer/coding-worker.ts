@@ -1,9 +1,9 @@
 import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
-import { lstat, mkdir, mkdtemp, open, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
+import { chmod, lstat, mkdir, mkdtemp, open, readdir, readFile, realpath, rename, rm, rmdir, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
-import { basename, dirname, isAbsolute, join } from 'node:path'
+import { basename, dirname, isAbsolute, join, sep } from 'node:path'
 import { promisify } from 'node:util'
 import {
   codingEngine, codingKey, codingKeyFromRepoUrl, codingProjects, codingSha, normalizeCodingRepoUrl,
@@ -17,9 +17,13 @@ const stateDir = join(homedir(), '.cumora')
 const registryPath = join(stateDir, 'coding-projects.json')
 const providersPath = join(stateDir, 'providers.json')
 const worktreeRoot = join(stateDir, 'coding-worktrees')
-const ephemeralRoot = join(stateDir, 'coding-ephemeral')
-export const EPHEMERAL_GC_MS = 24 * 60 * 60_000
-const EPHEMERAL_GC_INTERVAL_MS = 10 * 60_000
+const repoCacheRoot = join(stateDir, 'coding-repos')
+export const CODING_REPO_CACHE_TTL_MS = 7 * 24 * 60 * 60_000
+export const CODING_REPO_CACHE_MAX_BYTES = 2 * 1024 * 1024 * 1024
+const CODING_REPO_GC_INTERVAL_MS = 10 * 60_000
+const STALE_CLONE_TMP_MS = 60 * 60_000
+const REPO_CACHE_META_FILE = 'cumora-cache.json'
+const SESSION_META_FILE = 'cumora-session.json'
 const remoteName = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/
 const sessionIdFormat = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 const safeGitArgs = [
@@ -34,8 +38,28 @@ const gitEnv = () => ({
   GIT_NO_REPLACE_OBJECTS: '1',
 })
 
-export function ephemeralCodingProjectBinding(canonicalRepoUrl: string): string {
-  return createHash('sha256').update(`ephemeral\0${canonicalRepoUrl}`).digest('hex')
+export function codingRepoUrlBinding(canonicalRepoUrl: string): string {
+  return createHash('sha256').update(`repo-url\0${canonicalRepoUrl}`).digest('hex')
+}
+
+function codingRepoCacheParts(canonicalRepoUrl: string): { parentParts: string[]; leaf: string } {
+  const normalized = normalizeCodingRepoUrl(canonicalRepoUrl)
+  if (!normalized || normalized !== canonicalRepoUrl) {
+    throw new Error('invalid coding repository URL')
+  }
+  const parsed = new URL(normalized)
+  const host = parsed.hostname.toLowerCase()
+  const hostDir = parsed.port ? `${host}_${parsed.port}` : host
+  const segments = parsed.pathname.split('/').filter(Boolean).map((segment) => segment.toLowerCase())
+  const leaf = `${segments.pop()!}.git`
+  return { parentParts: [hostDir, ...segments], leaf }
+}
+
+/** Map a canonical HTTPS Git URL to its Cumora-managed ghq-style bare cache path:
+ *  `<reposRoot>/<host[_port]>/<owner>/.../<repo>.git` (lowercased for macOS/Linux consistency). */
+export function codingRepoCachePath(reposRoot: string, canonicalRepoUrl: string): string {
+  const { parentParts, leaf } = codingRepoCacheParts(canonicalRepoUrl)
+  return join(reposRoot, ...parentParts, leaf)
 }
 
 export interface LocalCodingProject extends CodingProject {
@@ -258,9 +282,9 @@ async function gitBare(gitDir: string, args: string[], signal?: AbortSignal): Pr
   return result.stdout.trim()
 }
 
-async function cloneBareRepo(repoUrl: string, bareRepo: string, signal: AbortSignal): Promise<void> {
+async function cloneBareRepo(remoteUrl: string, bareRepo: string, signal: AbortSignal): Promise<void> {
   await run('git', [
-    ...safeGitArgs, 'clone', '--bare', '--no-local', '--depth=50', '--', repoUrl, bareRepo,
+    ...safeGitArgs, 'clone', '--bare', '--no-local', '--depth=50', '--', remoteUrl, bareRepo,
   ], {
     cwd: dirname(bareRepo), env: gitEnv(), timeout: 180_000, maxBuffer: 2 * 1024 * 1024, signal,
   }).catch((error: NodeJS.ErrnoException) => {
@@ -268,76 +292,338 @@ async function cloneBareRepo(repoUrl: string, bareRepo: string, signal: AbortSig
   })
 }
 
-interface EphemeralMeta {
+function parseSymrefHead(output: string): string | null {
+  const match = /^ref:\s+refs\/heads\/([^\s]+)\tHEAD$/m.exec(output)
+  return match ? match[1] : null
+}
+
+async function fetchBareRepo(bareRepo: string, signal: AbortSignal): Promise<string> {
+  let symrefOut: string
+  try {
+    symrefOut = await gitBare(bareRepo, ['ls-remote', '--symref', '--', 'origin', 'HEAD'], signal)
+  } catch (error) {
+    throw Object.assign(
+      new Error('git fetch failed — check repository URL and host git/gh credentials'),
+      { code: (error as NodeJS.ErrnoException).code },
+    )
+  }
+  let base = parseSymrefHead(symrefOut)
+  if (!base) {
+    base = await gitBare(bareRepo, ['symbolic-ref', '--short', 'HEAD'], signal).catch(() => '')
+  }
+  if (!base || base.startsWith('-')) throw new Error('repository has no default branch')
+  await gitBare(bareRepo, ['check-ref-format', `refs/heads/${base}`], signal)
+  await run('git', [
+    `--git-dir=${bareRepo}`, ...safeGitArgs,
+    'fetch', '--depth=50', '--no-tags', '--', 'origin', `+refs/heads/${base}:refs/remotes/origin/${base}`,
+  ], {
+    cwd: dirname(bareRepo), env: gitEnv(), timeout: 180_000, maxBuffer: 2 * 1024 * 1024, signal,
+  }).catch((error: NodeJS.ErrnoException) => {
+    throw Object.assign(new Error('git fetch failed — check repository URL and host git/gh credentials'), { code: error.code })
+  })
+  const fetchedSha = await gitBare(bareRepo, ['rev-parse', '--verify', `refs/remotes/origin/${base}^{commit}`], signal)
+  await gitBare(bareRepo, ['update-ref', `refs/heads/${base}`, fetchedSha], signal)
+  await gitBare(bareRepo, ['symbolic-ref', 'HEAD', `refs/heads/${base}`], signal)
+  return base
+}
+
+async function ensureOwnedNestedDir(ownedRoot: string, parts: string[]): Promise<string> {
+  let current = ownedRoot
+  for (const part of parts) {
+    current = join(current, part)
+    const existing = await lstat(current).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return null
+      throw error
+    })
+    if (!existing) {
+      await mkdir(current, { mode: 0o700 })
+    }
+    const stat = await lstat(current)
+    if (stat.isSymbolicLink() || !stat.isDirectory() ||
+        (process.platform !== 'win32' && (!ownerMatches(stat.uid) || (stat.mode & 0o077) !== 0))) {
+      throw new Error('coding repository cache directory must be owned by the daemon user')
+    }
+    const resolved = await realpath(current)
+    if (resolved !== current) throw new Error('coding repository cache path contains a symlink')
+  }
+  return current
+}
+
+async function verifyOwnedBareRepo(bareRepo: string, expectedRemoteUrl: string, signal?: AbortSignal): Promise<void> {
+  const stat = await lstat(bareRepo)
+  if (stat.isSymbolicLink() || !stat.isDirectory() ||
+      (process.platform !== 'win32' && (!ownerMatches(stat.uid) || (stat.mode & 0o077) !== 0))) {
+    throw new Error('cached coding repository must be an owned directory with mode 0700')
+  }
+  if (await realpath(bareRepo) !== bareRepo) {
+    throw new Error('cached coding repository path contains a symlink')
+  }
+  for (const required of ['HEAD', 'config']) {
+    const fileStat = await lstat(join(bareRepo, required)).catch(() => null)
+    if (!fileStat || fileStat.isSymbolicLink() || !fileStat.isFile()) {
+      throw new Error('cached coding repository is missing git metadata')
+    }
+  }
+  const actualOrigin = await pushTarget((a) => gitBare(bareRepo, a, signal), 'origin')
+  if (digestTarget(actualOrigin) !== digestTarget(expectedRemoteUrl)) {
+    throw new Error('cached coding repository remote does not match URL')
+  }
+}
+
+interface RepoCacheMeta {
+  version: 1
+  repoUrl: string
+  lastUsedAt: number
+}
+
+interface UrlSessionMeta {
   version: 1
   sessionId: string
   repoUrl: string
   base: string
-  lastActiveAt: number
 }
 
-async function writeEphemeralMeta(metaPath: string, meta: EphemeralMeta): Promise<void> {
+async function writeJsonMeta(metaPath: string, data: RepoCacheMeta | UrlSessionMeta): Promise<void> {
   const temp = `${metaPath}.${randomUUID()}`
   try {
-    await writeFile(temp, JSON.stringify(meta, null, 2) + '\n', { mode: 0o600, flag: 'wx' })
+    await writeFile(temp, JSON.stringify(data, null, 2) + '\n', { mode: 0o600, flag: 'wx' })
     await rename(temp, metaPath)
   } finally {
     await rm(temp, { force: true }).catch(() => {})
   }
 }
 
-async function readEphemeralMeta(metaPath: string): Promise<EphemeralMeta> {
+async function readJsonMeta(metaPath: string): Promise<Record<string, unknown>> {
   const fd = await open(metaPath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
   try {
     const stat = await fd.stat()
     if (!stat.isFile() || stat.size > 16 * 1024 ||
         (process.platform !== 'win32' && ((stat.mode & 0o777) !== 0o600 || !ownerMatches(stat.uid)))) {
-      throw new Error('ephemeral coding metadata has invalid permissions')
+      throw new Error('coding metadata has invalid permissions')
     }
-    const parsed = JSON.parse(await fd.readFile('utf8')) as Partial<EphemeralMeta>
-    if (parsed?.version !== 1 || typeof parsed.sessionId !== 'string' ||
-        typeof parsed.repoUrl !== 'string' || typeof parsed.base !== 'string' || !parsed.base ||
-        typeof parsed.lastActiveAt !== 'number') {
-      throw new Error('ephemeral coding metadata is malformed')
-    }
-    return parsed as EphemeralMeta
+    const parsed = JSON.parse(await fd.readFile('utf8'))
+    if (!parsed || typeof parsed !== 'object') throw new Error('coding metadata is malformed')
+    return parsed as Record<string, unknown>
   } finally {
     await fd.close()
   }
 }
 
-/** Remove stale ephemeral clone directories older than `maxAgeMs` so interrupted
- *  or abandoned URL sessions never accumulate disk usage on the host. */
-export async function gcEphemeralCodingClones(
-  root = ephemeralRoot,
-  activeSessionId: string | null = null,
-  maxAgeMs = EPHEMERAL_GC_MS,
-  now = Date.now(),
-): Promise<string[]> {
-  let ownedRoot: string
-  try {
-    const stat = await lstat(root)
-    if (!stat.isDirectory() || (process.platform !== 'win32' && !ownerMatches(stat.uid))) return []
-    ownedRoot = await realpath(root)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
-    throw error
+async function readRepoCacheMeta(metaPath: string): Promise<RepoCacheMeta> {
+  const parsed = await readJsonMeta(metaPath)
+  if (parsed.version !== 1 || typeof parsed.repoUrl !== 'string' || typeof parsed.lastUsedAt !== 'number') {
+    throw new Error('coding repository cache metadata is malformed')
   }
-  const removed: string[] = []
-  const entries = await readdir(ownedRoot)
-  for (const name of entries) {
-    if (!sessionIdFormat.test(name) || name === activeSessionId) continue
-    const sessionDir = join(ownedRoot, name)
-    const stat = await lstat(sessionDir).catch(() => null)
-    if (!stat || stat.isSymbolicLink() || !stat.isDirectory()) continue
-    const meta = await readEphemeralMeta(join(sessionDir, 'meta.json')).catch(() => null)
-    const touchedAt = meta?.lastActiveAt ?? stat.mtimeMs
-    if (now - touchedAt >= maxAgeMs) {
-      await rm(sessionDir, { recursive: true, force: true }).catch(() => {})
-      removed.push(name)
+  return parsed as unknown as RepoCacheMeta
+}
+
+async function readUrlSessionMeta(metaPath: string): Promise<UrlSessionMeta> {
+  const parsed = await readJsonMeta(metaPath)
+  if (parsed.version !== 1 || typeof parsed.sessionId !== 'string' ||
+      typeof parsed.repoUrl !== 'string' || typeof parsed.base !== 'string' || !parsed.base) {
+    throw new Error('coding session metadata is malformed')
+  }
+  return parsed as unknown as UrlSessionMeta
+}
+
+async function syncCachedBareRepo(
+  bareRepo: string,
+  canonicalUrl: string,
+  remoteUrl: string,
+  signal: AbortSignal,
+): Promise<string> {
+  const existing = await lstat(bareRepo).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return null
+    throw error
+  })
+  if (!existing) {
+    const tmpBare = `${bareRepo}.tmp-${randomUUID()}`
+    try {
+      await cloneBareRepo(remoteUrl, tmpBare, signal)
+      if (process.platform !== 'win32') await chmod(tmpBare, 0o700)
+      const base = await gitBare(tmpBare, ['symbolic-ref', '--short', 'HEAD'], signal).catch(() => '')
+      if (!base || base.startsWith('-')) throw new Error('repository has no default branch')
+      await gitBare(tmpBare, ['check-ref-format', `refs/heads/${base}`], signal)
+      const headSha = await gitBare(tmpBare, ['rev-parse', '--verify', `refs/heads/${base}^{commit}`], signal)
+      await gitBare(tmpBare, ['update-ref', `refs/remotes/origin/${base}`, headSha], signal)
+      await writeJsonMeta(join(tmpBare, REPO_CACHE_META_FILE), {
+        version: 1, repoUrl: canonicalUrl, lastUsedAt: Date.now(),
+      })
+      await rename(tmpBare, bareRepo)
+      return base
+    } catch (error) {
+      await rm(tmpBare, { recursive: true, force: true }).catch(() => {})
+      throw error
     }
   }
-  return removed
+  await verifyOwnedBareRepo(bareRepo, remoteUrl, signal)
+  const base = await fetchBareRepo(bareRepo, signal)
+  await writeJsonMeta(join(bareRepo, REPO_CACHE_META_FILE), {
+    version: 1, repoUrl: canonicalUrl, lastUsedAt: Date.now(),
+  })
+  return base
+}
+
+async function hasActiveWorktrees(bareRepo: string, isActive: boolean): Promise<boolean> {
+  if (isActive) return true
+  const headStat = await lstat(join(bareRepo, 'HEAD')).catch(() => null)
+  if (headStat && !headStat.isSymbolicLink() && headStat.isFile()) {
+    await gitBare(bareRepo, ['worktree', 'prune']).catch(() => {})
+  }
+  const worktreesDir = join(bareRepo, 'worktrees')
+  try {
+    const entries = await readdir(worktreesDir)
+    return entries.length > 0
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
+    // Fail safe: if we cannot verify worktree state, treat the repo as in use.
+    return true
+  }
+}
+
+async function directorySizeBytes(rootPath: string): Promise<number> {
+  let total = 0
+  const stack = [rootPath]
+  while (stack.length > 0) {
+    const dir = stack.pop()!
+    let entries: string[]
+    try {
+      entries = await readdir(dir)
+    } catch {
+      continue
+    }
+    for (const name of entries) {
+      const full = join(dir, name)
+      const stat = await lstat(full).catch(() => null)
+      if (!stat || stat.isSymbolicLink()) continue
+      if (stat.isDirectory()) stack.push(full)
+      else if (stat.isFile()) total += stat.size
+    }
+  }
+  return total
+}
+
+async function pruneEmptyParentDirs(startDir: string, stopRoot: string): Promise<void> {
+  let current = startDir
+  while (current !== stopRoot && current.startsWith(`${stopRoot}${sep}`)) {
+    try {
+      await rmdir(current)
+    } catch {
+      break
+    }
+    current = dirname(current)
+  }
+}
+
+export interface CodingRepoGcOptions {
+  activeRepoDirs?: ReadonlySet<string>
+  maxAgeMs?: number
+  maxBytes?: number
+  staleTmpMs?: number
+  now?: number
+}
+
+export interface CodingRepoGcResult {
+  removedByTtl: string[]
+  removedBySize: string[]
+  removedStaleTmp: string[]
+  keptBytes: number
+}
+
+/** Reclaim unused ghq-cached bare repositories under `~/.cumora/coding-repos`
+ *  once they have no active worktrees and either exceed `maxAgeMs` (7 days) or
+ *  push total cache size over `maxBytes` (2 GiB, evicted LRU). Also removes
+ *  abandoned `.git.tmp-*` clone directories and prunes empty parent folders. */
+export async function gcCodingRepoCache(
+  reposRoot = repoCacheRoot,
+  options: CodingRepoGcOptions = {},
+): Promise<CodingRepoGcResult> {
+  const maxAgeMs = options.maxAgeMs ?? CODING_REPO_CACHE_TTL_MS
+  const maxBytes = options.maxBytes ?? CODING_REPO_CACHE_MAX_BYTES
+  const staleTmpMs = options.staleTmpMs ?? STALE_CLONE_TMP_MS
+  const now = options.now ?? Date.now()
+  const result: CodingRepoGcResult = { removedByTtl: [], removedBySize: [], removedStaleTmp: [], keptBytes: 0 }
+
+  let ownedRoot: string
+  try {
+    const stat = await lstat(reposRoot)
+    if (stat.isSymbolicLink() || !stat.isDirectory() || (process.platform !== 'win32' && !ownerMatches(stat.uid))) {
+      return result
+    }
+    ownedRoot = await realpath(reposRoot)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return result
+    throw error
+  }
+
+  const activeSet = new Set<string>()
+  for (const dir of options.activeRepoDirs ?? []) {
+    activeSet.add(await realpath(dir).catch(() => dir))
+  }
+
+  interface CachedRepoEntry {
+    path: string
+    inUse: boolean
+    lastUsedAt: number
+    sizeBytes: number
+  }
+  const repos: CachedRepoEntry[] = []
+
+  const walk = async (dir: string, depth: number): Promise<void> => {
+    if (depth > 8) return
+    const entries = await readdir(dir).catch(() => [])
+    for (const name of entries) {
+      const full = join(dir, name)
+      const stat = await lstat(full).catch(() => null)
+      if (!stat || stat.isSymbolicLink() || !stat.isDirectory()) continue
+      if (process.platform !== 'win32' && !ownerMatches(stat.uid)) continue
+      if (/\.git\.tmp-[0-9a-f-]+$/i.test(name)) {
+        if (now - stat.mtimeMs >= staleTmpMs) {
+          await rm(full, { recursive: true, force: true }).catch(() => {})
+          await pruneEmptyParentDirs(dir, ownedRoot)
+          result.removedStaleTmp.push(full)
+        }
+        continue
+      }
+      if (name.endsWith('.git')) {
+        const inUse = await hasActiveWorktrees(full, activeSet.has(full))
+        const meta = await readRepoCacheMeta(join(full, REPO_CACHE_META_FILE)).catch(() => null)
+        const lastUsedAt = meta?.lastUsedAt ?? stat.mtimeMs
+        const sizeBytes = await directorySizeBytes(full)
+        repos.push({ path: full, inUse, lastUsedAt, sizeBytes })
+        continue
+      }
+      await walk(full, depth + 1)
+    }
+  }
+  await walk(ownedRoot, 0)
+
+  const kept: CachedRepoEntry[] = []
+  for (const repo of repos) {
+    if (!repo.inUse && now - repo.lastUsedAt >= maxAgeMs) {
+      await rm(repo.path, { recursive: true, force: true }).catch(() => {})
+      await pruneEmptyParentDirs(dirname(repo.path), ownedRoot)
+      result.removedByTtl.push(repo.path)
+    } else {
+      kept.push(repo)
+    }
+  }
+
+  let totalBytes = kept.reduce((sum, repo) => sum + repo.sizeBytes, 0)
+  if (totalBytes > maxBytes) {
+    const evictable = kept
+      .filter((repo) => !repo.inUse)
+      .sort((a, b) => (a.lastUsedAt - b.lastUsedAt) || a.path.localeCompare(b.path))
+    for (const repo of evictable) {
+      if (totalBytes <= maxBytes) break
+      await rm(repo.path, { recursive: true, force: true }).catch(() => {})
+      await pruneEmptyParentDirs(dirname(repo.path), ownedRoot)
+      totalBytes -= repo.sizeBytes
+      result.removedBySize.push(repo.path)
+    }
+  }
+  result.keptBytes = totalBytes
+  return result
 }
 
 export async function runCodingWork(
@@ -347,8 +633,8 @@ export async function runCodingWork(
   root = worktreeRoot,
   turn: (input: CodingWorktreeTurnInput) => Promise<{ detail: string; resumeId: string }> = runCodingWorktreeTurn,
   providersFile = providersPath,
-  ephemeralDir = ephemeralRoot,
-  cloneRepo: (repoUrl: string, bareRepo: string, signal: AbortSignal) => Promise<void> = cloneBareRepo,
+  reposDir = repoCacheRoot,
+  resolveRemoteUrl: (canonicalUrl: string) => string = (url) => url,
 ): Promise<CodingWorkResult> {
   const op = work.operation
   if (work.repoUrl) {
@@ -356,56 +642,91 @@ export async function runCodingWork(
     if (!canonicalUrl || canonicalUrl !== work.repoUrl ||
         !sessionIdFormat.test(work.sessionId) || work.branch !== `cumora/${work.sessionId}` ||
         !codingEngine(work.engine) || work.projectKey !== codingKeyFromRepoUrl(canonicalUrl) ||
-        work.projectBinding !== ephemeralCodingProjectBinding(canonicalUrl)) {
-      throw new Error('invalid or changed ephemeral coding session identity')
+        work.projectBinding !== codingRepoUrlBinding(canonicalUrl)) {
+      throw new Error('invalid or changed coding session identity')
     }
-    const ownedEphemeral = await ensureOwnedDir(ephemeralDir, true)
-    const sessionDir = join(ownedEphemeral, work.sessionId)
-    const bareRepo = join(sessionDir, 'repo.git')
-    const wt = join(sessionDir, 'worktree')
-    const admin = join(bareRepo, 'worktrees', 'worktree')
-    const metaPath = join(sessionDir, 'meta.json')
+    const ownedRoot = await ensureOwnedDir(root, true)
+    const wt = join(ownedRoot, work.sessionId)
 
     if (op.kind === 'cleanup') {
-      const stat = await lstat(sessionDir).catch((e: NodeJS.ErrnoException) => {
-        if (e.code === 'ENOENT') return null
-        throw e
+      const wtStat = await lstat(wt).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return null
+        throw error
       })
-      if (stat) {
-        if (stat.isSymbolicLink()) throw new Error('refusing to remove symlinked ephemeral session path')
-        await rm(sessionDir, { recursive: true, force: true })
+      if (wtStat?.isSymbolicLink()) throw new Error('refusing to remove symlinked worktree path')
+      const reposRootStat = await lstat(reposDir).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return null
+        throw error
+      })
+      let bareRepo: string | null = null
+      if (reposRootStat && !reposRootStat.isSymbolicLink() && reposRootStat.isDirectory() &&
+          (process.platform === 'win32' || ownerMatches(reposRootStat.uid))) {
+        const ownedReposRoot = await realpath(reposDir)
+        const candidate = codingRepoCachePath(ownedReposRoot, canonicalUrl)
+        const bareStat = await lstat(candidate).catch((error: NodeJS.ErrnoException) => {
+          if (error.code === 'ENOENT') return null
+          throw error
+        })
+        if (bareStat && !bareStat.isSymbolicLink() && bareStat.isDirectory() &&
+            (process.platform === 'win32' || ownerMatches(bareStat.uid)) &&
+            await realpath(candidate).catch(() => '') === candidate) {
+          bareRepo = candidate
+        }
       }
-      return { ok: true, detail: 'Ephemeral clone, worktree, and local session branch removed' }
+      if (bareRepo) {
+        if (wtStat) {
+          await gitBare(bareRepo, ['worktree', 'remove', '--force', wt], signal).catch(async () => {
+            await rm(wt, { recursive: true, force: true })
+            await gitBare(bareRepo, ['worktree', 'prune'], signal)
+          })
+        } else {
+          await gitBare(bareRepo, ['worktree', 'prune'], signal)
+        }
+        await gitBare(bareRepo, ['branch', '-D', '--', work.branch], signal).catch(() => {})
+      } else if (wtStat) {
+        await rm(wt, { recursive: true, force: true })
+      }
+      return { ok: true, detail: 'Worktree and local session branch removed' }
     }
+
+    const ownedReposRoot = await ensureOwnedDir(reposDir, true)
+    const { parentParts, leaf } = codingRepoCacheParts(canonicalUrl)
+    const parentDir = await ensureOwnedNestedDir(ownedReposRoot, parentParts)
+    const bareRepo = join(parentDir, leaf)
+    const admin = join(bareRepo, 'worktrees', basename(wt))
+    const sessionMetaPath = join(admin, SESSION_META_FILE)
+    const remoteUrl = resolveRemoteUrl(canonicalUrl)
 
     let base: string
     if (op.kind === 'launch') {
-      if (await lstat(sessionDir).catch((e: NodeJS.ErrnoException) => { if (e.code !== 'ENOENT') throw e })) {
-        throw new Error('ephemeral coding session directory already exists')
+      if (await lstat(wt).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error })) {
+        throw new Error('coding worktree already exists')
       }
-      await mkdir(sessionDir, { mode: 0o700 })
+      base = await syncCachedBareRepo(bareRepo, canonicalUrl, remoteUrl, signal)
+      await gitBare(bareRepo, ['check-ref-format', `refs/heads/${work.branch}`], signal)
       try {
-        await cloneRepo(canonicalUrl, bareRepo, signal)
-        base = await gitBare(bareRepo, ['symbolic-ref', '--short', 'HEAD'], signal).catch(() => '')
-        if (!base || base.startsWith('-')) throw new Error('repository has no default branch')
-        await gitBare(bareRepo, ['check-ref-format', `refs/heads/${base}`], signal)
-        await gitBare(bareRepo, ['rev-parse', '--verify', `refs/heads/${base}^{commit}`], signal)
-        await gitBare(bareRepo, ['check-ref-format', `refs/heads/${work.branch}`], signal)
-        await writeEphemeralMeta(metaPath, {
-          version: 1, sessionId: work.sessionId, repoUrl: canonicalUrl, base, lastActiveAt: Date.now(),
+        await gitBare(bareRepo, ['worktree', 'add', '--no-track', '-b', work.branch, wt, `refs/remotes/origin/${base}`], signal)
+        await writeJsonMeta(sessionMetaPath, {
+          version: 1, sessionId: work.sessionId, repoUrl: canonicalUrl, base,
         })
-        await gitBare(bareRepo, ['worktree', 'add', '-b', work.branch, wt, `refs/heads/${base}`], signal)
       } catch (error) {
-        await rm(sessionDir, { recursive: true, force: true }).catch(() => {})
+        await gitBare(bareRepo, ['worktree', 'remove', '--force', wt], signal).catch(async () => {
+          await rm(wt, { recursive: true, force: true }).catch(() => {})
+          await gitBare(bareRepo, ['worktree', 'prune'], signal).catch(() => {})
+        })
+        await gitBare(bareRepo, ['branch', '-D', '--', work.branch], signal).catch(() => {})
         throw error
       }
     } else {
-      const meta = await readEphemeralMeta(metaPath)
-      if (meta.sessionId !== work.sessionId || meta.repoUrl !== canonicalUrl) {
-        throw new Error('ephemeral coding session metadata mismatch')
+      await verifyOwnedBareRepo(bareRepo, remoteUrl, signal)
+      const sessionMeta = await readUrlSessionMeta(sessionMetaPath)
+      if (sessionMeta.sessionId !== work.sessionId || sessionMeta.repoUrl !== canonicalUrl) {
+        throw new Error('coding session metadata mismatch')
       }
-      base = meta.base
-      await writeEphemeralMeta(metaPath, { ...meta, lastActiveAt: Date.now() })
+      base = sessionMeta.base
+      await writeJsonMeta(join(bareRepo, REPO_CACHE_META_FILE), {
+        version: 1, repoUrl: canonicalUrl, lastUsedAt: Date.now(),
+      })
     }
 
     return executeWorktreeOperation({
@@ -416,9 +737,9 @@ export async function runCodingWork(
       admin,
       remote: 'origin',
       base,
-      remoteDigest: digestTarget(canonicalUrl),
-      sanitizePath: sessionDir,
-      ghCwd: sessionDir,
+      remoteDigest: digestTarget(remoteUrl),
+      sanitizePath: ownedReposRoot,
+      ghCwd: ownedRoot,
       signal,
       turn,
       providersFile,
@@ -614,12 +935,17 @@ function isTerminalClientError(error: unknown): boolean {
   return code >= 400 && code < 500 && code !== 408 && code !== 429
 }
 
-export function createCodingWorker(api: CodingApi, projectsFile = registryPath, ephemeralDir = ephemeralRoot) {
+export function createCodingWorker(
+  api: CodingApi,
+  projectsFile = registryPath,
+  reposDir = repoCacheRoot,
+  worktreesDir = worktreeRoot,
+) {
   const stop = new AbortController()
   let stopping = false
   let active: Promise<void> | undefined
   let busy = false
-  let activeSessionId: string | null = null
+  const activeRepoDirs = new Set<string>()
   let requested = false
   let lastGcAt = 0
   let pending: { id: string; result: CodingWorkResult } | undefined
@@ -647,10 +973,10 @@ export function createCodingWorker(api: CodingApi, projectsFile = registryPath, 
       requested = false
       await report()
       if (stopping || stop.signal.aborted) return
-      if (Date.now() - lastGcAt >= EPHEMERAL_GC_INTERVAL_MS) {
+      if (Date.now() - lastGcAt >= CODING_REPO_GC_INTERVAL_MS) {
         lastGcAt = Date.now()
-        await gcEphemeralCodingClones(ephemeralDir, activeSessionId).catch((error) => {
-          console.warn(`[coding] ephemeral GC warning: ${error instanceof Error ? error.message : String(error)}`)
+        await gcCodingRepoCache(reposDir, { activeRepoDirs }).catch((error) => {
+          console.warn(`[coding] repository cache GC warning: ${error instanceof Error ? error.message : String(error)}`)
         })
       }
       let projects: LocalCodingProject[]
@@ -660,7 +986,7 @@ export function createCodingWorker(api: CodingApi, projectsFile = registryPath, 
         console.warn(`[coding] invalid coding-projects.json: ${error instanceof Error ? error.message : String(error)}`)
         return
       }
-      // Always claim even with zero pre-registered projects so ephemeral URL coding sessions work out of the box.
+      // Always claim even with zero pre-registered projects so URL-based coding sessions work out of the box.
       const { work } = await api<{ work: CodingWork | null }>('/api/computers/me/coding/claim', {
         projects: projects.map(({ key, label, ...entry }) => ({ key, label, binding: codingProjectBinding({ key, label, ...entry }) })),
       })
@@ -668,17 +994,21 @@ export function createCodingWorker(api: CodingApi, projectsFile = registryPath, 
       const project = work.repoUrl ? null : (projects.find((p) => p.key === work.projectKey) ?? null)
       const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(45 * 60_000)])
       busy = true
-      activeSessionId = work.sessionId
+      let trackedRepoDir: string | null = null
+      if (work.repoUrl && normalizeCodingRepoUrl(work.repoUrl) === work.repoUrl) {
+        trackedRepoDir = codingRepoCachePath(reposDir, work.repoUrl)
+        activeRepoDirs.add(trackedRepoDir)
+      }
       let result: CodingWorkResult
       try {
         if (!work.repoUrl && !project) throw new Error('coding project is no longer registered')
-        result = await runCodingWork(work, project, signal, worktreeRoot, runCodingWorktreeTurn, providersPath, ephemeralDir)
+        result = await runCodingWork(work, project, signal, worktreesDir, runCodingWorktreeTurn, providersPath, reposDir)
       } catch (error) {
         const msg = error instanceof Error ? error.message : 'coding work failed'
         result = { ok: false, detail: sanitizeWorkerError(msg, project?.path ?? '') }
       } finally {
         busy = false
-        activeSessionId = null
+        if (trackedRepoDir) activeRepoDirs.delete(trackedRepoDir)
       }
       pending = { id: work.id, result: { ...result, detail: result.detail.slice(0, 4000) } }
       requested = true

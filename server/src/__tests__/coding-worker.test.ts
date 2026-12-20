@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { chmod, lstat, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { codingKeyFromRepoUrl, type CodingWork } from '../../../shared/coding.js'
 import {
-  checkCodingBranch, codingProjectBinding, createCodingWorker, ephemeralCodingProjectBinding,
-  gcEphemeralCodingClones, parseGithubRepoFromRemote, readCodingProjects, runCodingProjectCli,
-  runCodingWork, verifyCodingGitFile, type LocalCodingProject,
+  checkCodingBranch, codingProjectBinding, codingRepoCachePath, codingRepoUrlBinding,
+  createCodingWorker, gcCodingRepoCache, parseGithubRepoFromRemote, readCodingProjects,
+  runCodingProjectCli, runCodingWork, verifyCodingGitFile, type LocalCodingProject,
 } from '../agents/computer/coding-worker.js'
 import {
   claudeCodingFlags, claudeSecureFlags, codexCodingExecArgs, codexSecureConfigOverrides,
@@ -266,105 +266,271 @@ test('computer internet-access override opens outbound network and WebFetch/WebS
   assert.ok(codingCodexOn.includes('web_search="live"'))
 })
 
-test('ephemeral HTTPS repo sessions clone bare+worktree, clean up completely on cleanup/failure, and GC after 24h', async (t) => {
+test('codingRepoCachePath maps canonical HTTPS URLs to lowercase ghq-style bare paths', () => {
+  assert.equal(
+    codingRepoCachePath('/cache', 'https://github.com/kargnas/skills'),
+    '/cache/github.com/kargnas/skills.git',
+  )
+  assert.equal(
+    codingRepoCachePath('/cache', 'https://gitlab.com/Org/Sub/Repo'),
+    '/cache/gitlab.com/org/sub/repo.git',
+  )
+  assert.equal(
+    codingRepoCachePath('/cache', 'https://git.example.com:8443/Team/App'),
+    '/cache/git.example.com_8443/team/app.git',
+  )
+  assert.throws(() => codingRepoCachePath('/cache', 'https://GitHub.com/Kargnas/Skills'), /invalid coding repository URL/)
+  assert.throws(() => codingRepoCachePath('/cache', 'file:///tmp/repo'), /invalid coding repository URL/)
+})
+
+test('URL coding sessions share a ghq bare cache with incremental fetch, isolate worktrees, retain cache on cleanup, and follow default branch renames', async (t) => {
   const root = await fixture(t)
   const upstream = join(root, 'upstream.git')
   const seed = join(root, 'seed')
-  const ephemeralDir = join(root, 'ephemeral')
+  const reposDir = join(root, 'coding-repos')
+  const worktreesDir = join(root, 'coding-worktrees')
   await mkdir(upstream, { recursive: true })
   await mkdir(seed, { recursive: true })
   git(upstream, 'init', '--bare', '-b', 'main')
   git(seed, 'init', '-b', 'main')
-  await writeFile(join(seed, 'README.md'), 'hello\n')
+  await writeFile(join(seed, 'README.md'), 'v1\n')
   git(seed, 'add', 'README.md')
-  git(seed, '-c', 'user.name=Test', '-c', 'user.email=t@test', 'commit', '-m', 'init')
+  git(seed, '-c', 'user.name=Test', '-c', 'user.email=t@test', 'commit', '-m', 'c1')
   git(seed, 'remote', 'add', 'origin', upstream)
   git(seed, 'push', 'origin', 'main')
 
   const repoUrl = 'https://github.com/kargnas/skills'
-  const id = randomUUID()
-  const branch = `cumora/${id}`
-  const work: CodingWork = {
+  const expectedBare = join(reposDir, 'github.com', 'kargnas', 'skills.git')
+  const makeWork = (sessionId: string, operation: CodingWork['operation'], resumeId: string | null = null): CodingWork => ({
     id: randomUUID(),
-    sessionId: id,
+    sessionId,
     projectKey: codingKeyFromRepoUrl(repoUrl),
-    projectBinding: ephemeralCodingProjectBinding(repoUrl),
+    projectBinding: codingRepoUrlBinding(repoUrl),
     repoUrl,
     engine: 'codex',
-    branch,
-    title: 'Ephemeral skills edit',
-    resumeId: null,
-    operation: { kind: 'launch', prompt: 'Update README' },
-  }
+    branch: `cumora/${sessionId}`,
+    title: 'Skills work',
+    resumeId,
+    operation,
+  })
   const signal = new AbortController().signal
-  const testClone = async (_url: string, bareRepo: string) => {
-    git(root, 'clone', '--bare', '--no-local', '--depth=50', '--', upstream, bareRepo)
+  const remoteResolver = () => upstream
+
+  // 1. First session clones the bare cache into <reposDir>/github.com/kargnas/skills.git and creates a linked worktree.
+  const id1 = randomUUID()
+  const launch1 = await runCodingWork(
+    makeWork(id1, { kind: 'launch', prompt: 'Edit v1' }),
+    null, signal, worktreesDir,
+    async (args) => {
+      assert.equal(args.repoGitDir, expectedBare)
+      assert.equal(args.worktree, join(worktreesDir, id1))
+      assert.equal(await readFile(join(args.worktree, 'README.md'), 'utf8'), 'v1\n')
+      await writeFile(join(args.worktree, 'README.md'), 's1-edit\n')
+      return { resumeId: 'sess-1', detail: 'Edited in s1' }
+    },
+    join(root, 'providers.json'),
+    reposDir,
+    remoteResolver,
+  )
+  assert.equal(launch1.ok, true)
+  assert.ok(launch1.headSha)
+  const bareStat1 = await lstat(expectedBare)
+  assert.ok(bareStat1.isDirectory())
+
+  // Follow-up send updates s1 and commits a new SHA.
+  const send1 = await runCodingWork(
+    makeWork(id1, { kind: 'send', prompt: 'Second edit' }, launch1.resumeId ?? null),
+    null, signal, worktreesDir,
+    async (args) => {
+      await writeFile(join(args.worktree, 'README.md'), 's1-edit-2\n')
+      return { resumeId: 'sess-1b', detail: 'Second edit' }
+    },
+    join(root, 'providers.json'),
+    reposDir,
+    remoteResolver,
+  )
+  assert.equal(send1.ok, true)
+  assert.ok(send1.headSha)
+  assert.notEqual(send1.headSha, launch1.headSha)
+
+  // 2. Push a new upstream commit while s1 is still active, then launch s2 for the SAME URL.
+  await writeFile(join(seed, 'README.md'), 'v2\n')
+  git(seed, 'add', 'README.md')
+  git(seed, '-c', 'user.name=Test', '-c', 'user.email=t@test', 'commit', '-m', 'c2')
+  git(seed, 'push', 'origin', 'main')
+
+  const id2 = randomUUID()
+  const launch2 = await runCodingWork(
+    makeWork(id2, { kind: 'launch', prompt: 'Edit v2' }),
+    null, signal, worktreesDir,
+    async (args) => {
+      assert.equal(args.repoGitDir, expectedBare)
+      assert.equal(await readFile(join(args.worktree, 'README.md'), 'utf8'), 'v2\n', 'incremental fetch must bring latest upstream commit')
+      await writeFile(join(args.worktree, 'NOTES.md'), 'from s2\n')
+      return { resumeId: 'sess-2', detail: 'Edited in s2' }
+    },
+    join(root, 'providers.json'),
+    reposDir,
+    remoteResolver,
+  )
+  assert.equal(launch2.ok, true)
+  assert.ok(launch2.headSha)
+  const bareStat2 = await lstat(expectedBare)
+  assert.equal(bareStat2.ino, bareStat1.ino, 'second launch must reuse the existing bare repo directory via fetch')
+
+  // 3. Both concurrent sessions can push their approved SHAs and delete remote branches cleanly.
+  assert.equal((await runCodingWork(
+    makeWork(id1, { kind: 'push', approvedHeadSha: send1.headSha }),
+    null, signal, worktreesDir, undefined, join(root, 'providers.json'), reposDir, remoteResolver,
+  )).ok, true)
+  assert.equal(git(upstream, 'rev-parse', `refs/heads/cumora/${id1}`), send1.headSha)
+  assert.equal((await runCodingWork(
+    makeWork(id1, { kind: 'delete_branch', approvedHeadSha: send1.headSha }),
+    null, signal, worktreesDir, undefined, join(root, 'providers.json'), reposDir, remoteResolver,
+  )).ok, true)
+  assert.equal(git(upstream, 'branch', '--list', `cumora/${id1}`), '')
+
+  // 4. Cleanup deletes worktrees and local session branches immediately while RETAINING the shared bare cache.
+  for (const sid of [id1, id2]) {
+    const cleaned = await runCodingWork(
+      makeWork(sid, { kind: 'cleanup' }),
+      null, signal, worktreesDir, undefined, join(root, 'providers.json'), reposDir, remoteResolver,
+    )
+    assert.equal(cleaned.ok, true)
+    await assert.rejects(lstat(join(worktreesDir, sid)), { code: 'ENOENT' })
+    assert.equal(git(expectedBare, 'branch', '--list', `cumora/${sid}`), '')
   }
+  assert.ok((await lstat(expectedBare)).isDirectory(), 'bare repository cache must stay for future sessions')
 
-  const launched = await runCodingWork(
-    work, null, signal, join(root, 'unused-wt'),
+  // 5. Remote default branch rename (`main` -> `trunk`) is picked up on the next cached launch.
+  git(seed, 'checkout', '-b', 'trunk')
+  await writeFile(join(seed, 'README.md'), 'v3-trunk\n')
+  git(seed, 'add', 'README.md')
+  git(seed, '-c', 'user.name=Test', '-c', 'user.email=t@test', 'commit', '-m', 'c3')
+  git(seed, 'push', 'origin', 'trunk')
+  git(upstream, 'symbolic-ref', 'HEAD', 'refs/heads/trunk')
+
+  const id3 = randomUUID()
+  const launch3 = await runCodingWork(
+    makeWork(id3, { kind: 'launch', prompt: 'Check trunk' }),
+    null, signal, worktreesDir,
     async (args) => {
-      assert.equal(args.repoGitDir, join(ephemeralDir, id, 'repo.git'))
-      await writeFile(join(args.worktree, 'README.md'), 'updated\n')
-      return { resumeId: 'ephem-1', detail: 'Edited README' }
+      assert.equal(await readFile(join(args.worktree, 'README.md'), 'utf8'), 'v3-trunk\n')
+      return { resumeId: 'sess-3', detail: 'Saw trunk' }
     },
     join(root, 'providers.json'),
-    ephemeralDir,
-    testClone,
+    reposDir,
+    remoteResolver,
   )
-  assert.equal(launched.ok, true)
-  assert.ok(launched.headSha)
-
-  const sent = await runCodingWork(
-    { ...work, resumeId: launched.resumeId ?? null, operation: { kind: 'send', prompt: 'Second edit' } },
-    null, signal, join(root, 'unused-wt'),
-    async (args) => {
-      await writeFile(join(args.worktree, 'README.md'), 'updated twice\n')
-      return { resumeId: 'ephem-2', detail: 'Second edit' }
-    },
-    join(root, 'providers.json'),
-    ephemeralDir,
-    testClone,
+  assert.equal(launch3.ok, true)
+  const sessionMeta3 = JSON.parse(await readFile(join(expectedBare, 'worktrees', id3, 'cumora-session.json'), 'utf8')) as { base: string }
+  assert.equal(sessionMeta3.base, 'trunk')
+  await runCodingWork(
+    makeWork(id3, { kind: 'cleanup' }),
+    null, signal, worktreesDir, undefined, join(root, 'providers.json'), reposDir, remoteResolver,
   )
-  assert.equal(sent.ok, true)
-  assert.notEqual(sent.headSha, launched.headSha)
 
-  // Explicit cleanup deletes the entire ephemeral directory (bare repo + worktree + meta.json).
-  const cleaned = await runCodingWork(
-    { ...work, operation: { kind: 'cleanup' } },
-    null, signal, join(root, 'unused-wt'), undefined, join(root, 'providers.json'), ephemeralDir, testClone,
-  )
-  assert.equal(cleaned.ok, true)
-  await assert.rejects(lstat(join(ephemeralDir, id)), { code: 'ENOENT' })
-
-  // A failed clone must remove its partial directory immediately.
+  // 6. A failed initial clone removes its temporary directory and leaves no broken `.git` directory.
+  const badUrl = 'https://github.com/kargnas/missing-repo'
   const failId = randomUUID()
   await assert.rejects(
     runCodingWork(
-      { ...work, sessionId: failId, branch: `cumora/${failId}`, operation: { kind: 'launch', prompt: 'Fail' } },
-      null, signal, join(root, 'unused-wt'), undefined, join(root, 'providers.json'), ephemeralDir,
-      async () => { throw new Error('clone failed') },
+      {
+        id: randomUUID(), sessionId: failId,
+        projectKey: codingKeyFromRepoUrl(badUrl), projectBinding: codingRepoUrlBinding(badUrl),
+        repoUrl: badUrl, engine: 'codex', branch: `cumora/${failId}`, title: 'Fail', resumeId: null,
+        operation: { kind: 'launch', prompt: 'Fail' },
+      },
+      null, signal, worktreesDir, undefined, join(root, 'providers.json'), reposDir,
+      () => join(root, 'does-not-exist.git'),
     ),
-    /clone failed/,
+    /git clone failed/,
   )
-  await assert.rejects(lstat(join(ephemeralDir, failId)), { code: 'ENOENT' })
+  const kargnasEntries = await readdir(join(reposDir, 'github.com', 'kargnas'))
+  assert.deepEqual(kargnasEntries, ['skills.git'])
+})
 
-  // 24h GC removes stale directories while keeping fresh and currently active sessions.
-  const oldId = randomUUID()
-  const activeOldId = randomUUID()
-  const freshId = randomUUID()
-  const now = Date.now()
-  for (const [sid, ts] of [[oldId, now - 25 * 3600_000], [activeOldId, now - 25 * 3600_000], [freshId, now - 3600_000]] as const) {
-    await mkdir(join(ephemeralDir, sid), { recursive: true, mode: 0o700 })
+test('gcCodingRepoCache enforces 7-day TTL, 2 GB LRU cap, active worktree protection, orphan worktree pruning, and stale tmp cleanup', async (t) => {
+  const root = await fixture(t)
+  const reposDir = join(root, 'coding-repos')
+  const worktreesDir = join(root, 'coding-worktrees')
+  await mkdir(reposDir, { recursive: true, mode: 0o700 })
+  await mkdir(worktreesDir, { recursive: true, mode: 0o700 })
+
+  const seed = join(root, 'seed')
+  await mkdir(seed, { recursive: true })
+  git(seed, 'init', '-b', 'main')
+  await writeFile(join(seed, 'README.md'), 'hello\n')
+  git(seed, 'add', 'README.md')
+  git(seed, '-c', 'user.name=Test', '-c', 'user.email=t@test', 'commit', '-m', 'init')
+
+  const makeCachedRepo = async (owner: string, name: string, lastUsedAt: number, padBytes: number) => {
+    const parent = join(reposDir, 'github.com', owner)
+    const bare = join(parent, `${name}.git`)
+    await mkdir(parent, { recursive: true, mode: 0o700 })
+    git(parent, 'clone', '--bare', '--no-local', '--', seed, bare)
+    await chmod(bare, 0o700)
     await writeFile(
-      join(ephemeralDir, sid, 'meta.json'),
-      JSON.stringify({ version: 1, sessionId: sid, repoUrl, base: 'main', lastActiveAt: ts }),
+      join(bare, 'cumora-cache.json'),
+      JSON.stringify({ version: 1, repoUrl: `https://github.com/${owner}/${name}`, lastUsedAt }),
       { mode: 0o600 },
     )
+    if (padBytes > 0) {
+      await writeFile(join(bare, 'objects', 'pad.bin'), Buffer.alloc(padBytes, 0x61))
+    }
+    return bare
   }
-  const removed = await gcEphemeralCodingClones(ephemeralDir, activeOldId, 24 * 3600_000, now)
-  assert.deepEqual(removed, [oldId])
-  await assert.rejects(lstat(join(ephemeralDir, oldId)), { code: 'ENOENT' })
-  assert.ok((await lstat(join(ephemeralDir, activeOldId))).isDirectory())
-  assert.ok((await lstat(join(ephemeralDir, freshId))).isDirectory())
+
+  const now = Date.now()
+  const DAY = 24 * 3600_000
+
+  // 1. Old unused repo (> 7d) in its own owner dir -> should be TTL-evicted AND its empty owner dir pruned.
+  const oldUnused = await makeCachedRepo('old-owner', 'stale', now - 8 * DAY, 1024)
+  // 2. Old repo (> 7d) with a LIVE linked worktree -> must be protected even when over TTL and size cap.
+  const oldActive = await makeCachedRepo('active-owner', 'live', now - 10 * DAY, 4096)
+  const liveWt = join(worktreesDir, randomUUID())
+  git(reposDir, `--git-dir=${oldActive}`, 'worktree', 'add', '-b', 'cumora/live', liveWt, 'refs/heads/main')
+  // 3. Old repo (> 7d) whose linked worktree was deleted externally -> GC must prune the dead worktree ref and evict the bare repo.
+  const oldOrphanWt = await makeCachedRepo('orphan-owner', 'abandoned', now - 9 * DAY, 1024)
+  const deadWt = join(worktreesDir, randomUUID())
+  git(reposDir, `--git-dir=${oldOrphanWt}`, 'worktree', 'add', '-b', 'cumora/dead', deadWt, 'refs/heads/main')
+  await rm(deadWt, { recursive: true, force: true })
+  // 4. Three fresh repos used at different times for LRU size-cap verification.
+  const freshOldest = await makeCachedRepo('team', 'lru-oldest', now - 3 * DAY, 200_000)
+  const freshMiddle = await makeCachedRepo('team', 'lru-middle', now - 2 * DAY, 200_000)
+  const freshNewest = await makeCachedRepo('team', 'lru-newest', now - 1 * DAY, 200_000)
+  // 5. In-flight active repo (no worktree yet, listed in activeRepoDirs) -> must be protected.
+  const inFlight = await makeCachedRepo('team', 'inflight', now - 10 * DAY, 1024)
+  // 6. Stale and fresh `.git.tmp-*` directories.
+  const staleTmp = join(reposDir, 'github.com', 'tmp-owner', 'aborted.git.tmp-deadbeef')
+  const freshTmp = join(reposDir, 'github.com', 'team', 'cloning.git.tmp-cafebabe')
+  await mkdir(staleTmp, { recursive: true, mode: 0o700 })
+  await mkdir(freshTmp, { recursive: true, mode: 0o700 })
+  const twoHoursAgo = new Date(now - 2 * 3600_000)
+  await utimes(staleTmp, twoHoursAgo, twoHoursAgo)
+
+  // Cap at 350 KB so oldActive + inFlight + freshNewest (~280 KB) fit, while
+  // freshOldest and freshMiddle (200 KB each) must be evicted in LRU order.
+  const res = await gcCodingRepoCache(reposDir, {
+    activeRepoDirs: new Set([inFlight]),
+    maxAgeMs: 7 * DAY,
+    maxBytes: 350_000,
+    staleTmpMs: 3600_000,
+    now,
+  })
+
+  assert.deepEqual(res.removedByTtl.sort(), [oldOrphanWt, oldUnused].sort())
+  assert.deepEqual(res.removedBySize, [freshOldest, freshMiddle])
+  assert.deepEqual(res.removedStaleTmp, [staleTmp])
+  assert.ok(res.keptBytes <= 350_000)
+
+  // Verify empty parent directories were pruned for evicted owners.
+  await assert.rejects(lstat(join(reposDir, 'github.com', 'old-owner')), { code: 'ENOENT' })
+  await assert.rejects(lstat(join(reposDir, 'github.com', 'orphan-owner')), { code: 'ENOENT' })
+  await assert.rejects(lstat(join(reposDir, 'github.com', 'tmp-owner')), { code: 'ENOENT' })
+  // Verify protected & newest repos + fresh tmp remain intact.
+  assert.ok((await lstat(oldActive)).isDirectory())
+  assert.ok((await lstat(inFlight)).isDirectory())
+  assert.ok((await lstat(freshNewest)).isDirectory())
+  assert.ok((await lstat(freshTmp)).isDirectory())
 })

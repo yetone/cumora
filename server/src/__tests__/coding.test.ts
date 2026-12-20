@@ -6,8 +6,8 @@ import type { PublicAsk } from '../asks.js'
 
 process.env.OPENAI_API_KEY ??= 'test-key'
 const {
-  buildCodingWakeBrief, codingApprovalOptions, connectCodingT3, decisionForCodingApproval,
-  ephemeralCodingProjectBinding, hasCodingTrust, isBlockedT3Ip, normalizeCodingStanding,
+  buildCodingWakeBrief, codingApprovalOptions, codingRepoUrlBinding, connectCodingT3, decisionForCodingApproval,
+  hasCodingTrust, isBlockedT3Ip, normalizeCodingStanding,
   parseCodingCli, resolveT3Target, runCodingCli, safeCodingLink,
 } = await import('../coding.js')
 const { OPEN_ASK_COUNTS_SQL, OPEN_QUESTION_ROWS, validateCodingApproval } = await import('../asks.js')
@@ -145,12 +145,12 @@ test('coding approval option indices are invariant across actions and never trus
   assert.equal(codingEphemeralAndNetworkChecksum(), SCHEMA_MIGRATIONS[19]?.checksum)
 })
 
-test('ephemeral HTTPS git URL validation canonicalizes clean repos and rejects unsafe inputs', () => {
+test('HTTPS git URL validation canonicalizes clean repos and rejects unsafe inputs', () => {
   assert.equal(normalizeCodingRepoUrl('https://github.com/kargnas/skills.git/'), 'https://github.com/kargnas/skills')
-  assert.equal(normalizeCodingRepoUrl('https://GitHub.com/Kargnas/Skills'), 'https://github.com/Kargnas/Skills')
-  assert.equal(normalizeCodingRepoUrl('https://gitlab.com/org/sub/repo.git'), 'https://gitlab.com/org/sub/repo')
+  assert.equal(normalizeCodingRepoUrl('https://GitHub.com/Kargnas/Skills'), 'https://github.com/kargnas/skills')
+  assert.equal(normalizeCodingRepoUrl('https://gitlab.com/Org/Sub/Repo.git'), 'https://gitlab.com/Org/Sub/Repo')
   assert.equal(codingKeyFromRepoUrl('https://github.com/kargnas/skills'), 'kargnas-skills')
-  assert.equal(ephemeralCodingProjectBinding('https://github.com/kargnas/skills').length, 64)
+  assert.equal(codingRepoUrlBinding('https://github.com/kargnas/skills').length, 64)
 
   for (const bad of [
     'http://github.com/kargnas/skills',
@@ -165,6 +165,7 @@ test('ephemeral HTTPS git URL validation canonicalizes clean repos and rejects u
     'https://github.com/kargnas/../secret',
     'https://github.com/-bad/repo',
     'https://github.com/kargnas/skills?foo=1',
+    'https://gitlab.com/org.git/sub/repo',
   ]) {
     assert.equal(normalizeCodingRepoUrl(bad), null, `expected ${bad} to be rejected`)
   }

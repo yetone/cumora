@@ -925,7 +925,7 @@ A Cumora agent can delegate implementation work to either a built-in BYOA
 coding worker (sandboxed Claude Code or Codex in a linked Git worktree on its
 assigned macOS/Linux computer) or an operator-registered T3 Code MCP server.
 
-### On-demand HTTPS URL clones and local repositories (BYOA)
+### Cached HTTPS URL repositories and local clones (BYOA)
 
 Agents can launch a BYOA coding session directly against any HTTPS Git
 repository URL (for example `https://github.com/owner/repo`) without
@@ -935,14 +935,23 @@ pre-registering it on the host:
 cumora coding launch <room> https://github.com/owner/repo --title "..." -- "..."
 ```
 
-The daemon creates a shallow bare clone (`--depth=50`) plus a linked worktree
-under `~/.cumora/coding-ephemeral/<sessionId>/` using the host's configured
+The daemon maintains one Cumora-managed `ghq`-style bare clone per URL at
+`~/.cumora/coding-repos/<host>/<owner>/<repo>.git` using the host's configured
 git/`gh` credentials (supporting both public and private repositories) while
-keeping the bare repository metadata read-only to the model. Running
-`cumora coding cleanup <session>` or cancelling the session immediately deletes
-the entire ephemeral directory; completed or failed ephemeral sessions left
-untouched for 24 hours are automatically reclaimed by both the server sweeper
-and the daemon's periodic garbage collector.
+keeping repository metadata read-only to the model. The first run performs a
+shallow bare clone (`--depth=50`); subsequent runs reuse the cached bare
+repository with an incremental `git fetch --depth=50` so only new commits are
+downloaded. Each session runs in its own linked worktree under
+`~/.cumora/coding-worktrees/<sessionId>/`.
+
+Running `cumora coding cleanup <session>` or cancelling the session immediately
+removes the session worktree (including build outputs and dependencies) and its
+local `cumora/<sessionId>` branch while retaining the bare cache for fast
+re-runs; completed or failed URL sessions left idle for 24 hours are also
+cleaned up automatically by the server sweeper. The daemon's periodic garbage
+collector automatically removes unused bare caches (those with no active
+worktrees) once they are idle for 7 days or oldest-first (LRU) whenever total
+cache size exceeds 2 GiB, and prunes empty parent directories.
 
 Operators can also pre-register existing local primary clones (defaults: base
 `main`, remote `origin`):
