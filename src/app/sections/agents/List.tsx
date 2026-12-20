@@ -100,7 +100,7 @@ function AgentMenu({ open, route, actions, onClose }: {
     : [
         { label: p.name },
         { key: 'message', label: t('agents.message'), icon: <ICompose />, onSelect: () => actions.message(p.id) },
-        { key: 'edit', label: t('agents.edit'), icon: <IPencil />, onSelect: () => navigate(dialogHref(route, 'edit', p.id)) },
+        { key: 'edit', label: t('agents.edit'), icon: <IPencil />, onSelect: () => navigate(agentHref(route, p.id, 'edit')) },
         ...(owner ? [{ key: 'whisper', label: t('agents.whisper'), icon: <IWhisper />, onSelect: () => navigate(whispersHref([p.id])) }] : []),
         'sep',
         { key: 'offboard', label: t('agents.offboard', { name: p.name }), icon: <IExit />, danger: true, onSelect: () => navigate(dialogHref(route, 'offboard', p.id)) },

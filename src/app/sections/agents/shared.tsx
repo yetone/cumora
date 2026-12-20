@@ -9,7 +9,7 @@ import type { Computer, Participant } from '@/types'
 import { elapsed } from '../../format'
 import { haptic } from '../../haptics'
 import { useLastPresent, useNow } from '../../hooks'
-import { getRoute, goBack, href, navigate, withRoute, type Route } from '../../router'
+import { getRoute, goBack, href, navigate, withRoute, type AgentTab, type Route } from '../../router'
 import { Dialog, Segmented, Spinner, type SegItem } from '../../ui/primitives'
 import { errorText } from '../me/parts'
 import { directRoomWith, isBusy, isLive, parseFilter, teamOf, type AgentState, type Filter, type Team } from './model'
@@ -29,14 +29,14 @@ export function listHref(route: Route): string {
   return href({ section: 'agents', params: { filter: route.search.get('filter') } })
 }
 
-export function agentHref(route: Route, id: string): string {
-  return href({ section: 'agents', id, params: { filter: route.search.get('filter') } })
+export function agentHref(route: Route, id: string, tab?: AgentTab): string {
+  return href({ section: 'agents', id, params: { filter: route.search.get('filter'), tab: tab === 'edit' ? 'edit' : null } })
 }
 
 /** Query params of the dialogs this section opens; Back closes them. */
-export const DIALOG_PARAMS = ['new', 'edit', 'offboard', 'invite'] as const
+export const DIALOG_PARAMS = ['new', 'offboard', 'invite'] as const
 type DialogParam = typeof DIALOG_PARAMS[number]
-const NO_DIALOG = { new: null, edit: null, offboard: null, invite: null }
+const NO_DIALOG = { new: null, offboard: null, invite: null }
 
 export function dialogHref(route: Route, dialog: DialogParam, id = route.id): string {
   return withRoute(route, { id, params: { ...NO_DIALOG, [dialog]: '1' } })

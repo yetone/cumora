@@ -5,37 +5,33 @@ import { useT } from '@/lib/i18n'
 import { useAuth } from '@/stores/auth'
 import { useComputers } from '@/stores/computers'
 import { useParticipants } from '@/stores/participants'
-import { goBack, linkClick, navigate, useRoute, type Route } from '../../router'
+import { goBack, linkClick, navigate, useRoute, withRoute, type AgentTab, type Route } from '../../router'
 import { Dialog, IconButton, INERT, SPRING_SHEET, T_FAST } from '../../ui/primitives'
 import { IAgents, IChevronLeft, IPlus } from '../../ui/icons'
 import { InviteDialog } from '../me/workspace'
 import { AgentEditor } from './Editor'
 import { AgentList } from './List'
+import type { LeaveGuard } from './model'
 import { AgentProfile } from './Profile'
 import { agentHref, dialogHref, listHref, OffboardDialog, refreshRoster, useAgentActions, useCloseDialog, useRoster } from './shared'
 import './agents.css'
 
-function EditorDialog({ route, onRefresh }: { route: Route; onRefresh: () => Promise<void> }) {
+function HireDialog({ route, onRefresh }: { route: Route; onRefresh: () => Promise<void> }) {
   const t = useT()
   const close = useCloseDialog(route)
-  const creating = route.search.has('new')
-  const editId = !creating && route.search.has('edit') ? route.id : null
-  const agent = useParticipants((s) => (editId ? s.byId[editId] : undefined))
-  const editing = agent?.kind === 'agent' && !agent.departedAt ? agent : null
-  const guard = useRef<(() => boolean) | null>(null)
+  const open = route.search.has('new')
+  const guard = useRef<LeaveGuard | null>(null)
   const tryClose = useCallback(() => {
-    if (guard.current?.() === false) return
-    close()
+    if (guard.current) guard.current(close)
+    else close()
   }, [close])
   const saved = async (id: string) => {
     await onRefresh()
-    if (creating) navigate(agentHref(route, id), { replace: true })
-    else close()
+    navigate(agentHref(route, id), { replace: true })
   }
-  const open = creating || editing !== null
   return (
-    <Dialog open={open} onClose={tryClose} title={editing ? t('agent.editAgent', { name: editing.name }) : t('agent.newAgent')}>
-      {open && <AgentEditor key={editing?.id ?? 'new'} agent={editing} onCancel={tryClose} onSaved={saved} guard={guard} />}
+    <Dialog open={open} onClose={tryClose} title={t('agent.newAgent')}>
+      {open && <AgentEditor key="new" agent={null} onCancel={close} onSaved={saved} guard={guard} />}
     </Dialog>
   )
 }
@@ -54,18 +50,18 @@ function Invite({ route }: { route: Route }) {
   return <InviteDialog company={company} open={route.search.has('invite')} onClose={close} />
 }
 
-function Detail({ route, bar, children }: { route: Route; bar: boolean; children: ReactNode }) {
+function Detail({ route, bar, onBack, children }: { route: Route; bar: boolean; onBack: () => void; children: ReactNode }) {
   const t = useT()
   const name = useParticipants((s) => (route.id ? s.byId[route.id]?.name : undefined))
   return (
     <section className="nx-agents-detail">
       {bar && (
         <header className="nx-agents-bar">
-          <IconButton label={t('agents.back')} onClick={() => goBack(listHref(route))}><IChevronLeft /></IconButton>
+          <IconButton label={t('agents.back')} onClick={onBack}><IChevronLeft /></IconButton>
           <span className="nx-agents-bar__title">{name}</span>
         </header>
       )}
-      <div className="nx-agents-detail__scroll nx-scroll">{children}</div>
+      <div className="nx-agents-detail__body">{children}</div>
     </section>
   )
 }
@@ -95,10 +91,10 @@ function useWidth(): number {
   return w
 }
 
-function Stack({ route, list, profile }: { route: Route; list: ReactNode; profile: ReactNode }) {
+function Stack({ route, list, profile, onBack }: { route: Route; list: ReactNode; profile: ReactNode; onBack: () => void }) {
   const w = useWidth()
   const open = route.id !== null
-  const swipe = useSwipeBackProps(() => goBack(listHref(route)))
+  const swipe = useSwipeBackProps(onBack)
   const baseX = useTransform(swipe.x, (v) => -w * 0.3 + (Math.min(v, w) / w) * w * 0.3)
   return (
     <div className="nx-agents-stack">
@@ -117,7 +113,7 @@ function Stack({ route, list, profile }: { route: Route; list: ReactNode; profil
             {...swipe.props}
             style={{ ...swipe.props.style, zIndex: 1 }}
           >
-            <Detail route={route} bar>{profile}</Detail>
+            <Detail route={route} bar onBack={onBack}>{profile}</Detail>
           </motion.div>
         )}
       </AnimatePresence>
@@ -133,9 +129,11 @@ function useLastAgentsRoute(): Route {
 }
 
 export function AgentsSection({ stack }: { stack: boolean }) {
+  const t = useT()
   const route = useLastAgentsRoute()
   const roster = useRoster()
   const [refreshing, setRefreshing] = useState(false)
+  const leaveGuard = useRef<LeaveGuard | null>(null)
   const refresh = useCallback(async () => {
     setRefreshing(true)
     try {
@@ -147,22 +145,48 @@ export function AgentsSection({ stack }: { stack: boolean }) {
   const actions = useAgentActions(refresh)
   useEffect(() => { void useComputers.getState().refresh() }, [])
 
+  const tab: AgentTab = route.search.get('tab') === 'edit' ? 'edit' : 'profile'
+  const setTab = useCallback((next: AgentTab) => {
+    navigate(withRoute(route, { params: { tab: next === 'edit' ? 'edit' : null } }), { replace: true })
+  }, [route])
+  const back = useCallback(() => {
+    const proceed = () => goBack(listHref(route))
+    if (leaveGuard.current) leaveGuard.current(proceed)
+    else proceed()
+  }, [route])
+
   const list = <AgentList phone={stack} route={route} roster={roster} refreshing={refreshing} actions={actions} />
-  const profile = route.id ? <AgentProfile key={route.id} id={route.id} route={route} roster={roster} actions={actions} /> : null
+  const profile = route.id ? (
+    <AgentProfile
+      key={route.id}
+      id={route.id}
+      tab={tab}
+      onTab={setTab}
+      roster={roster}
+      actions={actions}
+      onRefresh={refresh}
+      guard={leaveGuard}
+      notFoundAction={(
+        <a className="nx-btn nx-btn--outline nx-btn--sm" href={listHref(route)} onClick={(e) => linkClick(e, { replace: true })}>
+          {t('agents.allAgents')}
+        </a>
+      )}
+    />
+  ) : null
 
   return (
     <>
-      {stack ? <Stack route={route} list={list} profile={profile} /> : (
+      {stack ? <Stack route={route} list={list} profile={profile} onBack={back} /> : (
         <div className="nx-agents">
           {list}
-          <Detail route={route} bar={false}>
+          <Detail route={route} bar={false} onBack={back}>
             {profile
               ? <motion.div key={route.id} className="nx-agents-fade" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={T_FAST}>{profile}</motion.div>
               : <PickAgent route={route} />}
           </Detail>
         </div>
       )}
-      <EditorDialog route={route} onRefresh={refresh} />
+      <HireDialog route={route} onRefresh={refresh} />
       <Offboard route={route} onRefresh={refresh} />
       <Invite route={route} />
     </>

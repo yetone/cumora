@@ -5,9 +5,10 @@
  * again once the stack closes. Threads, profiles and events share the room
  * panel's width and grip; documents and boards open wider.
  */
-import { useRef } from 'react'
+import { useCallback, useRef } from 'react'
 import { useT } from '@/lib/i18n'
-import { markPanelClick, encodePeek, useRoute } from '../router'
+import { markPanelClick, peekBodyKey, useRoute } from '../router'
+import type { LeaveGuard } from '../sections/agents/model'
 import { PeekBody, StackHead, usePanelLife, useStepDirection } from './stack'
 import { InPanel } from './state'
 
@@ -15,7 +16,12 @@ export function PanelStack({ onResizeStart }: { onResizeStart?: (e: React.MouseE
   const t = useT()
   const route = useRoute()
   const box = useRef<HTMLElement>(null)
-  usePanelLife(box, route.stack, false)
+  const leaveGuard = useRef<LeaveGuard | null>(null)
+  const leave = useCallback<LeaveGuard>((proceed) => {
+    if (leaveGuard.current) leaveGuard.current(proceed)
+    else proceed()
+  }, [])
+  usePanelLife(box, route.stack, false, leave)
   const dir = useStepDirection(route.stack.length)
   const top = route.stack[route.stack.length - 1]
   if (!top) return null
@@ -23,9 +29,9 @@ export function PanelStack({ onResizeStart }: { onResizeStart?: (e: React.MouseE
     <InPanel.Provider value>
       <aside ref={box} className="nx-stack" tabIndex={-1} aria-label={t('panel.label')} onClickCapture={markPanelClick}>
         {onResizeStart && <div className="nx-panel__grip" onMouseDown={onResizeStart} aria-hidden />}
-        <StackHead route={route} phone={false} />
-        <div key={encodePeek(top)} className="nx-stack__body" data-dir={dir}>
-          <PeekBody p={top} convoId={route.section === 'chats' ? route.id : null} phone={false} />
+        <StackHead route={route} phone={false} leave={leave} />
+        <div key={peekBodyKey(top)} className="nx-stack__body" data-dir={dir}>
+          <PeekBody p={top} convoId={route.section === 'chats' ? route.id : null} phone={false} guard={leaveGuard} />
         </div>
       </aside>
     </InPanel.Provider>
