@@ -61,7 +61,6 @@ html.nx:not([data-input="pointer"]) .nx-coding-row:has(.nx-coding-row__open:focu
 }
 .nx-coding-row__meta {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   font-size: var(--text-caption);
@@ -70,7 +69,6 @@ html.nx:not([data-input="pointer"]) .nx-coding-row:has(.nx-coding-row__open:focu
   min-width: 0;
 }
 .nx-coding-row__meta > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
-.nx-coding-row__meta-part { display: inline-flex; align-items: center; gap: 4px; flex: none; }
 .nx-coding-row__cmd,
 .nx-coding-row__reason {
   font-size: var(--text-micro);
@@ -155,7 +153,8 @@ html.nx:not([data-input="pointer"]) .nx-coding-row:has(.nx-coding-row__open:focu
   color: var(--muted-foreground);
 }
 .nx-coding-detail__reason--bad { color: var(--destructive); }
-.nx-coding-detail__nowrap { white-space: nowrap; }
+.nx-coding-detail__time { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; }
+.nx-coding-detail__time-clock { color: var(--muted-foreground); white-space: nowrap; }
 
 .nx-coding-log {
   margin: 0;

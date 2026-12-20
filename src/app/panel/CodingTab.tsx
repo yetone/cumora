@@ -116,16 +116,15 @@ const SessionRow = memo(function SessionRow({
           <span className="nx-coding-row__title">{session.title}</span>
           <span className="nx-coding-row__meta">
             <span>{prefixMeta}</span>
+          </span>
+          <span className="nx-coding-row__meta">
             {hasElapsed && (
-              <span className="nx-coding-row__meta-part">
-                <span aria-hidden>·</span>
+              <>
                 <SessionElapsed session={session} />
-              </span>
+                <span aria-hidden>·</span>
+              </>
             )}
-            <span className="nx-coding-row__meta-part">
-              <span aria-hidden>·</span>
-              <span>{relative(new Date(activityIso), locale)}</span>
-            </span>
+            <span>{relative(new Date(activityIso), locale)}</span>
           </span>
           {session.standing === 'running' && session.command && (
             <span className="nx-coding-row__cmd nx-mono">{session.command}</span>
@@ -325,9 +324,9 @@ function SessionDetail({
             key: 'lastActivity',
             label: t('coding.lastActivity'),
             value: (
-              <span title={exactTime(activityDate, locale)}>
-                {relative(activityDate, locale)}{' · '}
-                <span className="nx-mono nx-coding-detail__nowrap">{dateTime(activityIso, locale)}</span>
+              <span className="nx-coding-detail__time" title={exactTime(activityDate, locale)}>
+                <span>{relative(activityDate, locale)}</span>
+                <span className="nx-mono nx-coding-detail__time-clock">{dateTime(activityIso, locale)}</span>
               </span>
             ),
           })
