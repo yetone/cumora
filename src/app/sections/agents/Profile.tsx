@@ -1,18 +1,19 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { engineLabel } from '@/lib/engines'
 import { useT } from '@/lib/i18n'
 import { useMe } from '@/stores/auth'
 import { useParticipants } from '@/stores/participants'
 import type { Computer, Participant } from '@/types'
-import { useCopy } from '../../hooks'
-import { linkClick, type Route } from '../../router'
+import { useAdmin, useCopy } from '../../hooks'
 import { Avatar } from '../../ui/Avatar'
 import { Spinner } from '../../ui/primitives'
 import { ICheck, ICompose, ICopy, IExit, IPencil, IRepeat } from '../../ui/icons'
 import { PrefsGate } from '../me/parts'
 import { useAutonomy } from '../me/trust'
+import { AgentEditorDialog } from './Editor'
 import { agentState, defaultModelOf, engineOf, providerLabel } from './model'
-import { dialogHref, listHref, LoadError, StateText, useHost, type AgentActions, type Roster } from './shared'
+import { LoadError, OffboardDialog, refreshRoster, StateText, useHost, type AgentActions, type Roster } from './shared'
+import './agents.css'
 
 function Block({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -32,12 +33,13 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-function Actions({ p, route, actions }: { p: Participant; route: Route; actions: AgentActions }) {
+function Actions({ p, admin, actions, onEdit }: { p: Participant; admin: boolean; actions: AgentActions; onEdit: () => void }) {
   const t = useT()
   const me = useMe()
   const busy = actions.busy === p.id
   const failure = actions.failure?.id === p.id ? actions.failure : null
   if (p.id === me) return null
+  if (p.departedAt && !admin) return null
   return (
     <div className="nx-agents-actions">
       {p.departedAt ? (
@@ -51,11 +53,11 @@ function Actions({ p, route, actions }: { p: Participant; route: Route; actions:
             {busy ? <Spinner /> : <ICompose />}
             {t('agents.message')}
           </button>
-          {p.kind === 'agent' && (
-            <a className="nx-btn nx-btn--outline" href={dialogHref(route, 'edit')} onClick={linkClick}>
+          {p.kind === 'agent' && admin && (
+            <button type="button" className="nx-btn nx-btn--outline" onClick={onEdit}>
               <IPencil />
               {t('agents.edit')}
-            </a>
+            </button>
           )}
         </>
       )}
@@ -140,44 +142,63 @@ function Autonomy({ p }: { p: Participant }) {
   )
 }
 
-function Profile({ p, route, actions }: { p: Participant; route: Route; actions: AgentActions }) {
+function Profile({ p, actions }: { p: Participant; actions: AgentActions }) {
   const t = useT()
+  const admin = useAdmin()
   const host = useHost(p)
+  const [dialog, setDialog] = useState<'edit' | 'offboard' | null>(null)
   const isAgent = p.kind === 'agent'
   const departed = Boolean(p.departedAt)
+  const activeAgent = isAgent && !departed && admin
   const avatar = <Avatar p={p} size={80} presence={!departed} />
   return (
-    <article className="nx-agents-profile" aria-label={p.name}>
-      <header className="nx-agents-hero">
-        {departed ? <span className="nx-agents-gone">{avatar}</span> : avatar}
-        <h2>{p.name}</h2>
-        {(p.role || !isAgent) && <span className="nx-agents-hero__role">{p.role ?? t('agents.teammate')}</span>}
-        {isAgent && <StateText p={p} state={agentState(p, host)} />}
-      </header>
-      <Actions p={p} route={route} actions={actions} />
-      {isAgent && (p.bio || p.systemPrompt) && (
-        <Block title={t('agents.about')}>
-          {p.bio && <p className="nx-agents-about">{p.bio}</p>}
-          {p.systemPrompt && <p className="nx-agents-about" data-quiet={p.bio ? '' : undefined}>{p.systemPrompt}</p>}
-        </Block>
-      )}
-      {isAgent && <RunsOn p={p} host={host} />}
-      {isAgent && p.tools && p.tools.length > 0 && (
-        <Block title={t('agents.tools')}>
-          <div className="nx-agents-tools">
-            {p.tools.map((tool) => <span key={tool} className="nx-chip nx-mono">{tool}</span>)}
-          </div>
-        </Block>
-      )}
-      {p.email && <Email email={p.email} />}
-      {isAgent && !departed && <Autonomy p={p} />}
-      {isAgent && !departed && (
-        <a className="nx-btn nx-btn--danger nx-btn--block nx-agents-offboard" href={dialogHref(route, 'offboard')} onClick={linkClick}>
-          <IExit />
-          {t('agents.offboard', { name: p.name })}
-        </a>
-      )}
-    </article>
+    <>
+      <article className="nx-agents-profile" aria-label={p.name}>
+        <header className="nx-agents-hero">
+          {departed ? <span className="nx-agents-gone">{avatar}</span> : avatar}
+          <h2>{p.name}</h2>
+          {(p.role || !isAgent) && <span className="nx-agents-hero__role">{p.role ?? t('agents.teammate')}</span>}
+          {isAgent && <StateText p={p} state={agentState(p, host)} />}
+        </header>
+        <Actions p={p} admin={admin} actions={actions} onEdit={() => setDialog('edit')} />
+        {isAgent && (p.bio || p.systemPrompt) && (
+          <Block title={t('agents.about')}>
+            {p.bio && <p className="nx-agents-about">{p.bio}</p>}
+            {p.systemPrompt && <p className="nx-agents-about" data-quiet={p.bio ? '' : undefined}>{p.systemPrompt}</p>}
+          </Block>
+        )}
+        {isAgent && <RunsOn p={p} host={host} />}
+        {isAgent && p.tools && p.tools.length > 0 && (
+          <Block title={t('agents.tools')}>
+            <div className="nx-agents-tools">
+              {p.tools.map((tool) => <span key={tool} className="nx-chip nx-mono">{tool}</span>)}
+            </div>
+          </Block>
+        )}
+        {p.email && <Email email={p.email} />}
+        {isAgent && !departed && <Autonomy p={p} />}
+        {activeAgent && (
+          <button type="button" className="nx-btn nx-btn--danger nx-btn--block nx-agents-offboard" onClick={() => setDialog('offboard')}>
+            <IExit />
+            {t('agents.offboard', { name: p.name })}
+          </button>
+        )}
+      </article>
+      <AgentEditorDialog
+        open={dialog === 'edit' && activeAgent}
+        agent={activeAgent ? p : null}
+        onClose={() => setDialog(null)}
+        onSaved={async () => {
+          await refreshRoster()
+          setDialog(null)
+        }}
+      />
+      <OffboardDialog
+        agent={dialog === 'offboard' && activeAgent ? p : null}
+        onClose={() => setDialog(null)}
+        onDone={refreshRoster}
+      />
+    </>
   )
 }
 
@@ -194,7 +215,7 @@ function ProfileSkeleton() {
   )
 }
 
-export function AgentProfile({ id, route, roster, actions }: { id: string; route: Route; roster: Roster; actions: AgentActions }) {
+export function AgentProfile({ id, roster, actions }: { id: string; roster: Roster; actions: AgentActions }) {
   const t = useT()
   const p = useParticipants((s) => s.byId[id])
   if (roster.state === 'loading') return <ProfileSkeleton />
@@ -203,11 +224,8 @@ export function AgentProfile({ id, route, roster, actions }: { id: string; route
     return (
       <div className="nx-empty nx-agents-fill">
         <b>{t('agents.notFound')}</b>
-        <a className="nx-btn nx-btn--outline nx-btn--sm" href={listHref(route)} onClick={(e) => linkClick(e, { replace: true })}>
-          {t('agents.allAgents')}
-        </a>
       </div>
     )
   }
-  return <Profile p={p} route={route} actions={actions} />
+  return <Profile p={p} actions={actions} />
 }

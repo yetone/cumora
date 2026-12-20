@@ -4,7 +4,7 @@
  * the top item itself. PanelStack.tsx (desktop) and PanelSheet.tsx (phone)
  * frame them.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
 import { useT, type MessageKey } from '@/lib/i18n'
 import { useResolvedCalendarId } from '@/lib/useArtifactId'
 import { useMe } from '@/stores/auth'
@@ -15,7 +15,7 @@ import { useDocuments } from '@/stores/documents'
 import { useMessages } from '@/stores/messages'
 import { useParticipants } from '@/stores/participants'
 import { openSettings } from '../MeAvatar'
-import { closePanel, encodePeek, fullHref, href, jumpPanel, navigate, parseRoute, popPeek, type Peek, type Route, type Section } from '../router'
+import { closePanel, encodePeek, fullHref, href, jumpPanel, navigate, popPeek, type Peek, type Route, type Section } from '../router'
 import { AgentProfile } from '../sections/agents/Profile'
 import { refreshRoster, useAgentActions, useRoster } from '../sections/agents/shared'
 import { EventDetail } from '../sections/calendar/EventDetail'
@@ -31,7 +31,6 @@ import { ThreadView } from './ThreadView'
 const SECTION_LABEL: Partial<Record<Section, MessageKey>> = {
   library: 'nav.boards',
   me: 'nav.me',
-  agents: 'nav.agents',
   calendar: 'nav.calendar',
   whispers: 'nav.whispers',
   boards: 'nav.boards',
@@ -175,8 +174,6 @@ function ProfilePeek({ id, phone }: { id: string; phone: boolean }) {
   const me = useMe()
   const roster = useRoster()
   const actions = useAgentActions(refreshRoster)
-  // The profile's Edit and Off-board open the Agents section's dialogs.
-  const route = useMemo(() => parseRoute(`/agents/${encodeURIComponent(id)}`, ''), [id])
   return (
     <div className="nx-stack__scroll nx-scroll">
       {id === me && (
@@ -187,7 +184,7 @@ function ProfilePeek({ id, phone }: { id: string; phone: boolean }) {
           </button>
         </p>
       )}
-      <AgentProfile id={id} route={route} roster={roster} actions={actions} />
+      <AgentProfile id={id} roster={roster} actions={actions} />
     </div>
   )
 }

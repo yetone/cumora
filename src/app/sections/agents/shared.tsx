@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { api } from '@/api/client'
 import { useLocale, useT, type MessageKey } from '@/lib/i18n'
 import { useMe } from '@/stores/auth'
@@ -9,52 +9,13 @@ import type { Computer, Participant } from '@/types'
 import { elapsed } from '../../format'
 import { haptic } from '../../haptics'
 import { useLastPresent, useNow } from '../../hooks'
-import { getRoute, goBack, href, navigate, withRoute, type Route } from '../../router'
-import { Dialog, Segmented, Spinner, type SegItem } from '../../ui/primitives'
+import { href, navigate } from '../../router'
+import { Dialog, Spinner } from '../../ui/primitives'
 import { errorText } from '../me/parts'
-import { directRoomWith, isBusy, isLive, parseFilter, teamOf, type AgentState, type Filter, type Team } from './model'
+import { directRoomWith, isBusy, isLive, type AgentState } from './model'
 
 export const useHost = (p: Participant | undefined): Computer | undefined =>
   useComputers((s) => (p?.computerId ? s.byId[p.computerId] : undefined))
-
-export function useTeam(): Team {
-  const me = useMe()
-  const people = useParticipants((s) => s.byId)
-  const hosts = useComputers((s) => s.byId)
-  return useMemo(() => teamOf(Object.values(people), hosts, me), [people, hosts, me])
-}
-
-/** The list's URL, keeping the filter. */
-export function listHref(route: Route): string {
-  return href({ section: 'agents', params: { filter: route.search.get('filter') } })
-}
-
-export function agentHref(route: Route, id: string): string {
-  return href({ section: 'agents', id, params: { filter: route.search.get('filter') } })
-}
-
-/** Query params of the dialogs this section opens; Back closes them. */
-export const DIALOG_PARAMS = ['new', 'edit', 'offboard', 'invite'] as const
-type DialogParam = typeof DIALOG_PARAMS[number]
-const NO_DIALOG = { new: null, edit: null, offboard: null, invite: null }
-
-export function dialogHref(route: Route, dialog: DialogParam, id = route.id): string {
-  return withRoute(route, { id, params: { ...NO_DIALOG, [dialog]: '1' } })
-}
-
-/** Closes a URL dialog once per URL state: `history.back()` is async, and a
- *  second close in the same state would pop the screen under it too. */
-export function useCloseDialog(route: Route): () => void {
-  const closing = useRef(false)
-  const key = route.search.toString()
-  useEffect(() => { closing.current = false }, [key])
-  return useCallback(() => {
-    const r = getRoute()
-    if (closing.current || !DIALOG_PARAMS.some((k) => r.search.has(k))) return
-    closing.current = true
-    goBack(withRoute(r, { params: NO_DIALOG }))
-  }, [])
-}
 
 /** Hiring, editing, off-boarding and re-hiring change the roster and the 1:1 rooms. */
 export async function refreshRoster(): Promise<void> {
@@ -179,29 +140,6 @@ export function OffboardDialog({ agent, onClose, onDone }: {
         </button>
       </div>
     </Dialog>
-  )
-}
-
-/** All / Working / Idle, and Fired once someone was fired. */
-export function FilterTabs({ route, team }: { route: Route; team: Team }) {
-  const t = useT()
-  const filter = parseFilter(route.search.get('filter'))
-  const count = (n: number) => <span className="nx-agents-count nx-mono">{n}</span>
-  const tabs: Array<SegItem<Filter>> = [
-    { key: 'all', label: t('agents.filter.all') },
-    { key: 'working', label: t('agents.filter.working'), badge: count(team.busy.size) },
-    { key: 'idle', label: t('agents.filter.idle'), badge: count(team.agents.length - team.busy.size) },
-    ...(team.former.length > 0 || filter === 'departed'
-      ? [{ key: 'departed' as const, label: t('agents.filter.departed'), badge: count(team.former.length) }]
-      : []),
-  ]
-  return (
-    <Segmented
-      label={t('agents.filters')}
-      value={filter}
-      items={tabs}
-      onChange={(k) => navigate(withRoute(route, { params: { filter: k === 'all' ? null : k } }), { replace: true })}
-    />
   )
 }
 

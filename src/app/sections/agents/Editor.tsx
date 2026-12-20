@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react'
 import { api } from '@/api/client'
 import { fastModeAvailable } from '@/lib/agent-fast-mode'
 import { catalogTrust, engineModelChoices } from '@/lib/engine-model-choices'
@@ -13,11 +13,12 @@ import { ConfirmDialog } from '../../chat/RoomDialogs'
 import { haptic } from '../../haptics'
 import { Avatar } from '../../ui/Avatar'
 import { Combobox } from '../../ui/Combobox'
-import { Menu, Spinner, useMenu } from '../../ui/primitives'
+import { Dialog, Menu, Spinner, useMenu } from '../../ui/primitives'
 import { ICheck, IChevronDown, IComputer, ISpark } from '../../ui/icons'
 import { pairCommand } from '../me/computerOps'
 import { CopyCode, errorText, ErrorLine, ICloud, IServer, Pending } from '../me/parts'
 import { INHERIT_ENGINE, initialEngineChoice, savePlan } from './model'
+import './agents.css'
 
 const PALETTE = [
   '#FFB088', '#FFD9D2', '#FFB7AF', '#F4B740',
@@ -449,5 +450,27 @@ export function AgentEditor({ agent, onCancel, onSaved, guard }: {
         }}
       />
     </>
+  )
+}
+
+/** Create (`agent` null) or edit an agent inside a dialog, guarding unsaved edits. */
+export function AgentEditorDialog({ open, agent, onClose, onSaved }: {
+  open: boolean
+  agent: Participant | null
+  onClose: () => void
+  onSaved: (id: string) => Promise<void>
+}) {
+  const t = useT()
+  const guard = useRef<(() => boolean) | null>(null)
+  const lastTitle = useRef('')
+  if (open) lastTitle.current = agent ? t('agent.editAgent', { name: agent.name }) : t('agent.newAgent')
+  const tryClose = useCallback(() => {
+    if (guard.current?.() === false) return
+    onClose()
+  }, [onClose])
+  return (
+    <Dialog open={open} onClose={tryClose} title={lastTitle.current}>
+      {open && <AgentEditor key={agent?.id ?? 'new'} agent={agent} onCancel={tryClose} onSaved={onSaved} guard={guard} />}
+    </Dialog>
   )
 }

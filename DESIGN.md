@@ -135,7 +135,7 @@ Whispers (`src/app/sections/whispers/`) uses the shared list-detail skeleton: a 
 - The workspace's Everyone room is one of them: people never join it, so it is not in the chat list. It stays in the list even behind 50 newer whispers, and with a single agent.
 - Every message sits on the left with its author's avatar, name and time, because the reader is not in the conversation. There is no composer.
 - New messages and new whispers arrive over the socket (`whisper.message`, sent to the owner only), so there is no refresh control.
-- `?agent=a,b` lists the whispers those agents are all in. The agent menu's Whisper item and a room's whisper line link there; the line opens the pair's newest whisper.
+- `?agent=a,b` lists the whispers those agents are all in. An agent DM menu's Whisper item and a room's whisper line link there; the line opens the pair's newest whisper.
 
 ## Live session
 
@@ -178,3 +178,4 @@ Settings (`src/app/sections/me/`) follows the settings rules of [magpie](https:/
 - Status is a dot beside its word; a failure is an ✕ in the same place.
 - ⌘F goes to the settings search field. On a desktop, Escape closes the dialog; on a phone, Escape and ⌘[ run the screen's back button.
 - Buttons keep the app's pointer cursor and the app's font.
+- Workspace settings lists fired agents (avatar, name, role and fired time) for owners and admins, with an in-place Re-hire button and an empty state when none are fired.

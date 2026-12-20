@@ -1,107 +1,4 @@
-.nx-agents {
-  display: grid;
-  grid-template-columns: 320px minmax(0, 1fr);
-  height: 100%;
-  min-height: 0;
-}
-@media (max-width: 1179px) {
-  .nx-agents { grid-template-columns: 280px minmax(0, 1fr); }
-}
-
-/* ── Roster ────────────────────────────────────────────────────────── */
-.nx-agents-list {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  height: 100%;
-  background: var(--sidebar);
-}
-.nx-agents > .nx-agents-list { border-right: 1px solid var(--border); }
-.nx-agents-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: none;
-  height: 56px;
-  padding: 0 12px 0 16px;
-}
-.nx-agents-filters { flex: none; padding: 0 12px 8px; }
-.nx-agents-filters .nx-seg { display: flex; width: 100%; }
-.nx-agents-filters .nx-seg__tab { flex: 1 1 auto; justify-content: center; }
-.nx-agents-count { font-size: var(--text-micro); color: var(--muted-foreground); }
-.nx-agents-scroll { flex: 1; min-height: 0; padding: 0 8px 12px; }
-
-.nx-agents-row {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px;
-  border-radius: var(--radius);
-  color: var(--foreground);
-  text-decoration: none;
-  transition: background-color var(--duration-quick);
-  -webkit-touch-callout: none;
-  user-select: none;
-}
-@media (hover: hover) {
-  .nx-agents-row:hover { background: var(--accent); }
-}
-.nx-agents-row:active { background: var(--muted); }
-.nx-agents-row__sel {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  border-radius: var(--radius);
-  background: var(--selected);
-}
-.nx-agents-row > :not(.nx-agents-row__sel) { position: relative; z-index: 1; }
-.nx-agents-row--skel { pointer-events: none; }
-.nx-agents-row--skel .nx-agents-row__main { gap: 6px; }
-.nx-agents-row[data-departed] .nx-avatar,
-.nx-agents-gone { filter: grayscale(1); opacity: 0.7; }
-.nx-agents-gone { display: inline-flex; border-radius: 999px; }
-.nx-agents-row__main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.nx-agents-row__top,
-.nx-agents-row__meta {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  min-width: 0;
-  white-space: nowrap;
-}
-.nx-agents-row__name {
-  flex: none;
-  max-width: 65%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-weight: 500;
-}
-.nx-agents-row__role,
-.nx-agents-row__where {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: var(--text-caption);
-  color: var(--muted-foreground);
-}
-.nx-agents-row__meta { font-size: var(--text-caption); color: var(--muted-foreground); }
-.nx-agents-row__meta > .nx-agents-state { flex: none; }
-.nx-agents-row__where::before { content: "·"; margin-right: 6px; }
-
-.nx-agents-invite { color: var(--primary); }
-.nx-agents-invite .nx-agents-row__name { max-width: none; }
-.nx-agents-invite__icon {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 36px;
-  height: 36px;
-  border-radius: 999px;
-  box-shadow: inset 0 0 0 1px var(--input);
-}
-.nx-agents-invite__icon svg { width: 16px; height: 16px; }
+.nx-agents-gone { display: inline-flex; border-radius: 999px; filter: grayscale(1); opacity: 0.7; }
 
 .nx-agents-state {
   display: inline-flex;
@@ -124,39 +21,9 @@
 }
 .nx-agents-quiet { font-size: var(--text-caption); color: var(--muted-foreground); }
 .nx-agents-error { margin: 0; font-size: var(--text-caption); color: var(--destructive); overflow-wrap: anywhere; }
-.nx-agents-note.nx-agents-error { color: var(--destructive); }
 
 /* ── Profile ───────────────────────────────────────────────────────── */
-.nx-agents-detail {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  height: 100%;
-  background: var(--card);
-}
-.nx-agents-bar {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
-  height: 56px;
-  padding: 0 12px;
-}
-.nx-agents-bar__title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-title);
-  font-weight: 600;
-}
-.nx-agents-detail__scroll { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.nx-agents-fade { flex: 1; display: flex; flex-direction: column; }
 .nx-agents-fill { flex: 1; }
-.nx-agents-pick-icon { width: 24px; height: 24px; }
-.nx-agents-detail a.nx-btn,
-.nx-agents-list a.nx-btn { text-decoration: none; }
 
 .nx-agents-profile {
   display: flex;
@@ -231,18 +98,6 @@
 .nx-agents-range { width: 100%; margin: 0; accent-color: var(--primary); }
 .nx-btn.nx-agents-offboard { background: var(--card); box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--destructive) 40%, transparent); }
 
-/* ── Phone: the profile pushed over the roster ─────────────────────── */
-.nx-agents-stack { position: relative; height: 100%; overflow: hidden; }
-.nx-agents-stack__base,
-.nx-agents-stack__pushed { position: absolute; inset: 0; background: var(--background); }
-.nx-agents-stack__pushed { box-shadow: -8px 0 24px rgb(0 0 0 / 0.08); }
-.nx-agents-stack .nx-agents-list { background: var(--background); }
-.nx-agents-stack .nx-agents-head,
-.nx-agents-stack .nx-agents-bar { height: calc(56px + var(--safe-top)); padding-top: var(--safe-top); }
-.nx-agents-stack .nx-agents-head { padding-left: 12px; }
-.nx-agents-stack .nx-agents-scroll { padding-bottom: calc(12px + var(--nx-dock)); }
-.nx-agents-stack .nx-agents-profile { padding-bottom: calc(16px + var(--safe-bottom)); }
-
 /* ── Editor: a scrolling form above a pinned footer, in the Dialog ─── */
 html.nx .nx-dialog__body:has(> .nx-agents-editor) { padding: 0; overflow: hidden; }
 .nx-agents-editor { display: flex; flex-direction: column; flex: 1; min-height: 0; }
@@ -306,15 +161,9 @@ html.nx .nx-dialog__body:has(> .nx-agents-editor) { padding: 0; overflow: hidden
 .nx-agents-check__text { display: flex; flex-direction: column; gap: 2px; }
 
 @media (pointer: coarse) {
-  .nx-agents-row { padding: 10px 8px; }
-  .nx-agents-row__name { font-size: var(--text-title); }
-  .nx-agents-row__role,
-  .nx-agents-row__meta,
-  .nx-agents-row__where,
   .nx-agents-state { font-size: var(--text-body); }
   .nx-agents-range { height: 44px; }
-  .nx-agents-list .nx-btn--sm,
-  .nx-agents-detail .nx-btn--sm,
+  .nx-agents-profile .nx-btn--sm,
   .nx-agents-editor .nx-btn--sm { height: 44px; }
   .nx-agents-editor__foot .nx-btn { flex: 1; }
   .nx-agents-swatch { width: 44px; height: 44px; }

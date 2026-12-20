@@ -22,7 +22,7 @@ import {
 import { href, linkClick, navigate, selectedRoom, useRoute, useSelectedRoom } from './router'
 import { unreadBadge, useIsOwner, useMailUnread, useUnreadTotal } from './shellState'
 import {
-  IAgents, IArrowDown, IArrowUp, IBoard, ICalendar, IChat, ICheck, IDoc, IEye, IEyeOff,
+  IArrowDown, IArrowUp, IBoard, ICalendar, IChat, ICheck, IDoc, IEye, IEyeOff,
   IMail, IMonitor, IMoon, IObserve, IRefresh, IShip, ISun, IWhisper,
 } from './ui/icons'
 import {
@@ -41,7 +41,6 @@ const NAV_META: Record<RailSection, NavMeta> = {
   boards: { label: 'nav.boards', icon: <IBoard /> },
   calendar: { label: 'nav.calendar', icon: <ICalendar /> },
   docs: { label: 'nav.docs', icon: <IDoc /> },
-  agents: { label: 'nav.agents', icon: <IAgents /> },
 }
 
 const RAIL_MIME = 'application/x-nx-rail-section'

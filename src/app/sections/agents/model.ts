@@ -14,38 +14,14 @@ export function agentState(p: Participant, host: Computer | undefined): AgentSta
 export const isLive = (s: AgentState): boolean => s === 'working' || s === 'thinking'
 export const isBusy = (s: AgentState): boolean => isLive(s) || s === 'waiting'
 
-export type Filter = 'all' | 'working' | 'idle' | 'departed'
-const FILTERS: Filter[] = ['all', 'working', 'idle', 'departed']
-
-export function parseFilter(raw: string | null): Filter {
-  return FILTERS.includes(raw as Filter) ? raw as Filter : 'all'
-}
-
-export interface Team { agents: Participant[]; busy: Set<string>; former: Participant[]; humans: Participant[] }
-
-/** Active agents by name (and which of them are busy), off-boarded agents
- *  newest first, and the viewer's human teammates by name. */
-export function teamOf(people: Participant[], hosts: Record<string, Computer>, me: string | null): Team {
-  const out: Team = { agents: [], busy: new Set<string>(), former: [], humans: [] }
-  for (const p of [...people].sort((a, b) => a.name.localeCompare(b.name))) {
-    if (p.kind === 'human') {
-      if (p.id !== me && !p.departedAt) out.humans.push(p)
-    } else if (p.departedAt) {
-      out.former.push(p)
-    } else {
-      out.agents.push(p)
-      if (isBusy(agentState(p, p.computerId ? hosts[p.computerId] : undefined))) out.busy.add(p.id)
-    }
+/** Fired agents, most recently fired first, then by name. */
+export function departedAgentsOf(people: Iterable<Participant>): Participant[] {
+  const out: Participant[] = []
+  for (const p of people) {
+    if (p.kind === 'agent' && p.departedAt) out.push(p)
   }
-  out.former.sort((a, b) => (b.departedAt ?? '').localeCompare(a.departedAt ?? ''))
+  out.sort((a, b) => (b.departedAt ?? '').localeCompare(a.departedAt ?? '') || a.name.localeCompare(b.name))
   return out
-}
-
-/** The rows a filter other than All shows. */
-export function agentsFor(team: Team, filter: Exclude<Filter, 'all'>): Participant[] {
-  if (filter === 'working') return team.agents.filter((p) => team.busy.has(p.id))
-  if (filter === 'idle') return team.agents.filter((p) => !team.busy.has(p.id))
-  return team.former
 }
 
 /** The viewer's 1:1 room with `id`, if the list holds one. */

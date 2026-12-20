@@ -28,10 +28,11 @@ describe('railLayout model', () => {
     )
   })
 
-  it('appends sections missing from a stored order in default order', () => {
-    const layout = normalizeRailLayout({ order: ['agents', 'mail'], hidden: [] })
+  it('appends sections missing from a stored order in default order and drops removed sections', () => {
+    const layout = normalizeRailLayout({ order: ['docs', 'agents', 'mail'], hidden: ['agents'] })
+    assert.deepEqual(layout.hidden, [])
     assert.deepEqual(fullRailOrder(layout), [
-      'agents',
+      'docs',
       'mail',
       'chats',
       'whispers',
@@ -39,7 +40,6 @@ describe('railLayout model', () => {
       'observability',
       'boards',
       'calendar',
-      'docs',
     ])
   })
 
@@ -63,16 +63,16 @@ describe('railLayout model', () => {
 
   it('moves one visible slot past hidden and unavailable sections while keeping their positions', () => {
     // Non-owner without devtools: whispers and observability are unavailable.
-    const available: RailSection[] = ['chats', 'mail', 'shipping', 'boards', 'calendar', 'docs', 'agents']
+    const available: RailSection[] = ['chats', 'mail', 'shipping', 'boards', 'calendar', 'docs']
     let layout = hideRailSection('shipping')(DEFAULT_RAIL_LAYOUT)
     assert.deepEqual(partitionRailSections(available, layout).visible, [
-      'chats', 'mail', 'boards', 'calendar', 'docs', 'agents',
+      'chats', 'mail', 'boards', 'calendar', 'docs',
     ])
 
     // Moving boards up steps directly above mail (past hidden shipping and unavailable whispers/observability).
     layout = moveRailSection(available, 'boards', -1)(layout)
     assert.deepEqual(partitionRailSections(available, layout).visible, [
-      'chats', 'boards', 'mail', 'calendar', 'docs', 'agents',
+      'chats', 'boards', 'mail', 'calendar', 'docs',
     ])
     // Hidden shipping and unavailable sections remain in full order.
     assert.ok(fullRailOrder(layout).includes('whispers'))
@@ -82,13 +82,13 @@ describe('railLayout model', () => {
     // Moving boards back down restores the original visible order relative to mail.
     layout = moveRailSection(available, 'boards', 1)(layout)
     assert.deepEqual(partitionRailSections(available, layout).visible, [
-      'chats', 'mail', 'boards', 'calendar', 'docs', 'agents',
+      'chats', 'mail', 'boards', 'calendar', 'docs',
     ])
 
     // Unhiding shipping brings it back at its remembered slot between mail and boards.
     layout = showRailSection('shipping')(layout)
     assert.deepEqual(partitionRailSections(available, layout).visible, [
-      'chats', 'mail', 'shipping', 'boards', 'calendar', 'docs', 'agents',
+      'chats', 'mail', 'shipping', 'boards', 'calendar', 'docs',
     ])
   })
 

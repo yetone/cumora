@@ -16,7 +16,6 @@ export const DEFAULT_RAIL_ORDER = [
   'boards',
   'calendar',
   'docs',
-  'agents',
 ] as const
 
 export type RailSection = (typeof DEFAULT_RAIL_ORDER)[number]
