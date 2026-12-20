@@ -53,7 +53,7 @@ import {
 import { SKYPE_EMOTICONS_GUIDE } from '../skype-emoticons.js'
 import { finalizeTriage, isRateLimited, parseTriage } from '../triage-core.js'
 import { type ActionSurface, actionSurfaceFor, actionSurfaceText, calendarExampleText, codingMachinesText, postingMechanicsText } from './prompt-surface.js'
-import { allowUnsandboxedByoa, classifyEngineFailure, detectEnginesWithStatus, ENGINE_IDS, engineFailureOf, engineVisionCapability, type DetectedEngineSnapshot, type EngineHopReport, type EngineId, type EngineRunResult, type EngineSession, type EngineUsage, enrichDetectedEngines, evaluateRunnableEngines, getAdapter, loginCodexRuntime, runEngineDoctor, type RunnableEngineEvaluation, snapshotDetectedEngines } from './engine.js'
+import { allowUnsandboxedByoa, classifyEngineFailure, detectEnginesWithStatus, ENGINE_IDS, engineFailureOf, engineVisionCapability, isByoaNetworkAllowed, setByoaNetworkAllowed, type DetectedEngineSnapshot, type EngineHopReport, type EngineId, type EngineRunResult, type EngineSession, type EngineUsage, enrichDetectedEngines, evaluateRunnableEngines, getAdapter, loginCodexRuntime, runEngineDoctor, type RunnableEngineEvaluation, snapshotDetectedEngines } from './engine.js'
 import { EngineSessionStore, sessionIdPreview } from './session-store.js'
 import { CODEX_LOGIN_COMMAND, CODEX_MIGRATE_COMMAND, CODEX_SESSION_SCOPE, codexRuntimeHome } from './codex-runtime.js'
 import { cachedCodexProvider } from './codex-provider.js'
@@ -493,6 +493,8 @@ interface DaemonConfig {
   deviceToken: string
   /** Persisted host-wide compatibility mode; absent means secure default. */
   unsandboxed?: boolean
+  /** Persisted host-wide sandboxed internet override; absent means offline default. */
+  networkAllowed?: boolean
 }
 
 interface AgentInfo {
@@ -1350,6 +1352,22 @@ async function syncUnsandboxedPreference(cfg: DaemonConfig): Promise<void> {
   }
 }
 
+/** Sync the server's durable sandboxed internet-access override before agent turns start. */
+async function syncNetworkPreference(cfg: DaemonConfig): Promise<void> {
+  try {
+    const result = await api<{ enabled?: unknown }>(cfg.serverUrl, '/api/computers/me/network-mode', {
+      headers: { Authorization: `Bearer ${cfg.deviceToken}` },
+    })
+    if (typeof result.enabled === 'boolean') {
+      cfg.networkAllowed = result.enabled
+      await saveConfig(cfg)
+    }
+  } catch (err) {
+    console.warn('[computer] could not refresh network mode; using the last saved preference:', err instanceof Error ? err.message : err)
+  }
+  setByoaNetworkAllowed(cfg.networkAllowed === true)
+}
+
 // ─── the `cumora` shim ──────────────────────────────────────────────────
 //
 // The engine must be able to use Cumora without also receiving a reusable JWT
@@ -1811,15 +1829,16 @@ async function doPair(code: string, serverUrl: string, preferredEngine?: string)
     ...await blockedSnapshotRows(evaluated.blocked),
   ]
   const unsandboxed = allowUnsandboxedByoa()
+  const networkAllowed = isByoaNetworkAllowed()
   const paired = await api<{ computerId: string; deviceToken: string }>(
     serverUrl, '/api/computers/pair',
     { method: 'POST', body: JSON.stringify({
       code, hostName: await detectHostName(), engines, detected: snapshot,
-      blocked: blockedIds, version: CURRENT_VERSION, supervised: SUPERVISED, unsandboxed,
+      blocked: blockedIds, version: CURRENT_VERSION, supervised: SUPERVISED, unsandboxed, networkAllowed,
       host: await hostInfoNow(await detectHostFacts(AGENTS_ROOT)),
     }) },
   )
-  await saveConfig({ serverUrl, computerId: paired.computerId, deviceToken: paired.deviceToken, unsandboxed })
+  await saveConfig({ serverUrl, computerId: paired.computerId, deviceToken: paired.deviceToken, unsandboxed, networkAllowed })
   console.log(`[computer] paired as ${paired.computerId} (default engine: ${engines[0] ?? 'none'}; available: ${engines.join(', ') || 'none'}) — starting…`)
 }
 
@@ -2212,6 +2231,14 @@ export class AgentRunner {
     console.warn(`[computer] ${this.agent.id} ${reason} — starting a FRESH engine session next wake`)
     this.setSessionId(null)
     await this.engineSession?.stop({ force: true })
+    this.engineSession = null
+  }
+
+  /** Stop an idle persistent engine process while preserving its resume session id,
+   *  so the next turn respawns with updated sandbox network flags seamlessly. */
+  async recycleIdleSession(): Promise<void> {
+    if (this.busy || !this.engineSession) return
+    await this.engineSession.stop({ force: true })
     this.engineSession = null
   }
 
@@ -3831,6 +3858,7 @@ async function doRun(serverOverride?: string): Promise<void> {
   // Resolve the server preference before engine discovery so every adapter
   // sees the same mode. Offline restarts fall back to the last saved value.
   await syncUnsandboxedPreference(cfg)
+  await syncNetworkPreference(cfg)
   let initialEngines: EngineId[]
   try {
     initialEngines = [...(await requireLocalEngine()).runnable]
@@ -4065,6 +4093,18 @@ async function doRun(serverOverride?: string): Promise<void> {
     body: JSON.stringify(body),
   }))
 
+  const applyNetworkModeLive = async (enabled: boolean, reportImmediately: boolean): Promise<void> => {
+    const changed = cfg.networkAllowed !== enabled || isByoaNetworkAllowed() !== enabled
+    cfg.networkAllowed = enabled
+    setByoaNetworkAllowed(enabled)
+    if (changed) {
+      await saveConfig(cfg)
+      console.log(`[computer] sandboxed internet access ${enabled ? 'enabled' : 'disabled'} — recycling idle sessions`)
+      await Promise.all([...runners.values()].map((runner) => runner.recycleIdleSession().catch(() => {})))
+    }
+    if (reportImmediately) void heartbeat()
+  }
+
   const heartbeat = async (): Promise<void> => {
     codingWorker.pull()
     try {
@@ -4077,10 +4117,24 @@ async function doRun(serverOverride?: string): Promise<void> {
         // `supervised` tells the server HOW this daemon runs (service vs. a
         // foreground command), so the app's upgrade banner can show the right
         // update instructions for this machine.
-        body: JSON.stringify({ version: CURRENT_VERSION, supervised: SUPERVISED, unsandboxed: allowUnsandboxedByoa(), engines: engineInventory.current, host: await hostInfoNow(hostFacts) }),
+        body: JSON.stringify({
+          version: CURRENT_VERSION,
+          supervised: SUPERVISED,
+          unsandboxed: allowUnsandboxedByoa(),
+          networkAllowed: isByoaNetworkAllowed(),
+          engines: engineInventory.current,
+          host: await hostInfoNow(hostFacts),
+        }),
       })
       if (!response.ok) return
-      const heartbeatResult = await response.json().catch(() => null) as { detectRequested?: boolean; unsandboxedEnabled?: boolean | null } | null
+      const heartbeatResult = await response.json().catch(() => null) as {
+        detectRequested?: boolean
+        unsandboxedEnabled?: boolean | null
+        networkEnabled?: boolean | null
+      } | null
+      if (typeof heartbeatResult?.networkEnabled === 'boolean' && heartbeatResult.networkEnabled !== isByoaNetworkAllowed()) {
+        await applyNetworkModeLive(heartbeatResult.networkEnabled, true)
+      }
       if (typeof heartbeatResult?.unsandboxedEnabled === 'boolean' && heartbeatResult.unsandboxedEnabled !== allowUnsandboxedByoa()) {
         // A toggle made while this daemon was offline is picked up here. A
         // supervised daemon exits and is relaunched with the saved config;
@@ -4178,6 +4232,8 @@ async function doRun(serverOverride?: string): Promise<void> {
             await saveConfig(cfg)
             if (SUPERVISED) void shutdown('security mode change', !signal.unsandboxed)
             else console.warn('[computer] security mode saved; restart this foreground daemon with `npx cumora@latest agent computer` to apply it (press Ctrl-C first)')
+          } else if (signal?.kind === 'network.mode') {
+            await applyNetworkModeLive(signal.networkAllowed, true)
           }
         }
         if (!shuttingDown) console.warn(`[computer] control-stream closed by server · retry in ${backoff}ms`)

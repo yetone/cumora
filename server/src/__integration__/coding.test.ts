@@ -234,6 +234,51 @@ test('[integration] BYOA launch, claim with providerProfile, atomic approval+tru
   assert.equal(delTrustRes.status, 200)
   assert.equal(((await delTrustRes.json()) as { revoked: number }).revoked, 1)
 
+  // 13b. Ephemeral HTTPS URL session launches with zero pre-registered projects, claims with repoUrl,
+  //      and computer network-mode persists across heartbeat.
+  await pool.query("UPDATE computers SET coding_projects = '[]'::jsonb, credential_hash = $2 WHERE id = $1", [COMPUTER_ID, DEVICE_HASH])
+  const ephemLaunch = await runCli([
+    'coding', 'launch', ROOM_A, 'https://github.com/kargnas/skills', '--title', 'Ephemeral skills work', '--as', AGENT_ID, '--', 'Check skills',
+  ])
+  assert.equal(ephemLaunch.ok, true, ephemLaunch.text)
+  const { id: ephemSessionId } = JSON.parse(ephemLaunch.text) as { id: string }
+  const ephemClaim = await devicePost('/computers/me/coding/claim', { projects: [] })
+  assert.equal(ephemClaim.status, 200)
+  assert.ok(ephemClaim.body.work)
+  assert.equal(ephemClaim.body.work.sessionId, ephemSessionId)
+  assert.equal(ephemClaim.body.work.projectKey, 'kargnas-skills')
+  assert.equal((ephemClaim.body.work as { repoUrl?: string | null }).repoUrl, 'https://github.com/kargnas/skills')
+  const ephemReport = await devicePost(`/computers/me/coding/work/${ephemClaim.body.work.id}/result`, {
+    ok: true, detail: 'Ephemeral done', headSha: SHA_1, resumeId: 'ephem_sess',
+  })
+  assert.equal(ephemReport.status, 200)
+  const ephemCancel = await fetch(`${ownerBase}/api/coding/sessions/${ephemSessionId}/cancel`, {
+    method: 'POST',
+    headers: { 'x-company-id': COMPANY_ID },
+  })
+  assert.equal(ephemCancel.status, 200)
+  const ephemCleanup = await devicePost('/computers/me/coding/claim', { projects: [] })
+  assert.equal(ephemCleanup.body.work?.operation.kind, 'cleanup')
+  assert.equal((ephemCleanup.body.work as { repoUrl?: string | null })?.repoUrl, 'https://github.com/kargnas/skills')
+
+  // Computer network-mode toggle persists in DB and round-trips through device heartbeat.
+  const netSetRes = await fetch(`${ownerBase}/api/computers/${COMPUTER_ID}/network-mode`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json', 'x-company-id': COMPANY_ID },
+    body: JSON.stringify({ enabled: true }),
+  })
+  assert.equal(netSetRes.status, 200)
+  const netSetBody = await netSetRes.json() as { enabled: boolean; active: boolean }
+  assert.equal(netSetBody.enabled, true)
+  const hbRes = await devicePost('/computers/heartbeat', { version: '0.20.0', supervised: true, unsandboxed: false, networkAllowed: true })
+  assert.equal(hbRes.status, 200)
+  assert.equal((hbRes.body as unknown as { networkEnabled: boolean }).networkEnabled, true)
+  const { rows: [netRow] } = await pool.query<{ network_enabled: boolean; network_active: boolean }>(
+    'SELECT network_enabled, network_active FROM computers WHERE id = $1',
+    [COMPUTER_ID],
+  )
+  assert.deepEqual(netRow, { network_enabled: true, network_active: true })
+
   // 14. Company deletion cascades every coding_* table cleanly.
   await pool.query('DELETE FROM companies WHERE id = $1', [COMPANY_ID])
   const { rows: [left] } = await pool.query<{ total: number }>(

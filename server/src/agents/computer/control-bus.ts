@@ -119,6 +119,17 @@ export async function deliverComputerSecurityMode(computerId: string, unsandboxe
   return redis.publish(CH_COMPUTER_CONTROL_PREFIX + computerId, JSON.stringify(event))
 }
 
+/** Tell a connected daemon to update its sandboxed outbound internet setting live. */
+export async function deliverComputerNetworkMode(computerId: string, networkAllowed: boolean): Promise<number> {
+  const event: ComputerControlEvent = {
+    kind: 'network.mode',
+    id: `network.mode-${randomUUID()}`,
+    at: Date.now(),
+    networkAllowed,
+  }
+  return redis.publish(CH_COMPUTER_CONTROL_PREFIX + computerId, JSON.stringify(event))
+}
+
 /** Attach the authenticated daemon's long-lived SSE control stream. */
 export async function attachComputerControlStream(
   computerId: string,

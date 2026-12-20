@@ -5,13 +5,15 @@ import { chmod, lstat, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFil
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import type { CodingWork } from '../../../shared/coding.js'
+import { codingKeyFromRepoUrl, type CodingWork } from '../../../shared/coding.js'
 import {
-  checkCodingBranch, codingProjectBinding, createCodingWorker, parseGithubRepoFromRemote,
-  readCodingProjects, runCodingProjectCli, runCodingWork, verifyCodingGitFile,
-  type LocalCodingProject,
+  checkCodingBranch, codingProjectBinding, createCodingWorker, ephemeralCodingProjectBinding,
+  gcEphemeralCodingClones, parseGithubRepoFromRemote, readCodingProjects, runCodingProjectCli,
+  runCodingWork, verifyCodingGitFile, type LocalCodingProject,
 } from '../agents/computer/coding-worker.js'
-import { claudeCodingFlags, codexCodingExecArgs } from '../agents/computer/engine.js'
+import {
+  claudeCodingFlags, claudeSecureFlags, codexCodingExecArgs, codexSecureConfigOverrides,
+} from '../agents/computer/engine.js'
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
@@ -224,4 +226,145 @@ test('createCodingWorker drops terminal 4xx report errors instead of permanently
   await worker.stop()
   assert.equal(reports, 1)
   assert.equal(claims, 2, 'worker must recover from 404 report and continue claiming subsequent jobs')
+})
+
+test('computer internet-access override opens outbound network and WebFetch/WebSearch while keeping filesystem and credential sandboxes enforced', () => {
+  const env = {
+    PATH: '/usr/bin',
+    SECRET_TOKEN: 'shh',
+    CUMORA_AGENT_MCP_SHIM: '/tmp/cumora-mcp',
+    CUMORA_AGENT_IPC_DIR: '/tmp/ipc',
+  }
+  const chatOff = claudeSecureFlags('/tmp/agent-home', env, false, false)
+  const chatOn = claudeSecureFlags('/tmp/agent-home', env, false, true)
+  const chatOffSettings = JSON.parse(chatOff[chatOff.indexOf('--settings') + 1])
+  const chatOnSettings = JSON.parse(chatOn[chatOn.indexOf('--settings') + 1])
+  assert.deepEqual(chatOffSettings.sandbox.network, { allowedDomains: [], strictAllowlist: true })
+  assert.deepEqual(chatOnSettings.sandbox.network, { allowedDomains: ['*'], strictAllowlist: false })
+  assert.equal(chatOnSettings.sandbox.enabled, true)
+  assert.equal(chatOnSettings.sandbox.allowUnsandboxedCommands, false)
+  assert.ok(chatOnSettings.sandbox.credentials.envVars.some((e: { name: string }) => e.name === 'SECRET_TOKEN'))
+  assert.ok(chatOnSettings.permissions.allow.includes('WebFetch'))
+  assert.ok(chatOnSettings.permissions.allow.includes('WebSearch'))
+  assert.equal(chatOn[chatOn.indexOf('--disallowedTools') + 1], 'PowerShell')
+
+  const codexChatOff = codexSecureConfigOverrides({ home: '/tmp/agent-home', env }, false, false)
+  const codexChatOn = codexSecureConfigOverrides({ home: '/tmp/agent-home', env }, false, true)
+  const codexReadOnly = codexSecureConfigOverrides({ home: '/tmp/agent-home', env }, true, true)
+  assert.ok(codexChatOff.includes('permissions.cumora.network.enabled=false'))
+  assert.ok(codexChatOff.includes('web_search="disabled"'))
+  assert.ok(codexChatOn.includes('permissions.cumora.network.enabled=true'))
+  assert.ok(codexChatOn.includes('web_search="live"'))
+  assert.ok(codexChatOn.includes('shell_environment_policy.inherit="none"'))
+  assert.ok(codexReadOnly.includes('permissions.cumora.network.enabled=false'), 'read-only probes stay offline')
+
+  const codingClaudeOn = claudeCodingFlags({ worktree: '/tmp/wt', repoGitDir: '/tmp/repo.git', workerTmp: '/tmp/tmp', env, allowNetwork: true })
+  assert.equal(codingClaudeOn[codingClaudeOn.indexOf('--disallowedTools') + 1], 'PowerShell')
+  assert.match(codingClaudeOn[codingClaudeOn.indexOf('--tools') + 1], /WebFetch,WebSearch/)
+
+  const codingCodexOn = codexCodingExecArgs({ worktree: '/tmp/wt', repoGitDir: '/tmp/repo.git', workerTmp: '/tmp/tmp', env, allowNetwork: true })
+  assert.ok(codingCodexOn.includes('web_search="live"'))
+})
+
+test('ephemeral HTTPS repo sessions clone bare+worktree, clean up completely on cleanup/failure, and GC after 24h', async (t) => {
+  const root = await fixture(t)
+  const upstream = join(root, 'upstream.git')
+  const seed = join(root, 'seed')
+  const ephemeralDir = join(root, 'ephemeral')
+  await mkdir(upstream, { recursive: true })
+  await mkdir(seed, { recursive: true })
+  git(upstream, 'init', '--bare', '-b', 'main')
+  git(seed, 'init', '-b', 'main')
+  await writeFile(join(seed, 'README.md'), 'hello\n')
+  git(seed, 'add', 'README.md')
+  git(seed, '-c', 'user.name=Test', '-c', 'user.email=t@test', 'commit', '-m', 'init')
+  git(seed, 'remote', 'add', 'origin', upstream)
+  git(seed, 'push', 'origin', 'main')
+
+  const repoUrl = 'https://github.com/kargnas/skills'
+  const id = randomUUID()
+  const branch = `cumora/${id}`
+  const work: CodingWork = {
+    id: randomUUID(),
+    sessionId: id,
+    projectKey: codingKeyFromRepoUrl(repoUrl),
+    projectBinding: ephemeralCodingProjectBinding(repoUrl),
+    repoUrl,
+    engine: 'codex',
+    branch,
+    title: 'Ephemeral skills edit',
+    resumeId: null,
+    operation: { kind: 'launch', prompt: 'Update README' },
+  }
+  const signal = new AbortController().signal
+  const testClone = async (_url: string, bareRepo: string) => {
+    git(root, 'clone', '--bare', '--no-local', '--depth=50', '--', upstream, bareRepo)
+  }
+
+  const launched = await runCodingWork(
+    work, null, signal, join(root, 'unused-wt'),
+    async (args) => {
+      assert.equal(args.repoGitDir, join(ephemeralDir, id, 'repo.git'))
+      await writeFile(join(args.worktree, 'README.md'), 'updated\n')
+      return { resumeId: 'ephem-1', detail: 'Edited README' }
+    },
+    join(root, 'providers.json'),
+    ephemeralDir,
+    testClone,
+  )
+  assert.equal(launched.ok, true)
+  assert.ok(launched.headSha)
+
+  const sent = await runCodingWork(
+    { ...work, resumeId: launched.resumeId ?? null, operation: { kind: 'send', prompt: 'Second edit' } },
+    null, signal, join(root, 'unused-wt'),
+    async (args) => {
+      await writeFile(join(args.worktree, 'README.md'), 'updated twice\n')
+      return { resumeId: 'ephem-2', detail: 'Second edit' }
+    },
+    join(root, 'providers.json'),
+    ephemeralDir,
+    testClone,
+  )
+  assert.equal(sent.ok, true)
+  assert.notEqual(sent.headSha, launched.headSha)
+
+  // Explicit cleanup deletes the entire ephemeral directory (bare repo + worktree + meta.json).
+  const cleaned = await runCodingWork(
+    { ...work, operation: { kind: 'cleanup' } },
+    null, signal, join(root, 'unused-wt'), undefined, join(root, 'providers.json'), ephemeralDir, testClone,
+  )
+  assert.equal(cleaned.ok, true)
+  await assert.rejects(lstat(join(ephemeralDir, id)), { code: 'ENOENT' })
+
+  // A failed clone must remove its partial directory immediately.
+  const failId = randomUUID()
+  await assert.rejects(
+    runCodingWork(
+      { ...work, sessionId: failId, branch: `cumora/${failId}`, operation: { kind: 'launch', prompt: 'Fail' } },
+      null, signal, join(root, 'unused-wt'), undefined, join(root, 'providers.json'), ephemeralDir,
+      async () => { throw new Error('clone failed') },
+    ),
+    /clone failed/,
+  )
+  await assert.rejects(lstat(join(ephemeralDir, failId)), { code: 'ENOENT' })
+
+  // 24h GC removes stale directories while keeping fresh and currently active sessions.
+  const oldId = randomUUID()
+  const activeOldId = randomUUID()
+  const freshId = randomUUID()
+  const now = Date.now()
+  for (const [sid, ts] of [[oldId, now - 25 * 3600_000], [activeOldId, now - 25 * 3600_000], [freshId, now - 3600_000]] as const) {
+    await mkdir(join(ephemeralDir, sid), { recursive: true, mode: 0o700 })
+    await writeFile(
+      join(ephemeralDir, sid, 'meta.json'),
+      JSON.stringify({ version: 1, sessionId: sid, repoUrl, base: 'main', lastActiveAt: ts }),
+      { mode: 0o600 },
+    )
+  }
+  const removed = await gcEphemeralCodingClones(ephemeralDir, activeOldId, 24 * 3600_000, now)
+  assert.deepEqual(removed, [oldId])
+  await assert.rejects(lstat(join(ephemeralDir, oldId)), { code: 'ENOENT' })
+  assert.ok((await lstat(join(ephemeralDir, activeOldId))).isDirectory())
+  assert.ok((await lstat(join(ephemeralDir, freshId))).isDirectory())
 })

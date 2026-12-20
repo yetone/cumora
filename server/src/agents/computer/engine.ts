@@ -1333,9 +1333,9 @@ const PERSONA_HEADER = (
   `- \`cumora contacts [<query>]\` — your teammates + humans, each with their role/function\n` +
   `  (search by name or role, e.g. \`cumora contacts designer\`). Use it when someone asks\n` +
   `  about a person or role you don't already know.\n` +
-  `- \`cumora coding projects <conversationId>\` / \`cumora coding help\` — delegate coding\n` +
-  `  sessions to isolated Claude/Codex worktrees on your Cumora computer or T3 Code\n` +
-  `  (use this instead of cloning into \`workspace/\` when asked for a coding session)\n` +
+  `- \`cumora coding launch <conversationId> <project-or-https-url> --title "..." -- "..."\` — delegate\n` +
+  `  coding sessions to isolated Claude/Codex worktrees on your Cumora computer or T3 Code\n` +
+  `  (use this instead of cloning into \`workspace/\`; ephemeral URL clones are removed on \`coding cleanup\`)\n` +
   `- \`cumora whoami\` — your identity\n\n` +
   `Be a real teammate with your own voice — not a generic assistant.\n`
 }
@@ -1582,7 +1582,25 @@ const TOOL_ENV_ALLOWLIST = new Set([
   'SYSTEMROOT', 'COMSPEC', 'PATHEXT', 'WINDIR',
 ])
 
-function claudeSecureSettings(agentHome: string, env: NodeJS.ProcessEnv, nativeFastMode = false) {
+/** Host-wide outbound-internet override synced from the server's computer setting.
+ *  When true, filesystem and credential sandboxing stay enforced while chat agents
+ *  and coding workers gain full outbound network and built-in WebFetch/WebSearch. */
+let byoaNetworkAllowed = false
+
+export function isByoaNetworkAllowed(): boolean {
+  return byoaNetworkAllowed
+}
+
+export function setByoaNetworkAllowed(allowed: boolean): void {
+  byoaNetworkAllowed = allowed
+}
+
+function claudeSecureSettings(
+  agentHome: string,
+  env: NodeJS.ProcessEnv,
+  nativeFastMode = false,
+  allowNetwork = isByoaNetworkAllowed(),
+) {
   const deniedEnv = Object.keys(env)
     .filter((name) => !TOOL_ENV_ALLOWLIST.has(name.toUpperCase()) && !name.toUpperCase().startsWith('LC_'))
     .sort()
@@ -1609,10 +1627,14 @@ function claudeSecureSettings(agentHome: string, env: NodeJS.ProcessEnv, nativeF
       // Restricted mode confines file tools to the working directory. Keep the
       // permission rules scoped too, so this JSON remains fail-closed if a
       // future Claude release changes a restricted-mode default.
-      allow: [`Read(${fileScope}/**)`, `Edit(${fileScope}/**)`, 'Bash', 'mcp__cumora__cli'],
+      allow: allowNetwork
+        ? [`Read(${fileScope}/**)`, `Edit(${fileScope}/**)`, 'Bash', 'WebFetch', 'WebSearch', 'mcp__cumora__cli']
+        : [`Read(${fileScope}/**)`, `Edit(${fileScope}/**)`, 'Bash', 'mcp__cumora__cli'],
       // The MCP bridge runs as a trusted daemon helper outside the command
       // sandbox. The model must never rewrite either helper executable.
-      deny: [`Read(${fileScope}/bin/**)`, `Edit(${fileScope}/bin/**)`, 'PowerShell', 'WebFetch', 'WebSearch'],
+      deny: allowNetwork
+        ? [`Read(${fileScope}/bin/**)`, `Edit(${fileScope}/bin/**)`, 'PowerShell']
+        : [`Read(${fileScope}/bin/**)`, `Edit(${fileScope}/bin/**)`, 'PowerShell', 'WebFetch', 'WebSearch'],
     },
     sandbox: {
       enabled: true,
@@ -1624,7 +1646,9 @@ function claudeSecureSettings(agentHome: string, env: NodeJS.ProcessEnv, nativeF
         denyRead,
         allowRead,
       },
-      network: { allowedDomains: [], strictAllowlist: true },
+      network: allowNetwork
+        ? { allowedDomains: ['*'], strictAllowlist: false }
+        : { allowedDomains: [], strictAllowlist: true },
       credentials: { envVars: deniedEnv },
     },
   }
@@ -1646,15 +1670,22 @@ function claudeSecureMcpConfig(env: NodeJS.ProcessEnv): string {
   })
 }
 
-export function claudeSecureFlags(agentHome: string, env: NodeJS.ProcessEnv, nativeFastMode = false): string[] {
-  const settings = claudeSecureSettings(agentHome, env, nativeFastMode)
+export function claudeSecureFlags(
+  agentHome: string,
+  env: NodeJS.ProcessEnv,
+  nativeFastMode = false,
+  allowNetwork = isByoaNetworkAllowed(),
+): string[] {
+  const settings = claudeSecureSettings(agentHome, env, nativeFastMode, allowNetwork)
   return [
     '--restricted',
     '--permission-mode', 'dontAsk',
-    '--tools', 'Read,Write,Edit,Glob,Grep,Bash,mcp__cumora__cli',
+    '--tools', allowNetwork
+      ? 'Read,Write,Edit,Glob,Grep,Bash,WebFetch,WebSearch,mcp__cumora__cli'
+      : 'Read,Write,Edit,Glob,Grep,Bash,mcp__cumora__cli',
     // Subprocess credential scrubbing requires an explicit CLI approval list.
     '--allowedTools', ...settings.permissions.allow,
-    '--disallowedTools', 'PowerShell,WebFetch,WebSearch',
+    '--disallowedTools', allowNetwork ? 'PowerShell' : 'PowerShell,WebFetch,WebSearch',
     '--settings', JSON.stringify(settings),
     '--mcp-config', claudeSecureMcpConfig(env),
     '--strict-mcp-config',
@@ -1922,8 +1953,9 @@ class ClaudeAdapter implements EngineAdapter {
           ...resume, ...sys, ...model, ...claudeSecureFlags(args.home, env, fastMode),
         ]
     const fingerprint = claudeProviderFingerprint(args.env)
+    const networkAtSpawn = isByoaNetworkAllowed()
     return new ClaudeSession(this.bin, argv, { ...args, env }, carriesStanding,
-      () => claudeProviderFingerprint(args.env) !== fingerprint)
+      () => claudeProviderFingerprint(args.env) !== fingerprint || isByoaNetworkAllowed() !== networkAtSpawn)
   }
 }
 
@@ -1948,13 +1980,12 @@ type CodexRpcMsg = {
   params?: Record<string, unknown>
 }
 
-const CODEX_SECURE_CONFIG_ARGS = [
+const CODEX_SECURE_CONFIG_BASE_ARGS = [
   '--strict-config',
   // The unelevated restricted-token sandbox cannot enforce Cumora's split
   // filesystem profile. Native Windows uses Codex's elevated sandbox instead.
   ...(IS_WIN ? ['-c', 'windows.sandbox="elevated"'] : []),
   '-c', 'default_permissions="cumora"',
-  '-c', 'permissions.cumora.network.enabled=false',
   '-c', 'shell_environment_policy.inherit="none"',
   '-c', 'shell_environment_policy.ignore_default_excludes=false',
 ]
@@ -2025,17 +2056,23 @@ export function noteCodexConfigRejection(err: string | undefined, onLog?: (line:
 }
 
 /** Shared sandbox profile for exec, persistent sessions and wake probes. */
-function codexSecureConfigOverrides(args: { home: string; env: NodeJS.ProcessEnv }, readOnly = false): string[] {
+export function codexSecureConfigOverrides(
+  args: { home: string; env: NodeJS.ProcessEnv },
+  readOnly = false,
+  allowNetwork = isByoaNetworkAllowed(),
+): string[] {
   const workspaceAccess = readOnly ? 'read' : 'write'
+  const net = !readOnly && allowNetwork
   const filesystemEntries = [
     '":minimal"="read"',
     `":workspace_roots"={"."="${workspaceAccess}"}`,
   ]
   const filesystem = `permissions.cumora.filesystem={${filesystemEntries.join(',')}}`
   const secureArgs = [
-    ...CODEX_SECURE_CONFIG_ARGS,
+    ...CODEX_SECURE_CONFIG_BASE_ARGS,
+    '-c', `permissions.cumora.network.enabled=${net ? 'true' : 'false'}`,
     '-c', filesystem,
-    '-c', 'web_search="disabled"',
+    '-c', `web_search=${net ? '"live"' : '"disabled"'}`,
     '-c', 'features.hooks=false',
     '-c', 'features.apps=false',
     '-c', 'features.remote_plugin=false',
@@ -2623,8 +2660,10 @@ class CodexAdapter implements EngineAdapter {
     const secure = allowUnsandboxedByoa()
       ? []
       : codexSecureConfigOverrides({ home: args.home, env: args.env })
+    const networkAtSpawn = isByoaNetworkAllowed()
     return new CodexSession(command, [...argsPrefix, ...provider.args, ...secure, ...CODEX_RUNTIME_CONFIG_ARGS, ...codexServiceTierArgs(args.nativeFastMode ?? false), 'app-server', '--listen', 'stdio://'], args.home, args.env, args,
       () => {
+        if (isByoaNetworkAllowed() !== networkAtSpawn) return true
         try { return codexProviderFingerprint(originalEnv) !== provider.fingerprint }
         catch { return true }
       })
@@ -7050,6 +7089,8 @@ export interface CodingSandbox {
   repoGitDir: string
   workerTmp: string
   env: NodeJS.ProcessEnv
+  /** When true (mirrors computer network_enabled), also enable built-in WebFetch/WebSearch. */
+  allowNetwork?: boolean
 }
 
 function isInsideDir(parent: string, candidate: string): boolean {
@@ -7090,9 +7131,11 @@ function codingToolchain(env: NodeJS.ProcessEnv): string[] {
  *  MCP bridge, enable network for package installs/tests, keep `repoGitDir`
  *  read-only, and explicitly deny writes to `<worktree>/.git` so a prompt-
  *  injected model cannot redirect gitdir or plant hooks for the trusted daemon. */
-export function claudeCodingFlags({ worktree, repoGitDir, workerTmp, env }: CodingSandbox): string[] {
+export function claudeCodingFlags({ worktree, repoGitDir, workerTmp, env, allowNetwork = isByoaNetworkAllowed() }: CodingSandbox): string[] {
   const fileScope = `/${worktree.replaceAll('\\', '/').replace(/\/$/, '')}`
-  const allowed = [`Read(${fileScope}/**)`, `Edit(${fileScope}/**)`, 'Bash']
+  const allowed = allowNetwork
+    ? [`Read(${fileScope}/**)`, `Edit(${fileScope}/**)`, 'Bash', 'WebFetch', 'WebSearch']
+    : [`Read(${fileScope}/**)`, `Edit(${fileScope}/**)`, 'Bash']
   const deniedEnv = Object.keys(env)
     .filter((name) => !TOOL_ENV_ALLOWLIST.has(name.toUpperCase()) && !name.toUpperCase().startsWith('LC_'))
     .sort()
@@ -7103,9 +7146,9 @@ export function claudeCodingFlags({ worktree, repoGitDir, workerTmp, env }: Codi
   return [
     '--restricted',
     '--permission-mode', 'dontAsk',
-    '--tools', 'Read,Write,Edit,Glob,Grep,Bash',
+    '--tools', allowNetwork ? 'Read,Write,Edit,Glob,Grep,Bash,WebFetch,WebSearch' : 'Read,Write,Edit,Glob,Grep,Bash',
     '--allowedTools', ...allowed,
-    '--disallowedTools', 'PowerShell,WebFetch,WebSearch',
+    '--disallowedTools', allowNetwork ? 'PowerShell' : 'PowerShell,WebFetch,WebSearch',
     '--strict-mcp-config',
     '--settings', JSON.stringify({
       ...readClaudeUserSettings(env).turnSettings,
@@ -7113,7 +7156,9 @@ export function claudeCodingFlags({ worktree, repoGitDir, workerTmp, env }: Codi
       permissions: {
         defaultMode: 'dontAsk',
         allow: allowed,
-        deny: [`Edit(${fileScope}/.git)`, 'PowerShell', 'WebFetch', 'WebSearch'],
+        deny: allowNetwork
+          ? [`Edit(${fileScope}/.git)`, 'PowerShell']
+          : [`Edit(${fileScope}/.git)`, 'PowerShell', 'WebFetch', 'WebSearch'],
       },
       sandbox: {
         enabled: true,
@@ -7143,7 +7188,7 @@ export function claudeCodingFlags({ worktree, repoGitDir, workerTmp, env }: Codi
  *  Codex rejects dotted dynamic keys under `--strict-config` and must never
  *  execute untrusted repo `.codex/` hooks or rules. */
 export function codexCodingExecArgs(
-  { worktree, repoGitDir, workerTmp, env }: CodingSandbox,
+  { worktree, repoGitDir, workerTmp, env, allowNetwork = isByoaNetworkAllowed() }: CodingSandbox,
   opts: { resumeId?: string | null; providerArgs?: readonly string[]; model?: string | null } = {},
 ): string[] {
   const workerHome = join(workerTmp, 'home')
@@ -7159,7 +7204,7 @@ export function codexCodingExecArgs(
     '--strict-config',
     ...(opts.providerArgs ?? []),
     '-c', 'approval_policy="never"',
-    '-c', 'web_search="disabled"',
+    '-c', `web_search=${allowNetwork ? '"live"' : '"disabled"'}`,
     '-c', 'mcp_servers={}',
     '-c', 'features.hooks=false',
     '-c', 'features.apps=false',

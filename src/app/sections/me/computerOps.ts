@@ -30,6 +30,13 @@ export function compatState(c: Computer): { on: boolean; active: boolean; applyi
   return { on, active, applying: on !== active }
 }
 
+/** A computer's sandboxed internet-access override as Settings shows it. */
+export function networkState(c: Computer): { on: boolean; active: boolean; applying: boolean } {
+  const on = Boolean(c.networkEnabled)
+  const active = Boolean(c.networkActive)
+  return { on, active, applying: on !== active }
+}
+
 /** Ask for a fresh engine scan and wait until the daemon reports one. */
 export async function rescanEngines(id: string, timeoutMessage: string): Promise<void> {
   const before = useComputers.getState().byId[id]?.enginesDetectedAt ?? null
@@ -98,4 +105,22 @@ export async function applyCompatibility(c: Computer, enabled: boolean, t: Trans
     if (useComputers.getState().byId[c.id]?.unsandboxedActive === enabled) return applied()
   }
   return t('me.compat.unconfirmed')
+}
+
+/** Save a computer's sandboxed internet-access override and wait briefly for its
+ *  connected daemon to confirm the live mode via heartbeat. */
+export async function applyNetworkAccess(c: Computer, enabled: boolean, t: Translate): Promise<string> {
+  const result = await api.setComputerNetworkMode(c.id, enabled)
+  await useComputers.getState().refresh()
+  if (result.active === enabled) return t(enabled ? 'me.network.active' : 'me.network.off')
+  if (!result.online) return t('me.network.offline')
+  const deadline = Date.now() + 15_000
+  while (Date.now() < deadline) {
+    await sleep(500)
+    await useComputers.getState().refresh()
+    if (useComputers.getState().byId[c.id]?.networkActive === enabled) {
+      return t(enabled ? 'me.network.active' : 'me.network.off')
+    }
+  }
+  return t('me.network.unconfirmed')
 }

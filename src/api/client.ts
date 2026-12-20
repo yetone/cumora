@@ -280,6 +280,8 @@ export interface ApiComputer {
   daemon_supervised?: boolean | null
   unsandboxed_enabled?: boolean
   unsandboxed_active?: boolean
+  network_enabled?: boolean
+  network_active?: boolean
   /** Newest published cumora daemon version, for the upgrade banner. */
   latest_daemon_version?: string | null
   /** True when this BYOA daemon is behind the latest version → show upgrade banner. */
@@ -1099,6 +1101,11 @@ export const api = {
   setComputerUnsandboxedMode: (id: string, enabled: boolean) =>
     http<{ ok: boolean; delivered: boolean; supervised: boolean | null; active: boolean; online: boolean }>(
       `/computers/${encodeURIComponent(id)}/unsandboxed-mode`,
+      { method: 'PUT', body: JSON.stringify({ enabled }) }),
+  /** Persist a computer-wide sandboxed outbound-internet override and signal its daemon. */
+  setComputerNetworkMode: (id: string, enabled: boolean) =>
+    http<{ ok: boolean; delivered: boolean; supervised: boolean | null; active: boolean; online: boolean }>(
+      `/computers/${encodeURIComponent(id)}/network-mode`,
       { method: 'PUT', body: JSON.stringify({ enabled }) }),
   /** Start one update; its operation id distinguishes completion from scans. */
   updateComputerEngine: (id: string, engine: string) =>

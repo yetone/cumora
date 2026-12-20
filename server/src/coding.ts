@@ -1,11 +1,11 @@
-import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID } from 'node:crypto'
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { lookup as dnsLookup } from 'node:dns/promises'
 import https from 'node:https'
 import { BlockList, isIP } from 'node:net'
 import type { Request, Response, Router } from 'express'
 import type { PoolClient } from 'pg'
 import {
-  CODING_PUBLISH_ACTIONS, codingEngine, codingProjects, codingSha,
+  CODING_PUBLISH_ACTIONS, codingEngine, codingKeyFromRepoUrl, codingProjects, codingSha, normalizeCodingRepoUrl,
   type CodingOperation, type CodingPublishAction, type CodingSession, type CodingStanding, type CodingWork, type CodingWorkResult,
 } from '../../shared/coding.js'
 import { joinBodyArgs, type ParsedArgs } from './agents/cli-parse.js'
@@ -42,21 +42,26 @@ const CODING_USAGE = [
   'Coding Machines — delegate coding sessions to isolated Claude/Codex worktrees on your Cumora computer or a connected T3 Code server.',
   '',
   'cumora coding projects <room>',
-  'cumora coding launch <room> <project> --title <title> [--engine claude|codex] [--server <id>] -- <prompt>',
+  'cumora coding launch <room> <project-or-https-repo-url> --title <title> [--engine claude|codex] [--server <id>] -- <prompt>',
   'cumora coding list <room>',
   'cumora coding read <session>',
   'cumora coding send <session> -- <prompt>',
   'cumora coding publish <session> <push|pr|delete_branch>',
   'cumora coding cleanup <session>',
   '',
-  'If `projects` is empty, ask the operator to register a local repository on their Cumora computer with `cumora agent computer project add <key> <local-repo-path>` or connect a T3 Code server.',
+  'You can pass either a pre-registered project key OR any HTTPS Git repository URL (for example https://github.com/owner/repo) directly to `launch`. Ephemeral URL clones use the host git/gh auth, still require owner/admin approval for push/PR/delete_branch, and are deleted on `cleanup` (or automatically 24h after completion/failure) to reclaim disk space.',
 ].join('\n')
+
+export function ephemeralCodingProjectBinding(canonicalRepoUrl: string): string {
+  return createHash('sha256').update(`ephemeral\0${canonicalRepoUrl}`).digest('hex')
+}
 
 type Agent = { companyId: string; agentId: string }
 type Server = { id: string; company_id: string; url: string; sealed_token: string; label: string }
 type Session = {
   id: string; company_id: string; conversation_id: string; agent_id: string
   computer_id: string | null; server_id: string | null; project_key: string; project_binding: string | null
+  repo_url: string | null
   title: string; engine: CodingWork['engine'] | null; standing: CodingStanding
   branch: string | null; head_sha: string | null; resume_id: string | null; thread_id: string | null
   detail: string | null; link: string | null; version: string; updated_at: Date
@@ -476,6 +481,7 @@ const view = (s: Session): CodingSession => ({
   agentId: s.agent_id,
   backend: s.computer_id ? 'byoa' : 't3',
   projectKey: s.project_key,
+  repoUrl: s.repo_url ?? null,
   title: s.title,
   standing: s.standing,
   branch: s.branch,
@@ -642,16 +648,19 @@ async function launch(actor: Agent, room: string, options: { project: string; ti
     )
     const engine = options.server ? null : options.engine ?? (codingEngine(host?.engine) ? host.engine : host?.available_engines.find(codingEngine))
     const project = host?.coding_projects.find((item) => item.key === options.project)
-    if (!options.server && (!project || !codingEngine(engine) || !host.available_engines.includes(engine))) {
-      throw new HttpError(400, 'select a registered project and a Claude or Codex engine on the assigned computer')
+    const repoUrl = !options.server && !project ? normalizeCodingRepoUrl(options.project) : null
+    if (!options.server && ((!project && !repoUrl) || !host || !codingEngine(engine) || !host.available_engines.includes(engine))) {
+      throw new HttpError(400, 'select a registered project key or an HTTPS git repository URL, with a Claude or Codex engine on the assigned computer')
     }
+    const projectKey = options.server ? options.project : project ? project.key : codingKeyFromRepoUrl(repoUrl!)
+    const projectBinding = options.server ? null : project ? project.binding : ephemeralCodingProjectBinding(repoUrl!)
     const { rows: [s] } = await client.query<Session>(
-      `INSERT INTO coding_sessions(id,company_id,conversation_id,agent_id,computer_id,server_id,project_key,project_binding,title,engine,standing,branch)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'queued',$11) RETURNING *`,
+      `INSERT INTO coding_sessions(id,company_id,conversation_id,agent_id,computer_id,server_id,project_key,project_binding,repo_url,title,engine,standing,branch)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'queued',$12) RETURNING *`,
       [
         sessionId, actor.companyId, room, actor.agentId,
         options.server ? null : host.computer_id, options.server ?? null,
-        options.project, options.server ? null : project?.binding,
+        projectKey, projectBinding, repoUrl,
         redact(options.title), engine, options.server ? null : `cumora/${sessionId}`,
       ],
     )
@@ -903,7 +912,7 @@ export function parseCodingCli(parsed: ParsedArgs): CodingCommand {
       command,
       target: lineField(target, 128, 'room'),
       options: {
-        project: lineField(argument, 128, 'project'),
+        project: lineField(argument, 512, 'project'),
         title: lineField(title, 160, 'title'),
         prompt: promptText(joinBodyArgs(parsed, 3)),
         engine,
@@ -936,7 +945,7 @@ async function listProjects(actor: Agent, room: string) {
     byoa,
     t3,
     ...(byoa.length === 0 && !hasT3Projects
-      ? { hint: 'No coding projects are registered yet. Ask the operator to run `cumora agent computer project add <key> <local-repo-path>` on their Cumora computer, or connect a T3 Code server.' }
+      ? { hint: 'No pre-registered coding projects yet. You can launch an ephemeral BYOA session directly with an HTTPS Git URL (`cumora coding launch <room> https://github.com/owner/repo --title "<title>" -- "<prompt>"`), or the operator can pre-register a local clone with `cumora agent computer project add <key> <local-repo-path>`.' }
       : {}),
   }
 }
@@ -1050,6 +1059,7 @@ async function claimComputer(computerId: string, companyId: string, input: unkno
       sessionId: s.id,
       projectKey: s.project_key,
       projectBinding: s.project_binding,
+      repoUrl: s.repo_url ?? null,
       engine: s.engine,
       branch: s.branch,
       title: s.title,
@@ -1185,6 +1195,27 @@ async function sweepCodingWork() {
       await finishWork(client, s, work, { ok: false, detail })
     }
   })
+  // Automatically reclaim disk space for ephemeral URL sessions that have been
+  // idle in completed/failed state for 24 hours without active publish approvals.
+  const reclaimed = await withOutboxTransaction(async (client) => {
+    const { rows } = await client.query<Session>(
+      `SELECT s.* FROM coding_sessions s
+         JOIN computers c ON c.id = s.computer_id AND c.company_id = s.company_id AND c.revoked_at IS NULL
+        WHERE s.repo_url IS NOT NULL
+          AND s.computer_id IS NOT NULL
+          AND s.standing IN ('completed', 'failed')
+          AND s.updated_at < now() - interval '24 hours'
+          AND NOT EXISTS (SELECT 1 FROM coding_work w WHERE w.session_id = s.id AND w.state IN ('queued', 'running'))
+          AND NOT EXISTS (SELECT 1 FROM coding_publish_requests r WHERE r.session_id = s.id AND r.state IN ('pending', 'queued', 'running'))
+        ORDER BY s.updated_at LIMIT 10 FOR UPDATE OF s SKIP LOCKED`,
+    )
+    const nudges: Array<{ computerId: string | null; id: string }> = []
+    for (const s of rows) {
+      nudges.push(await queue(client, s, { kind: 'cleanup' }))
+    }
+    return nudges
+  })
+  await Promise.all(reclaimed.map((w) => nudgeCodingWork(w)))
 }
 
 async function dispatchT3() {

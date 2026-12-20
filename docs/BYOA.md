@@ -906,6 +906,14 @@ npx cumora@latest agent computer --pair <code> [--server <url>]
   platform tree terminator before reseeding: POSIX uses a dedicated process
   group plus bounded descendant discovery for children that detach from it;
   Windows waits for `taskkill /T /F` to finish.
+- **Sandboxed internet access override.** Owners and admins can enable
+  **Allow internet access** per computer in Settings (`PUT /api/computers/:id/network-mode`).
+  This keeps filesystem and credential env-var sandboxing enforced while
+  enabling outbound network and built-in `WebFetch`/`WebSearch` (`web_search="live"`
+  on Codex) for both chat agents and coding workers, applying live as idle
+  persistent sessions recycle. `cumora secret` remains allowed because the
+  filesystem sandbox stays active; the UI warns that an agent with outbound
+  network could transmit stored secrets if prompt-injected.
 - **Unsandboxed compatibility is explicit and loud.** Setting
   `CUMORA_BYOA_ALLOW_UNSANDBOXED=1` restores the historical host-level blast
   radius and emits a startup warning; operators should use it only behind an
@@ -917,10 +925,27 @@ A Cumora agent can delegate implementation work to either a built-in BYOA
 coding worker (sandboxed Claude Code or Codex in a linked Git worktree on its
 assigned macOS/Linux computer) or an operator-registered T3 Code MCP server.
 
-### Registering local repositories (BYOA)
+### On-demand HTTPS URL clones and local repositories (BYOA)
 
-Register primary clones on the paired computer (defaults: base `main`, remote
-`origin`):
+Agents can launch a BYOA coding session directly against any HTTPS Git
+repository URL (for example `https://github.com/owner/repo`) without
+pre-registering it on the host:
+
+```sh
+cumora coding launch <room> https://github.com/owner/repo --title "..." -- "..."
+```
+
+The daemon creates a shallow bare clone (`--depth=50`) plus a linked worktree
+under `~/.cumora/coding-ephemeral/<sessionId>/` using the host's configured
+git/`gh` credentials (supporting both public and private repositories) while
+keeping the bare repository metadata read-only to the model. Running
+`cumora coding cleanup <session>` or cancelling the session immediately deletes
+the entire ephemeral directory; completed or failed ephemeral sessions left
+untouched for 24 hours are automatically reclaimed by both the server sweeper
+and the daemon's periodic garbage collector.
+
+Operators can also pre-register existing local primary clones (defaults: base
+`main`, remote `origin`):
 
 ```sh
 cumora agent computer project add my-repo /absolute/path/to/clone [base] [remote]

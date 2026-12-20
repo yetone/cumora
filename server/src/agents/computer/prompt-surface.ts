@@ -69,16 +69,16 @@ export function codingMachinesText(surface: ActionSurface): string {
     return (
       'Coding sessions (Coding Machines): when asked to run or delegate a coding session, do NOT clone into `workspace/` — ' +
       'use `cumora coding` so the work runs in an isolated Claude/Codex worktree on your Cumora computer or a connected T3 Code server and appears in the room Coding tab. ' +
-      'List registered repos with `cumora coding projects <conversationId>`, start one with `cumora coding launch <conversationId> <project> --title "<title>" -- "<prompt>"`, ' +
-      'and run `cumora coding help` for `list`/`read`/`send`/`publish`/`cleanup`. ' +
-      'If no matching project is registered yet, ask the operator to register it on their computer with `cumora agent computer project add <key> <local-repo-path>` or connect a T3 Code server.'
+      'List pre-registered repos with `cumora coding projects <conversationId>`, OR pass any HTTPS Git repository URL (e.g. `https://github.com/owner/repo`) directly to ' +
+      '`cumora coding launch <conversationId> <project-or-https-url> --title "<title>" -- "<prompt>"` for an on-demand ephemeral clone (run `cumora coding cleanup <session>` when finished to reclaim disk space; idle ephemeral clones are also cleaned automatically after 24h). ' +
+      'Run `cumora coding help` for `list`/`read`/`send`/`publish`/`cleanup`.'
     )
   }
   return (
     'Coding sessions (Coding Machines): when asked to run or delegate a coding session, do NOT clone into `workspace/` — ' +
     'use `mcp__cumora__cli` with `coding` so the work runs in an isolated Claude/Codex worktree on your Cumora computer or a connected T3 Code server and appears in the room Coding tab. ' +
-    'List registered repos with `{"argv":["coding","projects","<conversationId>"]}`, start one with `{"argv":["coding","launch","<conversationId>","<project>","--title","<title>","--","<prompt>"]}`, ' +
-    'and run `{"argv":["coding","help"]}` for `list`/`read`/`send`/`publish`/`cleanup`. ' +
-    'If no matching project is registered yet, ask the operator to register it on their computer with `cumora agent computer project add <key> <local-repo-path>` or connect a T3 Code server.'
+    'List pre-registered repos with `{"argv":["coding","projects","<conversationId>"]}`, OR pass any HTTPS Git repository URL (e.g. `https://github.com/owner/repo`) directly to ' +
+    '`{"argv":["coding","launch","<conversationId>","<project-or-https-url>","--title","<title>","--","<prompt>"]}` for an on-demand ephemeral clone (run `{"argv":["coding","cleanup","<session>"]}` when finished to reclaim disk space; idle ephemeral clones are also cleaned automatically after 24h). ' +
+    'Run `{"argv":["coding","help"]}` for `list`/`read`/`send`/`publish`/`cleanup`.'
   )
 }

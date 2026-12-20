@@ -245,8 +245,9 @@ CAPABILITIES — every other capability is a subcommand of the \`cumora\` CLI on
     bash("cumora card delete <card_id>")
 
   CODING SESSIONS (Coding Machines) — delegate implementation to isolated Claude/Codex worktrees on your Cumora computer or a connected T3 Code server:
-    bash("cumora coding projects <convo_id>")             — list registered repositories available for coding sessions
-    bash("cumora coding launch <convo_id> <project> --title '<title>' -- '<prompt>'")
+    bash("cumora coding projects <convo_id>")             — list pre-registered repositories
+    bash("cumora coding launch <convo_id> <project-or-https-url> --title '<title>' -- '<prompt>'")
+                                                          — launch on a registered project or any HTTPS Git URL (deleted on cleanup / 24h GC)
     bash("cumora coding help")                            — list/read/send/publish/cleanup commands
 
   bash("cumora help") for the full reference. You can pipe / grep / redirect — it's a real bash shell.

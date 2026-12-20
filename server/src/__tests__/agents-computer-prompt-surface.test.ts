@@ -77,7 +77,8 @@ test('the secure coding machines prompt uses MCP argv and steers away from cloni
   assert.match(text, /"argv":\["coding","projects","<conversationId>"\]/)
   assert.match(text, /"argv":\["coding","launch"/)
   assert.match(text, /do NOT clone into `workspace\/`/)
-  assert.match(text, /cumora agent computer project add/)
+  assert.match(text, /https:\/\/github\.com\/owner\/repo/)
+  assert.match(text, /"argv":\["coding","cleanup","<session>"\]/)
 })
 
 test('the compatibility coding machines prompt uses shell commands', () => {
@@ -85,7 +86,8 @@ test('the compatibility coding machines prompt uses shell commands', () => {
   assert.match(text, /cumora coding projects <conversationId>/)
   assert.match(text, /cumora coding launch <conversationId>/)
   assert.match(text, /do NOT clone into `workspace\/`/)
-  assert.match(text, /cumora agent computer project add/)
+  assert.match(text, /https:\/\/github\.com\/owner\/repo/)
+  assert.match(text, /cumora coding cleanup <session>/)
 })
 
 test('neither surface leaves an unbalanced backtick in the prompt', () => {

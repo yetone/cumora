@@ -63,6 +63,10 @@ import {
 } from './migrations/0017-all-hands-agents-only.js'
 import { COMPUTER_HOST_INFO_SQL, computerHostInfoChecksum } from './migrations/0018-computer-host-info.js'
 import { CODING_SESSIONS_SQL, codingSessionsChecksum } from './migrations/0019-coding-sessions.js'
+import {
+  CODING_EPHEMERAL_AND_NETWORK_SQL,
+  codingEphemeralAndNetworkChecksum,
+} from './migrations/0020-coding-ephemeral-and-network.js'
 
 /** Frozen data backfill embedded in migration 0001. Exported so its behavior
  * can be exercised against PostgreSQL without replaying the whole migration. */
@@ -2702,6 +2706,12 @@ const VERSIONED_MIGRATIONS: readonly VersionedMigration[] = [
     sourceChecksum: codingSessionsChecksum(),
     transactional: true,
     up: async (client) => { await client.query(CODING_SESSIONS_SQL) },
+  },
+  {
+    ...SCHEMA_MIGRATIONS[19],
+    sourceChecksum: codingEphemeralAndNetworkChecksum(),
+    transactional: true,
+    up: async (client) => { await client.query(CODING_EPHEMERAL_AND_NETWORK_SQL) },
   },
 ]
 

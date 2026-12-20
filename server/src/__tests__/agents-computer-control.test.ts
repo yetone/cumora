@@ -44,6 +44,15 @@ test('security mode control events carry only a boolean mode', () => {
   })), null)
 })
 
+test('network mode control events carry only a boolean mode', () => {
+  assert.deepEqual(parseComputerControlEvent(JSON.stringify({
+    kind: 'network.mode', id: 'network.mode-1', at: 1, networkAllowed: true,
+  })), { kind: 'network.mode', id: 'network.mode-1', at: 1, networkAllowed: true })
+  assert.equal(parseComputerControlEvent(JSON.stringify({
+    kind: 'network.mode', id: 'network.mode-1', at: 1, networkAllowed: 'yes',
+  })), null)
+})
+
 test('an immediate forced refresh arriving during a scan gets a forced follow-up', async () => {
   let releaseFirst!: () => void
   const firstGate = new Promise<void>((resolve) => { releaseFirst = resolve })

@@ -14,6 +14,7 @@ export interface CodingSession {
   agentId: string
   backend: 'byoa' | 't3'
   projectKey: string
+  repoUrl?: string | null
   title: string
   standing: CodingStanding
   branch: string | null
@@ -34,6 +35,8 @@ export interface CodingWork {
   sessionId: string
   projectKey: string
   projectBinding: string
+  /** Canonical HTTPS git URL for ephemeral on-demand clones; null/omitted for pre-registered repos. */
+  repoUrl?: string | null
   engine: CodingEngine
   branch: string
   title: string
@@ -61,6 +64,45 @@ export const codingEngine = (value: unknown): value is CodingEngine => value ===
 
 export const codingSha = (value: unknown): value is string =>
   typeof value === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value)
+
+const IPV4_HOST = /^\d{1,3}(?:\.\d{1,3}){3}$/
+const REPO_SEGMENT = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/
+
+/** Validate and canonicalize an HTTPS Git repository URL for on-demand ephemeral
+ *  clones. Rejects credentials, non-HTTPS schemes, query/hash, raw IPs/localhost,
+ *  path traversal, and GitHub non-repo paths (e.g. /tree/ or /issues/). */
+export function normalizeCodingRepoUrl(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const raw = value.trim()
+  if (!raw || raw.length > 512 || /[\x00-\x20\x7f]/.test(raw)) return null
+  let parsed: URL
+  try { parsed = new URL(raw) } catch { return null }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.search || parsed.hash) return null
+  const host = parsed.hostname.toLowerCase()
+  if (!host || !host.includes('.') || host === 'localhost' || host.endsWith('.localhost') ||
+      host.startsWith('[') || host.includes(':') || IPV4_HOST.test(host)) {
+    return null
+  }
+  const segments = parsed.pathname.replace(/\/+$/, '').split('/').filter(Boolean)
+  if (segments.length < 2 || segments.length > 6) return null
+  const lastIndex = segments.length - 1
+  segments[lastIndex] = segments[lastIndex].replace(/\.git$/i, '')
+  if (host === 'github.com' && segments.length !== 2) return null
+  for (const segment of segments) {
+    if (!REPO_SEGMENT.test(segment) || segment === '.' || segment === '..' || segment.includes('..')) return null
+  }
+  const port = parsed.port ? `:${parsed.port}` : ''
+  return `https://${host}${port}/${segments.join('/')}`
+}
+
+/** Derive a deterministic, valid `codingKey` from a canonical repository URL. */
+export function codingKeyFromRepoUrl(canonicalUrl: string): string {
+  const parsed = new URL(canonicalUrl)
+  const segments = parsed.pathname.split('/').filter(Boolean)
+  const raw = segments.slice(-2).join('-').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '')
+  const trimmed = raw.slice(0, 64).replace(/-+$/, '')
+  return codingKey(trimmed) ? trimmed : 'repo'
+}
 
 export function codingProjects(value: unknown): CodingProject[] {
   if (!Array.isArray(value) || value.length > 50) throw new Error('expected up to 50 coding projects')

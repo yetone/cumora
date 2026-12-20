@@ -26,7 +26,7 @@ import {
   Advanced, Badge, Block, closeSheet, CopyCode, count, DisclosureRow, ErrorLine, errorText, Finding, ICloud, IServer, List,
   OffOnRow, openSheet, Pending, PopUp, Row, SkeletonRows, Status, type Tone,
 } from './parts'
-import { applyCompatibility, compatState, DAEMON_COMMAND, pairCommand, pollPendingMode, rescanEngines, runEngineUpdate } from './computerOps'
+import { applyCompatibility, applyNetworkAccess, compatState, DAEMON_COMMAND, networkState, pairCommand, pollPendingMode, rescanEngines, runEngineUpdate } from './computerOps'
 
 /** The order people look for engines in; anything unknown goes last. */
 const CLI_ORDER = ['claude', 'cursor', 'codex', 'grok', 'opencode', 'pi', 'gemini', 'qwen', 'zcode', 'maka', 'omp', 'hermes']
@@ -142,15 +142,20 @@ function EngineRow({ c, row, updating, onUpdate }: {
   )
 }
 
-/** Compatibility mode lifts the sandbox for every agent on one computer. The
- *  daemon applies it on restart, so the switch waits for the daemon to say so. */
+/** Host-wide sandbox toggles for one computer: sandboxed internet access (applies
+ *  live on idle session recycle) and compatibility mode (lifts the sandbox on restart). */
 function Compatibility({ c, onNotice }: { c: Computer; onNotice: (message: string) => void }) {
   const t = useT()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [asking, setAsking] = useState<boolean | null>(null)
   const shown = useLastPresent(asking)
+  const [netBusy, setNetBusy] = useState(false)
+  const [netError, setNetError] = useState<string | null>(null)
+  const [askingNet, setAskingNet] = useState<boolean | null>(null)
+  const shownNet = useLastPresent(askingNet)
   const mode = compatState(c)
+  const net = networkState(c)
   const toggle = async (enabled: boolean) => {
     setBusy(true)
     setError(null)
@@ -162,9 +167,28 @@ function Compatibility({ c, onNotice }: { c: Computer; onNotice: (message: strin
       setBusy(false)
     }
   }
+  const toggleNetwork = async (enabled: boolean) => {
+    setNetBusy(true)
+    setNetError(null)
+    try {
+      onNotice(await applyNetworkAccess(c, enabled, t))
+    } catch (e) {
+      setNetError(errorText(e))
+    } finally {
+      setNetBusy(false)
+    }
+  }
   return (
-    <Advanced changed={mode.on}>
+    <Advanced changed={mode.on || net.on}>
       <List>
+        <OffOnRow
+          label={t('me.network.title')}
+          hint={t('me.network.hint')}
+          on={net.on}
+          busy={netBusy}
+          error={netError}
+          onChange={setAskingNet}
+        />
         <OffOnRow
           label={t('me.compat.title')}
           hint={t('me.compat.hint')}
@@ -174,6 +198,14 @@ function Compatibility({ c, onNotice }: { c: Computer; onNotice: (message: strin
           onChange={setAsking}
         />
       </List>
+      <ConfirmDialog
+        open={askingNet !== null}
+        title={t('me.network.title')}
+        body={t(shownNet ? 'me.network.confirmOn' : 'me.network.confirmOff', { name: c.name })}
+        action={t(shownNet ? 'me.compat.turnOn' : 'me.compat.turnOff')}
+        onClose={() => setAskingNet(null)}
+        onConfirm={() => { if (askingNet !== null) void toggleNetwork(askingNet) }}
+      />
       <ConfirmDialog
         open={asking !== null}
         title={t('me.compat.title')}
@@ -206,6 +238,7 @@ const ComputerRow = memo(function ComputerRow({ c, agents, open, onToggle, updat
   const rows = cloud ? [] : engineRows(c)
   const status = STATUS[c.status] ?? STATUS.offline
   const mode = compatState(c)
+  const net = networkState(c)
   // The mode waits on a daemon restart that may need the owner's hand, so the
   // reason stays under the row whether or not the row is open.
   const waiting = mode.applying && c.daemonSupervised !== true
@@ -268,6 +301,9 @@ const ComputerRow = memo(function ComputerRow({ c, agents, open, onToggle, updat
           )}
           {!cloud && (mode.applying || mode.active) && (
             <Badge tone={mode.applying ? 'wait' : 'bad'}>{t(mode.applying ? 'me.compat.applying' : 'me.compat.badge')}</Badge>
+          )}
+          {!cloud && !mode.active && (net.applying || net.active) && (
+            <Badge tone="wait">{t(net.applying ? 'me.network.applying' : 'me.network.badge')}</Badge>
           )}
         </span>
         <span className="nx-me-row__hint">{summary}</span>
@@ -651,7 +687,7 @@ export function ComputersPage({ route }: { route: Route }) {
   const target = route.search.get('of')
   const sheetComputer = target ? byId[target] ?? null : null
   const modelsEngine = runnable(route.search.get('engine') ?? '')
-  const pendingMode = list.some((c) => c.kind !== 'cloud' && compatState(c).applying)
+  const pendingMode = list.some((c) => c.kind !== 'cloud' && (compatState(c).applying || networkState(c).applying))
 
   // Statuses change while nobody looks; refresh on open, quietly. The store
   // swallows fetch errors, so a failure is read back from `loaded`.
