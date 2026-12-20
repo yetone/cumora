@@ -68,7 +68,7 @@ import {
   listComputers, revokeComputer, assignAgentToComputer, heartbeatComputer,
   cloudComputerId, issueRepairCode, requestEngineDetect, reportDetectedEngines,
   getComputerUnsandboxedMode, setComputerUnsandboxedMode,
-  getComputerNetworkMode, setComputerNetworkMode,
+  getComputerNetworkMode, setComputerNetworkMode, setComputerCodingTimeouts,
   setComputerDefaultEngine, updateEngineDefaults, getEngineDefaults, canUpdateEngine, canConfigureComputer,
   rotateCompanyPairingCode, PAIRABLE_ENGINES, type EngineId,
 } from '../agents/computer/registry.js'
@@ -87,6 +87,7 @@ import {
   parseRequestId, requestHash,
 } from '../idempotent-create.js'
 import { mentionPattern } from '../../../shared/mentions.js'
+import { isValidCodingTimeoutSec } from '../../../shared/coding.js'
 import { normalizeAttachments, type AttachmentDescriptor } from '../../../shared/attachments.js'
 import { computerSupportsCapability, restrictHostInfo, sanitizeHostInfo } from '../../../shared/host-info.js'
 
@@ -1363,6 +1364,25 @@ api.put('/computers/:id/unsandboxed-mode', safe(async (req, res) => {
   res.json({ ok: true, ...mode, delivered })
 }))
 
+// Persist per-computer coding session inactivity and max-runtime timeouts
+// (in seconds; null resets to defaults: idle off, max runtime 45 minutes).
+api.put('/computers/:id/coding-timeouts', safe(async (req, res) => {
+  const { companyId } = await requireCompanyRole(req)
+  const idleTimeoutSec = req.body?.idleTimeoutSec ?? null
+  const maxRuntimeSec = req.body?.maxRuntimeSec ?? null
+  if (!isValidCodingTimeoutSec(idleTimeoutSec) || !isValidCodingTimeoutSec(maxRuntimeSec)) {
+    throw new HttpError(400, 'coding timeouts must be null or an integer between 60 and 86400 seconds')
+  }
+  const updated = await setComputerCodingTimeouts({
+    computerId: String(req.params.id),
+    companyId,
+    idleTimeoutSec,
+    maxRuntimeSec,
+  })
+  if (!updated) throw new HttpError(404, 'computer not found or not configurable')
+  res.json({ ok: true, ...updated })
+}))
+
 // Persist a host-wide outbound-internet override while keeping filesystem and
 // credential sandboxing active. Connected daemons apply it live on idle session
 // recycle and immediately report the updated active state on heartbeat.
@@ -1394,6 +1414,25 @@ api.put('/computers/:id/network-mode', safe(async (req, res) => {
     }
   }
   res.json({ ok: true, ...mode, delivered })
+}))
+
+// Persist per-computer coding session inactivity and max-runtime timeouts
+// (in seconds; null resets to defaults: idle off, max runtime 45 minutes).
+api.put('/computers/:id/coding-timeouts', safe(async (req, res) => {
+  const { companyId } = await requireCompanyRole(req)
+  const idleTimeoutSec = req.body?.idleTimeoutSec ?? null
+  const maxRuntimeSec = req.body?.maxRuntimeSec ?? null
+  if (!isValidCodingTimeoutSec(idleTimeoutSec) || !isValidCodingTimeoutSec(maxRuntimeSec)) {
+    throw new HttpError(400, 'coding timeouts must be null or an integer between 60 and 86400 seconds')
+  }
+  const updated = await setComputerCodingTimeouts({
+    computerId: String(req.params.id),
+    companyId,
+    idleTimeoutSec,
+    maxRuntimeSec,
+  })
+  if (!updated) throw new HttpError(404, 'computer not found or not configurable')
+  res.json({ ok: true, ...updated })
 }))
 
 // Run one engine's own updater on the paired machine — the button beside the

@@ -4317,6 +4317,7 @@ async function doRun(serverOverride?: string): Promise<void> {
             continue
           }
           if (signal.kind === 'coding.work') codingWorker.pull(true)
+          else if (signal.kind === 'coding.control') codingWorker.control(signal.sessionId, signal.workId, signal.action)
           else if (signal.kind === 'engine.detect') void rescanEngines(true)
           else if (signal.kind === 'engine.update') void updateEngine(signal.engine, signal.id)
           else if (signal.kind === 'security.mode') {

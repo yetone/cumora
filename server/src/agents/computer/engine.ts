@@ -276,6 +276,36 @@ function terminateEngineTree(child: ChildProcess, force = false): Promise<void> 
   return state.promise
 }
 
+/** Send SIGTERM only to one child's isolated process group and tracked
+ *  descendants without auto-escalating to SIGKILL. Used for explicit graceful
+ *  stop on a coding session so callers can tell whether SIGTERM worked before
+ *  escalating to an explicit force kill. */
+async function signalEngineTreeGraceful(child: ChildProcess): Promise<void> {
+  if (childHasExited(child)) return
+  if (IS_WIN) {
+    try { child.kill('SIGTERM') } catch { /* already gone */ }
+    return
+  }
+  const rootPid = child.pid
+  if (!rootPid) return
+  const tracked = new Set<number>([rootPid])
+  expandDescendants(tracked, await readProcessTable())
+  for (const pid of [...tracked].reverse()) signalPid(pid, 'SIGTERM')
+  signalProcessGroup(child, 'SIGTERM')
+}
+
+export class CodingTurnAbortedError extends Error {
+  readonly mode: 'graceful' | 'force'
+  readonly telemetry?: CodingTurnTelemetry
+
+  constructor(mode: 'graceful' | 'force', message?: string, telemetry?: CodingTurnTelemetry) {
+    super(message ?? (mode === 'force' ? 'coding session force-killed' : 'coding session stopped gracefully'))
+    this.name = 'CodingTurnAbortedError'
+    this.mode = mode
+    this.telemetry = telemetry
+  }
+}
+
 /** Bind an AbortSignal to one engine child and retain the exact termination
  * promise. One-shot helpers must await `wait()` before resolving an aborted
  * operation; otherwise AgentRunner's active-run barrier can finish while the
@@ -7251,6 +7281,12 @@ export interface CodingWorktreeTurnInput {
   prompt: string
   resumeId: string | null
   signal: AbortSignal
+  /** Optional force-kill signal (SIGKILL). When provided, `signal` sends SIGTERM
+   *  only (graceful stop) and waits for exit until `forceSignal` aborts. When
+   *  omitted, `signal` immediately terminates the child tree (legacy behavior). */
+  forceSignal?: AbortSignal
+  /** Called whenever stdout or stderr chunks arrive from the engine process. */
+  onActivity?: () => void
   /** Pre-layered daemon env (e.g. after `providerProfileEnv` for Claude profiles). */
   baseEnv?: NodeJS.ProcessEnv
   model?: string | null
@@ -7565,17 +7601,48 @@ export async function runCodingWorktreeTurn(
       { resumeId: input.resumeId, providerArgs: runtime.provider.args, model: pinnedModel },
     )
   }
-  input.signal.throwIfAborted()
+  if (input.forceSignal?.aborted) {
+    throw new CodingTurnAbortedError('force')
+  }
+  if (input.signal.aborted) {
+    throw new CodingTurnAbortedError('graceful')
+  }
 
   return new Promise((resolvePromise, rejectPromise) => {
     const child = spawnEngineChild(command, args, { cwd: worktree, env, stdio: ['pipe', 'pipe', 'pipe'] })
-    const abort = bindAbortTermination(child, input.signal)
+    const legacyAbort = input.forceSignal ? null : bindAbortTermination(child, input.signal)
+    let gracefulSignalPromise: Promise<void> | null = null
+    let forceKillPromise: Promise<void> | null = null
+    const onGracefulAbort = (): void => {
+      if (!gracefulSignalPromise && !forceKillPromise) {
+        gracefulSignalPromise = signalEngineTreeGraceful(child)
+      }
+    }
+    const onForceAbort = (): void => {
+      if (!forceKillPromise) {
+        forceKillPromise = terminateEngineTree(child, true)
+      }
+    }
+    if (input.forceSignal) {
+      input.signal.addEventListener('abort', onGracefulAbort, { once: true })
+      input.forceSignal.addEventListener('abort', onForceAbort, { once: true })
+      if (input.forceSignal.aborted) onForceAbort()
+      else if (input.signal.aborted) onGracefulAbort()
+    }
     const state = createCodingStreamParserState(input.resumeId, initialCommand)
     let settled = false
     let output = ''
     let stderrTail = ''
     let overflow = false
     let lastActivityAt = new Date().toISOString()
+
+    const disposeSignals = () => {
+      legacyAbort?.dispose()
+      if (input.forceSignal) {
+        input.signal.removeEventListener('abort', onGracefulAbort)
+        input.forceSignal.removeEventListener('abort', onForceAbort)
+      }
+    }
 
     const emitProgress = () => {
       try {
@@ -7596,11 +7663,10 @@ export async function runCodingWorktreeTurn(
       stderr: stderrTail.trim() || null,
       lastActivityAt,
     })
-
     const finish = (err: Error | null) => {
       if (settled) return
       settled = true
-      abort.dispose()
+      disposeSignals()
       if (err) rejectPromise(err)
       else {
         resolvePromise({
@@ -7620,6 +7686,7 @@ export async function runCodingWorktreeTurn(
 
     child.stdout?.setEncoding('utf8')
     child.stdout?.on('data', (chunk: string) => {
+      input.onActivity?.()
       output += chunk
       let newline = output.indexOf('\n')
       while (newline >= 0) {
@@ -7636,6 +7703,7 @@ export async function runCodingWorktreeTurn(
     })
     child.stderr?.setEncoding('utf8')
     child.stderr?.on('data', (chunk: string) => {
+      input.onActivity?.()
       stderrTail = truncateCodingTail(stderrTail + chunk, CODING_STDERR_MAX_CHARS)
       lastActivityAt = new Date().toISOString()
       emitProgress()
@@ -7650,12 +7718,25 @@ export async function runCodingWorktreeTurn(
     })
     const onDone = (code: number | null, sig: NodeJS.Signals | null) => {
       receive(output)
-      void (input.signal.aborted ? abort.wait() : terminateEngineTree(child, true)).then(() => {
-        if (input.signal.aborted) {
+      const waitTree = () => {
+        if (legacyAbort) {
+          return input.signal.aborted ? legacyAbort.wait() : terminateEngineTree(child, true)
+        }
+        if (forceKillPromise) return forceKillPromise
+        // Clean up any stray descendants left in this child's process group after exit.
+        return Promise.all([gracefulSignalPromise, terminateEngineTree(child, true)]).then(() => undefined)
+      }
+      void waitTree().then(() => {
+        if (input.forceSignal?.aborted) {
+          finish(new CodingTurnAbortedError('force', undefined, snapshot('Force killed')))
+        } else if (input.signal.aborted) {
           const reason = input.signal.reason
           const timedOut = reason instanceof Error && reason.name === 'TimeoutError'
-          const exitReason = timedOut ? 'Timed out' : 'Stopped (aborted)'
-          finish(new CodingTurnError(timedOut ? 'coding turn timed out' : 'coding worker stopped', snapshot(exitReason)))
+          if (timedOut) {
+            finish(new CodingTurnError('coding turn timed out', snapshot('Timed out')))
+          } else {
+            finish(new CodingTurnAbortedError('graceful', input.forceSignal ? undefined : 'coding worker stopped', snapshot(input.forceSignal ? 'Stopped gracefully' : 'Stopped (aborted)')))
+          }
         } else if (
           overflow ||
           sig !== null ||
@@ -7690,7 +7771,7 @@ export async function runCodingWorktreeTurn(
       })
     }
     // Exit-on-abort prevents hanging if a sandboxed grandchild keeps stdio pipes open.
-    child.once('exit', (code, sig) => { if (input.signal.aborted) onDone(code, sig) })
+    child.once('exit', (code, sig) => { if (input.signal.aborted || input.forceSignal?.aborted) onDone(code, sig) })
     child.once('close', (code, sig) => onDone(code, sig))
     writeStdin(child, input.prompt, { end: true })
   })

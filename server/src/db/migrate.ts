@@ -71,6 +71,10 @@ import {
   CODING_SESSION_TELEMETRY_SQL,
   codingSessionTelemetryChecksum,
 } from './migrations/0021-coding-session-telemetry.js'
+import {
+  CODING_SESSION_CONTROL_SQL,
+  codingSessionControlChecksum,
+} from './migrations/0022-coding-session-control.js'
 
 /** Frozen data backfill embedded in migration 0001. Exported so its behavior
  * can be exercised against PostgreSQL without replaying the whole migration. */
@@ -2722,6 +2726,12 @@ const VERSIONED_MIGRATIONS: readonly VersionedMigration[] = [
     sourceChecksum: codingSessionTelemetryChecksum(),
     transactional: true,
     up: async (client) => { await client.query(CODING_SESSION_TELEMETRY_SQL) },
+  },
+  {
+    ...SCHEMA_MIGRATIONS[21],
+    sourceChecksum: codingSessionControlChecksum(),
+    transactional: true,
+    up: async (client) => { await client.query(CODING_SESSION_CONTROL_SQL) },
   },
 ]
 

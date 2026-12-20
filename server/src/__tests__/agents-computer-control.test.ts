@@ -57,6 +57,23 @@ test('network mode control events carry only a boolean mode', () => {
   })), null)
 })
 
+test('coding control events validate action, sessionId, and workId strictly', () => {
+  for (const action of ['stop', 'kill'] as const) {
+    assert.deepEqual(parseComputerControlEvent(JSON.stringify({
+      kind: 'coding.control', id: 'ctrl-1', at: 1, action, sessionId: 'sess_1', workId: 'work-2',
+    })), { kind: 'coding.control', id: 'ctrl-1', at: 1, action, sessionId: 'sess_1', workId: 'work-2' })
+  }
+  assert.equal(parseComputerControlEvent(JSON.stringify({
+    kind: 'coding.control', id: 'ctrl-1', at: 1, action: 'restart', sessionId: 'sess_1', workId: 'work-2',
+  })), null)
+  assert.equal(parseComputerControlEvent(JSON.stringify({
+    kind: 'coding.control', id: 'ctrl-1', at: 1, action: 'kill', sessionId: '../bad', workId: 'work-2',
+  })), null)
+  assert.equal(parseComputerControlEvent(JSON.stringify({
+    kind: 'coding.control', id: 'ctrl-1', at: 1, action: 'stop', sessionId: 'sess_1',
+  })), null)
+})
+
 test('github auth control events carry only opaque actions, never tokens', () => {
   for (const action of ['device', 'pat', 'logout', 'cancel'] as const) {
     assert.deepEqual(parseComputerControlEvent(JSON.stringify({

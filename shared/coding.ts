@@ -2,6 +2,21 @@ export type CodingEngine = 'claude' | 'codex'
 export const CODING_PUBLISH_ACTIONS = ['push', 'pr', 'delete_branch'] as const
 export type CodingPublishAction = typeof CODING_PUBLISH_ACTIONS[number]
 export type CodingStanding = 'queued' | 'running' | 'waiting' | 'completed' | 'failed' | 'closed'
+export const CODING_END_REASONS = ['graceful_stop', 'force_kill', 'timeout', 'cancelled'] as const
+export type CodingEndReason = typeof CODING_END_REASONS[number]
+export type CodingStopMode = 'graceful' | 'force'
+
+/** Default per-job max runtime (45 minutes), matching historical worker behavior. */
+export const CODING_DEFAULT_MAX_RUNTIME_SEC = 45 * 60
+export const CODING_MIN_TIMEOUT_SEC = 60
+export const CODING_MAX_TIMEOUT_SEC = 24 * 60 * 60
+
+export interface CodingTimeouts {
+  /** Inactivity timeout in seconds; null disables idle timeouts (default). */
+  idleTimeoutSec: number | null
+  /** Maximum wall-clock runtime in seconds; null uses CODING_DEFAULT_MAX_RUNTIME_SEC. */
+  maxRuntimeSec: number | null
+}
 
 export const CODING_COMMAND_MAX_CHARS = 500
 export const CODING_OUTPUT_MAX_CHARS = 4000
@@ -22,6 +37,8 @@ export interface CodingSession {
   repoUrl?: string | null
   title: string
   standing: CodingStanding
+  endReason?: CodingEndReason | null
+  stopRequested?: CodingStopMode | null
   branch: string | null
   headSha: string | null
   detail: string | null
@@ -38,10 +55,26 @@ export interface CodingSession {
 }
 
 export type CodingOperation =
-  | { kind: 'launch'; prompt: string }
+  | { kind: 'launch'; prompt: string; retry?: boolean }
   | { kind: 'send'; prompt: string }
   | { kind: 'cleanup' }
   | { kind: CodingPublishAction; approvedHeadSha: string }
+
+export interface CodingWorkSummary {
+  id: string
+  kind: CodingOperation['kind']
+  state: 'queued' | 'running' | 'completed' | 'failed'
+  cancelMode: CodingStopMode | null
+  cancelRequestedAt: string | null
+  claimedAt: string | null
+  createdAt: string
+}
+
+export interface CodingControlDirective {
+  workId: string
+  sessionId: string
+  mode: CodingStopMode
+}
 
 export interface CodingWork {
   id: string
@@ -59,6 +92,10 @@ export interface CodingWork {
   providerProfile?: string | null
   model?: string | null
   fastModel?: string | null
+  /** Optional per-computer inactivity timeout in milliseconds; null/omitted disables idle timeout. */
+  idleTimeoutMs?: number | null
+  /** Optional per-computer max wall-clock runtime in milliseconds; omitted uses CODING_DEFAULT_MAX_RUNTIME_SEC * 1000. */
+  maxRuntimeMs?: number
   operation: CodingOperation
 }
 
@@ -72,6 +109,7 @@ export interface CodingWorkProgress {
 export interface CodingWorkResult {
   ok: boolean
   detail: string
+  endReason?: CodingEndReason
   headSha?: string
   resumeId?: string
   link?: string
@@ -117,6 +155,20 @@ export function computeCodingElapsedMs(
   }
   return null
 }
+
+export const isCodingEndReason = (value: unknown): value is CodingEndReason =>
+  typeof value === 'string' && (CODING_END_REASONS as readonly string[]).includes(value)
+
+export const isCodingStopMode = (value: unknown): value is CodingStopMode =>
+  value === 'graceful' || value === 'force'
+
+export const isValidCodingTimeoutSec = (value: unknown): value is number | null =>
+  value === null || (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= CODING_MIN_TIMEOUT_SEC &&
+    value <= CODING_MAX_TIMEOUT_SEC
+  )
 
 export const codingKey = (value: unknown): value is string =>
   typeof value === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(value)

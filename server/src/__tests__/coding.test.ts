@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import {
   CODING_COMMAND_MAX_CHARS, CODING_OUTPUT_MAX_CHARS, CODING_STDERR_MAX_CHARS,
-  codingKeyFromRepoUrl, computeCodingElapsedMs, normalizeCodingRepoUrl,
+  codingKeyFromRepoUrl, computeCodingElapsedMs, isCodingEndReason, isCodingStopMode,
+  isValidCodingTimeoutSec, normalizeCodingRepoUrl,
 } from '../../../shared/coding.js'
 import { parseArgs } from '../agents/cli-parse.js'
 import type { PublicAsk } from '../asks.js'
@@ -21,6 +22,7 @@ const { redis, sub } = await import('../redis.js')
 const { codingSessionsChecksum } = await import('../db/migrations/0019-coding-sessions.js')
 const { codingEphemeralAndNetworkChecksum } = await import('../db/migrations/0020-coding-ephemeral-and-network.js')
 const { codingSessionTelemetryChecksum } = await import('../db/migrations/0021-coding-session-telemetry.js')
+const { codingSessionControlChecksum } = await import('../db/migrations/0022-coding-session-control.js')
 const { SCHEMA_MIGRATIONS } = await import('../db/migrations/manifest.js')
 
 after(() => { redis.disconnect(); sub.disconnect() })
@@ -156,6 +158,47 @@ test('coding approval option indices are invariant across actions and never trus
   assert.equal(codingSessionsChecksum(), SCHEMA_MIGRATIONS[18]?.checksum)
   assert.equal(codingEphemeralAndNetworkChecksum(), SCHEMA_MIGRATIONS[19]?.checksum)
   assert.equal(codingSessionTelemetryChecksum(), SCHEMA_MIGRATIONS[20]?.checksum)
+  assert.equal(codingSessionControlChecksum(), SCHEMA_MIGRATIONS[21]?.checksum)
+})
+
+test('coding CLI control commands require explicit confirmation for force kill and validate timeouts/end reasons', async () => {
+  assert.deepEqual(parseCodingCli(parseArgs(['stop', 'sess-1'])), { command: 'stop', target: 'sess-1' })
+  assert.deepEqual(parseCodingCli(parseArgs(['cancel', 'sess-1'])), { command: 'cancel', target: 'sess-1' })
+  assert.deepEqual(parseCodingCli(parseArgs(['retry', 'sess-1'])), { command: 'retry', target: 'sess-1' })
+  assert.deepEqual(parseCodingCli(parseArgs(['kill', 'sess-1', '--confirm'])), {
+    command: 'kill', target: 'sess-1', confirm: true,
+  })
+  assert.throws(
+    () => parseCodingCli(parseArgs(['kill', 'sess-1'])),
+    (err: Error & { status?: number }) => err.status === 400 && /cumora coding stop sess-1/.test(err.message) && /--confirm/.test(err.message),
+  )
+  assert.throws(
+    () => parseCodingCli(parseArgs(['kill', 'sess-1', '--confirm', 'false'])),
+    { status: 400 },
+  )
+  assert.throws(() => parseCodingCli(parseArgs(['stop', 'sess-1', '--confirm'])), { status: 400 })
+
+  for (const reason of ['graceful_stop', 'force_kill', 'timeout', 'cancelled']) {
+    assert.equal(isCodingEndReason(reason), true)
+  }
+  assert.equal(isCodingEndReason('unknown'), false)
+  assert.equal(isCodingStopMode('graceful'), true)
+  assert.equal(isCodingStopMode('force'), true)
+  assert.equal(isCodingStopMode('hard'), false)
+
+  assert.equal(isValidCodingTimeoutSec(null), true)
+  assert.equal(isValidCodingTimeoutSec(60), true)
+  assert.equal(isValidCodingTimeoutSec(2700), true)
+  assert.equal(isValidCodingTimeoutSec(86400), true)
+  for (const bad of [0, 59, 86401, -10, 120.5, Number.NaN, '300', undefined]) {
+    assert.equal(isValidCodingTimeoutSec(bad), false, `expected ${String(bad)} to be rejected`)
+  }
+
+  const help = await runCodingCli(parseArgs(['help']), { companyId: 'co', agentId: 'a' })
+  assert.match(help.text ?? '', /cumora coding stop <session>/)
+  assert.match(help.text ?? '', /cumora coding kill <session> --confirm/)
+  assert.match(help.text ?? '', /cumora coding cancel <session>/)
+  assert.match(help.text ?? '', /cumora coding retry <session>/)
 })
 
 test('HTTPS git URL validation canonicalizes clean repos and rejects unsafe inputs', () => {

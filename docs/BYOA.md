@@ -1015,3 +1015,18 @@ fingerprints to Cumora; local clone paths stay on the host.
   default). Tailscale CGNAT and private admin endpoints are permitted while
   loopback, cloud metadata, and link-local addresses are blocked on every
   DNS-pinned connection.
+- **Per-session concurrency, targeted stop/kill, queued job control, and configurable timeouts.**
+  Coding sessions on a paired computer claim and execute concurrently per
+  `sessionId` (each in its own worktree and detached process group; `cleanup`
+  jobs never wait behind running turns), so one stalled session never blocks
+  `cleanup`, `send`, or new launches for other sessions. Agents and workspace
+  owners/admins can request a graceful stop (`SIGTERM`) first
+  (`cumora coding stop <session>` / `POST /api/coding/sessions/:id/stop`),
+  escalate to a confirmed force kill (`SIGKILL` scoped strictly to that
+  session's process tree: `cumora coding kill <session> --confirm` /
+  `POST /api/coding/sessions/:id/kill`), cancel or retry queued/failed work
+  (`cumora coding cancel|retry <session>`), and configure per-computer
+  inactivity and max-runtime timeouts in **Settings → Computers → Advanced**
+  (`PUT /api/computers/:id/coding-timeouts`, defaults: inactivity off, max
+  runtime 45 minutes). Every controlled termination persists a structured
+  `endReason` (`graceful_stop`, `force_kill`, `timeout`, or `cancelled`).

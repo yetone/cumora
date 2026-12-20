@@ -315,6 +315,9 @@ export interface ComputerRow {
   /** Requested sandboxed internet-access override and the mode reported by the live daemon. */
   network_enabled: boolean
   network_active: boolean
+  /** Optional per-computer coding session timeouts in seconds (NULL = defaults). */
+  coding_idle_timeout_sec: number | null
+  coding_max_runtime_sec: number | null
   detected_engines: DetectedEngine[]
   engines_detected_at: string | null
   detect_requested_at: string | null
@@ -909,7 +912,8 @@ export async function listComputers(companyId: string): Promise<ComputerWithUpgr
             COALESCE(detected_engines, '[]'::jsonb) AS detected_engines,
             engines_detected_at, detect_requested_at,
             COALESCE(engine_defaults, '{}'::jsonb) AS engine_defaults,
-            unsandboxed_enabled, unsandboxed_active, network_enabled, network_active, host_info
+            unsandboxed_enabled, unsandboxed_active, network_enabled, network_active,
+            coding_idle_timeout_sec, coding_max_runtime_sec, host_info
        FROM computers
       WHERE company_id = $1 AND revoked_at IS NULL
       ORDER BY (kind = 'cloud') DESC, created_at ASC`,
@@ -997,6 +1001,31 @@ export async function setComputerNetworkMode(args: {
     active: row.network_active,
     supervised: row.daemon_supervised,
     online: row.status !== 'offline',
+  } : null
+}
+
+/** Persist per-computer coding session timeout overrides (in seconds; NULL resets to defaults). */
+export async function setComputerCodingTimeouts(args: {
+  computerId: string
+  companyId: string
+  idleTimeoutSec: number | null
+  maxRuntimeSec: number | null
+}): Promise<{ idleTimeoutSec: number | null; maxRuntimeSec: number | null } | null> {
+  const { rows } = await pool.query<{
+    coding_idle_timeout_sec: number | null
+    coding_max_runtime_sec: number | null
+  }>(
+    `UPDATE computers
+        SET coding_idle_timeout_sec = $3,
+            coding_max_runtime_sec = $4
+      WHERE id = $1 AND company_id = $2 AND kind <> 'cloud' AND revoked_at IS NULL
+      RETURNING coding_idle_timeout_sec, coding_max_runtime_sec`,
+    [args.computerId, args.companyId, args.idleTimeoutSec, args.maxRuntimeSec],
+  )
+  const row = rows[0]
+  return row ? {
+    idleTimeoutSec: row.coding_idle_timeout_sec,
+    maxRuntimeSec: row.coding_max_runtime_sec,
   } : null
 }
 

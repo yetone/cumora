@@ -91,6 +91,9 @@ export interface Computer {
   /** Requested host-wide sandboxed internet override and the live daemon mode. */
   networkEnabled?: boolean
   networkActive?: boolean
+  /** Optional per-computer coding session timeouts in seconds (null = defaults). */
+  codingIdleTimeoutSec?: number | null
+  codingMaxRuntimeSec?: number | null
   /** Newest published daemon version (for the upgrade banner). */
   latestDaemonVersion?: string | null
   /** True when the daemon is behind the latest version → show the upgrade banner. */
