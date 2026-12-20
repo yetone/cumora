@@ -5,7 +5,11 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseComputerControlEvent } from '../agents/computer/control-event.js'
+import {
+  describeUnrecognizedControlEventKind,
+  formatUnrecognizedControlEventWarning,
+  parseComputerControlEvent,
+} from '../agents/computer/control-event.js'
 import { createEngineRescanQueue } from '../agents/computer/daemon.js'
 
 test('engine detection control events validate the complete wire payload', () => {
@@ -65,6 +69,34 @@ test('github auth control events carry only opaque actions, never tokens', () =>
   assert.equal(parseComputerControlEvent(JSON.stringify({
     kind: 'github.auth', id: 'gh-1', at: 1,
   })), null)
+})
+
+test('unrecognized control events log only a safe kind identifier and never payload or credentials', () => {
+  const secretPat = 'ghp_SuperSecretTokenNeverLog1234567890'
+  const rawUnknown = JSON.stringify({
+    kind: 'future.signal',
+    id: 'sig-1',
+    at: 1,
+    token: secretPat,
+    nested: { password: 'github_pat_NeverAppearInLogs999' },
+  })
+  assert.equal(parseComputerControlEvent(rawUnknown), null)
+  assert.equal(describeUnrecognizedControlEventKind('future.signal', rawUnknown), 'future.signal')
+  const warning = formatUnrecognizedControlEventWarning('future.signal', rawUnknown)
+  assert.match(warning, /future\.signal/)
+  assert.equal(warning.includes(secretPat), false)
+  assert.equal(warning.includes('github_pat_'), false)
+  assert.equal(warning.includes('sig-1'), false)
+
+  // Falls back to SSE event header when JSON is malformed.
+  assert.equal(describeUnrecognizedControlEventKind('custom.event-v2', '{not-json'), 'custom.event-v2')
+
+  // Unsafe kind values (tokens with underscores, spaces, newlines) collapse to 'unknown'.
+  assert.equal(describeUnrecognizedControlEventKind(secretPat, JSON.stringify({ kind: secretPat })), 'unknown')
+  assert.equal(describeUnrecognizedControlEventKind('bad kind\nline', 'not-json'), 'unknown')
+  const unsafeWarn = formatUnrecognizedControlEventWarning(secretPat, JSON.stringify({ kind: secretPat }))
+  assert.match(unsafeWarn, /\(unknown\)/)
+  assert.equal(unsafeWarn.includes(secretPat), false)
 })
 
 test('an immediate forced refresh arriving during a scan gets a forced follow-up', async () => {

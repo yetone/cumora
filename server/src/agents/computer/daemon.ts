@@ -41,7 +41,7 @@ import { parseSseStream, wakeStreamWasStable } from '../runtime/sse-parse.js'
 import { type ProviderProfile, providerProfileEnv, providerProfileFingerprint, providerProfileMetadata, readProviderProfiles, redactProviderSecret } from './provider-profiles.js'
 import { modelIdOrNull } from './model-id.js'
 import { createCodingWorker, runCodingProjectCli } from './coding-worker.js'
-import { parseComputerControlEvent } from './control-event.js'
+import { formatUnrecognizedControlEventWarning, parseComputerControlEvent } from './control-event.js'
 import {
   deleteStoredGithubAuth,
   probeGithubAuthStatus,
@@ -4312,17 +4312,21 @@ async function doRun(serverOverride?: string): Promise<void> {
             continue
           }
           const signal = event.data ? parseComputerControlEvent(event.data) : null
-          if (signal?.kind === 'coding.work') codingWorker.pull(true)
-          else if (signal?.kind === 'engine.detect') void rescanEngines(true)
-          else if (signal?.kind === 'engine.update') void updateEngine(signal.engine, signal.id)
-          else if (signal?.kind === 'security.mode') {
+          if (!signal) {
+            console.warn(formatUnrecognizedControlEventWarning(event.event, event.data))
+            continue
+          }
+          if (signal.kind === 'coding.work') codingWorker.pull(true)
+          else if (signal.kind === 'engine.detect') void rescanEngines(true)
+          else if (signal.kind === 'engine.update') void updateEngine(signal.engine, signal.id)
+          else if (signal.kind === 'security.mode') {
             cfg.unsandboxed = signal.unsandboxed
             await saveConfig(cfg)
             if (SUPERVISED) void shutdown('security mode change', !signal.unsandboxed)
             else console.warn('[computer] security mode saved; restart this foreground daemon with `npx cumora@latest agent computer` to apply it (press Ctrl-C first)')
-          } else if (signal?.kind === 'network.mode') {
+          } else if (signal.kind === 'network.mode') {
             await applyNetworkModeLive(signal.networkAllowed, true)
-          } else if (signal?.kind === 'github.auth') {
+          } else if (signal.kind === 'github.auth') {
             handleGithubAuthEvent(signal.action, signal.id)
           }
         }

@@ -166,3 +166,113 @@ for (const outcome of ['succeeded', 'failed'] as const) {
     }
   })
 }
+
+test('capability helpers distinguish outdated daemons from updated daemons', () => {
+  const outdated = { id: 'old', hostInfo: { hostname: 'sa5-1', githubAuth: null } } as never
+  assert.equal(ops.supportsGithubAuth(outdated), false)
+  assert.equal(ops.supportsNetworkMode(outdated), false)
+
+  const updated = {
+    id: 'new',
+    hostInfo: { hostname: 'sa5-1', capabilities: ['coding.work', 'network.mode', 'github.auth'], githubAuth: null },
+  } as never
+  assert.equal(ops.supportsGithubAuth(updated), true)
+  assert.equal(ops.supportsNetworkMode(updated), true)
+})
+
+test('pollGithubAuthJob cancels the server job on timeout so a sealed PAT is not left behind', async () => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  const cancelled: Array<[string, string]> = []
+  const polled = mock.method(api, 'getComputerGithubAuthJob', async () => ({
+    id: 'job-pat-1',
+    mode: 'pat' as const,
+    status: 'queued' as const,
+  }))
+  const cancel = mock.method(api, 'cancelComputerGithubAuthJob', async (computerId: string, jobId: string) => {
+    cancelled.push([computerId, jobId])
+    return { ok: true }
+  })
+  try {
+    const running = ops.pollGithubAuthJob('computer-1', 'job-pat-1', {
+      mode: 'pat',
+      pollMs: 500,
+      timeoutMs: 1500,
+      timeoutMessage: 'localized timeout',
+    })
+    for (let i = 0; i < 4; i++) {
+      await flush()
+      mock.timers.tick(500)
+    }
+    const result = await running
+    assert.deepEqual(result, {
+      id: 'job-pat-1',
+      mode: 'pat',
+      status: 'failed',
+      error: 'localized timeout',
+    })
+    assert.deepEqual(cancelled, [['computer-1', 'job-pat-1']])
+  } finally {
+    polled.mock.restore()
+    cancel.mock.restore()
+    mock.timers.reset()
+  }
+})
+
+test('pollGithubAuthJob stops immediately on server-side queued fast-fail without cancelling again', async () => {
+  const cancelled: string[] = []
+  const polled = mock.method(api, 'getComputerGithubAuthJob', async () => ({
+    id: 'job-fast-fail',
+    mode: 'pat' as const,
+    status: 'failed' as const,
+    error: 'The daemon did not pick up this request in time.',
+  }))
+  const cancel = mock.method(api, 'cancelComputerGithubAuthJob', async (_c: string, jobId: string) => {
+    cancelled.push(jobId)
+    return { ok: true }
+  })
+  try {
+    const result = await ops.pollGithubAuthJob('computer-1', 'job-fast-fail', {
+      mode: 'pat',
+      pollMs: 500,
+      timeoutMs: 30_000,
+    })
+    assert.equal(result.status, 'failed')
+    assert.match(result.error ?? '', /did not pick up/)
+    assert.deepEqual(cancelled, [])
+  } finally {
+    polled.mock.restore()
+    cancel.mock.restore()
+  }
+})
+
+test('pollGithubAuthJob returns cancelled without timeout-cancel when aborted by signal', async () => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  const controller = new AbortController()
+  const cancelled: string[] = []
+  const polled = mock.method(api, 'getComputerGithubAuthJob', async () => ({
+    id: 'job-abort',
+    mode: 'pat' as const,
+    status: 'queued' as const,
+  }))
+  const cancel = mock.method(api, 'cancelComputerGithubAuthJob', async (_c: string, jobId: string) => {
+    cancelled.push(jobId)
+    return { ok: true }
+  })
+  try {
+    const running = ops.pollGithubAuthJob('computer-1', 'job-abort', {
+      mode: 'pat',
+      signal: controller.signal,
+      pollMs: 500,
+      timeoutMs: 30_000,
+    })
+    await flush()
+    controller.abort()
+    const result = await running
+    assert.deepEqual(result, { id: 'job-abort', mode: 'pat', status: 'cancelled' })
+    assert.deepEqual(cancelled, [])
+  } finally {
+    polled.mock.restore()
+    cancel.mock.restore()
+    mock.timers.reset()
+  }
+})

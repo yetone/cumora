@@ -13,6 +13,7 @@ import {
   type CodingWork, type CodingWorkProgress, type CodingWorkResult,
 } from '../../shared/coding.js'
 import { sanitizeGithubAuthStatus, type ComputerGithubAuthStatus } from '../../shared/github-auth.js'
+import { computerSupportsCapability, sanitizeHostInfo } from '../../shared/host-info.js'
 import { joinBodyArgs, type ParsedArgs } from './agents/cli-parse.js'
 import type { CliResult } from './agents/cli-result.js'
 import { deliverCodingWork } from './agents/computer/control-bus.js'
@@ -882,15 +883,21 @@ async function launch(actor: Agent, room: string, options: { project: string; ti
       throw new HttpError(409, 'active coding session limit reached; clean up finished sessions first')
     }
     const { rows: [host] } = await client.query<{
-      computer_id: string; engine: string
-      coding_projects: Array<{ key: string; binding: string }>; available_engines: string[]
+      computer_id: string; computer_name: string; engine: string
+      coding_projects: Array<{ key: string; binding: string }>; available_engines: string[]; host_info: unknown
     }>(
-      `SELECT c.id AS computer_id, p.engine, c.coding_projects, c.available_engines
+      `SELECT c.id AS computer_id, c.name AS computer_name, p.engine, c.coding_projects, c.available_engines, c.host_info
          FROM participants p JOIN computers c
            ON c.id = p.computer_id AND c.company_id = p.company_id AND c.revoked_at IS NULL AND c.kind <> 'cloud'
         WHERE p.id = $1 AND p.company_id = $2 AND p.kind = 'agent'`,
       [actor.agentId, actor.companyId],
     )
+    if (!options.server && host && !computerSupportsCapability(sanitizeHostInfo(host.host_info), 'coding.work')) {
+      throw new HttpError(
+        409,
+        `${host.computer_name} runs an outdated daemon that does not support Coding Machines. Update the daemon and try again.`,
+      )
+    }
     const engine = options.server ? null : options.engine ?? (codingEngine(host?.engine) ? host.engine : host?.available_engines.find(codingEngine))
     const project = host?.coding_projects.find((item) => item.key === options.project)
     const repoUrl = !options.server && !project ? normalizeCodingRepoUrl(options.project) : null
@@ -927,14 +934,20 @@ async function lockSession(client: PoolClient, actor: Agent, id: string, allowRe
     throw new HttpError(409, 'coding session is busy or closed')
   }
   if (locked.computer_id) {
-    const { rowCount: alive } = await client.query(
-      `SELECT 1 FROM computers c
+    const { rows: [comp] } = await client.query<{ name: string; host_info: unknown }>(
+      `SELECT c.name, c.host_info FROM computers c
          JOIN participants p ON p.company_id = c.company_id AND p.id = $3 AND p.kind = 'agent' AND p.departed_at IS NULL
         WHERE c.id = $1 AND c.company_id = $2 AND c.revoked_at IS NULL
           AND ($4::boolean OR p.computer_id = c.id)`,
       [locked.computer_id, locked.company_id, locked.agent_id, allowReassignedCleanup],
     )
-    if (!alive) throw new HttpError(409, 'assigned coding computer is revoked or agent moved to another computer')
+    if (!comp) throw new HttpError(409, 'assigned coding computer is revoked or agent moved to another computer')
+    if (!allowReassignedCleanup && !computerSupportsCapability(sanitizeHostInfo(comp.host_info), 'coding.work')) {
+      throw new HttpError(
+        409,
+        `${comp.name} runs an outdated daemon that does not support Coding Machines. Update the daemon and try again.`,
+      )
+    }
   }
   const { rowCount } = await client.query(
     `SELECT 1 FROM coding_work WHERE session_id = $1 AND state IN ('queued','running')
@@ -1070,8 +1083,10 @@ export async function handleCodingApprovalDecision(
 
   // Record standing trust intent even if HEAD became stale (provided the computer is still
   // active with a valid credential_hash), because trust scopes to the project, not one SHA.
-  const { rows: [host] } = await client.query<{ credential_hash: string | null; active_agent: boolean }>(
-    `SELECT c.credential_hash,
+  const { rows: [host] } = await client.query<{
+    name: string; credential_hash: string | null; host_info: unknown; active_agent: boolean
+  }>(
+    `SELECT c.name, c.credential_hash, c.host_info,
             EXISTS (
               SELECT 1 FROM participants p
                 JOIN conversation_members cm ON cm.company_id = p.company_id AND cm.participant_id = p.id AND cm.conversation_id = $3
@@ -1103,9 +1118,11 @@ export async function handleCodingApprovalDecision(
     ? 'Coding session is already closed; approved publication was skipped.'
     : !host?.active_agent
       ? 'Coding computer was revoked or the agent moved; approved publication was skipped.'
-      : row.head_sha !== row.approved_head_sha
-        ? `Worktree HEAD changed since approval (${row.approved_head_sha.slice(0, 12)}); request a new approval for the latest commit.`
-        : null
+      : !computerSupportsCapability(sanitizeHostInfo(host.host_info), 'coding.work')
+        ? `${host.name} runs an outdated daemon that does not support Coding Machines; update the daemon and request a new approval.`
+        : row.head_sha !== row.approved_head_sha
+          ? `Worktree HEAD changed since approval (${row.approved_head_sha.slice(0, 12)}); request a new approval for the latest commit.`
+          : null
 
   if (staleReason) {
     await client.query("UPDATE coding_publish_requests SET state = 'stale' WHERE id = $1", [row.request_id])

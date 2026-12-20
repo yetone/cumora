@@ -6,6 +6,10 @@ export const GITHUB_AUTH_DEVICE_TTL_SECONDS = 1020
 export const GITHUB_AUTH_PAT_TTL_SECONDS = 120
 export const GITHUB_AUTH_PAT_SECRET_TTL_SECONDS = 60
 export const GITHUB_AUTH_LOGOUT_TTL_SECONDS = 60
+/** A healthy daemon claims or marks a `github.auth` job `running` on its very
+ *  first HTTP round-trip before calling GitHub, and `github.auth` has no
+ *  heartbeat polling fallback. A job still `queued` past 5s was ignored or lost. */
+export const GITHUB_AUTH_QUEUE_TIMEOUT_MS = 5_000
 
 export type ComputerGithubAuthState = 'connected' | 'invalid' | 'not_connected'
 export type ComputerGithubAuthSource = 'device' | 'pat' | 'host_gh' | 'none'

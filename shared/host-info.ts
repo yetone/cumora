@@ -6,6 +6,31 @@
  */
 import { sanitizeGithubAuthStatus, type ComputerGithubAuthStatus } from './github-auth.js'
 
+/** Control-stream event kinds that a paired Computer daemon can handle.
+ *  Every entry matches a `ComputerControlEvent['kind']` in
+ *  `server/src/agents/computer/control-event.ts`. */
+export const COMPUTER_CAPABILITIES = [
+  'coding.work',
+  'engine.detect',
+  'engine.update',
+  'security.mode',
+  'network.mode',
+  'github.auth',
+] as const
+
+export type ComputerCapability = (typeof COMPUTER_CAPABILITIES)[number]
+
+const KNOWN_CAPABILITIES: ReadonlySet<string> = new Set(COMPUTER_CAPABILITIES)
+
+/** Capabilities already present on pre-capabilities `fix/subagent-support`
+ *  daemons that report `hostInfo.githubAuth` (npm 0.20.0 and older `main`
+ *  builds never report `githubAuth`). */
+const PRE_CAPABILITIES_GITHUB_RELEASE: ReadonlySet<ComputerCapability> = new Set([
+  'coding.work',
+  'network.mode',
+  'github.auth',
+])
+
 export interface HostAddress {
   iface: string
   address: string
@@ -42,6 +67,9 @@ export interface HostInfo {
   diskTotalBytes: number | null
   /** Non-secret GitHub auth health for BYOA coding machines on this host. */
   githubAuth?: ComputerGithubAuthStatus | null
+  /** Control-stream capabilities explicitly advertised by the daemon. Absent on
+   *  older daemons that predate capability reporting. */
+  capabilities?: ComputerCapability[]
   /** The server left out the account, the home and the addresses for a viewer who is not an owner or admin. */
   restricted: boolean
 }
@@ -72,6 +100,38 @@ function addresses(value: unknown): HostAddress[] {
   })
 }
 
+function sanitizeCapabilities(value: unknown): ComputerCapability[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const seen = new Set<ComputerCapability>()
+  for (const item of value.slice(0, 32)) {
+    if (typeof item === 'string' && KNOWN_CAPABILITIES.has(item)) {
+      seen.add(item as ComputerCapability)
+    }
+  }
+  return [...seen]
+}
+
+/** Whether a paired computer's daemon supports a control-stream capability.
+ *
+ *  An explicit `capabilities` array is authoritative (immune to transient probe
+ *  failures and future capability removals). When `capabilities` is absent on
+ *  daemons predating capability reporting, a non-null `githubAuth` proves the
+ *  daemon is at least on the GitHub-login build (which shipped after
+ *  `coding.work` and `network.mode` and does not exist on npm 0.20.0). */
+export function computerSupportsCapability(
+  hostInfo: HostInfo | null | undefined,
+  capability: ComputerCapability,
+): boolean {
+  if (!hostInfo) return false
+  if (Array.isArray(hostInfo.capabilities)) {
+    return hostInfo.capabilities.includes(capability)
+  }
+  if (PRE_CAPABILITIES_GITHUB_RELEASE.has(capability)) {
+    return hostInfo.githubAuth != null
+  }
+  return false
+}
+
 /** The host info in a daemon's request, or null when it sent none or sent something else. */
 export function sanitizeHostInfo(raw: unknown): HostInfo | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
@@ -79,6 +139,7 @@ export function sanitizeHostInfo(raw: unknown): HostInfo | null {
   const load = Array.isArray(r.loadAverage) && r.loadAverage.length === 3 && r.loadAverage.every((n) => amount(n) !== null)
     ? (r.loadAverage as [number, number, number])
     : null
+  const capabilities = sanitizeCapabilities(r.capabilities)
   return {
     hostname: text(r.hostname),
     platform: text(r.platform, 20),
@@ -103,6 +164,7 @@ export function sanitizeHostInfo(raw: unknown): HostInfo | null {
     diskFreeBytes: amount(r.diskFreeBytes),
     diskTotalBytes: amount(r.diskTotalBytes),
     githubAuth: sanitizeGithubAuthStatus(r.githubAuth),
+    ...(capabilities !== undefined ? { capabilities } : {}),
     restricted: false,
   }
 }

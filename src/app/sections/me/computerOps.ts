@@ -9,7 +9,13 @@ import type { MessageKey } from '@/lib/i18n'
 import { useComputers } from '@/stores/computers'
 import type { Computer } from '@/types'
 import { ENGINE_UPDATE_TTL_SECONDS } from '../../../../shared/engine-update'
-import { GITHUB_AUTH_DEVICE_TTL_SECONDS, type ComputerGithubAuthStatus, type GithubAuthJob } from '../../../../shared/github-auth'
+import {
+  GITHUB_AUTH_DEVICE_TTL_SECONDS,
+  type ComputerGithubAuthStatus,
+  type GithubAuthJob,
+  type GithubAuthJobMode,
+} from '../../../../shared/github-auth'
+import { computerSupportsCapability } from '../../../../shared/host-info'
 
 type Translate = (key: MessageKey, vars?: Record<string, string | number>) => string
 
@@ -21,7 +27,15 @@ export function pairCommand(code: string, flags = ''): string {
   return `${DAEMON_COMMAND} --pair ${code}${origin ? ` --server ${origin}` : ''}${flags}`
 }
 
-const sleep = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms) })
+const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve) => {
+  if (signal?.aborted) { resolve(); return }
+  const onAbort = () => { clearTimeout(timer); resolve() }
+  const timer = setTimeout(() => {
+    signal?.removeEventListener('abort', onAbort)
+    resolve()
+  }, ms)
+  signal?.addEventListener('abort', onAbort, { once: true })
+})
 
 /** A computer's compatibility mode as Settings shows it. It comes from the
  *  computer record alone, so a reload or a remount shows the same state. */
@@ -38,6 +52,16 @@ export function networkState(c: Computer): { on: boolean; active: boolean; apply
   return { on, active, applying: on !== active }
 }
 
+/** Whether this computer's daemon supports web-initiated GitHub sign-in. */
+export function supportsGithubAuth(c: Computer): boolean {
+  return computerSupportsCapability(c.hostInfo, 'github.auth')
+}
+
+/** Whether this computer's daemon supports toggling sandboxed internet access. */
+export function supportsNetworkMode(c: Computer): boolean {
+  return computerSupportsCapability(c.hostInfo, 'network.mode')
+}
+
 /** A computer's reported GitHub authentication status for Coding Machines. */
 export function githubAuthState(c: Computer): ComputerGithubAuthStatus & { managed: boolean } {
   const gh = c.hostInfo?.githubAuth
@@ -47,38 +71,52 @@ export function githubAuthState(c: Computer): ComputerGithubAuthStatus & { manag
   return { ...gh, managed: gh.source === 'device' || gh.source === 'pat' }
 }
 
-/** Poll an active GitHub auth job until it finishes or `signal` aborts. */
+/** Poll an active GitHub auth job until it finishes or `signal` aborts.
+ *  Cancels the server-side job on timeout so any sealed PAT is purged immediately. */
 export async function pollGithubAuthJob(
   computerId: string,
   jobId: string,
   options: {
+    mode?: GithubAuthJobMode
     onUpdate?: (job: GithubAuthJob) => void
     signal?: AbortSignal
     pollMs?: number
     timeoutMs?: number
+    timeoutMessage?: string
   } = {},
 ): Promise<GithubAuthJob> {
   const pollMs = options.pollMs ?? 1200
+  let mode: GithubAuthJobMode = options.mode ?? 'device'
   const deadline = Date.now() + (options.timeoutMs ?? GITHUB_AUTH_DEVICE_TTL_SECONDS * 1000)
   while (Date.now() < deadline) {
     if (options.signal?.aborted) {
-      return { id: jobId, mode: 'device', status: 'cancelled' }
+      return { id: jobId, mode, status: 'cancelled' }
     }
     const job = await api.getComputerGithubAuthJob(computerId, jobId)
+    mode = job.mode
     options.onUpdate?.(job)
     if (job.status === 'succeeded' || job.status === 'failed' || job.status === 'cancelled') {
       if (job.status === 'succeeded') await useComputers.getState().refresh()
       return job
     }
-    await sleep(pollMs)
+    await sleep(pollMs, options.signal)
   }
-  return { id: jobId, mode: 'device', status: 'failed', error: 'GitHub sign-in timed out.' }
+  if (options.signal?.aborted) {
+    return { id: jobId, mode, status: 'cancelled' }
+  }
+  await api.cancelComputerGithubAuthJob(computerId, jobId).catch(() => {})
+  return { id: jobId, mode, status: 'failed', error: options.timeoutMessage ?? 'GitHub sign-in timed out.' }
 }
 
 /** Disconnect the Cumora-managed GitHub account on a paired computer. */
 export async function disconnectGithubAuth(c: Computer, t: Translate): Promise<string> {
   const { job } = await api.disconnectComputerGithubAuth(c.id)
-  const final = await pollGithubAuthJob(c.id, job.id, { pollMs: 500, timeoutMs: 20_000 })
+  const final = await pollGithubAuthJob(c.id, job.id, {
+    mode: 'logout',
+    pollMs: 500,
+    timeoutMs: 20_000,
+    timeoutMessage: t('me.github.timedOut'),
+  })
   await useComputers.getState().refresh()
   if (final.status === 'failed') throw new Error(final.error || t('me.github.disconnectFailed'))
   return t('me.github.disconnected', { name: c.name })

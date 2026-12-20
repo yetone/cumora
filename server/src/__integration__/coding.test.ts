@@ -6,9 +6,13 @@ import type { CodingWork } from '../../../shared/coding.js'
 import { runCli } from '../agents/cli.js'
 import { answerAsk, closeAsk, dismissAsk, openCounts, openQuestions } from '../asks.js'
 import {
-  cancelGithubAuthJob, claimGithubPatSecret, getGithubAuthJob, reportGithubAuthJob, startGithubAuthJob,
+  cancelGithubAuthJob, claimGithubPatSecret, getGithubAuthJob, GITHUB_AUTH_QUEUE_TIMEOUT_ERROR,
+  reportGithubAuthJob, startGithubAuthJob,
 } from '../agents/computer/github-auth-jobs.js'
+import { COMPUTER_CAPABILITIES } from '../../../shared/host-info.js'
+import { GITHUB_AUTH_QUEUE_TIMEOUT_MS } from '../../../shared/github-auth.js'
 import { pool } from '../db/pool.js'
+import { redis } from '../redis.js'
 import { buildApiTestApp, ensureSchemaOnce, resetAllTables, teardownAll } from './_helpers.js'
 
 const COMPANY_ID = 'co-coding'
@@ -79,9 +83,13 @@ async function seedWorkspace(): Promise<void> {
     [OWNER_ID, MEMBER_ID, COMPANY_ID],
   )
   await pool.query(
-    `INSERT INTO computers (id, company_id, owner_user_id, name, kind, available_engines, status, credential_hash, paired_at, coding_projects)
-     VALUES ($1, $2, $3, 'Dev Mac', 'local', '["claude","codex"]'::jsonb, 'online', $4, NOW(), $5::jsonb)`,
-    [COMPUTER_ID, COMPANY_ID, OWNER_ID, DEVICE_HASH, JSON.stringify([{ key: 'app', label: 'App', binding: BINDING }])],
+    `INSERT INTO computers (id, company_id, owner_user_id, name, kind, available_engines, status, credential_hash, paired_at, coding_projects, host_info)
+     VALUES ($1, $2, $3, 'Dev Mac', 'local', '["claude","codex"]'::jsonb, 'online', $4, NOW(), $5::jsonb, $6::jsonb)`,
+    [
+      COMPUTER_ID, COMPANY_ID, OWNER_ID, DEVICE_HASH,
+      JSON.stringify([{ key: 'app', label: 'App', binding: BINDING }]),
+      JSON.stringify({ hostname: 'dev-mac.local', capabilities: [...COMPUTER_CAPABILITIES], restricted: false }),
+    ],
   )
   await pool.query(
     `INSERT INTO participants
@@ -407,6 +415,106 @@ test('[integration] BYOA launch, claim with providerProfile, atomic approval+tru
   assert.equal((await getGithubAuthJob(devJob.id))?.userCode, 'WXYZ-9876')
   assert.equal(await cancelGithubAuthJob(COMPANY_ID, COMPUTER_ID, devJob.id), true)
   assert.equal((await getGithubAuthJob(devJob.id))?.status, 'cancelled')
+
+  // 13c. Stale queued GitHub auth job fast-fails after GITHUB_AUTH_QUEUE_TIMEOUT_MS and purges sealed PAT.
+  const t0 = Date.now()
+  const { job: stuckPatJob } = await startGithubAuthJob({
+    computerId: COMPUTER_ID, companyId: COMPANY_ID, mode: 'pat', patToken: 'ghp_stuckQueuedPat123456', now: t0,
+  })
+  const sealedBefore = await redis.get(`cumora:github-auth:pat:${stuckPatJob.id}`)
+  assert.ok(sealedBefore && !sealedBefore.includes('ghp_stuckQueuedPat123456'), 'PAT must be sealed in Redis')
+  assert.equal((await getGithubAuthJob(stuckPatJob.id, { now: t0 + GITHUB_AUTH_QUEUE_TIMEOUT_MS - 1 }))?.status, 'queued')
+  const expiredJob = await getGithubAuthJob(stuckPatJob.id, { now: t0 + GITHUB_AUTH_QUEUE_TIMEOUT_MS })
+  assert.equal(expiredJob?.status, 'failed')
+  assert.equal(expiredJob?.error, GITHUB_AUTH_QUEUE_TIMEOUT_ERROR)
+  assert.equal(await redis.get(`cumora:github-auth:pat:${stuckPatJob.id}`), null, 'sealed PAT must be purged on queue timeout')
+  assert.equal(await claimGithubPatSecret(COMPUTER_ID, stuckPatJob.id, { now: t0 + GITHUB_AUTH_QUEUE_TIMEOUT_MS }), null)
+
+  // API GET /github-auth/:jobId surfaces the fast-failed status once queued past timeout.
+  const { job: apiStuckJob } = await startGithubAuthJob({
+    computerId: COMPUTER_ID, companyId: COMPANY_ID, mode: 'device', now: Date.now() - GITHUB_AUTH_QUEUE_TIMEOUT_MS - 1000,
+  })
+  const apiStuckRes = await fetch(`${ownerBase}/api/computers/${COMPUTER_ID}/github-auth/${apiStuckJob.id}`, {
+    headers: { 'x-company-id': COMPANY_ID },
+  })
+  assert.equal(apiStuckRes.status, 200)
+  const apiStuckBody = await apiStuckRes.json() as { status: string; error?: string }
+  assert.equal(apiStuckBody.status, 'failed')
+  assert.equal(apiStuckBody.error, GITHUB_AUTH_QUEUE_TIMEOUT_ERROR)
+
+  // A job that already moved to `running` is NOT expired by the 5s queue timeout.
+  const { job: runningPatJob } = await startGithubAuthJob({
+    computerId: COMPUTER_ID, companyId: COMPANY_ID, mode: 'pat', patToken: 'ghp_runningPatToken123456', now: t0,
+  })
+  assert.equal(await claimGithubPatSecret(COMPUTER_ID, runningPatJob.id, { now: t0 + 100 }), 'ghp_runningPatToken123456')
+  assert.equal((await getGithubAuthJob(runningPatJob.id, { now: t0 + GITHUB_AUTH_QUEUE_TIMEOUT_MS + 5000 }))?.status, 'running')
+
+  // 13d. DELETE /github-auth/:jobId (browser timeout cancel) cancels the job and purges sealed PAT.
+  const { job: timeoutCancelJob } = await startGithubAuthJob({
+    computerId: COMPUTER_ID, companyId: COMPANY_ID, mode: 'pat', patToken: 'ghp_timeoutCancelToken1234',
+  })
+  assert.ok(await redis.get(`cumora:github-auth:pat:${timeoutCancelJob.id}`))
+  const cancelGhRes = await fetch(`${ownerBase}/api/computers/${COMPUTER_ID}/github-auth/${timeoutCancelJob.id}`, {
+    method: 'DELETE',
+    headers: { 'x-company-id': COMPANY_ID },
+  })
+  assert.equal(cancelGhRes.status, 200)
+  assert.equal(await redis.get(`cumora:github-auth:pat:${timeoutCancelJob.id}`), null, 'cancel must purge sealed PAT')
+  assert.equal((await getGithubAuthJob(timeoutCancelJob.id))?.status, 'cancelled')
+  assert.equal(await claimGithubPatSecret(COMPUTER_ID, timeoutCancelJob.id), null)
+
+  // 13e. Outdated daemon (npm 0.20.0: no capabilities, no githubAuth) is rejected immediately for
+  //      github.auth, network.mode, and coding.work without queuing work or storing PATs.
+  const oldHbRes = await devicePost('/computers/heartbeat', {
+    version: '0.20.0',
+    supervised: true,
+    unsandboxed: false,
+    host: {
+      hostname: 'sa5-1',
+      platform: 'linux',
+      osName: 'Ubuntu 24.04 LTS',
+      restricted: false,
+    },
+  })
+  assert.equal(oldHbRes.status, 200)
+  await pool.query('UPDATE computers SET network_enabled = false, network_active = false WHERE id = $1', [COMPUTER_ID])
+
+  for (const [label, method, path, body] of [
+    ['device', 'POST', `/api/computers/${COMPUTER_ID}/github-auth/device`, '{}'],
+    ['pat', 'POST', `/api/computers/${COMPUTER_ID}/github-auth/pat`, JSON.stringify({ token: 'ghp_outdatedShouldNeverStore1' })],
+    ['logout', 'DELETE', `/api/computers/${COMPUTER_ID}/github-auth`, undefined],
+    ['network-mode', 'PUT', `/api/computers/${COMPUTER_ID}/network-mode`, JSON.stringify({ enabled: true })],
+  ] as const) {
+    const res = await fetch(`${ownerBase}${path}`, {
+      method,
+      headers: { ...(body ? { 'content-type': 'application/json' } : {}), 'x-company-id': COMPANY_ID },
+      ...(body ? { body } : {}),
+    })
+    assert.equal(res.status, 409, `${label} must immediately reject outdated daemon with 409`)
+    const errBody = await res.json() as { error?: string }
+    assert.match(errBody.error ?? '', /outdated daemon.*Update the daemon/i)
+  }
+  assert.equal(await redis.get(`cumora:github-auth:active:${COMPUTER_ID}`), null, 'outdated rejection must not create active job')
+  const { rows: [netStillOff] } = await pool.query<{ network_enabled: boolean }>(
+    'SELECT network_enabled FROM computers WHERE id = $1',
+    [COMPUTER_ID],
+  )
+  assert.equal(netStillOff.network_enabled, false, 'outdated network-mode rejection must not persist enabled=true')
+
+  const { rows: [{ count: sessionsBefore }] } = await pool.query<{ count: string }>(
+    'SELECT count(*)::text AS count FROM coding_sessions WHERE company_id = $1',
+    [COMPANY_ID],
+  )
+  const oldLaunch = await runCli([
+    'coding', 'launch', ROOM_A, 'https://github.com/yetone/cumora', '--title', 'Old daemon launch', '--as', AGENT_ID, '--', 'Check',
+  ])
+  assert.equal(oldLaunch.ok, false, 'outdated coding launch must fail')
+  assert.match(oldLaunch.text, /outdated daemon.*Coding Machines/i)
+  const { rows: [{ count: sessionsAfter }] } = await pool.query<{ count: string }>(
+    'SELECT count(*)::text AS count FROM coding_sessions WHERE company_id = $1',
+    [COMPANY_ID],
+  )
+  assert.equal(sessionsAfter, sessionsBefore, 'outdated coding launch must not insert a queued session')
 
   // 14. Company deletion cascades every coding_* table cleanly.
   await pool.query('DELETE FROM companies WHERE id = $1', [COMPANY_ID])

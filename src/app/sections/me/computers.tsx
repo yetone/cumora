@@ -28,7 +28,8 @@ import {
 } from './parts'
 import {
   applyCompatibility, applyNetworkAccess, compatState, DAEMON_COMMAND, disconnectGithubAuth,
-  githubAuthState, networkState, pairCommand, pollGithubAuthJob, pollPendingMode, rescanEngines, runEngineUpdate,
+  githubAuthState, networkState, pairCommand, pollGithubAuthJob, pollPendingMode, rescanEngines,
+  runEngineUpdate, supportsGithubAuth, supportsNetworkMode,
 } from './computerOps'
 import type { GithubAuthJob } from '../../../../shared/github-auth'
 
@@ -151,11 +152,28 @@ function EngineRow({ c, row, updating, onUpdate }: {
 /** GitHub account status and sign-in/disconnect controls for BYOA Coding Machines. */
 function GithubAccountRow({ c, onNotice }: { c: Computer; onNotice: (message: string) => void }) {
   const t = useT()
+  const supported = supportsGithubAuth(c)
   const gh = githubAuthState(c)
   const [disconnecting, setDisconnecting] = useState(false)
   const [confirmDisconnect, setConfirmDisconnect] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const offline = c.status === 'offline'
+
+  if (!supported) {
+    return (
+      <List>
+        <Row
+          find={false}
+          label={t('me.github.title')}
+          hint={t('me.github.updateRequiredHint')}
+        >
+          <span className="nx-me-acts">
+            <Badge tone="wait">{t('me.computers.daemonUpdateRequired')}</Badge>
+          </span>
+        </Row>
+      </List>
+    )
+  }
 
   const sourceLabel = gh.source === 'device'
     ? t('me.github.source.device')
@@ -261,6 +279,7 @@ function Compatibility({ c, onNotice }: { c: Computer; onNotice: (message: strin
   const shownNet = useLastPresent(askingNet)
   const mode = compatState(c)
   const net = networkState(c)
+  const netSupported = supportsNetworkMode(c)
   const toggle = async (enabled: boolean) => {
     setBusy(true)
     setError(null)
@@ -286,14 +305,22 @@ function Compatibility({ c, onNotice }: { c: Computer; onNotice: (message: strin
   return (
     <Advanced changed={mode.on || net.on}>
       <List>
-        <OffOnRow
-          label={t('me.network.title')}
-          hint={t('me.network.hint')}
-          on={net.on}
-          busy={netBusy}
-          error={netError}
-          onChange={setAskingNet}
-        />
+        {!netSupported && !net.on ? (
+          <Row label={t('me.network.title')} hint={t('me.network.updateRequiredHint')}>
+            <span className="nx-me-acts">
+              <Badge tone="wait">{t('me.computers.daemonUpdateRequired')}</Badge>
+            </span>
+          </Row>
+        ) : (
+          <OffOnRow
+            label={t('me.network.title')}
+            hint={t('me.network.hint')}
+            on={net.on}
+            busy={netBusy}
+            error={netError}
+            onChange={setAskingNet}
+          />
+        )}
         <OffOnRow
           label={t('me.compat.title')}
           hint={t('me.compat.hint')}
@@ -606,6 +633,7 @@ function RepairBody({ computer }: { computer: Computer }) {
 
 function GithubAuthBody({ computer, onNotice }: { computer: Computer; onNotice: (message: string) => void }) {
   const t = useT()
+  const supported = supportsGithubAuth(computer)
   const [method, setMethod] = useState<'device' | 'pat'>('device')
   const [deviceJob, setDeviceJob] = useState<GithubAuthJob | null>(null)
   const [deviceBusy, setDeviceBusy] = useState(false)
@@ -616,7 +644,7 @@ function GithubAuthBody({ computer, onNotice }: { computer: Computer; onNotice: 
   const activeAbort = useRef<AbortController | null>(null)
   const activeJobId = useRef<string | null>(null)
 
-  const abortActiveDevice = (notifyServer: boolean) => {
+  const abortActiveJob = (notifyServer: boolean) => {
     activeAbort.current?.abort()
     activeAbort.current = null
     const id = activeJobId.current
@@ -627,21 +655,33 @@ function GithubAuthBody({ computer, onNotice }: { computer: Computer; onNotice: 
   }
 
   useEffect(() => () => {
-    abortActiveDevice(true)
+    abortActiveJob(true)
   }, [computer.id])
+
+  if (!supported) {
+    return (
+      <div className="nx-form">
+        <p className="nx-me-text">{t('me.github.updateRequiredHint')}</p>
+        <div className="nx-form__actions">
+          <button type="button" className="nx-btn nx-btn--primary" onClick={() => closeSheet('github')}>{t('me.done')}</button>
+        </div>
+      </div>
+    )
+  }
 
   const switchMethod = (next: 'device' | 'pat') => {
     if (next === method) return
-    abortActiveDevice(true)
+    abortActiveJob(true)
     setDeviceJob(null)
     setDeviceBusy(false)
     setDeviceError(null)
+    setPatBusy(false)
     setPatError(null)
     setMethod(next)
   }
 
   const startDevice = async () => {
-    abortActiveDevice(true)
+    abortActiveJob(true)
     const controller = new AbortController()
     activeAbort.current = controller
     setDeviceBusy(true)
@@ -649,12 +689,17 @@ function GithubAuthBody({ computer, onNotice }: { computer: Computer; onNotice: 
     setDeviceJob(null)
     try {
       const { job } = await api.startComputerGithubDeviceAuth(computer.id)
-      if (controller.signal.aborted) return
+      if (controller.signal.aborted) {
+        void api.cancelComputerGithubAuthJob(computer.id, job.id).catch(() => {})
+        return
+      }
       activeJobId.current = job.id
       setDeviceJob(job)
       const final = await pollGithubAuthJob(computer.id, job.id, {
+        mode: 'device',
         signal: controller.signal,
         pollMs: 1500,
+        timeoutMessage: t('me.github.timedOut'),
         onUpdate: (next) => { if (!controller.signal.aborted) setDeviceJob(next) },
       })
       if (controller.signal.aborted) return
@@ -682,11 +727,27 @@ function GithubAuthBody({ computer, onNotice }: { computer: Computer; onNotice: 
     e.preventDefault()
     const trimmed = patToken.trim()
     if (!trimmed) return
+    abortActiveJob(true)
+    const controller = new AbortController()
+    activeAbort.current = controller
     setPatBusy(true)
     setPatError(null)
     try {
       const { job } = await api.submitComputerGithubPat(computer.id, trimmed)
-      const final = await pollGithubAuthJob(computer.id, job.id, { pollMs: 500, timeoutMs: 30_000 })
+      if (controller.signal.aborted) {
+        void api.cancelComputerGithubAuthJob(computer.id, job.id).catch(() => {})
+        return
+      }
+      activeJobId.current = job.id
+      const final = await pollGithubAuthJob(computer.id, job.id, {
+        mode: 'pat',
+        signal: controller.signal,
+        pollMs: 500,
+        timeoutMs: 30_000,
+        timeoutMessage: t('me.github.timedOut'),
+      })
+      if (controller.signal.aborted) return
+      activeJobId.current = null
       if (final.status === 'succeeded') {
         setPatToken('')
         haptic('success')
@@ -697,10 +758,13 @@ function GithubAuthBody({ computer, onNotice }: { computer: Computer; onNotice: 
         setPatError(final.error || t('me.github.failed'))
       }
     } catch (err) {
-      haptic('error')
-      setPatError(errorText(err))
+      if (!controller.signal.aborted) {
+        haptic('error')
+        setPatError(errorText(err))
+      }
     } finally {
-      setPatBusy(false)
+      if (activeAbort.current === controller) activeAbort.current = null
+      if (!controller.signal.aborted) setPatBusy(false)
     }
   }
 
@@ -727,7 +791,7 @@ function GithubAuthBody({ computer, onNotice }: { computer: Computer; onNotice: 
                 <button
                   type="button"
                   className="nx-btn"
-                  onClick={() => { abortActiveDevice(true); setDeviceJob(null); setDeviceBusy(false) }}
+                  onClick={() => { abortActiveJob(true); setDeviceJob(null); setDeviceBusy(false) }}
                 >
                   {t('common.cancel')}
                 </button>
@@ -775,7 +839,7 @@ function GithubAuthBody({ computer, onNotice }: { computer: Computer; onNotice: 
           <p className="nx-me-note">{t('me.github.patScopeNote')}</p>
           {patError && <ErrorLine message={patError} />}
           <div className="nx-form__actions">
-            <button type="button" className="nx-btn" disabled={patBusy} onClick={() => closeSheet('github')}>{t('common.cancel')}</button>
+            <button type="button" className="nx-btn" onClick={() => { abortActiveJob(true); closeSheet('github') }}>{t('common.cancel')}</button>
             <button type="submit" className="nx-btn nx-btn--primary" disabled={patBusy || !patToken.trim()} aria-busy={patBusy || undefined}>
               {patBusy && <Spinner />}
               {t('me.github.patSubmit')}

@@ -19,6 +19,7 @@ import { useCopy } from '../hooks'
 import { defaultModelLabelOf, engineOf, modelLabelOf, providerLabel } from '../sections/agents/model'
 import { ICheck, ICopy } from '../ui/icons'
 import { Waiting } from './parts'
+import { computerSupportsCapability } from '../../../shared/host-info'
 import './computer.css'
 
 const REFRESH_MS = 30_000
@@ -156,21 +157,24 @@ function AgentComputer({ agent }: { agent: Participant }) {
       { label: t('computer.internet'), value: t(host.unsandboxedActive || host.networkActive ? 'computer.internetOn' : 'computer.internetOff') },
       {
         label: t('computer.github'),
-        value: info?.githubAuth
-          ? info.githubAuth.state === 'connected'
-            ? t('computer.githubConnected', {
-                login: info.githubAuth.login ?? '?',
-                source: t(info.githubAuth.source === 'device' ? 'me.github.source.device'
-                  : info.githubAuth.source === 'pat' ? 'me.github.source.pat' : 'me.github.source.hostGh'),
-              })
-            : info.githubAuth.state === 'invalid'
-              ? t('computer.githubInvalid', {
+        value: !computerSupportsCapability(info, 'github.auth')
+          ? t('me.computers.daemonUpdateRequired')
+          : info?.githubAuth
+            ? info.githubAuth.state === 'connected'
+              ? t('computer.githubConnected', {
                   login: info.githubAuth.login ?? '?',
-                  error: info.githubAuth.error ?? t('computer.unknownValue'),
+                  source: t(info.githubAuth.source === 'device' ? 'me.github.source.device'
+                    : info.githubAuth.source === 'pat' ? 'me.github.source.pat' : 'me.github.source.hostGh'),
                 })
-              : t('computer.githubNotConnected')
-          : t('computer.githubNotConnected'),
+              : info.githubAuth.state === 'invalid'
+                ? t('computer.githubInvalid', {
+                    login: info.githubAuth.login ?? '?',
+                    error: info.githubAuth.error ?? t('computer.unknownValue'),
+                  })
+                : t('computer.githubNotConnected')
+            : t('computer.githubNotConnected'),
         wide: info?.githubAuth?.state === 'invalid',
+        quiet: !computerSupportsCapability(info, 'github.auth'),
       },
       ...(info?.nodeVersion ? [{ label: 'Node', value: info.nodeVersion, mono: true }] : []),
       ...(info?.timezone ? [{ label: t('computer.timezone'), value: info.timezone, mono: true }] : []),
