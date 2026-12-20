@@ -84,6 +84,13 @@
   overflow-y: auto;
   scrollbar-width: none;
 }
+.nx-rail__foot {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
 .nx-rail__item {
   position: relative;
   flex: none;
