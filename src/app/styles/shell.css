@@ -61,12 +61,17 @@
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  padding: 8px 0;
+  padding: 4px 0 8px;
   border-right: 1px solid var(--border);
   background: var(--sidebar);
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 /* The full rail width, not the 40px of its items: a scroller clips both
-   axes, and the badges stand out past the right edge of their item. */
+   axes, and the badges stand out past the right edge of their item.
+   4px top/bottom padding keeps the first/last drag drop line unclipped while
+   holding the first item centered at 28px on the 56px header row. */
 .nx-rail__items {
   flex: 1;
   align-self: stretch;
@@ -75,11 +80,13 @@
   flex-direction: column;
   align-items: center;
   gap: 4px;
+  padding: 4px 0;
   overflow-y: auto;
   scrollbar-width: none;
 }
 .nx-rail__item {
   position: relative;
+  flex: none;
   display: grid;
   place-items: center;
   width: 40px;
@@ -88,18 +95,39 @@
   border-radius: var(--radius);
   background: none;
   color: var(--muted-foreground);
-  transition: background-color var(--duration-quick), color var(--duration-quick);
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  transition: background-color var(--duration-quick), color var(--duration-quick), opacity var(--duration-quick);
 }
 .nx-rail__item svg { width: 20px; height: 20px; }
 @media (hover: hover) {
   .nx-rail__item:hover { background: var(--accent); color: var(--foreground); }
 }
 .nx-rail__item[aria-current="page"] { background: var(--selected); color: var(--primary); }
+.nx-rail__item[data-dragging] { opacity: 0.4; }
+/* Drop line outside flow so dragging never shifts rail icons under the pointer. */
+.nx-rail__item[data-drop-side]::after {
+  content: '';
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--primary);
+  pointer-events: none;
+}
+.nx-rail__item[data-drop-side="before"]::after { top: -3px; }
+.nx-rail__item[data-drop-side="after"]::after { bottom: -3px; }
 .nx-rail__badge {
   position: absolute;
   top: 2px;
   right: -2px;
   box-shadow: 0 0 0 2px var(--sidebar);
+}
+@media (pointer: coarse) {
+  .nx-rail { padding-top: 2px; }
+  .nx-rail__item { width: 44px; height: 44px; }
 }
 
 /* ── Desktop status bar (StatusBar.tsx) ────────────────────────────── */
