@@ -61,7 +61,7 @@
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  padding: 12px 0;
+  padding: 8px 0;
   border-right: 1px solid var(--border);
   background: var(--sidebar);
 }
@@ -113,7 +113,6 @@
   border-top: 1px solid var(--border);
   background: var(--sidebar);
   overflow: hidden;
-  container: nx-status / inline-size;
 }
 .nx-status__chip {
   display: inline-flex;
@@ -136,7 +135,7 @@
 }
 .nx-status__chip[aria-expanded="true"] { background: var(--accent); color: var(--foreground); }
 .nx-status__ws { color: var(--foreground); font-weight: 500; }
-.nx-status__ws .nx-status__long { max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
+.nx-status__name { max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
 .nx-status__tile {
   display: grid;
   place-items: center;
@@ -150,17 +149,6 @@
 .nx-status__dot { margin: 0; }
 .nx-status__warn { color: color-mix(in srgb, var(--warn) 45%, var(--foreground)); }
 .nx-status__end { margin-left: auto; }
-/* A narrow window keeps each chip's icon and number; the words move to the
-   tooltip. English words run longer, so English switches earlier. */
-.nx-status__short { display: none; }
-@container nx-status (max-width: 720px) {
-  .nx-status__long { display: none; }
-  .nx-status__short { display: inline; }
-}
-@container nx-status (max-width: 960px) {
-  html.nx:lang(en) .nx-status__long { display: none; }
-  html.nx:lang(en) .nx-status__short { display: inline; }
-}
 @media (pointer: coarse) {
   .nx-status { height: 48px; }
   .nx-status__chip { height: 44px; }
@@ -216,6 +204,8 @@
   color: var(--foreground);
   font: 400 var(--text-micro) / 1.25 var(--font-sans);
   text-align: center;
+  overflow-wrap: anywhere;
+  hyphens: auto;
 }
 .nx-mesheet__tile:active { background: var(--accent); }
 .nx-mesheet__icon { position: relative; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--radius); background: var(--muted); }

@@ -33,7 +33,7 @@ export function StatusBar() {
         {...tip}
       >
         <span className="nx-status__tile" aria-hidden>{(account.active?.name ?? '·').slice(0, 1).toUpperCase()}</span>
-        <span className="nx-status__long">{account.active?.name}</span>
+        <span className="nx-status__name">{account.active?.name}</span>
         <IChevronUp />
       </button>
       {account.layer}
@@ -67,8 +67,7 @@ function ComputersChip() {
         {...tip}
       >
         <i className="nx-dot nx-status__dot" style={{ background: online ? 'var(--live)' : 'var(--muted-foreground)' }} aria-hidden />
-        <span className="nx-status__long">{label}</span>
-        <span className="nx-status__short nx-mono">{online}</span>
+        {label}
         {outdated > 0 && <span className="nx-status__warn nx-mono">· {outdated}</span>}
       </button>
       <Menu
@@ -99,8 +98,8 @@ function AgentsChip() {
   const tip = useTooltip(t('me.group.trust'))
   if (agents === 0) return null
   return (
-    <button type="button" className="nx-status__chip" aria-label={label} onClick={() => openSettings('trust')} {...tip}>
-      {GROUP_ICON.trust}<span className="nx-status__long">{label}</span><span className="nx-status__short nx-mono">{agents}</span>
+    <button type="button" className="nx-status__chip" onClick={() => openSettings('trust')} {...tip}>
+      {GROUP_ICON.trust}{label}
     </button>
   )
 }
@@ -120,10 +119,9 @@ function UsageChip() {
 
 function InviteChip({ onInvite }: { onInvite: () => void }) {
   const t = useT()
-  const tip = useTooltip(t('chats.invite'))
   return (
-    <button type="button" className="nx-status__chip nx-status__end" aria-label={t('chats.invite')} onClick={onInvite} {...tip}>
-      <IUsers /><span className="nx-status__long">{t('chats.invite')}</span>
+    <button type="button" className="nx-status__chip nx-status__end" onClick={onInvite}>
+      <IUsers />{t('chats.invite')}
     </button>
   )
 }
