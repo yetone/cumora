@@ -36,6 +36,7 @@ export const IChecks = (p: P) => <svg {...base} {...p}><path d="m2 12.5 4.5 4.5L
 export const IChevronLeft = (p: P) => <svg {...base} {...p}><path d="m15 18-6-6 6-6" /></svg>
 export const IChevronRight = (p: P) => <svg {...base} {...p}><path d="m9 18 6-6-6-6" /></svg>
 export const IChevronDown = (p: P) => <svg {...base} {...p}><path d="m6 9 6 6 6-6" /></svg>
+export const IChevronUp = (p: P) => <svg {...base} {...p}><path d="m18 15-6-6-6 6" /></svg>
 export const IPanelRight = (p: P) => <svg {...base} {...p}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M15 4v16" /></svg>
 export const IPanelLeft = (p: P) => <svg {...base} {...p}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" /></svg>
 export const IReply = (p: P) => <svg {...base} {...p}><path d="M9 17 4 12l5-5" /><path d="M20 18v-2a4 4 0 0 0-4-4H4" /></svg>

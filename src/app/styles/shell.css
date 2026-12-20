@@ -78,17 +78,6 @@
   overflow-y: auto;
   scrollbar-width: none;
 }
-.nx-rail__ws {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border: 0;
-  border-radius: var(--radius);
-  background: var(--primary);
-  color: var(--primary-foreground);
-  font: 600 var(--text-title) / 1 var(--font-sans);
-}
 .nx-rail__item {
   position: relative;
   display: grid;
@@ -111,6 +100,70 @@
   top: 2px;
   right: -2px;
   box-shadow: 0 0 0 2px var(--sidebar);
+}
+
+/* ── Desktop status bar (StatusBar.tsx) ────────────────────────────── */
+.nx-status {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 4px;
+  border-top: 1px solid var(--border);
+  background: var(--sidebar);
+  overflow: hidden;
+  container: nx-status / inline-size;
+}
+.nx-status__chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--muted-foreground);
+  font: 400 var(--text-caption) / 1 var(--font-sans);
+  white-space: nowrap;
+  transition: background-color var(--duration-quick), color var(--duration-quick);
+}
+.nx-status__chip svg { width: 14px; height: 14px; }
+@media (hover: hover) {
+  .nx-status__chip:hover { background: var(--accent); color: var(--foreground); }
+}
+.nx-status__chip[aria-expanded="true"] { background: var(--accent); color: var(--foreground); }
+.nx-status__ws { color: var(--foreground); font-weight: 500; }
+.nx-status__ws .nx-status__long { max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
+.nx-status__tile {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius-sm);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font: 600 var(--text-micro) / 1 var(--font-sans);
+}
+.nx-status__dot { margin: 0; }
+.nx-status__warn { color: color-mix(in srgb, var(--warn) 45%, var(--foreground)); }
+.nx-status__end { margin-left: auto; }
+/* A narrow window keeps each chip's icon and number; the words move to the
+   tooltip. English words run longer, so English switches earlier. */
+.nx-status__short { display: none; }
+@container nx-status (max-width: 720px) {
+  .nx-status__long { display: none; }
+  .nx-status__short { display: inline; }
+}
+@container nx-status (max-width: 960px) {
+  html.nx:lang(en) .nx-status__long { display: none; }
+  html.nx:lang(en) .nx-status__short { display: inline; }
+}
+@media (pointer: coarse) {
+  .nx-status { height: 48px; }
+  .nx-status__chip { height: 44px; }
 }
 
 /* ── Own avatar (MeAvatar.tsx), top left of every top-level screen ─── */
@@ -140,6 +193,34 @@
   background: var(--warn);
   box-shadow: 0 0 0 2px var(--sidebar);
 }
+
+/* The top of the phone's account sheet: the person, Settings, the
+   appearance and every settings group (MeAvatar.tsx). */
+.nx-mesheet { display: flex; flex-direction: column; gap: 12px; padding: 4px 4px 12px; margin-bottom: 4px; border-bottom: 1px solid var(--border); }
+.nx-mesheet__me { display: flex; align-items: center; gap: 12px; }
+.nx-mesheet__who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.nx-mesheet__who b { font: 600 var(--text-title) / 1.3 var(--font-sans); }
+.nx-mesheet__who span { overflow: hidden; font-size: var(--text-caption); color: var(--muted-foreground); text-overflow: ellipsis; white-space: nowrap; }
+.nx-mesheet .nx-seg { align-self: flex-start; }
+.nx-mesheet__grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+.nx-mesheet__tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-height: 64px;
+  padding: 8px 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--foreground);
+  font: 400 var(--text-micro) / 1.25 var(--font-sans);
+  text-align: center;
+}
+.nx-mesheet__tile:active { background: var(--accent); }
+.nx-mesheet__icon { position: relative; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--radius); background: var(--muted); }
+.nx-mesheet__icon svg { width: 18px; height: 18px; }
+.nx-mesheet__alert { position: absolute; top: -2px; right: -2px; width: 8px; height: 8px; border-radius: 999px; background: var(--warn); box-shadow: 0 0 0 2px var(--popover); }
 
 /* ── Phone tab bar ─────────────────────────────────────────────────── */
 /* Glass from glisse (TabBar.tsx), floating over the screen: its bar is 60px,

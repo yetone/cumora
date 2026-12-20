@@ -13,6 +13,7 @@ import { useAuth } from '@/stores/auth'
 import { useComputers } from '@/stores/computers'
 import { usePairingCodes } from '@/stores/pairing-codes'
 import { AppMark, EntryAvatar, marked } from './auth/Card'
+import { useAccountMenu } from './MeAvatar'
 import { useRoute } from './router'
 import { PairingCode, PairOptions } from './sections/me/computers'
 import { Block, ErrorLine, errorText, List, Row, ScrollParentProvider } from './sections/me/parts'
@@ -20,7 +21,6 @@ import { InviteDialog, WorkspacePage } from './sections/me/workspace'
 import { ownTitleBar, TitleStrip } from './TitleStrip'
 import { IChevronDown, ISettings, IUsers } from './ui/icons'
 import { Dialog, IconButton, Spinner, TooltipLayer } from './ui/primitives'
-import { useWorkspaceMenu } from './WorkspaceMenu'
 
 export function Onboarding() {
   const t = useT()
@@ -28,7 +28,7 @@ export function Onboarding() {
   const company = useAuth((s) => s.companies.find((c) => c.id === s.activeCompanyId) ?? null)
   const admin = company?.role === 'owner' || company?.role === 'admin'
   const [dialog, setDialog] = useState<'settings' | 'invite' | null>(null)
-  const workspace = useWorkspaceMenu(() => setDialog('settings'))
+  const workspace = useAccountMenu('workspace', () => setDialog('settings'))
   const close = () => setDialog(null)
   useEffect(() => { void useComputers.getState().refresh() }, [])
 

@@ -41,7 +41,9 @@ The rules below are the app's design rules; the code-level rules (smoothness det
 
 No top-level screen shows its section's title, and the rail has no avatar.
 
-- Every top-level screen, its loading and failure states included, shows the viewer's own avatar (`src/app/MeAvatar.tsx`) at the left of its header row, with the screen's buttons on the right. On a phone it opens Settings; on a desktop it opens a menu with Settings and Sign out.
+- Every top-level screen, its loading and failure states included, shows the viewer's own avatar (`src/app/MeAvatar.tsx`) at the left of its header row, with the screen's buttons on the right.
+- The avatar opens the account menu: the workspaces to switch to, the active one's settings (Workspace info for a member, who sees the same page), Invite people for owners and admins, New workspace, Settings and Sign out. On a phone it is a sheet that starts with the viewer, a Settings button, the appearance and every settings group, and leaves out the Settings row.
+- A desktop window ends in the status bar (`src/app/StatusBar.tsx`). Its first chip is the workspace, which opens the same account menu; then the computers online (a menu of the machines), the agents (Agent trust) and the fullest usage window, each opening its Settings group, and Invite people for owners and admins at the end. A chip that has nothing to show stays out, usage is read again when the app comes back to the foreground, and a narrow bar keeps each chip's icon and number. The rail keeps no workspace button.
 - A landmark with no visible heading is named with its section's `nav.*` label.
 
 ## Before the app
@@ -58,7 +60,7 @@ The maintainer chose one frame for what a person meets before or outside the app
 
 A free workspace with no paired computer opens on onboarding (`src/app/Onboarding.tsx`), which leaves by itself when a computer pairs. ⌘/Ctrl+Shift+O shows it for development, with no visible control.
 
-- The header row holds the viewer's avatar (workspace settings, sign out), the workspace button that opens the rail's workspace menu (`WorkspaceMenu.tsx`), and Invite people for owners and admins. The desktop app adds the title strip; no screen draws traffic lights.
+- The header row holds the viewer's avatar (workspace settings, sign out), the workspace button that opens the workspace rows of the account menu (`useAccountMenu` in `MeAvatar.tsx`), and Invite people for owners and admins. The desktop app adds the title strip; no screen draws traffic lights.
 - The body is Settings' grouped rows in one 600px column: the intro, Add a computer, the owner's pairing code and an invite row while you wait. It reuses Settings' parts (`PairOptions`, `PairingCode`, `WorkspacePage`, `InviteDialog`, `CreateWorkspaceDialog`) and duplicates none of them.
 - The pairing code is fetched only on Add a computer. A rotation replaces the command in place; a lost answer leaves Add a computer, which reads the code without rotating it.
 - On a phone the command stays copyable, with a line that says to run it on the computer.
