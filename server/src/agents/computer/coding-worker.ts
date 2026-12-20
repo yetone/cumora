@@ -6,10 +6,16 @@ import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, sep } from 'node:path'
 import { promisify } from 'node:util'
 import {
-  codingEngine, codingKey, codingKeyFromRepoUrl, codingProjects, codingSha, normalizeCodingRepoUrl,
-  type CodingProject, type CodingWork, type CodingWorkResult,
+  CODING_COMMAND_MAX_CHARS, CODING_EXIT_REASON_MAX_CHARS, CODING_OUTPUT_MAX_CHARS, CODING_STDERR_MAX_CHARS,
+  codingEngine, codingKey, codingKeyFromRepoUrl, codingProjects, codingSha,
+  normalizeCodingRepoUrl, normalizeCodingSingleLine, truncateCodingTail,
+  type CodingProject, type CodingWork, type CodingWorkProgress, type CodingWorkResult,
 } from '../../../../shared/coding.js'
-import { allowUnsandboxedByoa, isByoaNetworkAllowed, runCodingWorktreeTurn, type CodingWorktreeTurnInput } from './engine.js'
+import { redact } from '../../redact.js'
+import {
+  allowUnsandboxedByoa, CodingTurnError, isByoaNetworkAllowed, runCodingWorktreeTurn,
+  type CodingTurnTelemetry, type CodingWorktreeTurnInput, type CodingWorktreeTurnResult,
+} from './engine.js'
 import {
   describeGithubAuthStatus, githubAuthPath, githubGitAuthOverlay, invalidateGithubAuthProbeCache,
   probeGithubAuthStatus, readStoredGithubAuth, sanitizeGithubErrorText,
@@ -26,6 +32,8 @@ export const CODING_REPO_CACHE_TTL_MS = 7 * 24 * 60 * 60_000
 export const CODING_REPO_CACHE_MAX_BYTES = 2 * 1024 * 1024 * 1024
 const CODING_REPO_GC_INTERVAL_MS = 10 * 60_000
 const STALE_CLONE_TMP_MS = 60 * 60_000
+const CODING_PROGRESS_INTERVAL_MS = 3_000
+const CODING_PROGRESS_COMMAND_MIN_MS = 1_000
 const REPO_CACHE_META_FILE = 'cumora-cache.json'
 const SESSION_META_FILE = 'cumora-session.json'
 const remoteName = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/
@@ -176,8 +184,16 @@ async function formatHostGitFailure(args: {
   if (githubRemote && (!githubAuth || githubAuth.state !== 'connected')) {
     parts.push('Action: connect a GitHub account for this computer in Settings → Computers (GitHub browser login or PAT).')
   }
-  const code = (args.error as NodeJS.ErrnoException | null)?.code
-  return Object.assign(new Error(parts.join(' ')), code ? { code } : {})
+  const errObj = args.error as ExecError | null
+  const code = errObj?.code
+  const rawStderr = typeof errObj?.stderr === 'string' && errObj.stderr.trim() ? errObj.stderr : undefined
+  const exitReason = normalizeCodingSingleLine(`${args.operation} failed`, CODING_EXIT_REASON_MAX_CHARS)
+  return Object.assign(
+    new Error(parts.join(' ')),
+    code ? { code } : {},
+    rawStderr ? { stderr: rawStderr } : {},
+    { exitReason },
+  )
 }
 
 async function git(
@@ -318,19 +334,90 @@ export async function verifyCodingGitFile(worktree: string, gitDir: string): Pro
   }
 }
 
+export function sanitizeCodingTelemetryText(
+  message: string,
+  maxChars: number,
+  projectPath = '',
+  profile?: ProviderProfile | null,
+  authToken?: string | null,
+): string {
+  let clean = redactProviderSecret(message, profile ?? undefined)
+  if (authToken && authToken.length >= 6) clean = clean.replaceAll(authToken, '[redacted]')
+  clean = redact(clean)
+  clean = clean.replace(/\b(?:gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+)\b/g, '[redacted]')
+  const home = homedir()
+  if (projectPath) clean = clean.replaceAll(projectPath, '<repo>')
+  if (home) clean = clean.replaceAll(home, '~')
+  clean = clean.replaceAll('\0', '').replace(/\r\n?/g, '\n')
+  return truncateCodingTail(clean, maxChars)
+}
+
+export function sanitizeCodingCommand(
+  command: string,
+  projectPath = '',
+  profile?: ProviderProfile | null,
+  authToken?: string | null,
+): string {
+  return normalizeCodingSingleLine(
+    sanitizeCodingTelemetryText(command, CODING_COMMAND_MAX_CHARS * 2, projectPath, profile, authToken),
+    CODING_COMMAND_MAX_CHARS,
+  )
+}
+
 function sanitizeWorkerError(
   message: string,
   projectPath: string,
   profile?: ProviderProfile | null,
   authToken?: string | null,
 ): string {
-  let clean = redactProviderSecret(message, profile ?? undefined)
-  if (authToken && authToken.length >= 6) clean = clean.replaceAll(authToken, '<redacted>')
-  clean = clean.replace(/\b(?:gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+)\b/g, '<redacted>')
-  const home = homedir()
-  if (projectPath) clean = clean.replaceAll(projectPath, '<repo>')
-  if (home) clean = clean.replaceAll(home, '~')
-  return clean.slice(0, 4000)
+  return sanitizeCodingTelemetryText(message, 4000, projectPath, profile, authToken)
+}
+
+type TelemetryError = Error & { stderr?: string; exitReason?: string }
+
+function sanitizeErrorTelemetry(
+  error: unknown,
+  fallback: CodingTurnTelemetry,
+  projectPath: string,
+  profile?: ProviderProfile | null,
+  authToken?: string | null,
+): CodingTurnTelemetry {
+  if (error instanceof CodingTurnError) {
+    const t = error.telemetry
+    return {
+      command: t.command ? sanitizeCodingCommand(t.command, projectPath, profile, authToken) : fallback.command,
+      recentOutput: t.recentOutput
+        ? sanitizeCodingTelemetryText(t.recentOutput, CODING_OUTPUT_MAX_CHARS, projectPath, profile, authToken)
+        : fallback.recentOutput,
+      exitReason: t.exitReason
+        ? normalizeCodingSingleLine(
+            sanitizeCodingTelemetryText(t.exitReason, CODING_EXIT_REASON_MAX_CHARS * 2, projectPath, profile, authToken),
+            CODING_EXIT_REASON_MAX_CHARS,
+          )
+        : fallback.exitReason,
+      stderr: t.stderr
+        ? sanitizeCodingTelemetryText(t.stderr, CODING_STDERR_MAX_CHARS, projectPath, profile, authToken)
+        : fallback.stderr,
+      lastActivityAt: t.lastActivityAt ?? fallback.lastActivityAt ?? new Date().toISOString(),
+    }
+  }
+  const err = error as TelemetryError | null
+  const rawStderr = typeof err?.stderr === 'string' && err.stderr.trim() ? err.stderr : null
+  const rawExit = typeof err?.exitReason === 'string' && err.exitReason.trim()
+    ? err.exitReason
+    : (err instanceof Error ? err.message : 'coding work failed')
+  return {
+    command: fallback.command,
+    recentOutput: fallback.recentOutput,
+    exitReason: normalizeCodingSingleLine(
+      sanitizeCodingTelemetryText(rawExit, CODING_EXIT_REASON_MAX_CHARS * 2, projectPath, profile, authToken),
+      CODING_EXIT_REASON_MAX_CHARS,
+    ),
+    stderr: rawStderr
+      ? sanitizeCodingTelemetryText(rawStderr, CODING_STDERR_MAX_CHARS, projectPath, profile, authToken)
+      : fallback.stderr,
+    lastActivityAt: new Date().toISOString(),
+  }
 }
 
 async function resolveCommitIdentityArgs(workGit: (args: string[]) => Promise<string>): Promise<string[]> {
@@ -747,15 +834,52 @@ export async function runCodingWork(
   project: LocalCodingProject | null,
   signal: AbortSignal,
   root = worktreeRoot,
-  turn: (input: CodingWorktreeTurnInput) => Promise<{ detail: string; resumeId: string }> = runCodingWorktreeTurn,
+  turn: (input: CodingWorktreeTurnInput) => Promise<CodingWorktreeTurnResult> = runCodingWorktreeTurn,
   providersFile = providersPath,
   reposDir = repoCacheRoot,
   resolveRemoteUrl: (canonicalUrl: string) => string = (url) => url,
   githubAuthFile = githubAuthPath,
+  onProgress?: (progress: CodingWorkProgress) => void,
 ): Promise<CodingWorkResult> {
   const op = work.operation
   const storedGithub = await readStoredGithubAuth(githubAuthFile).catch(() => null)
   const authToken = storedGithub?.token ?? null
+  const telemetry: CodingTurnTelemetry = {
+    command: null,
+    recentOutput: null,
+    exitReason: null,
+    stderr: null,
+    lastActivityAt: new Date().toISOString(),
+  }
+  const emitStep = (
+    patch: Partial<CodingWorkProgress>,
+    sanitizePath = project?.path ?? '',
+    profile: ProviderProfile | null = null,
+  ) => {
+    if (patch.command !== undefined) {
+      telemetry.command = patch.command ? sanitizeCodingCommand(patch.command, sanitizePath, profile, authToken) : null
+    }
+    if (patch.recentOutput !== undefined) {
+      telemetry.recentOutput = patch.recentOutput
+        ? sanitizeCodingTelemetryText(patch.recentOutput, CODING_OUTPUT_MAX_CHARS, sanitizePath, profile, authToken)
+        : null
+    }
+    if (patch.stderr !== undefined) {
+      telemetry.stderr = patch.stderr
+        ? sanitizeCodingTelemetryText(patch.stderr, CODING_STDERR_MAX_CHARS, sanitizePath, profile, authToken)
+        : null
+    }
+    telemetry.lastActivityAt = patch.lastActivityAt ?? new Date().toISOString()
+    try {
+      onProgress?.({
+        command: telemetry.command,
+        recentOutput: telemetry.recentOutput,
+        stderr: telemetry.stderr,
+        lastActivityAt: telemetry.lastActivityAt,
+      })
+    } catch { /* Best-effort progress reporting never breaks job execution. */ }
+  }
+
   if (work.repoUrl) {
     const canonicalUrl = normalizeCodingRepoUrl(work.repoUrl)
     if (!canonicalUrl || canonicalUrl !== work.repoUrl ||
@@ -768,6 +892,7 @@ export async function runCodingWork(
     const wt = join(ownedRoot, work.sessionId)
 
     if (op.kind === 'cleanup') {
+      emitStep({ command: `git worktree remove ${work.branch}` })
       const wtStat = await lstat(wt).catch((error: NodeJS.ErrnoException) => {
         if (error.code === 'ENOENT') return null
         throw error
@@ -805,7 +930,13 @@ export async function runCodingWork(
       } else if (wtStat) {
         await rm(wt, { recursive: true, force: true })
       }
-      return { ok: true, detail: 'Worktree and local session branch removed' }
+      return {
+        ok: true,
+        detail: 'Worktree and local session branch removed',
+        command: telemetry.command,
+        exitReason: 'Cleaned up',
+        lastActivityAt: new Date().toISOString(),
+      }
     }
 
     const ownedReposRoot = await ensureOwnedDir(reposDir, true)
@@ -821,20 +952,28 @@ export async function runCodingWork(
       if (await lstat(wt).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error })) {
         throw new Error('coding worktree already exists')
       }
-      base = await syncCachedBareRepo(bareRepo, canonicalUrl, remoteUrl, signal, authToken, githubAuthFile)
-      await gitBare(bareRepo, ['check-ref-format', `refs/heads/${work.branch}`], signal)
+      const hasCache = Boolean(await lstat(bareRepo).catch(() => null))
+      emitStep({ command: `${hasCache ? 'git fetch' : 'git clone'} ${canonicalUrl}` }, ownedReposRoot)
       try {
-        await gitBare(bareRepo, ['worktree', 'add', '--no-track', '-b', work.branch, wt, `refs/remotes/origin/${base}`], signal)
-        await writeJsonMeta(sessionMetaPath, {
-          version: 1, sessionId: work.sessionId, repoUrl: canonicalUrl, base,
-        })
+        base = await syncCachedBareRepo(bareRepo, canonicalUrl, remoteUrl, signal, authToken, githubAuthFile)
+        emitStep({ command: `git worktree add ${work.branch}` }, ownedReposRoot)
+        await gitBare(bareRepo, ['check-ref-format', `refs/heads/${work.branch}`], signal)
+        try {
+          await gitBare(bareRepo, ['worktree', 'add', '--no-track', '-b', work.branch, wt, `refs/remotes/origin/${base}`], signal)
+          await writeJsonMeta(sessionMetaPath, {
+            version: 1, sessionId: work.sessionId, repoUrl: canonicalUrl, base,
+          })
+        } catch (error) {
+          await gitBare(bareRepo, ['worktree', 'remove', '--force', wt], signal).catch(async () => {
+            await rm(wt, { recursive: true, force: true }).catch(() => {})
+            await gitBare(bareRepo, ['worktree', 'prune'], signal).catch(() => {})
+          })
+          await gitBare(bareRepo, ['branch', '-D', '--', work.branch], signal).catch(() => {})
+          throw error
+        }
       } catch (error) {
-        await gitBare(bareRepo, ['worktree', 'remove', '--force', wt], signal).catch(async () => {
-          await rm(wt, { recursive: true, force: true }).catch(() => {})
-          await gitBare(bareRepo, ['worktree', 'prune'], signal).catch(() => {})
-        })
-        await gitBare(bareRepo, ['branch', '-D', '--', work.branch], signal).catch(() => {})
-        throw error
+        const msg = sanitizeWorkerError(error instanceof Error ? error.message : 'coding launch failed', ownedReposRoot, null, authToken)
+        throw new CodingTurnError(msg, sanitizeErrorTelemetry(error, telemetry, ownedReposRoot, null, authToken))
       }
     } else {
       await verifyOwnedBareRepo(bareRepo, remoteUrl, signal)
@@ -864,6 +1003,8 @@ export async function runCodingWork(
       providersFile,
       authToken,
       githubAuthFile,
+      telemetry,
+      emitStep,
     })
   }
 
@@ -880,6 +1021,7 @@ export async function runCodingWork(
   // Handle cleanup BEFORE strict `.git` verification so a failed launch, corrupted
   // worktree, or dirty crashed turn can always be torn down cleanly.
   if (op.kind === 'cleanup') {
+    emitStep({ command: `git worktree remove ${work.branch}` }, project.path)
     const stat = await lstat(wt).catch((e: NodeJS.ErrnoException) => {
       if (e.code === 'ENOENT') return null
       throw e
@@ -895,10 +1037,17 @@ export async function runCodingWork(
     }
     // Reclaim the session's local branch so repeated sessions do not leak refs.
     await git(common, project.path, ['branch', '-D', '--', work.branch], signal).catch(() => {})
-    return { ok: true, detail: 'Worktree and local session branch removed' }
+    return {
+      ok: true,
+      detail: 'Worktree and local session branch removed',
+      command: telemetry.command,
+      exitReason: 'Cleaned up',
+      lastActivityAt: new Date().toISOString(),
+    }
   }
 
   if (op.kind === 'launch') {
+    emitStep({ command: `git worktree add ${work.branch}` }, project.path)
     // Bootstrap uses the registered clone before a linked worktree exists.
     await checkCodingBranch(common, project.path, work.branch)
     await checkCodingBranch(common, project.path, project.base)
@@ -924,6 +1073,8 @@ export async function runCodingWork(
     providersFile,
     authToken,
     githubAuthFile,
+    telemetry,
+    emitStep,
   })
 }
 
@@ -939,14 +1090,16 @@ async function executeWorktreeOperation(ctx: {
   sanitizePath: string
   ghCwd: string
   signal: AbortSignal
-  turn: (input: CodingWorktreeTurnInput) => Promise<{ detail: string; resumeId: string }>
+  turn: (input: CodingWorktreeTurnInput) => Promise<CodingWorktreeTurnResult>
   providersFile: string
   authToken: string | null
   githubAuthFile: string
+  telemetry: CodingTurnTelemetry
+  emitStep: (patch: Partial<CodingWorkProgress>, sanitizePath?: string, profile?: ProviderProfile | null) => void
 }): Promise<CodingWorkResult> {
   const {
     work, op, common, wt, admin, remote, base, remoteDigest, sanitizePath, ghCwd,
-    signal, turn, providersFile, authToken, githubAuthFile,
+    signal, turn, providersFile, authToken, githubAuthFile, telemetry, emitStep,
   } = ctx
   const workGit = async (args: string[], gitSignal?: AbortSignal, withAuth = false) => {
     await verifyCodingGitFile(wt, admin)
@@ -984,25 +1137,49 @@ async function executeWorktreeOperation(ctx: {
         '',
         op.prompt,
       ].join('\n')
+      const initialEngineCmd = work.engine === 'claude'
+        ? ['claude', ...(model ? ['--model', model] : [])].join(' ')
+        : ['codex exec', ...(model ? ['--model', model] : [])].join(' ')
+      emitStep({ command: initialEngineCmd }, sanitizePath, profile)
       const result = await turn({
         engine: work.engine, worktree: wt, repoGitDir: common, workerTmp,
         prompt, resumeId: work.resumeId, signal, baseEnv, model, fastModel,
+        onProgress: (update) => emitStep(update, sanitizePath, profile),
       })
       signal.throwIfAborted()
+      const turnCommand = result.command
+        ? sanitizeCodingCommand(result.command, sanitizePath, profile, authToken)
+        : telemetry.command
+      const turnOutput = result.recentOutput !== undefined
+        ? (result.recentOutput ? sanitizeCodingTelemetryText(result.recentOutput, CODING_OUTPUT_MAX_CHARS, sanitizePath, profile, authToken) : null)
+        : telemetry.recentOutput
+      const turnStderr = result.stderr !== undefined
+        ? (result.stderr ? sanitizeCodingTelemetryText(result.stderr, CODING_STDERR_MAX_CHARS, sanitizePath, profile, authToken) : null)
+        : telemetry.stderr
+      emitStep({ command: 'git commit' }, sanitizePath, profile)
       await workGit(['add', '--all', '--', '.'], signal)
       if (await workGit(['diff', '--cached', '--name-only'], signal)) {
         const identity = await resolveCommitIdentityArgs((a) => workGit(a, signal))
         await workGit([...identity, 'commit', '--no-gpg-sign', '-m', 'Implement Cumora coding task'], signal)
       }
+      const detail = sanitizeWorkerError(result.detail, sanitizePath, profile, authToken)
       return {
         ok: true,
-        detail: sanitizeWorkerError(result.detail, sanitizePath, profile, authToken),
+        detail,
         resumeId: result.resumeId,
         headSha: await workGit(['rev-parse', 'HEAD'], signal),
+        command: turnCommand ?? telemetry.command,
+        recentOutput: turnOutput || detail || null,
+        exitReason: result.exitReason ?? 'Completed',
+        stderr: turnStderr,
+        lastActivityAt: result.lastActivityAt ?? new Date().toISOString(),
       }
     } catch (error) {
-      const msg = error instanceof Error ? error.message : 'coding turn failed'
-      throw new Error(sanitizeWorkerError(msg, sanitizePath, profile, authToken))
+      const msg = sanitizeWorkerError(
+        error instanceof Error ? error.message : 'coding turn failed',
+        sanitizePath, profile, authToken,
+      )
+      throw new CodingTurnError(msg, sanitizeErrorTelemetry(error, telemetry, sanitizePath, profile, authToken))
     } finally {
       await rm(workerTmp, { recursive: true, force: true })
     }
@@ -1018,41 +1195,60 @@ async function executeWorktreeOperation(ctx: {
   const ref = `refs/heads/${work.branch}`
   signal.throwIfAborted()
   if (op.kind === 'delete_branch') {
+    emitStep({ command: `git push --delete ${remote} ${work.branch}` }, sanitizePath)
     try {
       await workGit([
         'push', '--no-follow-tags', '--recurse-submodules=no',
         `--force-with-lease=${ref}:${op.approvedHeadSha}`, '--', remote, `:${ref}`,
       ], undefined, true)
     } catch (error) {
-      throw await formatHostGitFailure({
+      const formatted = await formatHostGitFailure({
         operation: 'git push (delete remote branch)',
         error,
         remoteUrl: url,
         authToken,
         githubAuthFile,
       })
+      throw new CodingTurnError(formatted.message, sanitizeErrorTelemetry(formatted, telemetry, sanitizePath, null, authToken))
     }
-    return { ok: true, detail: 'Remote coding branch deleted' }
+    return {
+      ok: true,
+      detail: 'Remote coding branch deleted',
+      command: telemetry.command,
+      exitReason: 'Completed',
+      lastActivityAt: new Date().toISOString(),
+    }
   }
   let githubRepo: string | undefined
   if (op.kind === 'pr') {
     githubRepo = parseGithubRepoFromRemote(url) ?? undefined
     if (!githubRepo) throw new Error('pull requests require a github.com push remote')
   }
+  emitStep({ command: `git push ${remote} ${work.branch}` }, sanitizePath)
   // Never abort mid-push once started; let git finish so the outcome stays known.
   try {
     await workGit(['push', '--no-follow-tags', '--recurse-submodules=no', '--', remote, `${op.approvedHeadSha}:${ref}`], undefined, true)
   } catch (error) {
-    throw await formatHostGitFailure({
+    const formatted = await formatHostGitFailure({
       operation: 'git push',
       error,
       remoteUrl: url,
       authToken,
       githubAuthFile,
     })
+    throw new CodingTurnError(formatted.message, sanitizeErrorTelemetry(formatted, telemetry, sanitizePath, null, authToken))
   }
-  if (!githubRepo) return { ok: true, detail: 'Approved commit pushed' }
+  if (!githubRepo) {
+    return {
+      ok: true,
+      detail: 'Approved commit pushed',
+      command: telemetry.command,
+      exitReason: 'Completed',
+      lastActivityAt: new Date().toISOString(),
+    }
+  }
   await verifyCodingGitFile(wt, admin)
+  emitStep({ command: `gh pr create --repo ${githubRepo} --head ${work.branch}` }, sanitizePath)
   const ghEnv = authToken ? { ...gitEnv(), GH_TOKEN: authToken } : gitEnv()
   const prUrl = await run('gh', [
     'pr', 'create', '--repo', githubRepo, '--base', base,
@@ -1067,18 +1263,99 @@ async function executeWorktreeOperation(ctx: {
         .then(({ stdout }) => stdout.trim())
         .catch(() => '')
       if (existing.startsWith('https://github.com/')) return existing
-      throw await formatHostGitFailure({
+      const formatted = await formatHostGitFailure({
         operation: 'gh pr create (commit was pushed)',
         error: createErr,
         remoteUrl: url,
         authToken,
         githubAuthFile,
       })
+      throw new CodingTurnError(formatted.message, sanitizeErrorTelemetry(formatted, telemetry, sanitizePath, null, authToken))
     })
-  return { ok: true, detail: 'Pull request ready', link: prUrl }
+  return {
+    ok: true,
+    detail: 'Pull request ready',
+    link: prUrl,
+    command: telemetry.command,
+    exitReason: 'Completed',
+    lastActivityAt: new Date().toISOString(),
+  }
 }
 
 type CodingApi = <T>(path: string, body: object) => Promise<T>
+
+/** Coalesce live progress telemetry into bounded, single-in-flight HTTP POSTs.
+ *  Never throws or delays final result submission once `close()` is called. */
+export function createCodingProgressReporter(
+  api: CodingApi,
+  workId: string,
+  options: { intervalMs?: number; commandMinMs?: number } = {},
+) {
+  const intervalMs = options.intervalMs ?? CODING_PROGRESS_INTERVAL_MS
+  const commandMinMs = options.commandMinMs ?? CODING_PROGRESS_COMMAND_MIN_MS
+  let closed = false
+  let inFlight: Promise<void> | null = null
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let lastSentAt = 0
+  let lastSentCommand: string | null | undefined
+  let queued: CodingWorkProgress | null = null
+
+  const clearTimer = () => {
+    if (timer) {
+      clearTimeout(timer)
+      timer = null
+    }
+  }
+
+  const schedule = (delayMs: number) => {
+    if (closed || timer || !queued) return
+    timer = setTimeout(() => {
+      timer = null
+      flush()
+    }, Math.max(0, delayMs))
+    timer.unref?.()
+  }
+
+  const flush = () => {
+    if (closed || inFlight || !queued) return
+    const payload = queued
+    queued = null
+    lastSentAt = Date.now()
+    lastSentCommand = payload.command
+    inFlight = api(`/api/computers/me/coding/work/${workId}/progress`, payload)
+      .then(() => {})
+      .catch(() => { /* Best-effort telemetry: server will still receive final /result. */ })
+      .finally(() => {
+        inFlight = null
+        if (!closed && queued) {
+          const wait = Math.max(0, intervalMs - (Date.now() - lastSentAt))
+          schedule(wait)
+        }
+      })
+  }
+
+  return {
+    push(update: CodingWorkProgress) {
+      if (closed) return
+      queued = update
+      const now = Date.now()
+      const sinceLast = now - lastSentAt
+      const commandChanged = update.command !== lastSentCommand
+      if (lastSentAt === 0 || (commandChanged && sinceLast >= commandMinMs) || sinceLast >= intervalMs) {
+        clearTimer()
+        flush()
+      } else {
+        schedule((commandChanged ? commandMinMs : intervalMs) - sinceLast)
+      }
+    },
+    async close() {
+      closed = true
+      queued = null
+      clearTimer()
+      if (inFlight) await inFlight.catch(() => {})
+    },
+  }
+}
 
 function isTerminalClientError(error: unknown): boolean {
   const status = (error as { status?: unknown } | null)?.status
@@ -1094,6 +1371,7 @@ export function createCodingWorker(
   projectsFile = registryPath,
   reposDir = repoCacheRoot,
   worktreesDir = worktreeRoot,
+  turn: (input: CodingWorktreeTurnInput) => Promise<CodingWorktreeTurnResult> = runCodingWorktreeTurn,
 ) {
   const stop = new AbortController()
   let stopping = false
@@ -1147,6 +1425,7 @@ export function createCodingWorker(
       if (!work) continue
       const project = work.repoUrl ? null : (projects.find((p) => p.key === work.projectKey) ?? null)
       const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(45 * 60_000)])
+      const progress = createCodingProgressReporter(api, work.id)
       busy = true
       let trackedRepoDir: string | null = null
       if (work.repoUrl && normalizeCodingRepoUrl(work.repoUrl) === work.repoUrl) {
@@ -1156,11 +1435,33 @@ export function createCodingWorker(
       let result: CodingWorkResult
       try {
         if (!work.repoUrl && !project) throw new Error('coding project is no longer registered')
-        result = await runCodingWork(work, project, signal, worktreesDir, runCodingWorktreeTurn, providersPath, reposDir)
+        result = await runCodingWork(
+          work, project, signal, worktreesDir, turn, providersPath, reposDir,
+          (url) => url, githubAuthPath, (update) => progress.push(update),
+        )
       } catch (error) {
         const msg = error instanceof Error ? error.message : 'coding work failed'
-        result = { ok: false, detail: sanitizeWorkerError(msg, project?.path ?? '') }
+        const sanitized = sanitizeWorkerError(msg, project?.path ?? '')
+        if (error instanceof CodingTurnError) {
+          result = {
+            ok: false,
+            detail: sanitized,
+            command: error.telemetry.command,
+            recentOutput: error.telemetry.recentOutput,
+            exitReason: error.telemetry.exitReason,
+            stderr: error.telemetry.stderr,
+            lastActivityAt: error.telemetry.lastActivityAt,
+          }
+        } else {
+          result = {
+            ok: false,
+            detail: sanitized,
+            exitReason: normalizeCodingSingleLine(sanitized, CODING_EXIT_REASON_MAX_CHARS),
+            lastActivityAt: new Date().toISOString(),
+          }
+        }
       } finally {
+        await progress.close()
         busy = false
         if (trackedRepoDir) activeRepoDirs.delete(trackedRepoDir)
       }

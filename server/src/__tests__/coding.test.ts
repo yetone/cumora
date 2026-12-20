@@ -1,20 +1,25 @@
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
-import { codingKeyFromRepoUrl, normalizeCodingRepoUrl } from '../../../shared/coding.js'
+import {
+  CODING_COMMAND_MAX_CHARS, CODING_OUTPUT_MAX_CHARS, CODING_STDERR_MAX_CHARS,
+  codingKeyFromRepoUrl, computeCodingElapsedMs, normalizeCodingRepoUrl,
+} from '../../../shared/coding.js'
 import { parseArgs } from '../agents/cli-parse.js'
 import type { PublicAsk } from '../asks.js'
 
 process.env.OPENAI_API_KEY ??= 'test-key'
 const {
   buildCodingWakeBrief, buildComputerDiagnostics, codingApprovalOptions, codingRepoUrlBinding,
-  connectCodingT3, decisionForCodingApproval, formatComputerDiagnostics,
+  connectCodingT3, decisionForCodingApproval, extractT3Telemetry, formatComputerDiagnostics,
   hasCodingTrust, isBlockedT3Ip, normalizeCodingStanding,
   parseCodingCli, resolveT3Target, runCodingCli, safeCodingLink,
+  sanitizeCodingCommandField, sanitizeCodingExitReasonField, sanitizeCodingLogField,
 } = await import('../coding.js')
 const { OPEN_ASK_COUNTS_SQL, OPEN_QUESTION_ROWS, validateCodingApproval } = await import('../asks.js')
 const { redis, sub } = await import('../redis.js')
 const { codingSessionsChecksum } = await import('../db/migrations/0019-coding-sessions.js')
 const { codingEphemeralAndNetworkChecksum } = await import('../db/migrations/0020-coding-ephemeral-and-network.js')
+const { codingSessionTelemetryChecksum } = await import('../db/migrations/0021-coding-session-telemetry.js')
 const { SCHEMA_MIGRATIONS } = await import('../db/migrations/manifest.js')
 
 after(() => { redis.disconnect(); sub.disconnect() })
@@ -144,6 +149,7 @@ test('coding approval option indices are invariant across actions and never trus
   assert.match(OPEN_ASK_COUNTS_SQL, /COUNT\(\*\) FILTER \(WHERE a\.kind IN .*coding_publish_requests/)
   assert.equal(codingSessionsChecksum(), SCHEMA_MIGRATIONS[18]?.checksum)
   assert.equal(codingEphemeralAndNetworkChecksum(), SCHEMA_MIGRATIONS[19]?.checksum)
+  assert.equal(codingSessionTelemetryChecksum(), SCHEMA_MIGRATIONS[20]?.checksum)
 })
 
 test('HTTPS git URL validation canonicalizes clean repos and rejects unsafe inputs', () => {
@@ -239,4 +245,78 @@ test('coding wake and reminder prompts follow opgginc guardrails for secrets, qu
   assert.match(help.text ?? '', /Coding Machines/)
   assert.match(help.text ?? '', /cumora coding projects <room>/)
   assert.match(help.text ?? '', /https:\/\/github\.com\/owner\/repo/)
+})
+
+test('coding telemetry sanitizers mask secrets, keep output tails bounded, compute elapsed time, and parse T3 telemetry', () => {
+  const secretCmd = 'curl -H "Authorization: Bearer superSecretToken12345" https://user:pass@api.example/x --token=sk-abcdefghijklmnopqrstuv'
+  const cleanCmd = sanitizeCodingCommandField(`${secretCmd}\nsecond-line`)
+  assert.ok(cleanCmd)
+  assert.ok(!cleanCmd.includes('superSecretToken12345'))
+  assert.ok(!cleanCmd.includes('user:pass'))
+  assert.ok(!cleanCmd.includes('sk-abcdefghijklmnopqrstuv'))
+  assert.ok(!cleanCmd.includes('\n'))
+  assert.ok(cleanCmd.includes('[redacted]'))
+
+  const longCmd = sanitizeCodingCommandField('x'.repeat(CODING_COMMAND_MAX_CHARS + 200))
+  assert.equal(longCmd?.length, CODING_COMMAND_MAX_CHARS)
+
+  const longOut = sanitizeCodingLogField(`${'a'.repeat(CODING_OUTPUT_MAX_CHARS + 500)}TAIL_MARKER`, CODING_OUTPUT_MAX_CHARS)
+  assert.equal(longOut?.length, CODING_OUTPUT_MAX_CHARS)
+  assert.ok(longOut?.endsWith('TAIL_MARKER'))
+
+  const secretErr = sanitizeCodingLogField('fatal: token ghp_123456789012345678901234 failed\npassword=mySecretValue', CODING_STDERR_MAX_CHARS)
+  assert.ok(secretErr && !secretErr.includes('ghp_123456789012345678901234') && !secretErr.includes('mySecretValue'))
+
+  const cleanExit = sanitizeCodingExitReasonField('Exited with code 1\nBearer verySecretBearer9999')
+  assert.ok(cleanExit && !cleanExit.includes('verySecretBearer9999') && !cleanExit.includes('\n'))
+
+  // Elapsed time semantics across running, queued, and terminal states.
+  const now = Date.parse('2026-12-21T01:10:00.000Z')
+  assert.equal(
+    computeCodingElapsedMs({
+      standing: 'running',
+      startedAt: '2026-12-21T01:00:00.000Z',
+      finishedAt: null,
+      updatedAt: '2026-12-21T01:00:00.000Z',
+    }, now),
+    600_000,
+  )
+  assert.equal(
+    computeCodingElapsedMs({
+      standing: 'queued',
+      startedAt: null,
+      finishedAt: null,
+      updatedAt: '2026-12-21T01:05:00.000Z',
+    }, now),
+    300_000,
+  )
+  assert.equal(
+    computeCodingElapsedMs({
+      standing: 'failed',
+      startedAt: '2026-12-21T01:00:00.000Z',
+      finishedAt: '2026-12-21T01:02:30.000Z',
+      updatedAt: '2026-12-21T01:02:30.000Z',
+    }, now),
+    150_000,
+  )
+
+  const t3 = extractT3Telemetry(
+    {
+      threadId: 'th-1',
+      status: 'failed',
+      createdAt: '2026-12-21T00:00:00.000Z',
+      updatedAt: '2026-12-21T00:04:00.000Z',
+    },
+    [
+      { type: 'command_execution', title: 'npm test --token sk-1234567890abcdef1234', text: 'FAIL auth.test.ts', updatedAt: '2026-12-21T00:04:30.000Z' },
+      { type: 'error', text: 'Auth failed with Bearer secretTokenValue99', updatedAt: '2026-12-21T00:05:00.000Z' },
+    ],
+    'failed',
+    'failed',
+  )
+  assert.equal(t3.lastActivityAt, '2026-12-21T00:05:00.000Z')
+  assert.ok(t3.command?.startsWith('npm test') && !t3.command.includes('sk-1234567890abcdef1234'))
+  assert.match(t3.recentOutput ?? '', /FAIL auth\.test\.ts/)
+  assert.equal(t3.exitReason, 'T3 thread failed')
+  assert.ok(t3.stderr && !t3.stderr.includes('secretTokenValue99') && t3.stderr.includes('[redacted]'))
 })

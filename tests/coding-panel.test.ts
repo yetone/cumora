@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { CodingSession } from '../shared/coding.js'
 import {
-  appendQuoteToDraft, groupCodingSessions, isCustomSchemeLink, isPullRequestLink,
-  quoteSessionText, shortSha,
+  appendQuoteToDraft, fullCodingFacts, groupCodingSessions, isCodingSessionLive,
+  isCodingSessionTerminal, isCustomSchemeLink, isPullRequestLink,
+  quoteSessionText, sessionElapsedMs, shortSha, shouldShowDetailSeparate,
 } from '../src/app/panel/coding.js'
 
 const mk = (over: Partial<CodingSession>): CodingSession => ({
@@ -18,6 +19,14 @@ const mk = (over: Partial<CodingSession>): CodingSession => ({
   headSha: 'abcdef1234567890abcdef1234567890abcdef12',
   detail: null,
   link: null,
+  startedAt: '2026-12-20T00:58:00Z',
+  finishedAt: '2026-12-20T01:00:00Z',
+  lastActivityAt: '2026-12-20T01:00:00Z',
+  elapsedMs: 120_000,
+  command: 'npm test',
+  recentOutput: null,
+  exitReason: 'Completed',
+  stderr: null,
   updatedAt: '2026-12-20T01:00:00Z',
   ...over,
 })
@@ -56,4 +65,41 @@ test('shortSha and link classifiers distinguish PR links and custom desktop sche
   assert.equal(isCustomSchemeLink('https://github.com/org/repo/pull/12'), false)
   assert.equal(isPullRequestLink('https://github.com/org/repo/pull/12'), true)
   assert.equal(isPullRequestLink('https://t3.example.ts.net/t/1'), false)
+})
+
+test('session status helpers compute live vs frozen elapsed time, deduplicate detail, and pair grid facts', () => {
+  assert.equal(isCodingSessionLive('running'), true)
+  assert.equal(isCodingSessionLive('queued'), true)
+  assert.equal(isCodingSessionLive('waiting'), true)
+  assert.equal(isCodingSessionLive('failed'), false)
+  assert.equal(isCodingSessionTerminal('completed'), true)
+  assert.equal(isCodingSessionTerminal('failed'), true)
+  assert.equal(isCodingSessionTerminal('closed'), true)
+  assert.equal(isCodingSessionTerminal('running'), false)
+
+  const now = Date.parse('2026-12-20T01:05:00Z')
+  assert.equal(sessionElapsedMs(mk({ standing: 'completed' }), now), 120_000)
+  assert.equal(
+    sessionElapsedMs(mk({ standing: 'running', startedAt: '2026-12-20T01:00:00Z', finishedAt: null }), now),
+    300_000,
+  )
+  assert.equal(
+    sessionElapsedMs(mk({ standing: 'queued', startedAt: null, finishedAt: null, updatedAt: '2026-12-20T01:02:00Z' }), now),
+    180_000,
+  )
+
+  assert.equal(shouldShowDetailSeparate('All green', 'All green\n'), false)
+  assert.equal(shouldShowDetailSeparate('Summary line', '$ npm test\nPASS'), true)
+  assert.equal(shouldShowDetailSeparate(null, 'output'), false)
+
+  const paired = fullCodingFacts([
+    { key: 'command', wide: true },
+    { key: 'elapsed' },
+    { key: 'lastActivity' },
+    { key: 'session' },
+  ])
+  assert.equal(paired[0].wide, true)
+  assert.equal(paired[1].wide, undefined)
+  assert.equal(paired[2].wide, undefined)
+  assert.equal(paired[3].wide, true)
 })

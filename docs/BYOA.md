@@ -985,6 +985,13 @@ fingerprints to Cumora; local clone paths stay on the host.
   agent turns. Host `git`/`gh` commands run by the coding worker supply the
   token only to `https://github.com` via an inline env-backed credential helper
   and `GH_TOKEN` (bypassing headless macOS Keychain locks).
+- **Live session status and failure telemetry.** While a BYOA coding job runs,
+  the daemon streams bounded, secret-redacted progress updates (executing
+  command, last activity timestamp, recent output tail up to 4,000 chars, and
+  stderr tail up to 4,000 chars) to `/api/computers/me/coding/work/:id/progress`
+  and reports final exit reason and stderr on completion or failure. Both the
+  room Coding tab and `cumora coding list` / `cumora coding read` expose command,
+  elapsed time, last activity, recent output, exit reason, and stderr.
 - **Actionable diagnostics on coding failures.** `cumora coding projects`,
   `cumora coding read`, `cumora whoami`, and host `git`/`gh` failure details
   include sanitized stderr plus live computer capability flags (`internet`,

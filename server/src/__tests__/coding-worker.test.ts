@@ -5,14 +5,18 @@ import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink,
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { codingKeyFromRepoUrl, type CodingWork } from '../../../shared/coding.js'
+import {
+  CODING_OUTPUT_MAX_CHARS, codingKeyFromRepoUrl, type CodingWork, type CodingWorkProgress, type CodingWorkResult,
+} from '../../../shared/coding.js'
 import {
   checkCodingBranch, codingProjectBinding, codingRepoCachePath, codingRepoUrlBinding,
-  createCodingWorker, gcCodingRepoCache, parseGithubRepoFromRemote, readCodingProjects,
-  runCodingProjectCli, runCodingWork, verifyCodingGitFile, type LocalCodingProject,
+  createCodingProgressReporter, createCodingWorker, gcCodingRepoCache, parseGithubRepoFromRemote,
+  readCodingProjects, runCodingProjectCli, runCodingWork, sanitizeCodingCommand,
+  sanitizeCodingTelemetryText, verifyCodingGitFile, type LocalCodingProject,
 } from '../agents/computer/coding-worker.js'
 import {
   claudeCodingFlags, claudeSecureFlags, codexCodingExecArgs, codexSecureConfigOverrides,
+  CodingTurnError, createCodingStreamParserState, parseCodingStreamLine,
 } from '../agents/computer/engine.js'
 import {
   deleteStoredGithubAuth, githubGitAuthOverlay, parseHostGhAuthStatus, probeGithubAuthStatus,
@@ -712,7 +716,206 @@ test('host git push failures include sanitized stderr and live computer capabili
     (err: Error) => {
       assert.match(err.message, /git push failed \(host daemon, outside coding sandbox\)/)
       assert.match(err.message, /\[computer: internet=(on|off), compatibility_mode=(on|off), coding_turn_sandbox=always_enforced, github_auth=/)
+      assert.ok(err instanceof CodingTurnError)
+      assert.equal(err.telemetry.exitReason, 'git push failed')
+      assert.ok(err.telemetry.stderr && err.telemetry.stderr.length > 0)
+      assert.match(err.telemetry.command ?? '', /^git push origin cumora\//)
       return true
     },
   )
+})
+
+test('parseCodingStreamLine extracts live commands, incremental outputs, and failures for Claude and Codex streams', () => {
+  // Claude stream-json --verbose
+  const claudeState = createCodingStreamParserState(null, 'claude')
+  parseCodingStreamLine(JSON.stringify({ type: 'system', subtype: 'init', session_id: 'claude-sess-1' }), claudeState)
+  assert.equal(claudeState.resumeId, 'claude-sess-1')
+  const bashEvent = parseCodingStreamLine(JSON.stringify({
+    type: 'assistant',
+    message: {
+      content: [
+        { type: 'text', text: 'Running tests now.' },
+        { type: 'tool_use', name: 'Bash', input: { command: 'npm test -- --grep auth' } },
+      ],
+    },
+  }), claudeState)
+  assert.equal(bashEvent.commandChanged, true)
+  assert.equal(claudeState.command, 'npm test -- --grep auth')
+  assert.match(claudeState.recentOutput, /Running tests now\./)
+  assert.match(claudeState.recentOutput, /\$ npm test -- --grep auth/)
+
+  parseCodingStreamLine(JSON.stringify({
+    type: 'user',
+    message: {
+      content: [
+        { type: 'tool_result', content: [{ type: 'text', text: 'PASS tests/auth.test.ts' }], is_error: false },
+      ],
+    },
+  }), claudeState)
+  assert.match(claudeState.recentOutput, /PASS tests\/auth\.test\.ts/)
+
+  parseCodingStreamLine(JSON.stringify({
+    type: 'assistant',
+    message: { content: [{ type: 'text', text: 'All auth tests passed.' }] },
+  }), claudeState)
+  parseCodingStreamLine(JSON.stringify({
+    type: 'result',
+    subtype: 'success',
+    session_id: 'claude-sess-1',
+    result: 'All auth tests passed.',
+  }), claudeState)
+  assert.equal(claudeState.finished, true)
+  assert.equal(claudeState.detail, 'All auth tests passed.')
+  assert.equal(claudeState.recentOutput.match(/All auth tests passed\./g)?.length, 1, 'terminal result must not duplicate preceding assistant text')
+
+  // Codex exec --json
+  const codexState = createCodingStreamParserState(null, 'codex exec')
+  parseCodingStreamLine(JSON.stringify({ type: 'thread.started', thread_id: 'codex-thread-9' }), codexState)
+  assert.equal(codexState.resumeId, 'codex-thread-9')
+  parseCodingStreamLine(JSON.stringify({
+    type: 'item.started',
+    item: { id: 'i1', type: 'command_execution', command: 'pytest -q', aggregated_output: '' },
+  }), codexState)
+  assert.equal(codexState.command, 'pytest -q')
+  parseCodingStreamLine(JSON.stringify({
+    type: 'item.updated',
+    item: { id: 'i1', type: 'command_execution', command: 'pytest -q', aggregated_output: 'line1\n' },
+  }), codexState)
+  parseCodingStreamLine(JSON.stringify({
+    type: 'item.completed',
+    item: { id: 'i1', type: 'command_execution', command: 'pytest -q', aggregated_output: 'line1\nline2\n', exit_code: 1 },
+  }), codexState)
+  assert.equal(codexState.recentOutput.match(/line1/g)?.length, 1, 'incremental Codex output must not duplicate prior prefix')
+  assert.match(codexState.recentOutput, /line2/)
+  assert.match(codexState.recentOutput, /\[exit 1\]/)
+  parseCodingStreamLine(JSON.stringify({ type: 'turn.failed', error: { message: 'sandbox timed out' } }), codexState)
+  assert.equal(codexState.failure, true)
+  assert.equal(codexState.turnError, 'sandbox timed out')
+})
+
+test('daemon telemetry sanitizer redacts secrets and paths, and progress reporter coalesces and propagates turn failures', async (t) => {
+  const root = await fixture(t)
+  const sanitized = sanitizeCodingTelemetryText(
+    `Bearer secretToken999999 sk-1234567890abcdef1234 ${root}/src/a.ts ${'z'.repeat(CODING_OUTPUT_MAX_CHARS + 50)}END`,
+    CODING_OUTPUT_MAX_CHARS,
+    root,
+    { id: 'p', label: 'P', baseUrl: 'https://proxy.example', model: 'm', fastModel: 'f', auth: { apiKey: 'custom-provider-key-xyz' } },
+    'ghp_daemonToken1234567890123456',
+  )
+  assert.equal(sanitized.length, CODING_OUTPUT_MAX_CHARS)
+  assert.ok(sanitized.endsWith('END'))
+  assert.ok(!sanitized.includes('secretToken999999'))
+  assert.ok(!sanitized.includes('sk-1234567890abcdef1234'))
+
+  const cleanCmd = sanitizeCodingCommand(
+    `GH_TOKEN=ghp_daemonToken1234567890123456 API=custom-provider-key-xyz node ${root}/script.js`,
+    root,
+    { id: 'p', label: 'P', baseUrl: 'https://proxy.example', model: 'm', fastModel: 'f', auth: { apiKey: 'custom-provider-key-xyz' } },
+    'ghp_daemonToken1234567890123456',
+  )
+  assert.ok(!cleanCmd.includes('ghp_daemonToken1234567890123456'))
+  assert.ok(!cleanCmd.includes('custom-provider-key-xyz'))
+  assert.ok(!cleanCmd.includes(root))
+  assert.match(cleanCmd, /<repo>\/script\.js/)
+
+  // Progress reporter sends first update immediately, coalesces rapid updates, and never throws on errors.
+  const sent: CodingWorkProgress[] = []
+  const reporter = createCodingProgressReporter(async (_path, body) => {
+    sent.push(body as CodingWorkProgress)
+    if (sent.length === 1) throw new Error('transient network error')
+    return { ok: true } as never
+  }, 'work-1', { intervalMs: 25, commandMinMs: 10 })
+  reporter.push({ command: 'git clone https://github.com/org/repo', lastActivityAt: new Date().toISOString() })
+  reporter.push({ command: 'npm test', recentOutput: 'chunk 1', lastActivityAt: new Date().toISOString() })
+  reporter.push({ command: 'npm test', recentOutput: 'chunk 2', lastActivityAt: new Date().toISOString() })
+  await new Promise((r) => setTimeout(r, 60))
+  await reporter.close()
+  assert.equal(sent.length, 2)
+  assert.equal(sent[0].command, 'git clone https://github.com/org/repo')
+  assert.equal(sent[1].recentOutput, 'chunk 2')
+
+  // createCodingWorker forwards live progress and reports sanitized CodingTurnError telemetry on failure.
+  const repo = join(root, 'primary')
+  const remote = join(root, 'remote.git')
+  const worktrees = join(root, 'worktrees')
+  const projectsFile = join(root, 'coding-projects.json')
+  git(root, 'init', '-b', 'main', repo)
+  git(root, 'init', '--bare', remote)
+  git(repo, 'config', 'user.name', 'Test')
+  git(repo, 'config', 'user.email', 'test@example.invalid')
+  git(repo, 'remote', 'add', 'origin', remote)
+  await writeFile(join(repo, 'README'), 'hello\n')
+  git(repo, 'add', 'README')
+  git(repo, 'commit', '-m', 'init')
+  const project: LocalCodingProject = {
+    key: 'demo', label: 'Demo', path: repo, base: 'main', remote: 'origin',
+    remoteDigest: createHash('sha256').update(remote).digest('hex'),
+  }
+  await writeFile(projectsFile, JSON.stringify({ version: 1, projects: [project] }), { mode: 0o600 })
+
+  const sid = randomUUID()
+  let claimedOnce = false
+  const progressCalls: CodingWorkProgress[] = []
+  let finalResult: CodingWorkResult | null = null
+  const worker = createCodingWorker(
+    async (path, body) => {
+      if (path === '/api/computers/me/coding/claim') {
+        if (claimedOnce) return { work: null } as never
+        claimedOnce = true
+        return {
+          work: {
+            id: 'job-fail',
+            sessionId: sid,
+            projectKey: 'demo',
+            projectBinding: codingProjectBinding(project),
+            engine: 'claude',
+            branch: `cumora/${sid}`,
+            title: 'Failing session',
+            resumeId: null,
+            operation: { kind: 'launch', prompt: 'Run tests' },
+          },
+        } as never
+      }
+      if (path.endsWith('/progress')) {
+        progressCalls.push(body as CodingWorkProgress)
+        return { ok: true } as never
+      }
+      if (path.endsWith('/result')) {
+        finalResult = body as CodingWorkResult
+        return { ok: true } as never
+      }
+      throw new Error(`unexpected path ${path}`)
+    },
+    projectsFile,
+    join(root, 'repos'),
+    worktrees,
+    async (input) => {
+      input.onProgress?.({
+        command: 'npm test --token sk-secret1234567890abcdef',
+        recentOutput: 'FAIL src/app.test.ts',
+        stderr: 'Error: ECONNREFUSED',
+        lastActivityAt: new Date().toISOString(),
+      })
+      throw new CodingTurnError('coding engine did not complete successfully (exit 1)', {
+        command: 'npm test --token sk-secret1234567890abcdef',
+        recentOutput: 'FAIL src/app.test.ts',
+        exitReason: 'Exited with code 1',
+        stderr: 'Error: ECONNREFUSED with Bearer topSecretToken8888',
+        lastActivityAt: new Date().toISOString(),
+      })
+    },
+  )
+
+  worker.pull()
+  for (let i = 0; i < 40 && !finalResult; i++) await new Promise((r) => setTimeout(r, 25))
+  await worker.stop()
+
+  assert.ok(progressCalls.length >= 1, 'worker must emit at least one progress update')
+  assert.ok(finalResult)
+  const reported = finalResult as CodingWorkResult
+  assert.equal(reported.ok, false)
+  assert.equal(reported.exitReason, 'Exited with code 1')
+  assert.ok(reported.command?.startsWith('npm test') && !reported.command.includes('sk-secret1234567890abcdef'))
+  assert.match(reported.recentOutput ?? '', /FAIL src\/app\.test\.ts/)
+  assert.ok(reported.stderr?.includes('ECONNREFUSED') && !reported.stderr.includes('topSecretToken8888'))
 })

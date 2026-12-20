@@ -407,3 +407,118 @@ test('[integration] BYOA launch, claim with providerProfile, atomic approval+tru
   )
   assert.equal(left.total, 0)
 })
+
+test('[integration] coding session live progress, secret redaction, output tail cap, exit reason, stderr, and CLI/API visibility', async () => {
+  await seedWorkspace()
+
+  const launched = await runCli(['coding', 'launch', ROOM_A, 'app', '--title', 'Investigate hang', '--as', AGENT_ID, '--', 'Run tests'])
+  assert.equal(launched.ok, true, launched.text)
+  const { id: sessionId } = JSON.parse(launched.text) as { id: string }
+
+  // Queued state exposes wait elapsedMs and lastActivityAt via CLI and API.
+  const queuedRead = JSON.parse((await runCli(['coding', 'read', sessionId, '--as', AGENT_ID])).text) as {
+    standing: string; startedAt: string | null; finishedAt: string | null; lastActivityAt: string | null; elapsedMs: number | null
+  }
+  assert.equal(queuedRead.standing, 'queued')
+  assert.equal(queuedRead.startedAt, null)
+  assert.equal(queuedRead.finishedAt, null)
+  assert.ok(queuedRead.lastActivityAt)
+  assert.ok(typeof queuedRead.elapsedMs === 'number' && queuedRead.elapsedMs >= 0)
+
+  // Claim transitions to running with startedAt and initial command.
+  const claimed = await devicePost('/computers/me/coding/claim', {
+    projects: [{ key: 'app', label: 'App', binding: BINDING }],
+  })
+  const work1 = claimed.body.work
+  assert.ok(work1)
+
+  const oversizedOutput = `${'x'.repeat(5000)}LATEST_OUTPUT_LINE Bearer superSecretBearer12345`
+  const progressRes = await devicePost(`/computers/me/coding/work/${work1.id}/progress`, {
+    command: 'npm test --token sk-secretKey1234567890abcdef',
+    recentOutput: oversizedOutput,
+    stderr: 'warn: retrying with ghp_123456789012345678901234',
+    lastActivityAt: new Date().toISOString(),
+  })
+  assert.equal(progressRes.status, 200)
+
+  // Both human HTTP endpoints and agent CLI (`coding list` / `coding read`) expose redacted, bounded telemetry.
+  const apiDetailRes = await fetch(`${ownerBase}/api/coding/sessions/${sessionId}`, { headers: { 'x-company-id': COMPANY_ID } })
+  assert.equal(apiDetailRes.status, 200)
+  const apiDetail = await apiDetailRes.json() as {
+    standing: string; startedAt: string | null; finishedAt: string | null; lastActivityAt: string | null
+    elapsedMs: number | null; command: string | null; recentOutput: string | null; exitReason: string | null; stderr: string | null
+  }
+  assert.equal(apiDetail.standing, 'running')
+  assert.ok(apiDetail.startedAt)
+  assert.equal(apiDetail.finishedAt, null)
+  assert.ok(apiDetail.lastActivityAt)
+  assert.ok(typeof apiDetail.elapsedMs === 'number' && apiDetail.elapsedMs >= 0)
+  assert.ok(apiDetail.command?.startsWith('npm test') && !apiDetail.command.includes('sk-secretKey1234567890abcdef'))
+  assert.ok(apiDetail.recentOutput && apiDetail.recentOutput.length <= 4000)
+  assert.ok(apiDetail.recentOutput.includes('LATEST_OUTPUT_LINE'))
+  assert.ok(!apiDetail.recentOutput.includes('superSecretBearer12345'))
+  assert.ok(apiDetail.stderr && !apiDetail.stderr.includes('ghp_123456789012345678901234') && apiDetail.stderr.includes('[redacted]'))
+  assert.equal(apiDetail.exitReason, null)
+
+  const cliList = JSON.parse((await runCli(['coding', 'list', ROOM_A, '--as', AGENT_ID])).text) as Array<typeof apiDetail & { id: string }>
+  const listed = cliList.find((s) => s.id === sessionId)
+  assert.ok(listed)
+  assert.equal(listed.command, apiDetail.command)
+  assert.equal(listed.recentOutput, apiDetail.recentOutput)
+
+  // Failure result stores exitReason, redacted stderr, and freezes elapsedMs; late /progress is a no-op.
+  const failRes = await devicePost(`/computers/me/coding/work/${work1.id}/result`, {
+    ok: false,
+    detail: 'Tests failed with exit code 1',
+    command: 'npm test',
+    recentOutput: 'FAIL tests/auth.test.ts',
+    exitReason: 'Exited with code 1',
+    stderr: 'AssertionError: token=mySuperSecretPassword',
+    lastActivityAt: new Date().toISOString(),
+  })
+  assert.equal(failRes.status, 200)
+
+  const lateProgress = await devicePost(`/computers/me/coding/work/${work1.id}/progress`, {
+    command: 'should-be-ignored',
+    recentOutput: 'should-be-ignored',
+  })
+  assert.equal(lateProgress.status, 200)
+
+  const failedCli = JSON.parse((await runCli(['coding', 'read', sessionId, '--as', AGENT_ID])).text) as typeof apiDetail
+  assert.equal(failedCli.standing, 'failed')
+  assert.ok(failedCli.finishedAt)
+  assert.equal(failedCli.command, 'npm test')
+  assert.equal(failedCli.exitReason, 'Exited with code 1')
+  assert.ok(failedCli.stderr?.includes('AssertionError') && !failedCli.stderr.includes('mySuperSecretPassword'))
+  assert.equal(failedCli.recentOutput, 'FAIL tests/auth.test.ts')
+
+  // Follow-up `send` clears prior failure telemetry upon claim and sets Completed on success.
+  const sent = await runCli(['coding', 'send', sessionId, '--as', AGENT_ID, '--', 'Fix failing test'])
+  assert.equal(sent.ok, true, sent.text)
+  const claim2 = await devicePost('/computers/me/coding/claim', {
+    projects: [{ key: 'app', label: 'App', binding: BINDING }],
+  })
+  const work2 = claim2.body.work
+  assert.ok(work2)
+  const running2 = JSON.parse((await runCli(['coding', 'read', sessionId, '--as', AGENT_ID])).text) as typeof apiDetail
+  assert.equal(running2.standing, 'running')
+  assert.equal(running2.finishedAt, null)
+  assert.equal(running2.exitReason, null)
+  assert.equal(running2.stderr, null)
+
+  const okRes = await devicePost(`/computers/me/coding/work/${work2.id}/result`, {
+    ok: true,
+    detail: 'All tests passing',
+    headSha: SHA_1,
+    resumeId: 'sess_ok_2',
+    command: 'npm test',
+    recentOutput: 'PASS all tests',
+    exitReason: 'Completed',
+  })
+  assert.equal(okRes.status, 200)
+  const doneCli = JSON.parse((await runCli(['coding', 'read', sessionId, '--as', AGENT_ID])).text) as typeof apiDetail
+  assert.equal(doneCli.standing, 'completed')
+  assert.equal(doneCli.exitReason, 'Completed')
+  assert.equal(doneCli.recentOutput, 'PASS all tests')
+  assert.ok(doneCli.finishedAt)
+})

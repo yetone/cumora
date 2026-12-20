@@ -5,8 +5,12 @@ import { BlockList, isIP } from 'node:net'
 import type { Request, Response, Router } from 'express'
 import type { PoolClient } from 'pg'
 import {
-  CODING_PUBLISH_ACTIONS, codingEngine, codingKeyFromRepoUrl, codingProjects, codingSha, normalizeCodingRepoUrl,
-  type CodingOperation, type CodingPublishAction, type CodingSession, type CodingStanding, type CodingWork, type CodingWorkResult,
+  CODING_COMMAND_MAX_CHARS, CODING_EXIT_REASON_MAX_CHARS, CODING_OUTPUT_MAX_CHARS,
+  CODING_PUBLISH_ACTIONS, CODING_STDERR_MAX_CHARS, codingEngine, codingKeyFromRepoUrl,
+  codingProjects, codingSha, computeCodingElapsedMs, normalizeCodingRepoUrl,
+  normalizeCodingSingleLine, truncateCodingTail,
+  type CodingOperation, type CodingPublishAction, type CodingSession, type CodingStanding,
+  type CodingWork, type CodingWorkProgress, type CodingWorkResult,
 } from '../../shared/coding.js'
 import { sanitizeGithubAuthStatus, type ComputerGithubAuthStatus } from '../../shared/github-auth.js'
 import { joinBodyArgs, type ParsedArgs } from './agents/cli-parse.js'
@@ -65,10 +69,27 @@ type Session = {
   repo_url: string | null
   title: string; engine: CodingWork['engine'] | null; standing: CodingStanding
   branch: string | null; head_sha: string | null; resume_id: string | null; thread_id: string | null
-  detail: string | null; link: string | null; version: string; updated_at: Date
+  detail: string | null; link: string | null
+  started_at: Date | null; finished_at: Date | null; last_activity_at: Date | null
+  current_command: string | null; recent_output: string | null; exit_reason: string | null; stderr: string | null
+  version: string; updated_at: Date
 }
 type Work = { id: string; operation: CodingOperation; publish_id: string | null; state: string }
-type T3Thread = { threadId: string; status?: string; settledAt?: string | null; branch?: string | null; pendingRequestCount?: number }
+type T3Thread = {
+  threadId: string
+  status?: string
+  settledAt?: string | null
+  branch?: string | null
+  pendingRequestCount?: number
+  createdAt?: string | null
+  updatedAt?: string | null
+}
+type T3ReadItem = {
+  type?: string
+  title?: string | null
+  text?: string | null
+  updatedAt?: string | null
+}
 
 export type CodingApprovalDecision = 'approve' | 'reject' | 'approve_and_trust'
 
@@ -180,7 +201,17 @@ interface CodingBackend {
   projects(): Promise<Array<{ key: string; label: string }>>
   launch(projectId: string, title: string, prompt: string, id: string): Promise<{ threadId: string; link?: string }>
   send(threadId: string, prompt: string, id: string): Promise<void>
-  read(threadId: string, projectId?: string): Promise<{ standing: CodingStanding; branch?: string | null; detail: string | null }>
+  read(threadId: string, projectId?: string): Promise<{
+    standing: CodingStanding
+    branch?: string | null
+    detail: string | null
+    command?: string | null
+    recentOutput?: string | null
+    exitReason?: string | null
+    stderr?: string | null
+    startedAt?: string | null
+    lastActivityAt?: string | null
+  }>
 }
 
 function lineField(value: unknown, max: number, name: string): string {
@@ -421,6 +452,95 @@ export function normalizeCodingStanding(status: unknown, pending = 0, settled = 
   throw new Error('unknown T3 coding standing')
 }
 
+export function sanitizeCodingCommandField(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const clean = normalizeCodingSingleLine(
+    redact(stripLoneSurrogates(value.replaceAll('\0', ''))),
+    CODING_COMMAND_MAX_CHARS,
+  )
+  return clean || null
+}
+
+export function sanitizeCodingExitReasonField(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const clean = normalizeCodingSingleLine(
+    redact(stripLoneSurrogates(value.replaceAll('\0', ''))),
+    CODING_EXIT_REASON_MAX_CHARS,
+  )
+  return clean || null
+}
+
+export function sanitizeCodingLogField(value: unknown, maxChars: number): string | null {
+  if (typeof value !== 'string') return null
+  const normalized = stripLoneSurrogates(value.replaceAll('\0', '').replace(/\r\n?/g, '\n'))
+  if (!normalized.trim()) return null
+  return truncateCodingTail(redact(normalized), maxChars)
+}
+
+function parseClampedTimestamp(value: unknown, maxMs = Date.now()): Date | null {
+  if (typeof value !== 'string' || !value.trim()) return null
+  const ms = Date.parse(value)
+  if (!Number.isFinite(ms)) return null
+  return new Date(Math.min(ms, maxMs))
+}
+
+export function extractT3Telemetry(
+  thread: T3Thread,
+  items: readonly T3ReadItem[] | undefined,
+  standing: CodingStanding,
+  rawStatus: unknown,
+): {
+  command: string | null
+  recentOutput: string | null
+  exitReason: string | null
+  stderr: string | null
+  startedAt: string | null
+  lastActivityAt: string | null
+} {
+  const list = Array.isArray(items) ? items : []
+  let latestMs = thread.updatedAt ? Date.parse(thread.updatedAt) : Number.NaN
+  let command: string | null = null
+  const outputs: string[] = []
+  const errors: string[] = []
+
+  for (const it of list) {
+    if (typeof it.updatedAt === 'string') {
+      const ms = Date.parse(it.updatedAt)
+      if (Number.isFinite(ms) && (!Number.isFinite(latestMs) || ms > latestMs)) latestMs = ms
+    }
+    const kind = typeof it.type === 'string' ? it.type : ''
+    if (typeof it.title === 'string' && it.title.trim() &&
+        kind !== 'user_message' && kind !== 'assistant_message' && kind !== 'error') {
+      command = sanitizeCodingCommandField(it.title) ?? command
+    }
+    if (typeof it.text === 'string' && it.text.trim()) {
+      if (kind === 'error') errors.push(it.text.trim())
+      else if (kind === 'assistant_message' || kind === 'tool_result' || kind === 'output' || kind === 'command_execution') {
+        outputs.push(it.text.trim())
+      }
+    }
+  }
+
+  const terminal = standing === 'completed' || standing === 'failed' || standing === 'closed'
+  const statusStr = typeof rawStatus === 'string' && rawStatus.trim() ? rawStatus.trim() : null
+  const exitReason = !terminal
+    ? null
+    : standing === 'failed'
+      ? sanitizeCodingExitReasonField(statusStr ? `T3 thread ${statusStr}` : 'T3 thread failed')
+      : standing === 'closed'
+        ? 'Closed'
+        : 'Completed'
+
+  return {
+    command,
+    recentOutput: outputs.length ? sanitizeCodingLogField(outputs.join('\n\n'), CODING_OUTPUT_MAX_CHARS) : null,
+    exitReason,
+    stderr: errors.length ? sanitizeCodingLogField(errors.join('\n'), CODING_STDERR_MAX_CHARS) : null,
+    startedAt: thread.createdAt && Number.isFinite(Date.parse(thread.createdAt)) ? new Date(thread.createdAt).toISOString() : null,
+    lastActivityAt: Number.isFinite(latestMs) ? new Date(latestMs).toISOString() : null,
+  }
+}
+
 function t3Backend(server: Server): CodingBackend {
   const call = async <T>(run: (rpc: Awaited<ReturnType<typeof connectCodingT3>>) => Promise<T>): Promise<T> => {
     const rpc = await connectCodingT3(server.url, openToken(server))
@@ -450,7 +570,7 @@ function t3Backend(server: Server): CodingBackend {
     read: (threadId, projectId) => call(async (rpc) => {
       const timeline = await rpc.call<{
         thread: T3Thread
-        items?: Array<{ type?: string; text?: string | null }>
+        items?: T3ReadItem[]
       }>('t3_thread_read', { threadId, limit: 10, maxCharsPerItem: 1000 })
       const thread = timeline.thread
       const pending = thread.pendingRequestCount ?? 0
@@ -467,30 +587,47 @@ function t3Backend(server: Server): CodingBackend {
       const status = thread.status ? thread : (await rpc.call<{ threads: T3Thread[] }>('t3_thread_list', {
         ...(projectId ? { projectId } : { allProjects: true }), limit: 100,
       })).threads.find((candidate) => candidate.threadId === threadId)
+      const standing = normalizeCodingStanding(status?.status, pending, Boolean(status?.settledAt))
+      const telemetry = extractT3Telemetry(thread, timeline.items, standing, status?.status)
       return {
-        standing: normalizeCodingStanding(status?.status, pending, Boolean(status?.settledAt)),
+        standing,
         branch: thread.branch,
         detail,
+        ...telemetry,
       }
     }),
   }
 }
 
-const view = (s: Session): CodingSession => ({
-  id: s.id,
-  conversationId: s.conversation_id,
-  agentId: s.agent_id,
-  backend: s.computer_id ? 'byoa' : 't3',
-  projectKey: s.project_key,
-  repoUrl: s.repo_url ?? null,
-  title: s.title,
-  standing: s.standing,
-  branch: s.branch,
-  headSha: s.head_sha,
-  link: s.link,
-  detail: s.detail,
-  updatedAt: s.updated_at.toISOString(),
-})
+const view = (s: Session): CodingSession => {
+  const startedAt = s.started_at ? s.started_at.toISOString() : null
+  const finishedAt = s.finished_at ? s.finished_at.toISOString() : null
+  const lastActivityAt = s.last_activity_at ? s.last_activity_at.toISOString() : null
+  const updatedAt = s.updated_at.toISOString()
+  return {
+    id: s.id,
+    conversationId: s.conversation_id,
+    agentId: s.agent_id,
+    backend: s.computer_id ? 'byoa' : 't3',
+    projectKey: s.project_key,
+    repoUrl: s.repo_url ?? null,
+    title: s.title,
+    standing: s.standing,
+    branch: s.branch,
+    headSha: s.head_sha,
+    link: s.link,
+    detail: s.detail,
+    startedAt,
+    finishedAt,
+    lastActivityAt,
+    elapsedMs: computeCodingElapsedMs({ standing: s.standing, startedAt, finishedAt, updatedAt }),
+    command: s.current_command ?? null,
+    recentOutput: s.recent_output ?? null,
+    exitReason: s.exit_reason ?? null,
+    stderr: s.stderr ?? null,
+    updatedAt,
+  }
+}
 
 async function change(client: PoolClient, s: Pick<Session, 'id' | 'company_id' | 'conversation_id'>) {
   await enqueueBroadcast(client, CH_CODING, {
@@ -654,7 +791,14 @@ async function queue(client: PoolClient, s: Session, operation: CodingOperation,
     [id, s.id, publishId, JSON.stringify(operation)],
   )
   await client.query(
-    "UPDATE coding_sessions SET standing = 'queued', version = version + 1, updated_at = now() WHERE id = $1",
+    `UPDATE coding_sessions
+        SET standing = 'queued',
+            started_at = NULL,
+            finished_at = NULL,
+            last_activity_at = now(),
+            version = version + 1,
+            updated_at = now()
+      WHERE id = $1`,
     [s.id],
   )
   await change(client, s)
@@ -1170,6 +1314,22 @@ async function claimComputer(computerId: string, companyId: string, input: unkno
   })
 }
 
+function initialCommandForWork(s: Pick<Session, 'computer_id' | 'engine' | 'branch'>, work: Work): string | null {
+  const kind = work.operation.kind
+  if (!s.computer_id) {
+    return kind === 'launch' ? 't3_thread_launch' : kind === 'send' ? 't3_thread_send' : null
+  }
+  const branch = s.branch ?? ''
+  if (kind === 'launch' || kind === 'send') {
+    return s.engine === 'codex' ? 'codex exec' : 'claude'
+  }
+  if (kind === 'push') return branch ? `git push ${branch}` : 'git push'
+  if (kind === 'pr') return branch ? `gh pr create --head ${branch}` : 'gh pr create'
+  if (kind === 'delete_branch') return branch ? `git push --delete ${branch}` : 'git push --delete'
+  if (kind === 'cleanup') return branch ? `git worktree remove ${branch}` : 'git worktree remove'
+  return null
+}
+
 async function claimWork(client: PoolClient, s: Session): Promise<Work | undefined> {
   const { rows: [work] } = await client.query<Work>(
     "UPDATE coding_work SET state = 'running', claimed_at = now() WHERE session_id = $1 AND state = 'queued' RETURNING *",
@@ -1179,9 +1339,22 @@ async function claimWork(client: PoolClient, s: Session): Promise<Work | undefin
   if (work.publish_id) {
     await client.query("UPDATE coding_publish_requests SET state = 'running' WHERE id = $1", [work.publish_id])
   }
+  const initialCmd = sanitizeCodingCommandField(initialCommandForWork(s, work))
   await client.query(
-    "UPDATE coding_sessions SET standing = 'running', wake_after = now() + interval '30 minutes', version = version + 1, updated_at = now() WHERE id = $1",
-    [s.id],
+    `UPDATE coding_sessions
+        SET standing = 'running',
+            started_at = now(),
+            finished_at = NULL,
+            last_activity_at = now(),
+            current_command = $2,
+            recent_output = NULL,
+            exit_reason = NULL,
+            stderr = NULL,
+            wake_after = now() + interval '30 minutes',
+            version = version + 1,
+            updated_at = now()
+      WHERE id = $1`,
+    [s.id, initialCmd],
   )
   await change(client, s)
   return work
@@ -1212,22 +1385,96 @@ async function finishWork(
   const state = result.ok ? 'completed' : 'failed'
   const standing = !result.ok ? 'failed' : threadId ? 'running' : work.operation.kind === 'cleanup' ? 'closed' : 'completed'
   const shouldWake = standing !== 'running'
+  const terminal = standing === 'completed' || standing === 'failed' || standing === 'closed'
+  const defaultExitReason = !terminal
+    ? null
+    : !result.ok
+      ? 'Failed'
+      : work.operation.kind === 'cleanup'
+        ? 'Cleaned up'
+        : 'Completed'
+  const command = sanitizeCodingCommandField(result.command)
+  const recentOutput = sanitizeCodingLogField(result.recentOutput, CODING_OUTPUT_MAX_CHARS)
+  const exitReason = terminal ? (sanitizeCodingExitReasonField(result.exitReason) ?? defaultExitReason) : null
+  const stderr = sanitizeCodingLogField(result.stderr, CODING_STDERR_MAX_CHARS)
+  const activityAt = parseClampedTimestamp(result.lastActivityAt)
+
   await client.query('UPDATE coding_work SET state = $2 WHERE id = $1', [work.id, state])
   if (work.publish_id) {
     await client.query('UPDATE coding_publish_requests SET state = $2 WHERE id = $1', [work.publish_id, state])
   }
   await client.query(
-    `UPDATE coding_sessions SET standing = $2, detail = $3, head_sha = COALESCE($4, head_sha),
-       resume_id = COALESCE($5, resume_id), link = COALESCE($6, link), thread_id = COALESCE($7, thread_id),
-       wake_pending = wake_pending OR $8,
-       wake_after = CASE WHEN $8 THEN now() ELSE wake_after END,
-       version = version + 1, updated_at = now(), last_polled_at = NULL WHERE id = $1`,
+    `UPDATE coding_sessions
+        SET standing = $2,
+            detail = $3,
+            head_sha = COALESCE($4, head_sha),
+            resume_id = COALESCE($5, resume_id),
+            link = COALESCE($6, link),
+            thread_id = COALESCE($7, thread_id),
+            current_command = COALESCE($9, current_command),
+            recent_output = COALESCE($10, recent_output),
+            exit_reason = CASE WHEN $11::boolean THEN $12 ELSE NULL END,
+            stderr = COALESCE($13, stderr),
+            finished_at = CASE WHEN $11::boolean THEN now() ELSE NULL END,
+            last_activity_at = GREATEST(COALESCE(last_activity_at, '-infinity'::timestamptz), COALESCE($14, now())),
+            wake_pending = wake_pending OR $8,
+            wake_after = CASE WHEN $8 THEN now() ELSE wake_after END,
+            version = version + 1,
+            updated_at = now(),
+            last_polled_at = NULL
+      WHERE id = $1`,
     [
       s.id, standing, redact(result.detail), result.headSha ?? null, result.resumeId ?? null,
       safeCodingLink(result.link, serverOrigin), threadId ?? null, shouldWake,
+      command, recentOutput, terminal, exitReason, stderr, activityAt,
     ],
   )
   await change(client, s)
+}
+
+function validateOptionalTelemetryString(value: unknown, maxRawLength: number): void {
+  if (value === undefined || value === null) return
+  if (typeof value !== 'string' || value.length > maxRawLength) {
+    throw new HttpError(400, 'invalid coding telemetry field')
+  }
+}
+
+async function reportProgress(computerId: string, companyId: string, id: string, input: CodingWorkProgress) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new HttpError(400, 'invalid coding progress payload')
+  }
+  validateOptionalTelemetryString(input.command, 2000)
+  validateOptionalTelemetryString(input.recentOutput, 16_000)
+  validateOptionalTelemetryString(input.stderr, 16_000)
+  validateOptionalTelemetryString(input.lastActivityAt, 64)
+
+  const command = sanitizeCodingCommandField(input.command)
+  const recentOutput = sanitizeCodingLogField(input.recentOutput, CODING_OUTPUT_MAX_CHARS)
+  const stderr = sanitizeCodingLogField(input.stderr, CODING_STDERR_MAX_CHARS)
+  const activityAt = parseClampedTimestamp(input.lastActivityAt) ?? new Date()
+
+  await withOutboxTransaction(async (client) => {
+    const { rows: [s] } = await client.query<Session>(
+      `SELECT s.* FROM coding_sessions s JOIN coding_work w ON w.session_id = s.id
+        WHERE w.id = $1 AND s.computer_id = $2 AND s.company_id = $3 FOR UPDATE OF s`,
+      [id, computerId, companyId],
+    )
+    if (!s) throw new HttpError(404, 'coding work not found')
+    const { rows: [work] } = await client.query<Work>('SELECT * FROM coding_work WHERE id = $1', [id])
+    // A late throttled progress update for an already-finished job is a clean no-op.
+    if (!work || work.state !== 'running') return
+    await client.query(
+      `UPDATE coding_sessions
+          SET current_command = COALESCE($2, current_command),
+              recent_output = COALESCE($3, recent_output),
+              stderr = COALESCE($4, stderr),
+              last_activity_at = GREATEST(COALESCE(last_activity_at, '-infinity'::timestamptz), $5),
+              version = version + 1
+        WHERE id = $1`,
+      [s.id, command, recentOutput, stderr, activityAt],
+    )
+    await change(client, s)
+  })
 }
 
 async function reportComputer(computerId: string, companyId: string, id: string, input: CodingWorkResult) {
@@ -1236,6 +1483,11 @@ async function reportComputer(computerId: string, companyId: string, id: string,
       input.resumeId !== undefined && (typeof input.resumeId !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(input.resumeId))) {
     throw new HttpError(400, 'invalid coding work result')
   }
+  validateOptionalTelemetryString(input.command, 2000)
+  validateOptionalTelemetryString(input.recentOutput, 16_000)
+  validateOptionalTelemetryString(input.exitReason, 2000)
+  validateOptionalTelemetryString(input.stderr, 16_000)
+  validateOptionalTelemetryString(input.lastActivityAt, 64)
   await withOutboxTransaction(async (client) => {
     const { rows: [s] } = await client.query<Session>(
       `SELECT s.* FROM coding_sessions s JOIN coding_work w ON w.session_id = s.id
@@ -1257,6 +1509,11 @@ async function reportComputer(computerId: string, companyId: string, id: string,
       headSha: turn && input.ok ? input.headSha : undefined,
       resumeId: turn ? input.resumeId : undefined,
       link: input.link,
+      command: input.command,
+      recentOutput: input.recentOutput,
+      exitReason: input.exitReason,
+      stderr: input.stderr,
+      lastActivityAt: input.lastActivityAt,
     })
   })
 }
@@ -1292,7 +1549,12 @@ async function sweepCodingWork() {
         : work.state === 'queued'
           ? 'Coding machine did not claim this job within one day.'
           : 'Coding machine did not report a result. Check its state before retrying.'
-      await finishWork(client, s, work, { ok: false, detail })
+      const exitReason = s.unclaimable
+        ? 'Computer revoked or agent reassigned'
+        : work.state === 'queued'
+          ? 'Timed out waiting to be claimed (24h)'
+          : 'Timed out waiting for result (1h)'
+      await finishWork(client, s, work, { ok: false, detail, exitReason })
     }
   })
   // Automatically reclaim worktree disk space for URL-cloned coding sessions
@@ -1357,8 +1619,14 @@ async function dispatchT3() {
       } else {
         throw new Error('unsupported T3 coding operation')
       }
-    } catch {
-      result = { ok: false, detail: 'T3 Code did not confirm the request. Check the T3 project before retrying.' }
+    } catch (error) {
+      const errText = error instanceof Error ? error.message : 'T3 Code request failed'
+      result = {
+        ok: false,
+        detail: 'T3 Code did not confirm the request. Check the T3 project before retrying.',
+        exitReason: 'T3 Code request failed',
+        stderr: errText,
+      }
     }
     await withOutboxTransaction(async (client) => {
       const { rowCount } = await client.query(
@@ -1397,17 +1665,44 @@ async function pollT3() {
         ? redact(observed.branch.slice(0, 240))
         : observed.branch === null ? null : s.branch
       const detail = observed.detail ?? s.detail
-      if (s.standing === observed.standing && s.branch === branch && s.detail === detail) return
+      const command = observed.command ?? s.current_command
+      const recentOutput = observed.recentOutput ?? s.recent_output
+      const terminal = observed.standing === 'completed' || observed.standing === 'failed' || observed.standing === 'closed'
+      const exitReason = terminal ? (observed.exitReason ?? s.exit_reason) : null
+      const stderr = observed.stderr ?? s.stderr
+      const observedActivity = parseClampedTimestamp(observed.lastActivityAt)
+      const startedAt = parseClampedTimestamp(observed.startedAt)
+      const activityChanged = Boolean(
+        observedActivity && (!s.last_activity_at || observedActivity.getTime() > s.last_activity_at.getTime()),
+      )
+      const primaryChanged = s.standing !== observed.standing || s.branch !== branch || s.detail !== detail
+      const telemetryChanged = command !== s.current_command || recentOutput !== s.recent_output ||
+        exitReason !== s.exit_reason || stderr !== s.stderr || activityChanged
+      if (!primaryChanged && !telemetryChanged) return
       await withOutboxTransaction(async (client) => {
         const wake = observed.standing !== s.standing && !['queued', 'running'].includes(observed.standing)
         // Explicit monotonic `version` CAS prevents unrelated `wake_pending`/VACUUM updates from dropping status transitions.
         const { rowCount } = await client.query(
-          `UPDATE coding_sessions SET standing = $2, branch = $3, detail = $4,
-            wake_pending = wake_pending OR $5,
-            wake_after = CASE WHEN $5 THEN now() ELSE wake_after END,
-            version = version + 1, updated_at = now()
+          `UPDATE coding_sessions
+              SET standing = $2,
+                  branch = $3,
+                  detail = $4,
+                  current_command = $7,
+                  recent_output = $8,
+                  exit_reason = $9,
+                  stderr = $10,
+                  started_at = COALESCE(started_at, $11),
+                  finished_at = CASE WHEN $12::boolean THEN COALESCE(finished_at, now()) ELSE NULL END,
+                  last_activity_at = GREATEST(COALESCE(last_activity_at, '-infinity'::timestamptz), COALESCE($13, now())),
+                  wake_pending = wake_pending OR $5,
+                  wake_after = CASE WHEN $5 THEN now() ELSE wake_after END,
+                  version = version + 1,
+                  updated_at = CASE WHEN $14::boolean THEN now() ELSE updated_at END
             WHERE id = $1 AND version = $6`,
-          [s.id, observed.standing, branch, detail, wake, s.version],
+          [
+            s.id, observed.standing, branch, detail, wake, s.version,
+            command, recentOutput, exitReason, stderr, startedAt, terminal, observedActivity, primaryChanged,
+          ],
         )
         if (rowCount) await change(client, s)
       })
@@ -1561,7 +1856,7 @@ async function remindCodingSessions() {
           AND s.wake_after <= now()
           AND s.updated_at > now() - interval '7 days'
           AND (
-            (s.standing = 'running' AND s.updated_at <= now() - interval '30 minutes')
+            (s.standing = 'running' AND COALESCE(s.last_activity_at, s.updated_at) <= now() - interval '30 minutes')
             OR (s.standing = 'waiting' AND s.updated_at <= now() - interval '3 hours')
             OR (s.standing IN ('completed', 'failed')
                 AND s.updated_at <= now() - interval '30 minutes'
@@ -1721,7 +2016,15 @@ export function registerCodingRoutes(api: Router, auth: {
         if (alive) return queue(client, s, { kind: 'cleanup' })
       }
       await client.query(
-        "UPDATE coding_sessions SET standing = 'closed', detail = 'Closed by workspace admin', version = version + 1, updated_at = now() WHERE id = $1",
+        `UPDATE coding_sessions
+            SET standing = 'closed',
+                detail = 'Closed by workspace admin',
+                exit_reason = 'Closed by workspace admin',
+                finished_at = now(),
+                last_activity_at = now(),
+                version = version + 1,
+                updated_at = now()
+          WHERE id = $1`,
         [s.id],
       )
       await change(client, s)
@@ -1846,6 +2149,11 @@ export function registerCodingRoutes(api: Router, auth: {
   api.post('/computers/me/coding/claim', async (req: AuthRequest, res: Response) => {
     const { companyId, computerId } = await auth.requireDevice(req)
     res.json({ work: await claimComputer(computerId, companyId, req.body?.projects) })
+  })
+  api.post('/computers/me/coding/work/:id/progress', async (req: AuthRequest, res: Response) => {
+    const { companyId, computerId } = await auth.requireDevice(req)
+    await reportProgress(computerId, companyId, String(req.params.id), req.body)
+    res.json({ ok: true })
   })
   api.post('/computers/me/coding/work/:id/result', async (req: AuthRequest, res: Response) => {
     const { companyId, computerId } = await auth.requireDevice(req)

@@ -39,6 +39,10 @@ import { cachedCodexProvider, codexProviderEnv, codexProviderFingerprint, codexP
 import { assertCodexProviderTransport, codexCommandInvocation } from './codex-rpc.js'
 import { modelIdOrNull } from './model-id.js'
 import { supportsNativeFastMode } from '../../../../shared/native-fast-mode.js'
+import {
+  CODING_COMMAND_MAX_CHARS, CODING_EXIT_REASON_MAX_CHARS, CODING_OUTPUT_MAX_CHARS, CODING_STDERR_MAX_CHARS,
+  normalizeCodingSingleLine, truncateCodingTail, type CodingWorkProgress,
+} from '../../../../shared/coding.js'
 
 const IS_WIN = process.platform === 'win32'
 
@@ -7231,6 +7235,14 @@ export function codexCodingExecArgs(
   ]
 }
 
+export interface CodingTurnTelemetry {
+  command: string | null
+  recentOutput: string | null
+  exitReason: string | null
+  stderr: string | null
+  lastActivityAt: string | null
+}
+
 export interface CodingWorktreeTurnInput {
   engine: 'claude' | 'codex'
   worktree: string
@@ -7243,6 +7255,247 @@ export interface CodingWorktreeTurnInput {
   baseEnv?: NodeJS.ProcessEnv
   model?: string | null
   fastModel?: string | null
+  /** Live telemetry callback fired when commands, output, or stderr arrive. */
+  onProgress?: (update: CodingWorkProgress) => void
+}
+
+export interface CodingWorktreeTurnResult extends Partial<CodingTurnTelemetry> {
+  detail: string
+  resumeId: string
+}
+
+export class CodingTurnError extends Error {
+  readonly telemetry: CodingTurnTelemetry
+
+  constructor(message: string, telemetry: CodingTurnTelemetry) {
+    super(message)
+    this.name = 'CodingTurnError'
+    this.telemetry = telemetry
+  }
+}
+
+export interface CodingStreamParserState {
+  resumeId: string | null
+  detail: string
+  failure: boolean
+  finished: boolean
+  turnError: string | null
+  command: string | null
+  recentOutput: string
+  codexItemOffsets: Map<string, number>
+}
+
+export function createCodingStreamParserState(
+  resumeId: string | null,
+  initialCommand: string | null = null,
+): CodingStreamParserState {
+  return {
+    resumeId,
+    detail: '',
+    failure: false,
+    finished: false,
+    turnError: null,
+    command: initialCommand ? normalizeCodingSingleLine(initialCommand, CODING_COMMAND_MAX_CHARS) : null,
+    recentOutput: '',
+    codexItemOffsets: new Map(),
+  }
+}
+
+function appendCodingOutput(state: CodingStreamParserState, chunk: string): boolean {
+  const cleaned = chunk.replaceAll('\0', '').replace(/\r\n?/g, '\n').trim()
+  if (!cleaned) return false
+  const next = state.recentOutput ? `${state.recentOutput}\n${cleaned}` : cleaned
+  state.recentOutput = truncateCodingTail(next, CODING_OUTPUT_MAX_CHARS)
+  return true
+}
+
+function formatClaudeToolCommand(name: string, input: unknown): string {
+  const rec = input && typeof input === 'object' ? input as Record<string, unknown> : null
+  if (rec && typeof rec.command === 'string' && rec.command.trim()) {
+    return normalizeCodingSingleLine(rec.command, CODING_COMMAND_MAX_CHARS)
+  }
+  for (const key of ['file_path', 'path', 'pattern', 'url', 'query', 'notebook_path']) {
+    const val = rec?.[key]
+    if (typeof val === 'string' && val.trim()) {
+      return normalizeCodingSingleLine(`${name} ${val}`, CODING_COMMAND_MAX_CHARS)
+    }
+  }
+  return normalizeCodingSingleLine(name, CODING_COMMAND_MAX_CHARS)
+}
+
+function extractToolResultText(content: unknown): string {
+  if (typeof content === 'string') return content.trim()
+  if (!Array.isArray(content)) return ''
+  const parts: string[] = []
+  for (const entry of content) {
+    if (entry && typeof entry === 'object' && (entry as { type?: unknown }).type === 'text') {
+      const text = (entry as { text?: unknown }).text
+      if (typeof text === 'string' && text.trim()) parts.push(text.trim())
+    }
+  }
+  return parts.join('\n')
+}
+
+/** Parse one stdout line from a Claude (`stream-json --verbose`) or Codex
+ *  (`exec --json`) coding worktree turn into structured live telemetry. */
+export function parseCodingStreamLine(
+  line: string,
+  state: CodingStreamParserState,
+): { changed: boolean; commandChanged: boolean; outputChanged: boolean } {
+  const trimmed = line.trim()
+  if (!trimmed) return { changed: false, commandChanged: false, outputChanged: false }
+  let commandChanged = false
+  let outputChanged = false
+  const setCommand = (raw: string) => {
+    const next = normalizeCodingSingleLine(raw, CODING_COMMAND_MAX_CHARS)
+    if (!next || next === state.command) return
+    state.command = next
+    commandChanged = true
+  }
+
+  let event: Record<string, unknown>
+  try {
+    const parsed: unknown = JSON.parse(trimmed)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      outputChanged = appendCodingOutput(state, trimmed)
+      return { changed: outputChanged, commandChanged: false, outputChanged }
+    }
+    event = parsed as Record<string, unknown>
+  } catch {
+    outputChanged = appendCodingOutput(state, trimmed)
+    return { changed: outputChanged, commandChanged: false, outputChanged }
+  }
+
+  const evType = event.type
+  if (typeof event.session_id === 'string' && event.session_id) state.resumeId = event.session_id
+  if (evType === 'thread.started' && typeof event.thread_id === 'string' && event.thread_id) {
+    state.resumeId = event.thread_id
+  }
+  if (evType === 'turn.failed' || event.is_error === true) {
+    state.failure = true
+    const errObj = event.error && typeof event.error === 'object' ? event.error as { message?: unknown } : null
+    if (typeof errObj?.message === 'string' && errObj.message.trim()) {
+      state.turnError = errObj.message.trim()
+    } else if (typeof event.result === 'string' && event.result.trim()) {
+      state.turnError = event.result.trim()
+    }
+  }
+  if (evType === 'error' && typeof event.message === 'string' && event.message.trim()) {
+    state.turnError = event.message.trim()
+    if (appendCodingOutput(state, `[error] ${event.message.trim()}`)) outputChanged = true
+  }
+  if (evType === 'turn.completed') state.finished = true
+
+  // Claude stream-json assistant events: tool calls & text progress.
+  if (evType === 'assistant') {
+    const msg = event.message && typeof event.message === 'object' ? event.message as { content?: unknown } : null
+    if (Array.isArray(msg?.content)) {
+      for (const block of msg.content) {
+        if (!block || typeof block !== 'object') continue
+        const b = block as Record<string, unknown>
+        if (b.type === 'tool_use' && typeof b.name === 'string' && b.name.trim()) {
+          const cmd = formatClaudeToolCommand(b.name, b.input)
+          setCommand(cmd)
+          const prefix = b.name.toLowerCase() === 'bash' ? `$ ${cmd}` : `[${cmd}]`
+          if (appendCodingOutput(state, prefix)) outputChanged = true
+        } else if (b.type === 'text' && typeof b.text === 'string' && b.text.trim()) {
+          if (appendCodingOutput(state, b.text)) outputChanged = true
+        }
+      }
+    }
+  }
+
+  // Claude stream-json tool_result echo on user messages.
+  if (evType === 'user') {
+    const msg = event.message && typeof event.message === 'object' ? event.message as { content?: unknown } : null
+    if (Array.isArray(msg?.content)) {
+      for (const block of msg.content) {
+        if (!block || typeof block !== 'object') continue
+        const b = block as Record<string, unknown>
+        if (b.type !== 'tool_result') continue
+        const text = extractToolResultText(b.content)
+        if (!text) continue
+        const clipped = truncateCodingTail(text, 1200)
+        if (appendCodingOutput(state, b.is_error === true ? `[tool error] ${clipped}` : clipped)) {
+          outputChanged = true
+        }
+      }
+    }
+  }
+
+  // Claude terminal result envelope.
+  if (evType === 'result') {
+    const isErr = event.is_error === true || (typeof event.subtype === 'string' && event.subtype !== 'success')
+    state.finished = event.subtype === 'success' && event.is_error !== true
+    if (isErr) {
+      state.failure = true
+      if (typeof event.result === 'string' && event.result.trim()) state.turnError = event.result.trim()
+      else if (typeof event.subtype === 'string') state.turnError = event.subtype
+    }
+    if (typeof event.session_id === 'string' && event.session_id) state.resumeId = event.session_id
+    if (typeof event.result === 'string') {
+      state.detail = truncateCodingTail(event.result, CODING_OUTPUT_MAX_CHARS)
+      const trimmedResult = event.result.trim()
+      if (trimmedResult && !state.recentOutput.trimEnd().endsWith(trimmedResult) && appendCodingOutput(state, trimmedResult)) {
+        outputChanged = true
+      }
+    }
+  }
+
+  // Codex exec --json item lifecycle events.
+  if ((evType === 'item.started' || evType === 'item.updated' || evType === 'item.completed') &&
+      event.item && typeof event.item === 'object') {
+    const item = event.item as Record<string, unknown>
+    const itemType = typeof item.type === 'string' ? item.type : ''
+    const itemId = typeof item.id === 'string' ? item.id : null
+    if (itemType === 'command_execution' || itemType === 'commandExecution') {
+      if (typeof item.command === 'string' && item.command.trim()) {
+        const prevCmd = state.command
+        setCommand(item.command)
+        if (evType === 'item.started' || (commandChanged && prevCmd !== state.command)) {
+          if (appendCodingOutput(state, `$ ${state.command}`)) outputChanged = true
+        }
+      }
+      if (typeof item.aggregated_output === 'string' && item.aggregated_output.length > 0) {
+        const seen = itemId ? (state.codexItemOffsets.get(itemId) ?? 0) : 0
+        const delta = item.aggregated_output.slice(seen)
+        if (itemId) state.codexItemOffsets.set(itemId, item.aggregated_output.length)
+        if (delta.trim() && appendCodingOutput(state, truncateCodingTail(delta, 1500))) {
+          outputChanged = true
+        }
+      }
+      if (evType === 'item.completed' && typeof item.exit_code === 'number' && item.exit_code !== 0) {
+        if (appendCodingOutput(state, `[exit ${item.exit_code}]`)) outputChanged = true
+      }
+    } else if (itemType === 'file_change' || itemType === 'fileChange') {
+      const changes = Array.isArray(item.changes) ? item.changes : []
+      const paths = changes
+        .map((c) => (c && typeof c === 'object' && typeof (c as { path?: unknown }).path === 'string' ? (c as { path: string }).path : ''))
+        .filter(Boolean)
+      if (paths.length > 0) {
+        const summary = paths.length === 1 ? `Edit ${paths[0]}` : `Edit ${paths[0]} (+${paths.length - 1})`
+        setCommand(summary)
+        if (evType === 'item.completed' && appendCodingOutput(state, `[${summary}]`)) outputChanged = true
+      }
+    } else if (itemType === 'mcp_tool_call' || itemType === 'mcpToolCall') {
+      const server = typeof item.server === 'string' ? item.server : ''
+      const tool = typeof item.tool === 'string' ? item.tool : ''
+      const label = [server, tool].filter(Boolean).join('.')
+      if (label) {
+        setCommand(label)
+        if (evType === 'item.started' && appendCodingOutput(state, `[${label}]`)) outputChanged = true
+      }
+    } else if ((itemType === 'agent_message' || itemType === 'agentMessage') &&
+        evType === 'item.completed' && typeof item.text === 'string') {
+      state.detail = truncateCodingTail(item.text, CODING_OUTPUT_MAX_CHARS)
+      if (item.text.trim() && appendCodingOutput(state, item.text)) outputChanged = true
+    } else if (itemType === 'error' && typeof item.message === 'string' && item.message.trim()) {
+      state.turnError = item.message.trim()
+      if (appendCodingOutput(state, `[error] ${item.message.trim()}`)) outputChanged = true
+    }
+  }
+
+  return { changed: true, commandChanged, outputChanged }
 }
 
 /** Run one sandboxed Claude Code or Codex turn inside a linked git worktree.
@@ -7250,7 +7503,7 @@ export interface CodingWorktreeTurnInput {
  *  `CUMORA_BYOA_ALLOW_UNSANDBOXED` compatibility mode. */
 export async function runCodingWorktreeTurn(
   input: CodingWorktreeTurnInput,
-): Promise<{ detail: string; resumeId: string }> {
+): Promise<CodingWorktreeTurnResult> {
   if (process.platform !== 'darwin' && process.platform !== 'linux') {
     throw new Error('coding worktrees require macOS or Linux')
   }
@@ -7277,6 +7530,7 @@ export async function runCodingWorktreeTurn(
   let command = bin
   let env: NodeJS.ProcessEnv
   let args: string[]
+  let initialCommand: string
   if (input.engine === 'claude') {
     const layered = claudeTurnEnv({ ...rawEnv, TMPDIR: workerTmp }, input.fastModel)
     env = {
@@ -7289,8 +7543,9 @@ export async function runCodingWorktreeTurn(
       GIT_TERMINAL_PROMPT: '0',
     }
     const model = claudeMainModel(env, input.model)
+    initialCommand = ['claude', ...(model ? ['--model', model] : []), ...(input.resumeId ? ['--resume'] : [])].join(' ')
     args = [
-      '-p', '--output-format', 'json',
+      '-p', '--output-format', 'stream-json', '--verbose',
       ...(model ? ['--model', model] : []),
       ...(input.resumeId ? ['--resume', input.resumeId] : []),
       ...claudeCodingFlags({ worktree, repoGitDir, workerTmp, env }),
@@ -7304,6 +7559,7 @@ export async function runCodingWorktreeTurn(
     command = bin
     env = runtime.env
     const pinnedModel = modelIdOrNull(input.model)
+    initialCommand = ['codex exec', ...(pinnedModel ? ['--model', pinnedModel] : []), ...(input.resumeId ? ['resume'] : [])].join(' ')
     args = codexCodingExecArgs(
       { worktree, repoGitDir, workerTmp, env: rawEnv },
       { resumeId: input.resumeId, providerArgs: runtime.provider.args, model: pinnedModel },
@@ -7314,37 +7570,54 @@ export async function runCodingWorktreeTurn(
   return new Promise((resolvePromise, rejectPromise) => {
     const child = spawnEngineChild(command, args, { cwd: worktree, env, stdio: ['pipe', 'pipe', 'pipe'] })
     const abort = bindAbortTermination(child, input.signal)
+    const state = createCodingStreamParserState(input.resumeId, initialCommand)
     let settled = false
     let output = ''
     let stderrTail = ''
-    let detail = ''
-    let resumeId = input.resumeId
-    let failure = false
-    let finished = false
+    let overflow = false
+    let lastActivityAt = new Date().toISOString()
+
+    const emitProgress = () => {
+      try {
+        input.onProgress?.({
+          command: state.command,
+          recentOutput: state.recentOutput || null,
+          stderr: stderrTail.trim() || null,
+          lastActivityAt,
+        })
+      } catch { /* Progress reporting is best-effort and must never abort a turn. */ }
+    }
+    emitProgress()
+
+    const snapshot = (exitReason: string | null): CodingTurnTelemetry => ({
+      command: state.command,
+      recentOutput: state.recentOutput || null,
+      exitReason,
+      stderr: stderrTail.trim() || null,
+      lastActivityAt,
+    })
+
     const finish = (err: Error | null) => {
       if (settled) return
       settled = true
       abort.dispose()
       if (err) rejectPromise(err)
-      else resolvePromise({ detail, resumeId: resumeId! })
+      else {
+        resolvePromise({
+          detail: state.detail,
+          resumeId: state.resumeId!,
+          ...snapshot('Completed'),
+        })
+      }
     }
+
     const receive = (line: string) => {
-      if (!line.trim()) return
-      try {
-        const event = JSON.parse(line)
-        if (event.type === 'thread.started' && typeof event.thread_id === 'string') resumeId = event.thread_id
-        if (event.type === 'turn.failed' || event.is_error === true) failure = true
-        if (event.type === 'turn.completed') finished = true
-        if (event.type === 'result') {
-          finished = event.subtype === 'success'
-          if (typeof event.session_id === 'string') resumeId = event.session_id
-          detail = typeof event.result === 'string' ? event.result.slice(-4000) : ''
-        }
-        if (event.type === 'item.completed' && event.item?.type === 'agent_message' && typeof event.item.text === 'string') {
-          detail = event.item.text.slice(-4000)
-        }
-      } catch { /* Progress lines are not structured engine records. */ }
+      const parsed = parseCodingStreamLine(line, state)
+      if (!parsed.changed) return
+      lastActivityAt = new Date().toISOString()
+      emitProgress()
     }
+
     child.stdout?.setEncoding('utf8')
     child.stdout?.on('data', (chunk: string) => {
       output += chunk
@@ -7355,32 +7628,70 @@ export async function runCodingWorktreeTurn(
         newline = output.indexOf('\n')
       }
       if (output.length > 2 * 1024 * 1024) {
-        failure = true
+        overflow = true
+        state.failure = true
         output = ''
         void terminateEngineTree(child, true)
       }
     })
     child.stderr?.setEncoding('utf8')
     child.stderr?.on('data', (chunk: string) => {
-      stderrTail = (stderrTail + chunk).slice(-1024)
+      stderrTail = truncateCodingTail(stderrTail + chunk, CODING_STDERR_MAX_CHARS)
+      lastActivityAt = new Date().toISOString()
+      emitProgress()
     })
-    child.once('error', (err) => finish(err))
-    const onDone = (code: number | null) => {
+    child.once('error', (err) => {
+      const code = (err as NodeJS.ErrnoException).code
+      const exitReason = normalizeCodingSingleLine(
+        `Failed to start ${input.engine}${code ? ` (${code})` : ''}`,
+        CODING_EXIT_REASON_MAX_CHARS,
+      )
+      finish(new CodingTurnError(err.message, snapshot(exitReason)))
+    })
+    const onDone = (code: number | null, sig: NodeJS.Signals | null) => {
       receive(output)
       void (input.signal.aborted ? abort.wait() : terminateEngineTree(child, true)).then(() => {
         if (input.signal.aborted) {
-          finish(new Error('coding worker stopped'))
-        } else if (code !== 0 || failure || !finished || typeof resumeId !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(resumeId)) {
+          const reason = input.signal.reason
+          const timedOut = reason instanceof Error && reason.name === 'TimeoutError'
+          const exitReason = timedOut ? 'Timed out' : 'Stopped (aborted)'
+          finish(new CodingTurnError(timedOut ? 'coding turn timed out' : 'coding worker stopped', snapshot(exitReason)))
+        } else if (
+          overflow ||
+          sig !== null ||
+          code !== 0 ||
+          state.failure ||
+          !state.finished ||
+          typeof state.resumeId !== 'string' ||
+          !/^[a-zA-Z0-9_-]{1,100}$/.test(state.resumeId)
+        ) {
+          const exitReason = overflow
+            ? 'Output line exceeded 2 MiB limit'
+            : sig
+              ? `Terminated by ${sig}`
+              : code !== 0
+                ? `Exited with code ${code ?? 'unknown'}`
+                : state.turnError
+                  ? normalizeCodingSingleLine(`Engine error: ${state.turnError}`, CODING_EXIT_REASON_MAX_CHARS)
+                  : state.failure
+                    ? 'Engine reported turn failure'
+                    : 'Engine exited before completing turn'
           const hint = stderrTail.trim().split('\n').pop()?.slice(0, 200)
-          finish(new Error(`coding engine did not complete successfully (exit ${code}${hint ? `: ${hint}` : ''})`))
+          const msg = sig
+            ? `coding engine terminated by ${sig}${hint ? `: ${hint}` : ''}`
+            : `coding engine did not complete successfully (exit ${code}${hint ? `: ${hint}` : ''})`
+          finish(new CodingTurnError(msg, snapshot(exitReason)))
         } else {
           finish(null)
         }
-      }, (err) => finish(err instanceof Error ? err : new Error(String(err))))
+      }, (err) => {
+        const message = err instanceof Error ? err.message : String(err)
+        finish(new CodingTurnError(message, snapshot(normalizeCodingSingleLine(message, CODING_EXIT_REASON_MAX_CHARS))))
+      })
     }
     // Exit-on-abort prevents hanging if a sandboxed grandchild keeps stdio pipes open.
-    child.once('exit', (code) => { if (input.signal.aborted) onDone(code) })
-    child.once('close', (code) => onDone(code))
+    child.once('exit', (code, sig) => { if (input.signal.aborted) onDone(code, sig) })
+    child.once('close', (code, sig) => onDone(code, sig))
     writeStdin(child, input.prompt, { end: true })
   })
 }
