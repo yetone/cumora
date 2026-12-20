@@ -8,6 +8,7 @@ import { api } from '@/api/client'
 import { isMuted } from '@/lib/conversationRow'
 import { useLocale, useT } from '@/lib/i18n'
 import { useConversations } from '@/stores/conversations'
+import { useParticipants } from '@/stores/participants'
 import type { Conversation } from '@/types'
 import { dateTime } from '../format'
 import { haptic } from '../haptics'
@@ -16,6 +17,7 @@ import { Dialog, Spinner, Switch } from '../ui/primitives'
 import { ICheck, IConvene, IExit, IHash } from '../ui/icons'
 import { ConfirmDialog } from '../chat/RoomDialogs'
 import { MAX_GROUP_TITLE } from '../chat/Sidebar'
+import { isHumanDirect } from './tabs'
 
 const MAX_TOPIC = 200
 
@@ -137,12 +139,15 @@ function ToggleRow({ label, hint, checked, onChange }: { label: string; hint?: s
   )
 }
 
-function RoomSettings({ c }: { c: Conversation }) {
+export function RoomSettings({ c }: { c: Conversation }) {
   const t = useT()
   const locale = useLocale()
   const [convening, setConvening] = useState(false)
   const [leaving, setLeaving] = useState(false)
   const muted = isMuted(c)
+  const humanDirect = useParticipants((s) => isHumanDirect(c, s.byId))
+  const canConvene = c.kind !== 'email' && !humanDirect
+  const canLeave = c.kind === 'group' || c.kind === 'email'
   return (
     <div className="nx-edit">
       <section className="nx-edit__group" aria-label={t('room.thisRoom')}>
@@ -190,40 +195,42 @@ function RoomSettings({ c }: { c: Conversation }) {
           )}
         </div>
       </section>
-      <div className="nx-edit__actions">
-        {c.kind !== 'email' && (
-          <button
-            type="button"
-            className="nx-btn nx-btn--outline nx-btn--block"
-            disabled={convening}
-            aria-busy={convening || undefined}
-            onClick={async () => {
-              setConvening(true)
-              try {
-                await api.startConvene(c.id, c.title || t('convene.sessionTitleFallback'))
-                haptic('success')
-                // In place of the settings, so Back returns to the room.
-                const r = getRoute()
-                if (r.id === c.id && r.search.has(SETTINGS_SHEET)) navigate(href({ section: 'convene', params: { [CONVENE_ROOM]: c.id } }), { replace: true })
-              } catch (e) {
-                haptic('error')
-                console.warn('[room] convene failed', e)
-              } finally {
-                setConvening(false)
-              }
-            }}
-          >
-            {convening ? <Spinner /> : <IConvene />}
-            {convening ? t('mobchat.starting') : t('room.convene')}
-          </button>
-        )}
-        {(c.kind === 'group' || c.kind === 'email') && (
-          <button type="button" className="nx-btn nx-btn--danger nx-btn--block" onClick={() => setLeaving(true)}>
-            <IExit />
-            {t('room.leave')}
-          </button>
-        )}
-      </div>
+      {(canConvene || canLeave) && (
+        <div className="nx-edit__actions">
+          {canConvene && (
+            <button
+              type="button"
+              className="nx-btn nx-btn--outline nx-btn--block"
+              disabled={convening}
+              aria-busy={convening || undefined}
+              onClick={async () => {
+                setConvening(true)
+                try {
+                  await api.startConvene(c.id, c.title || t('convene.sessionTitleFallback'))
+                  haptic('success')
+                  // In place of the settings, so Back returns to the room.
+                  const r = getRoute()
+                  if (r.id === c.id && r.search.has(SETTINGS_SHEET)) navigate(href({ section: 'convene', params: { [CONVENE_ROOM]: c.id } }), { replace: true })
+                } catch (e) {
+                  haptic('error')
+                  console.warn('[room] convene failed', e)
+                } finally {
+                  setConvening(false)
+                }
+              }}
+            >
+              {convening ? <Spinner /> : <IConvene />}
+              {convening ? t('mobchat.starting') : t('room.convene')}
+            </button>
+          )}
+          {canLeave && (
+            <button type="button" className="nx-btn nx-btn--danger nx-btn--block" onClick={() => setLeaving(true)}>
+              <IExit />
+              {t('room.leave')}
+            </button>
+          )}
+        </div>
+      )}
       <ConfirmDialog
         open={leaving}
         title={t('convo.leaveTitle', { title: c.title })}
