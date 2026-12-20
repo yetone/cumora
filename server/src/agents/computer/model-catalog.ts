@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { statSync } from 'node:fs'
 import { homedir } from 'node:os'
+import { enrichClaudeConfiguredModel, parseClaudeInitModels, readClaudeInitModels } from './claude-rpc.js'
 import { isCustomAnthropicEndpoint, readClaudeUserSettings, withClaudeUserSettingsEnv } from './claude-user-settings.js'
 import { versionCommandInvocation } from './cli-version.js'
 import { codexProviderFingerprint, codexProviderRuntime } from './codex-provider.js'
@@ -19,6 +21,8 @@ export interface EngineModelOption {
   id: string
   label: string
   description?: string | null
+  /** Concrete model id an alias resolves to (e.g. `opus` → `claude-opus-5-5`). */
+  resolvedModel?: string | null
   recommendedFor?: Array<'big' | 'small'>
   supportsFastMode?: boolean
   /** Explicitly reported vision support. Missing means unknown. */
@@ -31,6 +35,9 @@ export interface EngineModelOption {
 export interface EngineModelCatalog {
   models: EngineModelOption[]
   defaultModel: string | null
+  /** Display name for the engine's default when the CLI reported its name
+   * without a matching selectable id (e.g. older Claude Code `/model`). */
+  defaultModelLabel?: string | null
   defaultFastModel: string | null
   /** The local CLI/provider owns the default model namespace. An unpinned
    * Agent must not inherit a deployment-level vendor model in its place. */
@@ -200,6 +207,15 @@ function clean(value: unknown, max = 240): string | null {
   return text ? text.slice(0, max) : null
 }
 
+function binaryFingerprint(binPath: string): string | null {
+  try {
+    const stat = statSync(binPath)
+    return `${stat.size}:${Math.trunc(stat.mtimeMs)}`
+  } catch {
+    return null
+  }
+}
+
 function mergeModels(discovered: EngineModelOption[], fallback: EngineModelOption[]): EngineModelOption[] {
   const out: EngineModelOption[] = []
   const seen = new Set<string>()
@@ -207,10 +223,12 @@ function mergeModels(discovered: EngineModelOption[], fallback: EngineModelOptio
     const id = modelIdOrNull(model.id)
     if (!id || seen.has(id)) continue
     seen.add(id)
+    const resolvedModel = typeof model.resolvedModel === 'string' ? modelIdOrNull(model.resolvedModel) : null
     out.push({
       id,
       label: clean(model.label, 160) ?? id,
       description: clean(model.description, 320),
+      ...(resolvedModel ? { resolvedModel } : {}),
       recommendedFor: model.recommendedFor?.filter((tier): tier is 'big' | 'small' => tier === 'big' || tier === 'small'),
       ...(typeof model.supportsFastMode === 'boolean' ? { supportsFastMode: model.supportsFastMode } : {}),
       ...(model.vision === 'supported' || model.vision === 'unsupported' || model.vision === 'unknown'
@@ -492,11 +510,11 @@ export async function discoverEngineModelCatalog(
     if (id === 'codex') codex = await codexProviderRuntime(binPath, env)
   } catch { return failed() }
   const identity = id === 'claude'
-    ? [coreEnv.ANTHROPIC_BASE_URL, coreEnv.ANTHROPIC_API_KEY, coreEnv.ANTHROPIC_AUTH_TOKEN]
+    ? [coreEnv.CLAUDE_CONFIG_DIR, coreEnv.ANTHROPIC_BASE_URL, coreEnv.ANTHROPIC_API_KEY, coreEnv.ANTHROPIC_AUTH_TOKEN]
     : [codex?.provider.identity, codexAuthFingerprint()]
   const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
   const cacheKey = `${id}\0${binPath}\0${hash(identity)}`
-  const fingerprint = id === 'claude' ? hash([settings, coreEnv.ANTHROPIC_MODEL, coreEnv.ANTHROPIC_DEFAULT_OPUS_MODEL,
+  const fingerprint = id === 'claude' ? hash([binaryFingerprint(binPath), settings, coreEnv.ANTHROPIC_MODEL, coreEnv.ANTHROPIC_DEFAULT_OPUS_MODEL,
     coreEnv.ANTHROPIC_DEFAULT_SONNET_MODEL, coreEnv.ANTHROPIC_DEFAULT_HAIKU_MODEL, coreEnv.ANTHROPIC_SMALL_FAST_MODEL])
     : hash([codexProviderFingerprint(env), readProviderCatalogFile(codex?.provider.catalogFile ?? null)])
   const cached = catalogCache.get(cacheKey)
@@ -510,37 +528,79 @@ export async function discoverEngineModelCatalog(
       ?? modelIdOrNull(coreEnv.ANTHROPIC_SMALL_FAST_MODEL)
     const prefersLocalDefault = isCustomAnthropicEndpoint(coreEnv.ANTHROPIC_BASE_URL)
     const defaultModel = modelIdOrNull(coreEnv.ANTHROPIC_MODEL) ?? settings.defaultModel
-    const mapped = [defaultModel, coreEnv.ANTHROPIC_DEFAULT_OPUS_MODEL, coreEnv.ANTHROPIC_DEFAULT_SONNET_MODEL,
+    const mappedIds = [defaultModel, coreEnv.ANTHROPIC_DEFAULT_OPUS_MODEL, coreEnv.ANTHROPIC_DEFAULT_SONNET_MODEL,
       coreEnv.ANTHROPIC_DEFAULT_HAIKU_MODEL, coreEnv.ANTHROPIC_SMALL_FAST_MODEL]
-      .filter((model): model is string => !!model).map(id => ({ id, label: id }))
+      .filter((model): model is string => !!model)
+    const mapped = mappedIds.map(id => ({ id, label: id }))
     let remote: EngineModelOption[] | null = null
     const hasPicker = settings.models !== undefined
-    if (!hasPicker && prefersLocalDefault && coreEnv.ANTHROPIC_BASE_URL) {
-      try {
-        const base = new URL(coreEnv.ANTHROPIC_BASE_URL)
-        if (['http:', 'https:'].includes(base.protocol) && !base.username && !base.password) {
-          const path = base.pathname.replace(/\/+$/, '')
-          base.pathname = `${path}${/\/v1$/.test(path) ? '' : '/v1'}/models`
-          base.hash = ''
-          const token = coreEnv.ANTHROPIC_AUTH_TOKEN
-          const key = coreEnv.ANTHROPIC_API_KEY
-          remote = await fetchProviderModels({ url: base.href, headers: {
-            'anthropic-version': '2023-06-01', ...(token ? { Authorization: `Bearer ${token}` } : {}),
-            ...(key ? { 'x-api-key': key } : {}),
-          } })
+    if (!hasPicker && !prefersLocalDefault) {
+      const discovered = parseClaudeInitModels(await readClaudeInitModels(binPath, coreEnv, {
+        timeoutMs: MODEL_PROBE_TIMEOUT_MS,
+        maxBytes: MODEL_OUTPUT_LIMIT,
+      }))
+      if (discovered) {
+        protocolModels = discovered.models
+        // Any explicitly configured id not already listed (e.g. `opus[1m]` when
+        // the installed Claude Code lists `opus`) keeps its stored id while
+        // inheriting the versioned name Claude Code reported.
+        const extraConfigured = mappedIds
+          .filter((modelId) => !discovered.models.some((model) => model.id.toLowerCase() === modelId.toLowerCase()))
+          .map((modelId) => enrichClaudeConfiguredModel(modelId, discovered.models))
+        const effectiveDefaultModel = defaultModel ?? discovered.defaultModel
+        catalog = {
+          ...preset,
+          models: mergeModels(extraConfigured, discovered.models),
+          defaultModel: effectiveDefaultModel,
+          ...(!defaultModel && discovered.defaultModelLabel ? { defaultModelLabel: discovered.defaultModelLabel } : {}),
+          defaultFastModel: defaultFastModel ?? discovered.defaultFastModel,
+          prefersLocalDefault: false,
+          source: 'protocol',
+          trustedModels: true,
         }
-      } catch { /* Only local declarations remain available. */ }
+      } else if (cached?.protocol) {
+        const extraConfigured = mappedIds
+          .filter((modelId) => !cached.protocol!.some((model) => model.id.toLowerCase() === modelId.toLowerCase()))
+          .map((modelId) => enrichClaudeConfiguredModel(modelId, cached.protocol!))
+        const { defaultModelLabel: cachedLabel, ...restCached } = cached.catalog
+        catalog = {
+          ...restCached,
+          models: mergeModels(extraConfigured, cached.protocol),
+          defaultModel: defaultModel ?? cached.catalog.defaultModel,
+          ...(!defaultModel && cachedLabel ? { defaultModelLabel: cachedLabel } : {}),
+          defaultFastModel: defaultFastModel ?? cached.catalog.defaultFastModel,
+          stale: true,
+        }
+      }
     }
-    const configured = mergeModels(settings.models ?? [], mapped)
-    remoteModels = hasPicker ? undefined : remote ?? cached?.remote
-    if (hasPicker || configured.length || prefersLocalDefault || remote !== null) {
-      catalog = { ...preset,
-        models: mergeModels(configured, remoteModels ?? (hasPicker || prefersLocalDefault ? [] : preset.models))
-          .map(model => prefersLocalDefault ? { ...model, supportsFastMode: false } : model),
-        defaultModel,
-        defaultFastModel: defaultFastModel ?? (prefersLocalDefault ? null : preset.defaultFastModel),
-        prefersLocalDefault, source: 'cli', trustedModels: true,
-        ...(!hasPicker && prefersLocalDefault && coreEnv.ANTHROPIC_BASE_URL && remote === null ? { stale: true } : {}),
+    if (!catalog) {
+      if (!hasPicker && prefersLocalDefault && coreEnv.ANTHROPIC_BASE_URL) {
+        try {
+          const base = new URL(coreEnv.ANTHROPIC_BASE_URL)
+          if (['http:', 'https:'].includes(base.protocol) && !base.username && !base.password) {
+            const path = base.pathname.replace(/\/+$/, '')
+            base.pathname = `${path}${/\/v1$/.test(path) ? '' : '/v1'}/models`
+            base.hash = ''
+            const token = coreEnv.ANTHROPIC_AUTH_TOKEN
+            const key = coreEnv.ANTHROPIC_API_KEY
+            remote = await fetchProviderModels({ url: base.href, headers: {
+              'anthropic-version': '2023-06-01', ...(token ? { Authorization: `Bearer ${token}` } : {}),
+              ...(key ? { 'x-api-key': key } : {}),
+            } })
+          }
+        } catch { /* Only local declarations remain available. */ }
+      }
+      const configured = mergeModels(settings.models ?? [], mapped)
+      remoteModels = hasPicker ? undefined : remote ?? cached?.remote
+      if (hasPicker || configured.length || prefersLocalDefault || remote !== null) {
+        catalog = { ...preset,
+          models: mergeModels(configured, remoteModels ?? (hasPicker || prefersLocalDefault ? [] : preset.models))
+            .map(model => prefersLocalDefault ? { ...model, supportsFastMode: false } : model),
+          defaultModel,
+          defaultFastModel: defaultFastModel ?? (prefersLocalDefault ? null : preset.defaultFastModel),
+          prefersLocalDefault, source: 'cli', trustedModels: true,
+          ...(!hasPicker && prefersLocalDefault && coreEnv.ANTHROPIC_BASE_URL && remote === null ? { stale: true } : {}),
+        }
       }
     }
   } else if (codex) {

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { catalogTrust, engineModelChoices } from '../src/lib/engine-model-choices.ts'
+import { catalogTrust, engineModelChoices, resolveModelLabel, resolveUnlistedModelOption } from '../src/lib/engine-model-choices.ts'
 
 const labels = {
   follow: 'Follow engine default',
@@ -17,11 +17,73 @@ const catalog = {
   defaultFastModel: 'claude-haiku-4-5',
 }
 
-test('first row is the empty value, hinted with the tier default it falls back to', () => {
+test('first row is the empty value, hinted with the resolved label of the tier default', () => {
   const big = engineModelChoices(catalog, 'big', labels)
   const small = engineModelChoices(catalog, 'small', labels)
-  assert.deepEqual(big[0], { value: '', label: 'Follow engine default', hint: 'Local default: claude-sonnet-4-5' })
+  assert.deepEqual(big[0], { value: '', label: 'Follow engine default', hint: 'Local default: Claude Sonnet 4.5' })
   assert.deepEqual(small[0], { value: '', label: 'Follow engine default', hint: 'Local default: claude-haiku-4-5' })
+})
+
+test('claude catalog surfaces versioned labels, descriptions, keywords, and resolved local defaults', () => {
+  const claude = {
+    models: [
+      {
+        id: 'opus',
+        label: 'Opus 5.5',
+        description: 'For complex work and everyday tasks · $4/$20 per Mtok',
+        resolvedModel: 'claude-opus-5-5',
+        recommendedFor: ['big' as const],
+      },
+      {
+        id: 'haiku',
+        label: 'Haiku 5.5',
+        description: 'Fastest for quick answers · $0.10/$0.50 per Mtok',
+        resolvedModel: 'claude-haiku-5-5',
+        recommendedFor: ['small' as const],
+      },
+    ],
+    defaultModel: 'opus[1m]',
+    defaultFastModel: 'haiku',
+    source: 'protocol' as const,
+    trustedModels: true,
+  }
+  const big = engineModelChoices(claude, 'big', labels)
+  const small = engineModelChoices(claude, 'small', labels)
+  assert.deepEqual(big[0], { value: '', label: 'Follow engine default', hint: 'Local default: Opus 5.5 (1M context)' })
+  assert.deepEqual(small[0], { value: '', label: 'Follow engine default', hint: 'Local default: Haiku 5.5' })
+  assert.deepEqual(big[1], {
+    value: 'opus',
+    label: 'Opus 5.5',
+    hint: 'opus · Recommended',
+    description: 'For complex work and everyday tasks · $4/$20 per Mtok',
+    keywords: 'claude-opus-5-5',
+  })
+  assert.equal(resolveModelLabel(claude, 'opus[1m]'), 'Opus 5.5 (1M context)')
+  assert.equal(resolveModelLabel(claude, 'claude-opus-5-5'), 'Opus 5.5')
+  assert.deepEqual(resolveUnlistedModelOption(claude, 'opus[1m]'), { label: 'Opus 5.5 (1M context)', hint: 'opus[1m]' })
+  assert.equal(resolveUnlistedModelOption(claude, 'unknown/model'), null)
+})
+
+test('defaultModelLabel provides the local default hint when no selectable model id matches', () => {
+  const legacyClaude = {
+    models: [{ id: 'sonnet', label: 'Sonnet 4.6', recommendedFor: ['big' as const] }],
+    defaultModel: null,
+    defaultModelLabel: 'Opus 4.6',
+    defaultFastModel: null,
+    source: 'protocol' as const,
+    trustedModels: true,
+  }
+  const [follow] = engineModelChoices(legacyClaude, 'big', labels)
+  assert.deepEqual(follow, { value: '', label: 'Follow engine default', hint: 'Local default: Opus 4.6' })
+})
+
+test('resolveModelLabel falls back to the raw id on unverified or preset catalogs', () => {
+  const preset = {
+    models: [{ id: 'opus', label: 'Opus 5.5' }],
+    source: 'presets' as const,
+  }
+  assert.equal(resolveModelLabel(preset, 'opus'), 'opus')
+  assert.equal(resolveModelLabel(undefined, 'opus[1m]'), 'opus[1m]')
 })
 
 test('the follow hint names its source, because a deployment pin can still win', () => {

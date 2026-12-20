@@ -9,7 +9,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { describe, it } from 'node:test'
 import {
-  agentState, departedAgentsOf, directRoomWith, engineOf, INHERIT_ENGINE, initialEngineChoice, isFormDirty, savePlan, type AgentForm,
+  agentState, defaultModelLabelOf, departedAgentsOf, directRoomWith, engineOf, INHERIT_ENGINE, initialEngineChoice, isFormDirty, modelLabelOf, savePlan, type AgentForm,
 } from '../src/app/sections/agents/model'
 import type { Computer, Conversation, Participant } from '../src/types'
 
@@ -84,6 +84,39 @@ describe('engine', () => {
   it('pins Claude Code for a provider profile', () => {
     assert.deepEqual(engineOf(person('a', { computerId: 'mbp', engine: 'codex', providerProfile: 'p1' }), hosts.mbp), { id: 'claude', inherited: false })
     assert.equal(initialEngineChoice(person('a', { computerId: 'mbp', providerProfile: 'p1' }), hosts.mbp), 'claude')
+  })
+
+  it('resolves display labels for pinned and inherited models from a reported catalog', () => {
+    const reportedHost = computer('mbp', {
+      engineDefaults: { claude: { model: 'opus[1m]' } },
+      detectedEngines: [{
+        id: 'claude',
+        bin: 'claude',
+        path: '/usr/local/bin/claude',
+        modelCatalog: {
+          models: [
+            { id: 'opus', label: 'Opus 5.5', resolvedModel: 'claude-opus-5-5', recommendedFor: ['big'] },
+            { id: 'haiku', label: 'Haiku 5.5', resolvedModel: 'claude-haiku-5-5', recommendedFor: ['small'] },
+          ],
+          defaultModel: 'opus',
+          defaultFastModel: 'haiku',
+          supportsCustom: true,
+          fastModelScope: 'agent',
+          source: 'protocol',
+          trustedModels: true,
+        },
+        providerProfiles: [{ id: 'p1', label: 'Work', model: 'work/big', fastModel: 'work/small' }],
+      }],
+    })
+    const plain = person('a', { computerId: 'mbp', engine: 'claude' })
+    assert.equal(modelLabelOf(plain, reportedHost, 'claude', 'opus'), 'Opus 5.5')
+    assert.equal(modelLabelOf(plain, reportedHost, 'claude', 'opus[1m]'), 'Opus 5.5 (1M context)')
+    assert.equal(modelLabelOf(plain, reportedHost, 'claude', 'haiku'), 'Haiku 5.5')
+    assert.equal(defaultModelLabelOf(plain, reportedHost, 'claude'), 'Opus 5.5 (1M context)')
+    // Provider profile models stay in the profile's own namespace.
+    const profiled = person('b', { computerId: 'mbp', engine: 'claude', providerProfile: 'p1' })
+    assert.equal(modelLabelOf(profiled, reportedHost, 'claude', 'opus'), 'opus')
+    assert.equal(defaultModelLabelOf(profiled, reportedHost, 'claude'), 'work/big')
   })
 })
 

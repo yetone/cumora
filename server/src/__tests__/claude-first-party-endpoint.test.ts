@@ -74,9 +74,10 @@ test('an unparseable value is treated as custom', () => {
 // ── what that means for the catalog the editor renders ─────────────────────
 
 const EMPTY_CONFIG = { CLAUDE_CONFIG_DIR: '/nonexistent-claude-config-for-tests' }
+const MISSING_CLAUDE_BIN = '/nonexistent-claude-bin-for-tests'
 
 test('a first-party account keeps its presets when the variable is set', async () => {
-  const catalog = await discoverEngineModelCatalog('claude', '/usr/local/bin/claude', true, {
+  const catalog = await discoverEngineModelCatalog('claude', MISSING_CLAUDE_BIN, true, {
     ...EMPTY_CONFIG,
     ANTHROPIC_BASE_URL: 'https://api.anthropic.com',
   })
@@ -86,10 +87,10 @@ test('a first-party account keeps its presets when the variable is set', async (
 })
 
 test('and is identical to having no variable at all', async () => {
-  const withVar = await discoverEngineModelCatalog('claude', '/usr/local/bin/claude', true, {
+  const withVar = await discoverEngineModelCatalog('claude', MISSING_CLAUDE_BIN, true, {
     ...EMPTY_CONFIG, ANTHROPIC_BASE_URL: 'https://api.anthropic.com',
   })
-  const without = await discoverEngineModelCatalog('claude', '/usr/local/bin/claude', true, {
+  const without = await discoverEngineModelCatalog('claude', MISSING_CLAUDE_BIN, true, {
     ...EMPTY_CONFIG,
   })
   assert.deepEqual(withVar.models, without.models)
@@ -99,7 +100,7 @@ test('and is identical to having no variable at all', async () => {
 test('a real custom endpoint still owns its namespace', async () => {
   // The behaviour this branch exists for must be untouched: claiming Anthropic's
   // aliases exist on someone else's endpoint is the thing it prevents.
-  const catalog = await discoverEngineModelCatalog('claude', '/usr/local/bin/claude', true, {
+  const catalog = await discoverEngineModelCatalog('claude', MISSING_CLAUDE_BIN, true, {
     ...EMPTY_CONFIG,
     ANTHROPIC_BASE_URL: 'https://provider.example.test',
   })

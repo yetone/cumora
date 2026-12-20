@@ -12,7 +12,7 @@ import { ICheck, ICompose, ICopy, IRepeat } from '../../ui/icons'
 import { PrefsGate } from '../me/parts'
 import { useAutonomy } from '../me/trust'
 import { AgentEditor } from './Editor'
-import { agentState, defaultModelOf, engineOf, providerLabel, type LeaveGuard } from './model'
+import { agentState, defaultModelLabelOf, engineOf, modelLabelOf, providerLabel, type LeaveGuard } from './model'
 import { LoadError, refreshRoster, StateText, useHost, type AgentActions, type Roster } from './shared'
 import './agents.css'
 
@@ -63,7 +63,9 @@ function RunsOn({ p, host }: { p: Participant; host: Computer | undefined }) {
   const t = useT()
   const engine = engineOf(p, host)
   const provider = providerLabel(p, host)
-  const fallback = engine ? defaultModelOf(p, host, engine.id) : null
+  const fallback = engine ? defaultModelLabelOf(p, host, engine.id) : null
+  const modelLabel = p.model ? (engine ? modelLabelOf(p, host, engine.id, p.model) : p.model) : null
+  const fastModelLabel = p.fastModel ? (engine ? modelLabelOf(p, host, engine.id, p.fastModel) : p.fastModel) : null
   const local = host && host.kind !== 'cloud'
   return (
     <Block title={t('agents.runsOn')}>
@@ -78,11 +80,15 @@ function RunsOn({ p, host }: { p: Participant; host: Computer | undefined }) {
         </Row>
         {provider && <Row label={t('agents.provider')}>{provider}</Row>}
         <Row label={t('agents.model')}>
-          {p.model
-            ? <span className="nx-mono">{p.model}</span>
+          {modelLabel
+            ? modelLabel === p.model ? <span className="nx-mono">{modelLabel}</span> : modelLabel
             : fallback ? t('agents.modelDefaultIs', { model: fallback }) : t('agents.modelDefault')}
         </Row>
-        {p.fastModel && <Row label={t('agents.fastModel')}><span className="nx-mono">{p.fastModel}</span></Row>}
+        {fastModelLabel && (
+          <Row label={t('agents.fastModel')}>
+            {fastModelLabel === p.fastModel ? <span className="nx-mono">{fastModelLabel}</span> : fastModelLabel}
+          </Row>
+        )}
       </div>
       {local && host.status === 'offline' && (
         <p className="nx-agents-note">{t('agents.offlineHint', { computer: host.name, name: p.name })}</p>
