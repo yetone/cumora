@@ -32,6 +32,7 @@ const { allHandsAgentsOnlyChecksum } = await import('../db/migrations/0017-all-h
 const { computerHostInfoChecksum } = await import('../db/migrations/0018-computer-host-info.js')
 const { codingSessionsChecksum } = await import('../db/migrations/0019-coding-sessions.js')
 const { codingEphemeralAndNetworkChecksum } = await import('../db/migrations/0020-coding-ephemeral-and-network.js')
+const { codingSessionTelemetryChecksum } = await import('../db/migrations/0021-coding-session-telemetry.js')
 const { verifySchemaCompatibility } = await import('../db/schema-version.js')
 type SchemaVersionQueryable = import('../db/schema-version.js').SchemaVersionQueryable
 
@@ -115,6 +116,10 @@ test('the coding sessions migration matches its immutable manifest checksum', ()
 
 test('the ephemeral coding and computer network mode migration matches its immutable manifest checksum', () => {
   assert.equal(codingEphemeralAndNetworkChecksum(), SCHEMA_MIGRATIONS[19].checksum)
+})
+
+test('the coding session telemetry migration matches its immutable manifest checksum', () => {
+  assert.equal(codingSessionTelemetryChecksum(), SCHEMA_MIGRATIONS[20].checksum)
 })
 
 test('the migration owner accepts an exact prefix and reports its pending suffix', () => {

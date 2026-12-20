@@ -9,7 +9,7 @@
  * (owners/admins), publish approval history with jump-to-message, and
  * quote-in-chat (tap button or swipe left on touch).
  */
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { api, ws, type ApiCodingPublishRequest, type ApiCodingSessionDetail } from '@/api/client'
 import { useLocale, useT } from '@/lib/i18n'
@@ -18,16 +18,17 @@ import { useParticipants } from '@/stores/participants'
 import type { Conversation, Participant } from '@/types'
 import type { CodingSession, CodingStanding } from '../../../shared/coding'
 import { ConfirmDialog } from '../chat/RoomDialogs'
-import { relative } from '../format'
+import { dateTime, elapsed, exactTime, relative } from '../format'
 import { haptic } from '../haptics'
-import { useAdmin, useCopy, useSwipe } from '../hooks'
+import { useAdmin, useCopy, useNow, useSwipe } from '../hooks'
 import { ROOM_SHEET, getRoute, goBack, linkClick, useRoute, withRoute } from '../router'
 import { Avatar } from '../ui/Avatar'
 import { ICheck, IChevronRight, IClock, ICopy, IExternal, IInfo, IReply, IX } from '../ui/icons'
 import { IconButton, Spinner, Switch } from '../ui/primitives'
 import {
-  appendQuoteToDraft, groupCodingSessions, isCustomSchemeLink, isPullRequestLink,
-  quoteSessionText, shortSha,
+  appendQuoteToDraft, fullCodingFacts, groupCodingSessions, isCodingSessionLive,
+  isCodingSessionTerminal, isCustomSchemeLink, isPullRequestLink,
+  quoteSessionText, sessionElapsedMs, shortSha, shouldShowDetailSeparate,
 } from './coding'
 import { JobBar } from './JobBar'
 import { setRoomPopup, usePanelDocked } from './layout'
@@ -71,6 +72,14 @@ function openSessionHref(sessionId: string): string {
   return withRoute(getRoute(), { params: { [PARAM]: sessionId } })
 }
 
+function SessionElapsed({ session }: { session: CodingSession }) {
+  const live = isCodingSessionLive(session.standing)
+  const now = useNow(live)
+  const ms = sessionElapsedMs(session, live && now > 0 ? now : undefined)
+  if (ms === null) return null
+  return <span className="nx-mono">{elapsed(ms)}</span>
+}
+
 const SessionRow = memo(function SessionRow({
   session, showAgent, phone, onQuote,
 }: {
@@ -84,13 +93,14 @@ const SessionRow = memo(function SessionRow({
   const agent = useParticipants((s) => (showAgent ? s.byId[session.agentId] : undefined))
   const swipeRef = useSwipe(onQuote ? () => onQuote(session) : null)
   const sha = shortSha(session.headSha)
-  const meta = [
+  const activityIso = session.lastActivityAt ?? session.updatedAt
+  const prefixMeta = [
     agent?.name,
     session.projectKey,
     session.backend === 'byoa' ? t('coding.backend.byoa') : t('coding.backend.t3'),
     sha,
-    relative(new Date(session.updatedAt), locale),
   ].filter(Boolean).join(' · ')
+  const hasElapsed = sessionElapsedMs(session) !== null
 
   return (
     <div ref={swipeRef} className="nx-coding-row" data-haptic>
@@ -105,8 +115,23 @@ const SessionRow = memo(function SessionRow({
         <span className="nx-coding-row__body">
           <span className="nx-coding-row__title">{session.title}</span>
           <span className="nx-coding-row__meta">
-            <span>{meta}</span>
+            <span>{prefixMeta}</span>
           </span>
+          <span className="nx-coding-row__meta">
+            {hasElapsed && (
+              <>
+                <SessionElapsed session={session} />
+                <span aria-hidden>·</span>
+              </>
+            )}
+            <span>{relative(new Date(activityIso), locale)}</span>
+          </span>
+          {session.standing === 'running' && session.command && (
+            <span className="nx-coding-row__cmd nx-mono">{session.command}</span>
+          )}
+          {session.standing === 'failed' && session.exitReason && (
+            <span className="nx-coding-row__reason">{session.exitReason}</span>
+          )}
         </span>
       </a>
       {session.link && (
@@ -139,6 +164,8 @@ function SessionDetail({
   const [trustErr, setTrustErr] = useState<string | null>(null)
   const [confirmCancel, setConfirmCancel] = useState(false)
   const copyDetail = useCopy()
+  const copyOutput = useCopy()
+  const copyStderr = useCopy()
 
   const load = useCallback(async () => {
     try {
@@ -245,7 +272,7 @@ function SessionDetail({
             t(`coding.standing.${s.standing}`),
             s.projectKey,
             s.backend === 'byoa' ? t('coding.backend.byoa') : t('coding.backend.t3'),
-            relative(new Date(s.updatedAt), locale),
+            relative(new Date(s.lastActivityAt ?? s.updatedAt), locale),
           ].filter(Boolean).join(' · ')}
         </span>
       </p>
@@ -274,22 +301,74 @@ function SessionDetail({
       </div>
 
       <dl className="nx-computer__grid">
-        {s.branch && (
-          <div className="nx-computer__fact" data-wide>
-            <dt>{t('coding.branch')}</dt>
-            <dd><CopyLine value={s.branch} label={t('coding.copyBranch')} /></dd>
+        {fullCodingFacts((() => {
+          const items: Array<{ key: string; label: string; value: ReactNode; wide?: boolean }> = []
+          if (s.command) {
+            items.push({
+              key: 'command',
+              label: t('coding.command'),
+              wide: true,
+              value: <CopyLine value={s.command} label={t('coding.copyCommand')} />,
+            })
+          }
+          if (sessionElapsedMs(s) !== null) {
+            items.push({
+              key: 'elapsed',
+              label: t('coding.elapsed'),
+              value: <SessionElapsed session={s} />,
+            })
+          }
+          const activityIso = s.lastActivityAt ?? s.updatedAt
+          const activityDate = new Date(activityIso)
+          items.push({
+            key: 'lastActivity',
+            label: t('coding.lastActivity'),
+            value: (
+              <span className="nx-coding-detail__time" title={exactTime(activityDate, locale)}>
+                <span>{relative(activityDate, locale)}</span>
+                <span className="nx-mono nx-coding-detail__time-clock">{dateTime(activityIso, locale)}</span>
+              </span>
+            ),
+          })
+          if (isCodingSessionTerminal(s.standing) && s.exitReason) {
+            items.push({
+              key: 'exitReason',
+              label: t('coding.exitReason'),
+              wide: true,
+              value: (
+                <span className={s.standing === 'failed' ? 'nx-coding-detail__reason--bad' : undefined}>
+                  {s.exitReason}
+                </span>
+              ),
+            })
+          }
+          if (s.branch) {
+            items.push({
+              key: 'branch',
+              label: t('coding.branch'),
+              wide: true,
+              value: <CopyLine value={s.branch} label={t('coding.copyBranch')} />,
+            })
+          }
+          if (sha && s.headSha) {
+            items.push({
+              key: 'commit',
+              label: t('coding.commit'),
+              value: <CopyLine value={s.headSha} display={sha} label={t('coding.copyCommit')} />,
+            })
+          }
+          items.push({
+            key: 'session',
+            label: t('coding.sessionId'),
+            value: <CopyLine value={s.id} display={s.id.slice(0, 8)} label={t('coding.copySessionId')} />,
+          })
+          return items
+        })()).map((f) => (
+          <div key={f.key} className="nx-computer__fact" data-wide={f.wide ? '' : undefined}>
+            <dt>{f.label}</dt>
+            <dd>{f.value}</dd>
           </div>
-        )}
-        {sha && s.headSha && (
-          <div className="nx-computer__fact">
-            <dt>{t('coding.commit')}</dt>
-            <dd><CopyLine value={s.headSha} display={sha} label={t('coding.copyCommit')} /></dd>
-          </div>
-        )}
-        <div className="nx-computer__fact" data-wide={sha ? undefined : ''}>
-          <dt>{t('coding.sessionId')}</dt>
-          <dd><CopyLine value={s.id} display={s.id.slice(0, 8)} label={t('coding.copySessionId')} /></dd>
-        </div>
+        ))}
       </dl>
 
       {isAdmin && s.backend === 'byoa' && detail && (
@@ -311,7 +390,31 @@ function SessionDetail({
         </div>
       )}
 
-      {s.detail && (
+      {s.recentOutput && (
+        <div className="nx-coding-detail__section">
+          <div className="nx-coding-detail__section-head">
+            <span>{t('coding.recentOutput')}</span>
+            <IconButton small label={copyOutput.done ? copyOutput.label : t('coding.copyOutput')} onClick={() => copyOutput.copy(s.recentOutput ?? '')}>
+              {copyOutput.done === 'copied' ? <ICheck /> : <ICopy />}
+            </IconButton>
+          </div>
+          <pre className="nx-coding-log nx-mono nx-scroll">{s.recentOutput}</pre>
+        </div>
+      )}
+
+      {s.stderr && (
+        <div className="nx-coding-detail__section">
+          <div className="nx-coding-detail__section-head">
+            <span className={s.standing === 'failed' ? 'nx-coding-detail__reason--bad' : undefined}>{t('coding.stderr')}</span>
+            <IconButton small label={copyStderr.done ? copyStderr.label : t('coding.copyStderr')} onClick={() => copyStderr.copy(s.stderr ?? '')}>
+              {copyStderr.done === 'copied' ? <ICheck /> : <ICopy />}
+            </IconButton>
+          </div>
+          <pre className={`nx-coding-log nx-mono nx-scroll${s.standing === 'failed' ? ' nx-coding-log--err' : ''}`}>{s.stderr}</pre>
+        </div>
+      )}
+
+      {shouldShowDetailSeparate(s.detail, s.recentOutput) && s.detail && (
         <div className="nx-coding-detail__section">
           <div className="nx-coding-detail__section-head">
             <span>{t('coding.latestOutput')}</span>

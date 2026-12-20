@@ -67,6 +67,10 @@ import {
   CODING_EPHEMERAL_AND_NETWORK_SQL,
   codingEphemeralAndNetworkChecksum,
 } from './migrations/0020-coding-ephemeral-and-network.js'
+import {
+  CODING_SESSION_TELEMETRY_SQL,
+  codingSessionTelemetryChecksum,
+} from './migrations/0021-coding-session-telemetry.js'
 
 /** Frozen data backfill embedded in migration 0001. Exported so its behavior
  * can be exercised against PostgreSQL without replaying the whole migration. */
@@ -2712,6 +2716,12 @@ const VERSIONED_MIGRATIONS: readonly VersionedMigration[] = [
     sourceChecksum: codingEphemeralAndNetworkChecksum(),
     transactional: true,
     up: async (client) => { await client.query(CODING_EPHEMERAL_AND_NETWORK_SQL) },
+  },
+  {
+    ...SCHEMA_MIGRATIONS[20],
+    sourceChecksum: codingSessionTelemetryChecksum(),
+    transactional: true,
+    up: async (client) => { await client.query(CODING_SESSION_TELEMETRY_SQL) },
   },
 ]
 

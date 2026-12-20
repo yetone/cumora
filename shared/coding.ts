@@ -3,6 +3,11 @@ export const CODING_PUBLISH_ACTIONS = ['push', 'pr', 'delete_branch'] as const
 export type CodingPublishAction = typeof CODING_PUBLISH_ACTIONS[number]
 export type CodingStanding = 'queued' | 'running' | 'waiting' | 'completed' | 'failed' | 'closed'
 
+export const CODING_COMMAND_MAX_CHARS = 500
+export const CODING_OUTPUT_MAX_CHARS = 4000
+export const CODING_STDERR_MAX_CHARS = 4000
+export const CODING_EXIT_REASON_MAX_CHARS = 500
+
 export interface CodingProject {
   key: string
   label: string
@@ -21,6 +26,14 @@ export interface CodingSession {
   headSha: string | null
   detail: string | null
   link: string | null
+  startedAt: string | null
+  finishedAt: string | null
+  lastActivityAt: string | null
+  elapsedMs: number | null
+  command: string | null
+  recentOutput: string | null
+  exitReason: string | null
+  stderr: string | null
   updatedAt: string
 }
 
@@ -49,12 +62,60 @@ export interface CodingWork {
   operation: CodingOperation
 }
 
+export interface CodingWorkProgress {
+  command?: string | null
+  recentOutput?: string | null
+  stderr?: string | null
+  lastActivityAt?: string | null
+}
+
 export interface CodingWorkResult {
   ok: boolean
   detail: string
   headSha?: string
   resumeId?: string
   link?: string
+  command?: string | null
+  recentOutput?: string | null
+  exitReason?: string | null
+  stderr?: string | null
+  lastActivityAt?: string | null
+}
+
+/** Keep the most recent `maxChars` characters of a log/output stream. */
+export function truncateCodingTail(text: string, maxChars: number): string {
+  if (maxChars <= 0) return ''
+  return text.length <= maxChars ? text : text.slice(-maxChars)
+}
+
+/** Normalize a command or exit reason into one clean, bounded line. */
+export function normalizeCodingSingleLine(text: string, maxChars: number): string {
+  const collapsed = text.replace(/[\x00-\x1f\x7f]+/g, ' ').replace(/\s+/g, ' ').trim()
+  return collapsed.length <= maxChars ? collapsed : collapsed.slice(0, maxChars)
+}
+
+/** Compute elapsed runtime in milliseconds:
+ *  - Terminal/resting states with startedAt + finishedAt return frozen duration.
+ *  - Active runs (or states with startedAt and no finishedAt) tick from startedAt.
+ *  - Queued sessions without startedAt tick wait time from updatedAt. */
+export function computeCodingElapsedMs(
+  session: Pick<CodingSession, 'standing' | 'startedAt' | 'finishedAt' | 'updatedAt'>,
+  nowMs = Date.now(),
+): number | null {
+  const started = session.startedAt ? Date.parse(session.startedAt) : Number.NaN
+  const finished = session.finishedAt ? Date.parse(session.finishedAt) : Number.NaN
+  const terminal = session.standing === 'completed' || session.standing === 'failed' || session.standing === 'closed'
+  if (terminal && Number.isFinite(started) && Number.isFinite(finished)) {
+    return Math.max(0, finished - started)
+  }
+  if (Number.isFinite(started)) {
+    return Math.max(0, nowMs - started)
+  }
+  if (session.standing === 'queued') {
+    const queuedAt = Date.parse(session.updatedAt)
+    if (Number.isFinite(queuedAt)) return Math.max(0, nowMs - queuedAt)
+  }
+  return null
 }
 
 export const codingKey = (value: unknown): value is string =>
