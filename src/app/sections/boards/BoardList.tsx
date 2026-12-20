@@ -7,7 +7,6 @@ import type { BoardSummary } from '@/types'
 import { ConfirmDialog } from '../../chat/RoomDialogs'
 import { listStamp } from '../../format'
 import { useHold, type ListLoad } from '../../hooks'
-import { MeAvatar } from '../../MeAvatar'
 import { getRoute, href, linkClick, navigate } from '../../router'
 import { IconButton, Menu, Spinner, useMenu } from '../../ui/primitives'
 import { IBoard, IPanelLeft, IPencil, IPlus, ITrash } from '../../ui/icons'
@@ -131,7 +130,6 @@ export function BoardList({ activeId, load, creating, setCreating, onResizeStart
     <aside className="nx-sidebar nx-boards-list" aria-label={t('nav.boards')}>
       <ResizeHandle onMouseDown={onResizeStart} />
       <header className="nx-sidebar__head">
-        <MeAvatar phone={false} />
         {load.status === 'loading' && list.length > 0 && <Spinner label={t('boards.refreshing')} />}
         {onHide && <IconButton label={t('boards.hideList')} tipPlace="below" onClick={onHide}><IPanelLeft /></IconButton>}
         <IconButton label={t('boards.new')} tipPlace="below" ring onClick={() => setCreating(true)}>

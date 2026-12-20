@@ -140,7 +140,7 @@ function MailList({ route, phone, onResizeStart }: { route: Route; phone: boolea
     <aside className="nx-sidebar nx-mail__list" data-phone={phone || undefined} aria-label={t('nav.mail')}>
       {onResizeStart && <ResizeHandle onMouseDown={onResizeStart} />}
       <header className="nx-sidebar__head">
-        <MeAvatar phone={phone} />
+        {phone && <MeAvatar />}
         {address !== null && (
           <IconButton className="nx-mail__compose" label={t('email.composerNewEmail')} tipPlace="below" ring onClick={() => useApp.getState().openComposeNew()}>
             <ICompose />

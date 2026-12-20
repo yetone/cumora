@@ -316,6 +316,128 @@ describe('railStore persistence via /me/preferences', () => {
     assert.equal(router.isSettingsOpen(router.getRoute()), true)
   })
 
+  it('renders the rail profile avatar button and icon-only profile menu header without workspace settings', () => {
+    const noop = () => {}
+    const me = {
+      id: 'u-1',
+      kind: 'human' as const,
+      name: 'Alex Rivera',
+      initial: 'A',
+      avatarBg: '#4f46e5',
+      status: 'avail' as const,
+    }
+
+    const triggerHtml = renderToStaticMarkup(createElement(meAvatar.RailProfileButton))
+    assert.match(triggerHtml, /class="nx-rail__item nx-rail__avatar"/)
+    assert.match(triggerHtml, /aria-haspopup="menu"/)
+    assert.match(triggerHtml, /aria-expanded="false"/)
+    assert.match(triggerHtml, /nx-avatar/)
+
+    const headerHtml = renderToStaticMarkup(createElement(meAvatar.ProfileMenuHeader, {
+      me,
+      email: 'alex@acme.example',
+      appearance: 'dark',
+      picker: 'appearance',
+      settingsOpen: false,
+      outdated: true,
+      onTogglePicker: noop,
+      onOpenSettings: noop,
+    }))
+    assert.match(headerHtml, /aria-label="Appearance"/)
+    assert.match(headerHtml, /aria-label="Language"/)
+    assert.match(headerHtml, /aria-label="Settings"/)
+    assert.match(headerHtml, /aria-expanded="true"/)
+    assert.match(headerHtml, /aria-haspopup="dialog"/)
+    assert.match(headerHtml, /class="nx-profile-menu__alert"/)
+    // Icon-only buttons: the button elements hold only SVG icons, never visible text labels.
+    const buttons = [...headerHtml.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)].map((m) => m[1])
+    assert.equal(buttons.length, 3)
+    for (const inner of buttons) {
+      assert.match(inner, /<svg\b/)
+      assert.equal(inner.replace(/<[^>]+>/g, '').trim(), '')
+    }
+
+    for (const [locale, expected] of [
+      ['en', { appearance: 'Appearance', language: 'Language', settings: 'Settings', signOut: 'Sign out' }],
+      ['ko', { appearance: '테마', language: '언어', settings: '설정', signOut: '로그아웃' }],
+      ['zh-CN', { appearance: '外观', language: '语言', settings: '设置', signOut: '退出登录' }],
+    ] as const) {
+      assert.equal(i18n.translate(locale, 'common.appearance'), expected.appearance)
+      assert.equal(i18n.translate(locale, 'common.language'), expected.language)
+      assert.equal(i18n.translate(locale, 'nav.me'), expected.settings)
+      assert.equal(i18n.translate(locale, 'common.signOut'), expected.signOut)
+
+      const t = (key: Parameters<typeof i18n.translate>[1], vars?: Record<string, string | number>) => i18n.translate(locale, key, vars)
+      const defaultEntries = meAvatar.profileMenuEntries({
+        picker: null,
+        appearance: 'system',
+        locale,
+        autoLocale: true,
+        detectedLocale: 'en',
+        outdated: false,
+        t,
+        onAppearance: noop,
+        onLocale: noop,
+        onOpenComputers: noop,
+        onSignOut: noop,
+      })
+      const defaultKeys = defaultEntries.flatMap((e) => (typeof e === 'object' && 'key' in e ? [e.key] : []))
+      assert.deepEqual(defaultKeys, ['signout'])
+      assert.equal(
+        defaultEntries.find((e) => typeof e === 'object' && 'key' in e && e.key === 'signout')?.label,
+        expected.signOut,
+      )
+
+      const outdatedEntries = meAvatar.profileMenuEntries({
+        picker: null,
+        appearance: 'system',
+        locale,
+        autoLocale: true,
+        detectedLocale: 'en',
+        outdated: true,
+        t,
+        onAppearance: noop,
+        onLocale: noop,
+        onOpenComputers: noop,
+        onSignOut: noop,
+      })
+      const outdatedKeys = outdatedEntries.flatMap((e) => (typeof e === 'object' && 'key' in e ? [e.key] : []))
+      assert.deepEqual(outdatedKeys, ['daemon-outdated', 'signout'])
+
+      const appearanceEntries = meAvatar.profileMenuEntries({
+        picker: 'appearance',
+        appearance: 'dark',
+        locale,
+        autoLocale: true,
+        detectedLocale: 'en',
+        outdated: false,
+        t,
+        onAppearance: noop,
+        onLocale: noop,
+        onOpenComputers: noop,
+        onSignOut: noop,
+      })
+      const appearanceKeys = appearanceEntries.flatMap((e) => (typeof e === 'object' && 'key' in e ? [e.key] : []))
+      assert.deepEqual(appearanceKeys, ['appearance-system', 'appearance-light', 'appearance-dark', 'signout'])
+
+      const languageEntries = meAvatar.profileMenuEntries({
+        picker: 'language',
+        appearance: 'system',
+        locale,
+        autoLocale: false,
+        detectedLocale: 'en',
+        outdated: false,
+        t,
+        onAppearance: noop,
+        onLocale: noop,
+        onOpenComputers: noop,
+        onSignOut: noop,
+      })
+      const languageKeys = languageEntries.flatMap((e) => (typeof e === 'object' && 'key' in e ? [e.key] : []))
+      assert.deepEqual(languageKeys, ['locale-auto', 'locale-en', 'locale-zh-CN', 'locale-ko', 'signout'])
+    }
+  })
+
   it('renders the hidden-section arrow toggle with localized labels and only shows it when sections are hidden', () => {
     setLoc('/c/room-1')
     assert.equal(i18n.translate('en', 'nav.rail.show'), 'Show')

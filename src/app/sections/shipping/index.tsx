@@ -65,7 +65,7 @@ function List({ route, overview, phone, onOpen }: { route: Route; overview: Ship
   return (
     <aside className="nx-sidebar nx-ship__list" data-phone={phone || undefined} aria-label={t('nav.ship')}>
       <header className="nx-sidebar__head">
-        <MeAvatar phone={phone} />
+        {phone && <MeAvatar />}
         <IconButton className="nx-ship__new" ring={phone} label={t('ship.newFeature')} onClick={openNew}><IPlus /></IconButton>
       </header>
       <div className="nx-ship__lscroll nx-scroll">
@@ -265,7 +265,7 @@ export function ShippingSection({ stack }: { stack: boolean }) {
   if (!overview) {
     return (
       <div className="nx-ship__wait" data-phone={stack || undefined}>
-        <header className="nx-sidebar__head"><MeAvatar phone={stack} /></header>
+        {stack && <header className="nx-sidebar__head"><MeAvatar /></header>}
         {failed ? (
           <div className="nx-empty nx-ship__fill" role="alert">
             <b>{t('ship.loadFailed')}</b>

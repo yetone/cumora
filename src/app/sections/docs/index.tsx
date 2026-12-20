@@ -5,7 +5,6 @@ import { useT } from '@/lib/i18n'
 import { useResizableWidth } from '@/lib/useResizableWidth'
 import { useDocuments } from '@/stores/documents'
 import { useListLoad, type ListLoad } from '../../hooks'
-import { MeAvatar } from '../../MeAvatar'
 import { getRoute, navigate, useRoute, withRoute, type Route } from '../../router'
 import { IconButton, Menu, Spinner, useMenu } from '../../ui/primitives'
 import { ICheck, IDoc, IListFilter, IPlus, ISearch } from '../../ui/icons'
@@ -151,7 +150,6 @@ function DocList({ route, load, width, onResizeStart, creator }: {
     <aside className="nx-sidebar nx-docs-list" style={{ width }} aria-label={t('nav.docs')}>
       <ResizeHandle onMouseDown={onResizeStart} />
       <header className="nx-sidebar__head">
-        <MeAvatar phone={false} />
         {load.status === 'loading' && list.length > 0 && <Spinner label={t('docs.refreshing')} />}
         <button type="button" className="nx-btn nx-btn--sm nx-btn--primary" disabled={creator.creating} aria-busy={creator.creating || undefined} onClick={creator.create}>
           {creator.creating ? <Spinner /> : <IPlus />}

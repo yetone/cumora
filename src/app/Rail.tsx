@@ -8,7 +8,6 @@
  */
 import { useCallback, useEffect, useId, useMemo, useState, type DragEvent, type KeyboardEvent } from 'react'
 import { useT, type MessageKey } from '@/lib/i18n'
-import { useAppearanceStore, type Appearance } from '@/lib/theme'
 import { useDevtools } from '@/stores/devtools'
 import { useHold } from './hooks'
 import {
@@ -20,15 +19,15 @@ import {
   ensureRailPrefsLoaded, updateRailLayout, useRailDrag, useRailEditable, useRailLayout,
   type DropSide,
 } from './railStore'
-import { openSettings } from './MeAvatar'
+import { openSettings, RailProfileButton } from './MeAvatar'
 import { href, isSettingsOpen, linkClick, navigate, selectedRoom, useRoute, useSelectedRoom } from './router'
 import { unreadBadge, useIsOwner, useMailUnread, useUnreadTotal } from './shellState'
 import {
-  IArrowDown, IArrowUp, IBoard, ICalendar, IChat, ICheck, IChevronDown, IDoc, IEye, IEyeOff, IGear,
-  IMail, IMonitor, IMoon, IObserve, IRefresh, IShip, ISun, IWhisper,
+  IArrowDown, IArrowUp, IBoard, ICalendar, IChat, IChevronDown, IDoc, IEye, IEyeOff, IGear,
+  IMail, IObserve, IRefresh, IShip, IWhisper,
 } from './ui/icons'
 import {
-  anchorFrom, Menu, useCoarse, useMenu, useTooltip,
+  anchorFrom, Menu, useCoarse, useTooltip,
   type MenuAnchor, type MenuEntry,
 } from './ui/primitives'
 
@@ -280,7 +279,7 @@ export function Rail() {
         />
       </div>
       <div className="nx-rail__foot">
-        <AppearanceButton />
+        <RailProfileButton />
         <SettingsButton active={settingsOpen} />
       </div>
       <Menu
@@ -492,47 +491,6 @@ function RailLink({ section, active, visible, editable, hidden = false, onOpenMe
       {meta.icon}
       {unread > 0 && <span className="nx-badge nx-rail__badge">{unreadBadge(unread)}</span>}
     </a>
-  )
-}
-
-/** System / Light / Dark, one click from anywhere on a desktop. */
-function AppearanceButton() {
-  const t = useT()
-  const appearance = useAppearanceStore((s) => s.appearance)
-  const setAppearance = useAppearanceStore((s) => s.setAppearance)
-  const menu = useMenu()
-  const tip = useTooltip(t('common.appearance'))
-  const icon = appearance === 'dark' ? <IMoon /> : appearance === 'light' ? <ISun /> : <IMonitor />
-  const option = (key: Appearance, label: MessageKey, glyph: JSX.Element) => ({
-    key,
-    label: t(label),
-    icon: appearance === key ? <ICheck /> : glyph,
-    onSelect: () => setAppearance(key),
-  })
-  return (
-    <>
-      <button
-        type="button"
-        className="nx-rail__item"
-        aria-label={t('common.appearance')}
-        aria-haspopup="menu"
-        onClick={(e) => menu.toggleFrom(e.currentTarget)}
-        {...tip}
-      >
-        {icon}
-      </button>
-      <Menu
-        open={menu.open}
-        anchor={menu.anchor}
-        onClose={menu.close}
-        entries={[
-          { label: t('common.appearance') },
-          option('system', 'common.appearance.system', <IMonitor />),
-          option('light', 'common.appearance.light', <ISun />),
-          option('dark', 'common.appearance.dark', <IMoon />),
-        ]}
-      />
-    </>
   )
 }
 

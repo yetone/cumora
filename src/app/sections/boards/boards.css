@@ -113,7 +113,6 @@
 .nx-boards { position: relative; display: grid; height: 100%; min-height: 0; overflow: hidden; background: var(--background); }
 .nx-boards-dock { min-width: 0; min-height: 0; box-shadow: inset 1px 0 0 var(--border); animation: nx-boards-dock var(--duration-fast) var(--ease-smooth-out); }
 @keyframes nx-boards-dock { from { opacity: 0; transform: translateX(12px); } }
-.nx-boards-list .nx-sidebar__head > :first-child { margin-right: auto; }
 .nx-boards-list__scroll { flex: 1; min-height: 0; padding: 0 8px 12px; overflow-y: auto; }
 .nx-boards-list__edit { padding: 8px; }
 .nx-boards-list__note { display: flex; align-items: center; gap: 8px; margin: 0; padding: 4px 8px; }
