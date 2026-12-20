@@ -49,6 +49,10 @@ export const en = {
   'nav.sections': 'Sections',
   'nav.workspace': 'Workspace',
   'nav.more': 'More',
+  'nav.status': 'Status',
+  'status.agentOne': '1 agent',
+  'status.agents': '{n} agents',
+  'status.openComputers': 'Open computer settings',
   // ─── sign-in ──────────────────────────────────────────────────────
   'auth.continueWithApple': 'Continue with Apple',
   'auth.continueWithGoogle': 'Continue with Google',
@@ -1633,6 +1637,7 @@ export const en = {
             'company.createNew': 'Create new workspace',
             'company.createBtn': 'Create',
             'company.workspaceSettings': 'Workspace settings',
+            'company.workspaceInfo': 'Workspace info',
             'workspace.emptyTitle': 'Create a workspace',
             'workspace.emptyHelp': 'You’re not in any workspace. Create one to go on.',
             'combobox.toggleMenu': 'Toggle menu',

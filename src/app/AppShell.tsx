@@ -1,7 +1,8 @@
 /**
  * The app shell. App.tsx mounts this once the user is signed in; data, auth
  * and WebSocket boot still happen in App.tsx. On a desktop it draws the title
- * strip and the section rail around the screens; on a phone, PhoneShell.tsx
+ * strip, the section rail and the status bar (StatusBar.tsx) around the
+ * screens; on a phone, PhoneShell.tsx
  * draws the screens under the tab bar (TabBar.tsx).
  */
 import { lazy, Suspense, useEffect, useLayoutEffect } from 'react'
@@ -28,8 +29,7 @@ import { forgetRoom, href, layoutHref, linkClick, ME_SHEET, navigate, useRoute, 
 import { unreadBadge, useIsOwner, useMailUnread, useUnreadTotal } from './shellState'
 import { Menu, Spinner, TooltipLayer, useMenu, useTooltip } from './ui/primitives'
 import { Palette } from './chat/Palette'
-import { openSettings } from './MeAvatar'
-import { useWorkspaceMenu } from './WorkspaceMenu'
+import { StatusBar } from './StatusBar'
 import { useRecentRooms, visitRoom } from './chat/recentStore'
 import { bindPressHaptics } from './haptics'
 import { ownTitleBar, TitleStrip } from './TitleStrip'
@@ -184,6 +184,7 @@ function DesktopShell() {
         <Rail />
         <main className="nx-main"><DesktopScreen section={section} /></main>
       </div>
+      <StatusBar />
     </div>
   )
 }
@@ -216,7 +217,6 @@ function Rail() {
   const route = useRoute()
   return (
     <nav className="nx-rail" aria-label={t('nav.sections')}>
-      <WorkspaceButton />
       <div className="nx-rail__items">
         {nav.map((item) => <RailLink key={item.section} item={item} active={route.section === item.section} />)}
       </div>
@@ -246,27 +246,6 @@ function RailLink({ item, active }: { item: NavItem; active: boolean }) {
       {item.icon}
       {unread > 0 && <span className="nx-badge nx-rail__badge">{unreadBadge(unread)}</span>}
     </a>
-  )
-}
-
-function WorkspaceButton() {
-  const t = useT()
-  const workspace = useWorkspaceMenu(() => openSettings('workspace'))
-  const tip = useTooltip(workspace.active?.name ?? t('nav.workspace'), 'below')
-  return (
-    <>
-      <button
-        type="button"
-        className="nx-rail__ws"
-        aria-label={t('nav.workspace')}
-        aria-haspopup="menu"
-        onClick={(e) => workspace.toggleFrom(e.currentTarget)}
-        {...tip}
-      >
-        {(workspace.active?.name ?? '·').slice(0, 1).toUpperCase()}
-      </button>
-      {workspace.layer}
-    </>
   )
 }
 

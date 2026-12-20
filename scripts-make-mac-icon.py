@@ -1,46 +1,47 @@
 """
-Sync desktop icons (build/icons/*.png, icon.ico, icon.icns), standalone
-transparent logos (public/logo.png, website/assets/logo.png), and web/PWA icons
-from the full-bleed 1024×1024 app icon master (`build/icon.png`) and the
-transparent mascot master (`build/icon.src.png`).
+Sync desktop icons (build/icons/*.png, icon.ico, icon.icns) and web/PWA icons
+from the full-bleed 1024×1024 app icon master (`build/icon.png`), and the
+standalone transparent logos (public/logo.png, website/assets/logo.png) and
+browser-tab favicon (public/favicon-32.png) from the transparent mascot master
+(`build/icon.src.png`).
 """
 from pathlib import Path
 import os
 import shutil
 import subprocess
 import tempfile
-from PIL import Image, ImageDraw
+from PIL import Image
 
 SIZE = 1024
 LOGO_SIZE = 512
 LOGO_PADDING = 24
-FAVICON_RADIUS_RATIO = 0.225
+FAVICON_SIZE = 32
 
 if not os.path.exists('build/icon.src.png'):
     raise SystemExit('[mac-icon] missing transparent mascot master: build/icon.src.png')
 if not os.path.exists('build/icon.png'):
     raise SystemExit('[mac-icon] missing full-bleed app icon master: build/icon.png')
 
-# 1. Standalone transparent logo for in-app and website branding.
+
+def fit_centered(img, size, padding=0):
+    inner = size - padding * 2
+    scale = inner / max(img.size)
+    fitted = img.resize((round(img.width * scale), round(img.height * scale)), Image.LANCZOS)
+    canvas = Image.new('RGBA', (size, size), (0, 0, 0, 0))
+    canvas.alpha_composite(fitted, dest=((size - fitted.width) // 2, (size - fitted.height) // 2))
+    return canvas
+
+
+# 1. Standalone transparent logo for in-app and website branding, and the
+#    transparent browser-tab favicon.
 cloud = Image.open('build/icon.src.png').convert('RGBA')
-alpha_bbox = cloud.getchannel('A').getbbox()
-if alpha_bbox:
-    logo = cloud.crop(alpha_bbox)
-    logo_canvas = Image.new('RGBA', (LOGO_SIZE, LOGO_SIZE), (0, 0, 0, 0))
-    logo_inner = LOGO_SIZE - LOGO_PADDING * 2
-    logo_ratio = logo.width / logo.height
-    if logo_ratio >= 1:
-        logo_w = logo_inner
-        logo_h = round(logo_inner / logo_ratio)
-    else:
-        logo_h = logo_inner
-        logo_w = round(logo_inner * logo_ratio)
-    logo_r = logo.resize((logo_w, logo_h), Image.LANCZOS)
-    logo_canvas.alpha_composite(logo_r, dest=((LOGO_SIZE - logo_w) // 2, (LOGO_SIZE - logo_h) // 2))
-    logo_canvas.save('public/logo.png', optimize=True)
-    if os.path.isdir('website/assets'):
-        logo_canvas.save('website/assets/logo.png', optimize=True)
-    print('[mac-icon] wrote public/logo.png + website/assets/logo.png (transparent standalone logo)')
+mascot = cloud.crop(cloud.getchannel('A').getbbox())
+logo_canvas = fit_centered(mascot, LOGO_SIZE, LOGO_PADDING)
+logo_canvas.save('public/logo.png', optimize=True)
+if os.path.isdir('website/assets'):
+    logo_canvas.save('website/assets/logo.png', optimize=True)
+fit_centered(mascot, FAVICON_SIZE).save('public/favicon-32.png', optimize=True)
+print('[mac-icon] wrote public/logo.png + website/assets/logo.png + public/favicon-32.png (transparent)')
 
 # 2. Keep build/icon.png as a 1024×1024 opaque full-bleed square master.
 master = Image.open('build/icon.png').convert('RGB')
@@ -89,16 +90,4 @@ icon_192 = master.resize((192, 192), Image.LANCZOS)
 icon_192.save('public/icon-192.png', optimize=True)
 if os.path.isdir('website/assets'):
     icon_192.save('website/assets/icon-192.png', optimize=True)
-
-fav_ss = 128
-fav_img = master.resize((fav_ss, fav_ss), Image.LANCZOS).convert('RGBA')
-fav_mask = Image.new('L', (fav_ss, fav_ss), 0)
-ImageDraw.Draw(fav_mask).rounded_rectangle(
-    [(0, 0), (fav_ss - 1, fav_ss - 1)],
-    radius=round(fav_ss * FAVICON_RADIUS_RATIO),
-    fill=255,
-)
-fav_out = Image.new('RGBA', (fav_ss, fav_ss), (0, 0, 0, 0))
-fav_out.paste(fav_img, (0, 0), fav_mask)
-fav_out.resize((32, 32), Image.LANCZOS).save('public/favicon-32.png', optimize=True)
 print('[mac-icon] synced web/PWA icons from build/icon.png')

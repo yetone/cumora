@@ -22,6 +22,10 @@ export const ko: Record<keyof typeof en, string> = {
   'nav.sections': '섹션',
   'nav.workspace': '워크스페이스',
   'nav.more': '더보기',
+  'nav.status': '상태',
+  'status.agentOne': '에이전트 1개',
+  'status.agents': '에이전트 {n}개',
+  'status.openComputers': '컴퓨터 설정 열기',
   'nav.chats': '대화',
   'nav.mail': '메일',
   'nav.whispers': '귓속말',
@@ -49,6 +53,7 @@ export const ko: Record<keyof typeof en, string> = {
   'company.workspaceNamePh': '워크스페이스 이름',
   'company.createBtn': '만들기',
   'company.workspaceSettings': '워크스페이스 설정',
+  'company.workspaceInfo': '워크스페이스 정보',
   'company.invitePeople': '{name}에 팀원 초대',
 
   // ─── sign-in ──────────────────────────────────────────────────────

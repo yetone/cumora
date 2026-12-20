@@ -55,6 +55,10 @@ export const zhCN: Record<keyof typeof en, string> = {
   'nav.sections': '版块',
   'nav.workspace': '工作区',
   'nav.more': '更多',
+  'nav.status': '状态',
+  'status.agentOne': '1 个智能体',
+  'status.agents': '{n} 个智能体',
+  'status.openComputers': '打开计算机设置',
   // ─── 登录 ─────────────────────────────────────────────────────────
   'auth.continueWithApple': '使用 Apple 继续',
   'auth.continueWithGoogle': '使用 Google 继续',
@@ -1634,6 +1638,7 @@ export const zhCN: Record<keyof typeof en, string> = {
             'company.createNew': '创建新工作区',
             'company.createBtn': '创建',
             'company.workspaceSettings': '工作区设置',
+            'company.workspaceInfo': '工作区信息',
             'workspace.emptyTitle': '创建一个工作区',
             'workspace.emptyHelp': '你还没有加入任何工作区，创建一个即可继续。',
             'combobox.toggleMenu': '切换菜单',
