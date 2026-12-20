@@ -6,7 +6,7 @@ import type { PublicAsk } from '../asks.js'
 process.env.OPENAI_API_KEY ??= 'test-key'
 const {
   buildCodingWakeBrief, codingApprovalOptions, connectCodingT3, decisionForCodingApproval,
-  hasCodingTrust, isBlockedT3Ip, normalizeCodingStanding, parseCodingCli, resolveT3Target, safeCodingLink,
+  hasCodingTrust, isBlockedT3Ip, normalizeCodingStanding, parseCodingCli, resolveT3Target, runCodingCli, safeCodingLink,
 } = await import('../coding.js')
 const { OPEN_ASK_COUNTS_SQL, OPEN_QUESTION_ROWS, validateCodingApproval } = await import('../asks.js')
 const { redis, sub } = await import('../redis.js')
@@ -141,7 +141,7 @@ test('coding approval option indices are invariant across actions and never trus
   assert.equal(codingSessionsChecksum(), SCHEMA_MIGRATIONS.at(-1)?.checksum)
 })
 
-test('coding wake and reminder prompts follow opgginc guardrails for secrets, quiet runs, and resting decisions', () => {
+test('coding wake and reminder prompts follow opgginc guardrails for secrets, quiet runs, and resting decisions', async () => {
   const quiet = buildCodingWakeBrief('running_quiet', 'room-1', [{ id: 's1', standing: 'running', backend: 'byoa' }])
   assert.match(quiet.title, /still running/i)
   assert.match(quiet.body, /Do not cancel, restart, or report a session just because it is quiet/)
@@ -167,4 +167,10 @@ test('coding wake and reminder prompts follow opgginc guardrails for secrets, qu
   const completed = buildCodingWakeBrief('change', 'room-1', [{ id: 's1', standing: 'completed', backend: 'byoa' }])
   assert.match(completed.body, /cumora coding read s1/)
   assert.match(completed.body, /cumora coding send/)
+
+  const help = await runCodingCli(parseArgs(['help']), { companyId: 'co', agentId: 'a' })
+  assert.equal(help.ok, true)
+  assert.match(help.text ?? '', /Coding Machines/)
+  assert.match(help.text ?? '', /cumora coding projects <room>/)
+  assert.match(help.text ?? '', /cumora agent computer project add/)
 })

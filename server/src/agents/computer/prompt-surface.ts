@@ -61,3 +61,24 @@ export function calendarExampleText(surface: ActionSurface, agentId: string): st
     `"--prompt","<what future-you does>"]}\` — each word its own argv entry, no quoting. `
   )
 }
+
+/** How to delegate coding sessions to Cumora Coding Machines instead of
+ *  cloning repositories into the agent's own home `workspace/`. */
+export function codingMachinesText(surface: ActionSurface): string {
+  if (surface === 'cli') {
+    return (
+      'Coding sessions (Coding Machines): when asked to run or delegate a coding session, do NOT clone into `workspace/` — ' +
+      'use `cumora coding` so the work runs in an isolated Claude/Codex worktree on your Cumora computer or a connected T3 Code server and appears in the room Coding tab. ' +
+      'List registered repos with `cumora coding projects <conversationId>`, start one with `cumora coding launch <conversationId> <project> --title "<title>" -- "<prompt>"`, ' +
+      'and run `cumora coding help` for `list`/`read`/`send`/`publish`/`cleanup`. ' +
+      'If no matching project is registered yet, ask the operator to register it on their computer with `cumora agent computer project add <key> <local-repo-path>` or connect a T3 Code server.'
+    )
+  }
+  return (
+    'Coding sessions (Coding Machines): when asked to run or delegate a coding session, do NOT clone into `workspace/` — ' +
+    'use `mcp__cumora__cli` with `coding` so the work runs in an isolated Claude/Codex worktree on your Cumora computer or a connected T3 Code server and appears in the room Coding tab. ' +
+    'List registered repos with `{"argv":["coding","projects","<conversationId>"]}`, start one with `{"argv":["coding","launch","<conversationId>","<project>","--title","<title>","--","<prompt>"]}`, ' +
+    'and run `{"argv":["coding","help"]}` for `list`/`read`/`send`/`publish`/`cleanup`. ' +
+    'If no matching project is registered yet, ask the operator to register it on their computer with `cumora agent computer project add <key> <local-repo-path>` or connect a T3 Code server.'
+  )
+}

@@ -39,6 +39,8 @@ const CODING_DECIDE =
   `or clean up and close with \`cumora coding cleanup\` once reported (it comes up again every ${CODING_REMIND_AGAIN_MS / 3_600_000} hours until closed).`
 const WORKER_BRIEF = 'Make and verify local changes in this worktree. Return a brief result with checks and any blockers.'
 const CODING_USAGE = [
+  'Coding Machines — delegate coding sessions to isolated Claude/Codex worktrees on your Cumora computer or a connected T3 Code server.',
+  '',
   'cumora coding projects <room>',
   'cumora coding launch <room> <project> --title <title> [--engine claude|codex] [--server <id>] -- <prompt>',
   'cumora coding list <room>',
@@ -46,6 +48,8 @@ const CODING_USAGE = [
   'cumora coding send <session> -- <prompt>',
   'cumora coding publish <session> <push|pr|delete_branch>',
   'cumora coding cleanup <session>',
+  '',
+  'If `projects` is empty, ask the operator to register a local repository on their Cumora computer with `cumora agent computer project add <key> <local-repo-path>` or connect a T3 Code server.',
 ].join('\n')
 
 type Agent = { companyId: string; agentId: string }
@@ -926,7 +930,15 @@ async function listProjects(actor: Agent, room: string) {
     try { return { id: server.id, label: server.label, projects: await t3Backend(server).projects() } }
     catch { return { id: server.id, label: server.label, error: 'T3 project catalog unavailable' } }
   }))
-  return { byoa: codingProjects(local?.coding_projects ?? []), t3 }
+  const byoa = codingProjects(local?.coding_projects ?? [])
+  const hasT3Projects = t3.some((entry) => 'projects' in entry && Array.isArray(entry.projects) && entry.projects.length > 0)
+  return {
+    byoa,
+    t3,
+    ...(byoa.length === 0 && !hasT3Projects
+      ? { hint: 'No coding projects are registered yet. Ask the operator to run `cumora agent computer project add <key> <local-repo-path>` on their Cumora computer, or connect a T3 Code server.' }
+      : {}),
+  }
 }
 
 export async function runCodingCli(parsed: ParsedArgs, actor: Agent): Promise<CliResult> {

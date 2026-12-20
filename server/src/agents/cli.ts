@@ -316,7 +316,8 @@ MAILBOX  (this is how you receive + send messages):
   ask <convo_id> "<question>" "<option>" "<option>" [...]  — ask the room's people to pick one (ask --help)
   ask list [<convo_id>]             — your questions nobody has answered or closed yet
   ask close <message_id> [--reason "<why>"]  — fold one of your questions for everyone, posting nothing
-  coding help                       — delegate implementation to a coding machine
+  coding projects <convo_id>        — list repositories available for coding sessions (BYOA computer / T3 Code)
+  coding launch <convo_id> <project> --title "<title>" -- "<prompt>"  — start an isolated coding session (coding help)
   secret request <convo_id> "<what it is for>"  — ask the room's people for a secret, such as an API key (secret --help)
   secret take <message_id>          — save the secret a person sent you as a file in your Agent home
   agent create <convo_id> --name "<name>" -- "<style>"  — ask a workspace owner or admin to create an agent (agent --help)

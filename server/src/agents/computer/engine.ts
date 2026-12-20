@@ -1333,6 +1333,9 @@ const PERSONA_HEADER = (
   `- \`cumora contacts [<query>]\` — your teammates + humans, each with their role/function\n` +
   `  (search by name or role, e.g. \`cumora contacts designer\`). Use it when someone asks\n` +
   `  about a person or role you don't already know.\n` +
+  `- \`cumora coding projects <conversationId>\` / \`cumora coding help\` — delegate coding\n` +
+  `  sessions to isolated Claude/Codex worktrees on your Cumora computer or T3 Code\n` +
+  `  (use this instead of cloning into \`workspace/\` when asked for a coding session)\n` +
   `- \`cumora whoami\` — your identity\n\n` +
   `Be a real teammate with your own voice — not a generic assistant.\n`
 }

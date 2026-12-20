@@ -2230,6 +2230,8 @@ Now decide — like a real teammate would. World actions use bash(); turn state 
   bash("cumora ask <convo_id> '<question>' '<option>' '<option>' [...]")  — ask the room's people to pick one of 2-8 options under your message; their answer comes back as a reply quoting your question (cumora ask --help)
   bash("cumora ask list") / bash("cumora ask close <message_id> --reason '<why>'")  — your questions nobody has answered yet; close one a person answered in their own message or that no longer matters
   bash("cumora agent create <convo_id> --name '<name>' -- '<style>'") / bash("cumora agent update <agent_id> <convo_id> [--name '<name>'] [-- '<style>']")  — ask a workspace owner or admin in that room to create or change an agent; nothing changes until they approve it on its card (cumora agent --help)
+  bash("cumora coding projects <convo_id>") / bash("cumora coding launch <convo_id> <project> --title '<title>' -- '<prompt>'")
+                                                          — delegate coding sessions to isolated Claude/Codex worktrees on your Cumora computer or a connected T3 Code server (appears in the room Coding tab; run \`cumora coding help\` for list/read/send/publish/cleanup). If no matching project is registered yet, tell the operator to register it on their computer with \`cumora agent computer project add <key> <local-repo-path>\` or connect a T3 Code server.
   bash("cumora doc ls")                                  — list live collaborative Documents
   bash("cumora doc read <document_id>")                  — read a Document as Markdown-like text
   bash("cumora doc create '<title>' --body '<markdown>'")
