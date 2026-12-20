@@ -1,7 +1,9 @@
 /**
  * The room panel's tabs follow the room's kind and (for DMs) whether any
- * member is an agent. Human-to-human 1:1 DMs hide Coding and Computer while
- * keeping Routines and Files, and hide Start a live session in RoomSettings.
+ * member is an agent. Human-to-human 1:1 DMs hide Coding and Computer, show
+ * Routines only when a visible routine posts into that DM (staying hidden
+ * before calendar loads), omit the segmented tab bar when only Files remains,
+ * and hide Start a live session in RoomSettings.
  */
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
@@ -9,8 +11,9 @@ import { fileURLToPath } from 'node:url'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createServer, type ViteDevServer } from 'vite'
+import { hasRoomRoutines, RECENT_MS } from '../src/app/panel/routines'
 import { isHumanDirect, shownTab, tabsOf, type PanelRoom, type ParticipantKinds } from '../src/app/panel/tabs'
-import type { Conversation, Participant } from '../src/types'
+import type { CalendarEvent, Conversation, Participant } from '../src/types'
 
 const BY_ID: ParticipantKinds = {
   me: { kind: 'human' },
@@ -23,6 +26,34 @@ const HUMAN_DM_UNTAGGED: PanelRoom = { kind: 'direct', members: ['me', 'mina'] }
 const AGENT_DM: PanelRoom = { kind: 'direct', members: ['me', 'nova'] }
 const GROUP_WITH_AGENT: PanelRoom = { kind: 'group', members: ['me', 'mina', 'nova'] }
 const GROUP_HUMANS_ONLY: PanelRoom = { kind: 'group', members: ['me', 'mina'] }
+
+const NOW_MS = Date.parse('2026-12-21T04:00:00.000Z')
+
+function makeEvent(patch: Partial<CalendarEvent> = {}): CalendarEvent {
+  return {
+    id: 'ev-1',
+    companyId: 'co-1',
+    createdBy: 'me',
+    kind: 'agent_task',
+    title: 'Weekly design check-in',
+    description: null,
+    assigneeId: 'mina',
+    targetConversationId: null,
+    agentPrompt: 'Share design review links',
+    startAt: '2026-12-21T06:00:00.000Z',
+    endAt: null,
+    allDay: false,
+    recurrence: { freq: 'weekly', interval: 1, byweekday: [1] },
+    status: 'active',
+    lastFiredAt: null,
+    reminderMinutesBefore: null,
+    reminderChannel: null,
+    isPrivate: false,
+    createdAt: '2026-12-20T00:00:00.000Z',
+    updatedAt: '2026-12-21T03:00:00.000Z',
+    ...patch,
+  }
+}
 
 describe('room panel tabs', () => {
   it('identifies human-to-human 1:1 DMs without hiding tabs on agent DMs or groups', () => {
@@ -44,18 +75,26 @@ describe('room panel tabs', () => {
     assert.equal(isHumanDirect({ kind: 'whisper', members: ['nova'] }, BY_ID), false)
   })
 
-  it('hides Coding and Computer in human 1:1 DMs while keeping Routines and Files', () => {
-    assert.deepEqual(tabsOf(HUMAN_DM, BY_ID), ['routines', 'files'])
-    assert.deepEqual(tabsOf(HUMAN_DM_UNTAGGED, BY_ID), ['routines', 'files'])
-    assert.deepEqual(tabsOf(HUMAN_DM, {}), ['routines', 'files'])
+  it('hides Routines, Coding, and Computer in human 1:1 DMs when no routines exist', () => {
+    assert.deepEqual(tabsOf(HUMAN_DM, BY_ID), ['files'])
+    assert.deepEqual(tabsOf(HUMAN_DM, BY_ID, { hasRoutines: false }), ['files'])
+    assert.deepEqual(tabsOf(HUMAN_DM_UNTAGGED, BY_ID), ['files'])
+    assert.deepEqual(tabsOf(HUMAN_DM, {}), ['files'])
   })
 
-  it('keeps Routines, Coding, Computer, and Files in agent 1:1 DMs without Members', () => {
+  it('shows Routines alongside Files in human 1:1 DMs only when routines exist for that DM', () => {
+    assert.deepEqual(tabsOf(HUMAN_DM, BY_ID, { hasRoutines: true }), ['routines', 'files'])
+    assert.deepEqual(tabsOf(HUMAN_DM_UNTAGGED, BY_ID, { hasRoutines: true }), ['routines', 'files'])
+  })
+
+  it('keeps Routines, Coding, Computer, and Files in agent 1:1 DMs regardless of routines', () => {
     assert.deepEqual(tabsOf(AGENT_DM, BY_ID), ['routines', 'coding', 'computer', 'files'])
+    assert.deepEqual(tabsOf(AGENT_DM, BY_ID, { hasRoutines: false }), ['routines', 'coding', 'computer', 'files'])
+    assert.deepEqual(tabsOf(AGENT_DM, BY_ID, { hasRoutines: true }), ['routines', 'coding', 'computer', 'files'])
     assert.ok(!tabsOf(AGENT_DM, BY_ID).includes('members'))
   })
 
-  it('puts Members last in every channel, including human-only groups', () => {
+  it('puts Members last in every channel, including human-only groups, regardless of routines', () => {
     const channels: PanelRoom[] = [
       GROUP_WITH_AGENT,
       GROUP_HUMANS_ONLY,
@@ -63,19 +102,50 @@ describe('room panel tabs', () => {
       { kind: 'whisper', members: ['nova'] },
     ]
     for (const room of channels) {
-      assert.deepEqual(tabsOf(room, BY_ID), [...tabsOf(AGENT_DM, BY_ID), 'members'])
+      assert.deepEqual(tabsOf(room, BY_ID, { hasRoutines: false }), [...tabsOf(AGENT_DM, BY_ID), 'members'])
+      assert.deepEqual(tabsOf(room, BY_ID, { hasRoutines: true }), [...tabsOf(AGENT_DM, BY_ID), 'members'])
     }
   })
 
-  it('falls back to Routines when a stored tab is hidden in a human DM, and restores it elsewhere', () => {
-    for (const hidden of ['coding', 'computer', 'members'] as const) {
-      assert.equal(shownTab(HUMAN_DM, BY_ID, hidden), 'routines')
+  it('falls back cleanly when a stored tab is hidden in a human DM, and restores it elsewhere', () => {
+    for (const stored of ['routines', 'coding', 'computer', 'files', 'members'] as const) {
+      assert.equal(shownTab(HUMAN_DM, BY_ID, stored, { hasRoutines: false }), 'files')
     }
-    assert.equal(shownTab(HUMAN_DM, BY_ID, 'files'), 'files')
-    assert.equal(shownTab(AGENT_DM, BY_ID, 'coding'), 'coding')
-    assert.equal(shownTab(AGENT_DM, BY_ID, 'computer'), 'computer')
-    assert.equal(shownTab(AGENT_DM, BY_ID, 'members'), 'routines')
-    assert.equal(shownTab(GROUP_WITH_AGENT, BY_ID, 'members'), 'members')
+    for (const hidden of ['coding', 'computer', 'members'] as const) {
+      assert.equal(shownTab(HUMAN_DM, BY_ID, hidden, { hasRoutines: true }), 'routines')
+    }
+    assert.equal(shownTab(HUMAN_DM, BY_ID, 'routines', { hasRoutines: true }), 'routines')
+    assert.equal(shownTab(HUMAN_DM, BY_ID, 'files', { hasRoutines: true }), 'files')
+    assert.equal(shownTab(AGENT_DM, BY_ID, 'coding', { hasRoutines: false }), 'coding')
+    assert.equal(shownTab(AGENT_DM, BY_ID, 'computer', { hasRoutines: false }), 'computer')
+    assert.equal(shownTab(AGENT_DM, BY_ID, 'members', { hasRoutines: false }), 'routines')
+    assert.equal(shownTab(GROUP_WITH_AGENT, BY_ID, 'members', { hasRoutines: false }), 'members')
+  })
+
+  it('detects only visible routines (active, paused, or recently finished) posting into a room', () => {
+    const dm = { id: 'dm-human', kind: 'direct' as const, members: ['me', 'mina'] }
+    assert.equal(hasRoomRoutines([], dm, NOW_MS), false)
+    // Personal events, cancelled tasks, stale done tasks, and other rooms do not count.
+    assert.equal(hasRoomRoutines([makeEvent({ kind: 'personal' })], dm, NOW_MS), false)
+    assert.equal(hasRoomRoutines([makeEvent({ status: 'cancelled' })], dm, NOW_MS), false)
+    assert.equal(
+      hasRoomRoutines([makeEvent({ status: 'done', lastFiredAt: '2026-12-19T00:00:00.000Z', updatedAt: new Date(NOW_MS - RECENT_MS - 1000).toISOString() })], dm, NOW_MS),
+      false,
+    )
+    assert.equal(
+      hasRoomRoutines([makeEvent({ status: 'done', lastFiredAt: null, updatedAt: new Date(NOW_MS - 1000).toISOString() })], dm, NOW_MS),
+      false,
+    )
+    assert.equal(hasRoomRoutines([makeEvent({ targetConversationId: 'grp-1' })], dm, NOW_MS), false)
+
+    // Active, paused, explicit target, and recently finished routines count.
+    assert.equal(hasRoomRoutines([makeEvent({ status: 'active' })], dm, NOW_MS), true)
+    assert.equal(hasRoomRoutines([makeEvent({ status: 'paused' })], dm, NOW_MS), true)
+    assert.equal(hasRoomRoutines([makeEvent({ targetConversationId: 'dm-human', assigneeId: 'nova' })], dm, NOW_MS), true)
+    assert.equal(
+      hasRoomRoutines([makeEvent({ status: 'done', lastFiredAt: new Date(NOW_MS - 60_000).toISOString(), updatedAt: new Date(NOW_MS - 60_000).toISOString() })], dm, NOW_MS),
+      true,
+    )
   })
 })
 
@@ -186,12 +256,11 @@ describe('room panel and settings SSR', () => {
 
     // Zustand v5 reads getInitialState() during renderToStaticMarkup; keep the
     // initial-state objects in sync with live test state before each render.
-    const syncSsrStores = () => {
+    syncStores = () => {
       for (const store of [useAuth, useParticipants, useConversations, useCalendar, useLocaleStore, useRoomPanel]) {
         Object.assign(store.getInitialState() as object, store.getState())
       }
     }
-    syncStores = syncSsrStores
 
     useAuth.setState({ user: { id: 'me', email: 'alex@example.com', name: 'Alex' }, activeCompanyId: 'co-1' })
     useParticipants.setState({ byId: participants, loaded: true })
@@ -214,9 +283,36 @@ describe('room panel and settings SSR', () => {
     restore('SVGElement', svgDescriptor)
   })
 
-  it('renders only Routines and Files tabs in a human 1:1 DM across en, ko, and zh-CN', () => {
+  it('keeps the Routines tab hidden before calendar finishes loading to prevent flicker', () => {
+    useLocaleStore.getState().setLocale('en')
     setLoc('/c/dm-human')
     setRoomPanel({ open: true, tab: 'routines' })
+    useCalendar.setState({ events: [makeEvent()], loaded: false, loading: true, error: null })
+    syncStores()
+    const html = renderToStaticMarkup(createElement(RightPanel, { convoId: 'dm-human', onResizeStart: () => {} }))
+    assert.doesNotMatch(html, /role="tablist"/)
+    assert.match(html, /class="nx-files"/)
+    assert.doesNotMatch(html, /class="nx-routines"/)
+  })
+
+  it('omits the tab bar and shows Files directly in a human 1:1 DM with no routines across en, ko, and zh-CN', () => {
+    setLoc('/c/dm-human')
+    setRoomPanel({ open: true, tab: 'routines' })
+    useCalendar.setState({ events: [makeEvent({ status: 'cancelled' })], loaded: true, loading: false, error: null })
+    for (const locale of ['en', 'ko', 'zh-CN'] as const) {
+      useLocaleStore.getState().setLocale(locale)
+      syncStores()
+      const html = renderToStaticMarkup(createElement(RightPanel, { convoId: 'dm-human', onResizeStart: () => {} }))
+      assert.doesNotMatch(html, /role="tablist"/, `${locale} should omit single-tab bar`)
+      assert.match(html, /class="nx-files"/, `${locale} should render Files content`)
+      assert.doesNotMatch(html, /class="nx-routines"/, `${locale} should not render empty Routines`)
+    }
+  })
+
+  it('shows Routines and Files tabs in a human 1:1 DM when a visible routine posts into it', () => {
+    setLoc('/c/dm-human')
+    setRoomPanel({ open: true, tab: 'routines' })
+    useCalendar.setState({ events: [makeEvent({ title: 'Weekly design check-in' })], loaded: true, loading: false, error: null })
     const expected = [
       ['en', ['Routines', 'Files'], ['Coding', 'Computer', 'Members']],
       ['ko', ['루틴', '파일'], ['코딩', '컴퓨터', '멤버']],
@@ -226,24 +322,30 @@ describe('room panel and settings SSR', () => {
       useLocaleStore.getState().setLocale(locale)
       syncStores()
       const html = renderToStaticMarkup(createElement(RightPanel, { convoId: 'dm-human', onResizeStart: () => {} }))
+      assert.match(html, /role="tablist"/, `${locale} should show tab bar with 2 tabs`)
+      assert.match(html, /class="nx-routines"/, `${locale} should show Routines list`)
+      assert.ok(html.includes('Weekly design check-in'), `${locale} should show routine row`)
       for (const label of shown) assert.ok(html.includes(label), `${locale} should show ${label}`)
       for (const label of hidden) assert.ok(!html.includes(`>${label}<`), `${locale} should hide ${label}`)
     }
   })
 
-  it('falls back to Routines without a blank panel when a hidden tab and stale ?coding param are active on a human 1:1 DM', () => {
+  it('falls back to Files without a blank panel when a hidden tab and stale ?coding param are active on a human 1:1 DM with no routines', () => {
     useLocaleStore.getState().setLocale('en')
     setLoc('/c/dm-human?coding=cs-stale')
     setRoomPanel({ open: true, tab: 'coding' })
+    useCalendar.setState({ events: [], loaded: true, loading: false, error: null })
     syncStores()
     const html = renderToStaticMarkup(createElement(RightPanel, { convoId: 'dm-human', onResizeStart: () => {} }))
-    assert.match(html, /class="nx-routines"/)
+    assert.match(html, /class="nx-files"/)
+    assert.doesNotMatch(html, /role="tablist"/)
     assert.doesNotMatch(html, /nx-coding-tab/)
-    assert.match(html, /aria-selected="true"[^>]*>.*Routines/)
+    assert.doesNotMatch(html, /class="nx-routines"/)
   })
 
-  it('preserves all tabs for agent 1:1 DMs and group rooms', () => {
+  it('preserves all tabs for agent 1:1 DMs and group rooms even when no routines exist', () => {
     useLocaleStore.getState().setLocale('en')
+    useCalendar.setState({ events: [], loaded: true, loading: false, error: null })
     setLoc('/c/dm-agent')
     setRoomPanel({ open: true, tab: 'routines' })
     syncStores()

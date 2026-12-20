@@ -40,6 +40,25 @@ export function recentOf(events: CalendarEvent[], now: number): Ran[] {
     .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
 }
 
+/** Whether `RoutinesTab` has at least one routine to list for `c`: an active
+ *  or paused `agent_task`, or one that finished within `RECENT_MS`. */
+export function hasRoomRoutines(
+  events: readonly CalendarEvent[],
+  c: Pick<Conversation, 'id' | 'kind' | 'members'>,
+  now: number = Date.now(),
+): boolean {
+  const floor = now - RECENT_MS
+  return events.some((e) => (
+    e.kind === 'agent_task'
+    && postsInto(e, c)
+    && (
+      e.status === 'active'
+      || e.status === 'paused'
+      || (e.status === 'done' && e.lastFiredAt !== null && Date.parse(e.updatedAt) > floor)
+    )
+  ))
+}
+
 /** When the next of `recent` (from `recentOf`) leaves the list, or null when it is empty. */
 export function nextExpiry(recent: Ran[]): number | null {
   const oldest = recent.at(-1)

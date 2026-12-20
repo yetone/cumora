@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { useT } from '@/lib/i18n'
 import { useMe } from '@/stores/auth'
+import { useCalendar } from '@/stores/calendar'
 import { useConversations } from '@/stores/conversations'
 import { useParticipants } from '@/stores/participants'
 import type { Conversation } from '@/types'
@@ -25,9 +26,10 @@ import { openEdit } from './EditDialog'
 import { FilesTab } from './FilesTab'
 import { isPanelDocked, roomPanelOpen, setRoomPanel, setRoomPopup, usePanelDocked, useRoomPanel } from './layout'
 import { MembersTab } from './MembersTab'
+import { hasRoomRoutines } from './routines'
 import { RoutinesTab } from './RoutinesTab'
 import { InPanel } from './state'
-import { shownTab, tabsOf, type Tab } from './tabs'
+import { isHumanDirect, shownTab, tabsOf, type Tab } from './tabs'
 
 function panelShown(r: Route, open: boolean): boolean {
   return open && r.section === 'chats' && r.id !== null && r.stack.length === 0
@@ -114,8 +116,15 @@ function TabBody({ tab, c, phone }: { tab: Tab; c: Conversation; phone: boolean 
 function PanelContent({ c, phone }: { c: Conversation; phone: boolean }) {
   const t = useT()
   const stored = useRoomPanel((s) => s.tab)
-  const tabs = useParticipants((s) => tabsOf(c, s.byId))
-  const tab = useParticipants((s) => shownTab(c, s.byId, stored))
+  const humanDirect = useParticipants((s) => isHumanDirect(c, s.byId))
+  useEffect(() => {
+    if (!humanDirect) return
+    const cal = useCalendar.getState()
+    if (!cal.loaded && !cal.loading && !cal.error) void cal.load()
+  }, [humanDirect])
+  const hasRoutines = useCalendar((s) => (humanDirect && s.loaded ? hasRoomRoutines(s.events, c) : false))
+  const tabs = useParticipants((s) => tabsOf(c, s.byId, { hasRoutines }))
+  const tab = useParticipants((s) => shownTab(c, s.byId, stored, { hasRoutines }))
   return (
     <InPanel.Provider value>
     <div className="nx-room-panel">
