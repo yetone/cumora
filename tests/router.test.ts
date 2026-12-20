@@ -65,7 +65,7 @@ g.history = {
 g.Event = class { constructor(public type: string) {} }
 
 const {
-  href, parseRoute, withRoute, navigate, getRoute, isSettingsOpen,
+  href, parseRoute, withRoute, navigate, getRoute, isKnownAppPath, isSettingsOpen,
   openPeek, popPeek, closePanel, markPanelClick, handleHardwareBack, fullHref, layoutHref,
   encodePeek, peekBodyKey, setAgentPeekTab,
   chatLayer, trackRoom, selectedRoom, roomInView, dropRoom, forgetRoom, openRoom,
@@ -135,6 +135,17 @@ describe('routes', () => {
     const r = parseRoute('/c/r1', '?peek=agent:a1&tab=x')
     assert.equal(withRoute(r, { id: 'r2' }), '/c/r2?tab=x')
     assert.equal(withRoute(r, { params: { tab: 'y' } }), '/c/r1?peek=agent%3Aa1&tab=y')
+  })
+
+  it('routes unknown paths to chats without capturing a room id', () => {
+    const unknown = parseRoute('/unknown/some-id', '')
+    assert.deepEqual([unknown.section, unknown.id], ['chats', null])
+    assert.equal(isKnownAppPath('/unknown/some-id'), false)
+    const removed = parseRoute('/agents/saga', '')
+    assert.deepEqual([removed.section, removed.id], ['chats', null])
+    assert.equal(isKnownAppPath('/agents/saga'), false)
+    assert.equal(isKnownAppPath('/'), true)
+    assert.equal(isKnownAppPath('/c/r1'), true)
   })
 
   it('detects when Settings is open across desktop query params and phone paths', () => {
@@ -353,7 +364,7 @@ describe('the selected room', () => {
       ['/c/r1', '?room=1', 'sheet', null],
       ['/c/r1', '?settings=1', 'sheet', null],
       ['/c/r1', '?peek=thread:m1', 'sheet', null],
-      ['/agents', '', 'list', null],
+      ['/boards', '', 'list', null],
     ]
     for (const [path, query, layer, inView] of cases) {
       const route = parseRoute(path, query)
@@ -370,7 +381,7 @@ describe('the selected room', () => {
     assert.equal(chatLayer(settings, false), 'sheet')
     trackRoom(settings, false)
     assert.equal(roomInView(), null)
-    trackRoom(parseRoute('/agents', ''), false)
+    trackRoom(parseRoute('/boards', ''), false)
     assert.equal(roomInView(), null)
     assert.equal(selectedRoom(), 'r1')
   })
@@ -426,7 +437,7 @@ describe('the selected room', () => {
     reset(['/c/r1', null])
     openRoom('r2')
     assert.deepEqual(calls, ['push /c/r2'])
-    reset(['/agents', null])
+    reset(['/boards', null])
     openRoom('r2')
     assert.deepEqual(calls, ['push /c/r2'])
   })

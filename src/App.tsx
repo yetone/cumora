@@ -88,22 +88,22 @@ function AuthedApp() {
   useEffect(() => {
     if (forceOnboarding && ownComputerCount > baselineRef.current) {
       setForceOnboarding(false)
-      navigate(href({ section: 'agents' }), { replace: true })
+      navigate(href({ section: 'chats' }), { replace: true })
     }
   }, [forceOnboarding, ownComputerCount])
   // When real onboarding completes (a computer connected → the gate flips
-  // off), land the user on the Agents view to meet / add to their team.
+  // off), land the user on Chats to meet their team.
   const wasOnboarding = useRef(needsOnboarding)
   useEffect(() => {
     if (wasOnboarding.current && !needsOnboarding) {
       // Onboarding just completed: the pair flow seeded the starter team +
       // their DMs server-side (and only broadcasts the computer online
-      // once that's done). Pull both lists in now so the Conversations/Agents
-      // views are populated immediately, instead of waiting for WS events to
-      // trickle in and leaving the user staring at an empty list.
+      // once that's done). Pull both lists in now so the chat list is
+      // populated immediately, instead of waiting for WS events to trickle
+      // in and leaving the user staring at an empty list.
       void useParticipants.getState().load()
       void useConversations.getState().reload()
-      navigate(href({ section: 'agents' }), { replace: true })
+      navigate(href({ section: 'chats' }), { replace: true })
     }
     wasOnboarding.current = needsOnboarding
   }, [needsOnboarding])

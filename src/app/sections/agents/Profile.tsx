@@ -4,7 +4,7 @@ import { useT } from '@/lib/i18n'
 import { useMe } from '@/stores/auth'
 import { useParticipants } from '@/stores/participants'
 import type { Computer, Participant } from '@/types'
-import { useCopy } from '../../hooks'
+import { useAdmin, useCopy } from '../../hooks'
 import type { AgentTab } from '../../router'
 import { Avatar } from '../../ui/Avatar'
 import { Segmented, Spinner } from '../../ui/primitives'
@@ -34,12 +34,13 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-function Actions({ p, actions }: { p: Participant; actions: AgentActions }) {
+function Actions({ p, admin, actions }: { p: Participant; admin: boolean; actions: AgentActions }) {
   const t = useT()
   const me = useMe()
   const busy = actions.busy === p.id
   const failure = actions.failure?.id === p.id ? actions.failure : null
   if (p.id === me) return null
+  if (p.departedAt && !admin) return null
   return (
     <div className="nx-agents-actions">
       {p.departedAt ? (
@@ -134,7 +135,7 @@ function Autonomy({ p }: { p: Participant }) {
   )
 }
 
-function ProfileOverview({ p, actions }: { p: Participant; actions: AgentActions }) {
+function ProfileOverview({ p, admin, actions }: { p: Participant; admin: boolean; actions: AgentActions }) {
   const t = useT()
   const host = useHost(p)
   const isAgent = p.kind === 'agent'
@@ -148,7 +149,7 @@ function ProfileOverview({ p, actions }: { p: Participant; actions: AgentActions
         {(p.role || !isAgent) && <span className="nx-agents-hero__role">{p.role ?? t('agents.teammate')}</span>}
         {isAgent && <StateText p={p} state={agentState(p, host)} />}
       </header>
-      <Actions p={p} actions={actions} />
+      <Actions p={p} admin={admin} actions={actions} />
       {isAgent && (p.bio || p.systemPrompt) && (
         <Block title={t('agents.about')}>
           {p.bio && <p className="nx-agents-about">{p.bio}</p>}
@@ -184,7 +185,7 @@ function ProfileSkeleton() {
   )
 }
 
-export function AgentProfile({ id, tab = 'profile', onTab, roster, actions, onRefresh, guard, notFoundAction }: {
+export function AgentProfile({ id, tab = 'profile', onTab, roster, actions, onRefresh, guard }: {
   id: string
   tab?: AgentTab
   onTab?: (tab: AgentTab) => void
@@ -192,12 +193,12 @@ export function AgentProfile({ id, tab = 'profile', onTab, roster, actions, onRe
   actions: AgentActions
   onRefresh?: () => Promise<void>
   guard?: MutableRefObject<LeaveGuard | null>
-  notFoundAction?: ReactNode
 }) {
   const t = useT()
+  const admin = useAdmin()
   const p = useParticipants((s) => s.byId[id])
   const editorGuard = useRef<LeaveGuard | null>(null)
-  const editable = p?.kind === 'agent' && !p.departedAt
+  const editable = admin && p?.kind === 'agent' && !p.departedAt
   const activeTab: AgentTab = editable && onTab ? tab : 'profile'
 
   useEffect(() => {
@@ -223,7 +224,6 @@ export function AgentProfile({ id, tab = 'profile', onTab, roster, actions, onRe
     return (
       <div className="nx-empty nx-agents-fill">
         <b>{t('agents.notFound')}</b>
-        {notFoundAction}
       </div>
     )
   }
@@ -267,7 +267,7 @@ export function AgentProfile({ id, tab = 'profile', onTab, roster, actions, onRe
         </div>
       ) : (
         <div className="nx-agents-pane nx-scroll" role={editable && onTab ? 'tabpanel' : undefined}>
-          <ProfileOverview p={p} actions={actions} />
+          <ProfileOverview p={p} admin={admin} actions={actions} />
         </div>
       )}
     </div>

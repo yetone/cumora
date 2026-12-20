@@ -20,7 +20,7 @@ export function ChatsLayout() {
   const listed = useConversations((s) => route.id !== null && s.list.some((c) => c.id === route.id))
   const roomOpen = useRoomPanelShown() && listed
   const top = route.stack[route.stack.length - 1]
-  const stackOpen = route.section === 'chats' && listed && top !== undefined
+  const stackOpen = route.section === 'chats' && top !== undefined && (listed || top.kind !== 'thread')
   const wide = top?.kind === 'doc' || top?.kind === 'board'
   const docked = usePanelDocked()
   const roomy = useMedia('(min-width: 1440px)')

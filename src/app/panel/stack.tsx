@@ -33,7 +33,6 @@ import { ThreadView } from './ThreadView'
 const SECTION_LABEL: Partial<Record<Section, MessageKey>> = {
   library: 'nav.boards',
   me: 'nav.me',
-  agents: 'nav.agents',
   calendar: 'nav.calendar',
   whispers: 'nav.whispers',
   boards: 'nav.boards',

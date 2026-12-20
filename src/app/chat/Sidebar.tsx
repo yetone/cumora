@@ -28,10 +28,10 @@ import { claimHardwareBack } from '../hardwareBack'
 import { haptic } from '../haptics'
 import { openPalette, useAdmin, useHold, useLastPresent } from '../hooks'
 import { getRoute, href, linkClick, navigate, useRoute } from '../router'
-import { unreadBadge, useDepartedIds } from '../shellState'
+import { unreadBadge, useDepartedIds, useIsOwner } from '../shellState'
 import {
   IAgents, IArrowDown, IArrowLeft, IArrowRight, IArrowUp, IBell, IBellOff, IChat, ICheck, IChecks, IChevronDown, IClock, IExit, IEye, IEyeOff,
-  IFolder, IListFilter, IMail, IPencil, IPin, IPlus, ISearch, ITrash, IUsers, IX,
+  IFolder, IListFilter, IMail, IPencil, IPin, IPlus, ISearch, ITrash, IUsers, IWhisper, IX,
 } from '../ui/icons'
 import { anchorFrom, IconButton, Menu, MOD, Spinner, useCoarse, useMenu, useTooltip, Dialog, type MenuAnchor, type MenuEntry } from '../ui/primitives'
 import { MAX_CATEGORY_NAME, OTHER_GROUP, byTileOrder, positionAt } from './layoutModel'
@@ -39,8 +39,11 @@ import {
   alertsIn, alertsOf, buildSections, inChatList, matchesFilter, pickRoom, prunePicks, STATIC_FILTERS, unreadOf,
   type ListFilter, type Picks, type RoomGroup, type StaticFilter,
 } from './listModel'
+import { AgentEditor } from '../sections/agents/Editor'
+import { directRoomWith, type LeaveGuard } from '../sections/agents/model'
 import { OffboardDialog, refreshRoster } from '../sections/agents/shared'
 import { InviteDialog } from '../sections/me/workspace'
+import { whispersHref } from '../sections/whispers/link'
 import { MeAvatar } from '../MeAvatar'
 import { AddMembersDialog, ConfirmDialog, CreateGroupDialog } from './RoomDialogs'
 import { RoomGlyph } from './RoomGlyph'
@@ -201,7 +204,7 @@ function moveCategoryTo(id: string, index: number): void {
 
 /* ── The list's one menu and the dialogs it opens ───────────────────── */
 
-type DialogKind = 'newGroup' | 'newCategory' | 'renameCategory' | 'deleteCategory' | 'renameGroup' | 'addMembers' | 'leave' | 'offboard' | 'invite'
+type DialogKind = 'newGroup' | 'newCategory' | 'renameCategory' | 'deleteCategory' | 'renameGroup' | 'addMembers' | 'leave' | 'offboard' | 'hireAgent' | 'invite'
 
 /** One host for room and category menus, rendered once in the list rather
  *  than per row, so an action that moves or removes its row (Move to, Pin,
@@ -347,6 +350,8 @@ function roomEntries(c: Conversation, ctx: {
   current: string | null
   /** The agent this 1:1 room is with, when the viewer may fire it. */
   firable: { name: string } | null
+  /** The agent this 1:1 room is with, when the viewer owns the workspace. */
+  whisperTarget: { id: string } | null
 }): MenuEntry[] {
   const { t } = ctx
   const muted = isMuted(c)
@@ -389,11 +394,15 @@ function roomEntries(c: Conversation, ctx: {
     danger: true,
     onSelect: () => openDialog('leave'),
   }
+  const whisperTarget = ctx.whisperTarget
   const dm: MenuEntry[] = c.kind === 'direct'
     ? [
         // Touch has no Cmd or Shift click, so picking DMs for a group starts here.
         ...(ctx.pick
           ? [{ key: 'pick', label: t('chats.pick'), icon: <ICheck />, onSelect: () => usePicks.setState({ ids: [c.id], anchor: c.id }) }]
+          : []),
+        ...(whisperTarget
+          ? [{ key: 'whisper', label: t('agents.whisper'), icon: <IWhisper />, onSelect: () => navigate(whispersHref([whisperTarget.id])) }]
           : []),
         ...(ctx.firable
           ? [{ key: 'offboard', label: t('agents.offboard', { name: ctx.firable.name }), icon: <IExit />, danger: true, onSelect: () => openDialog('offboard') }]
@@ -419,6 +428,24 @@ function roomEntries(c: Conversation, ctx: {
   ]
 }
 
+function HireAgentDialog({ open, onClose, onSaved }: {
+  open: boolean
+  onClose: () => void
+  onSaved: (id: string) => Promise<void>
+}) {
+  const t = useT()
+  const guard = useRef<LeaveGuard | null>(null)
+  const tryClose = useCallback(() => {
+    if (guard.current) guard.current(onClose)
+    else onClose()
+  }, [onClose])
+  return (
+    <Dialog open={open} onClose={tryClose} title={t('agent.newAgent')}>
+      {open && <AgentEditor key="new" agent={null} onCancel={onClose} onSaved={onSaved} guard={guard} />}
+    </Dialog>
+  )
+}
+
 function ListMenu({ phone }: { phone: boolean }) {
   const t = useT()
   const locale = useLocale()
@@ -437,14 +464,17 @@ function ListMenu({ phone }: { phone: boolean }) {
   const peerId = room?.kind === 'direct' ? room.members.find((m) => m !== me) ?? null : null
   const peer = useParticipants((s) => (peerId ? s.byId[peerId] : undefined))
   const admin = useAdmin()
-  const firable = admin && peer?.kind === 'agent' && !peer.departedAt ? peer : null
+  const owner = useIsOwner()
+  const activeAgentPeer = peer?.kind === 'agent' && !peer.departedAt ? peer : null
+  const firable = admin ? activeAgentPeer : null
+  const whisperTarget = owner ? activeAgentPeer : null
   const company = useAuth((s) => s.companies.find((c) => c.id === s.activeCompanyId) ?? null)
   const close = useCallback(() => useListMenu.setState({ anchor: null }), [])
   const closeDialog = useCallback(() => useListMenu.setState({ dialog: null }), [])
 
   let entries: MenuEntry[] = []
   if (room) {
-    entries = roomEntries(room, { t, locale, phone, pick, editable, categories, current, firable })
+    entries = roomEntries(room, { t, locale, phone, pick, editable, categories, current, firable, whisperTarget })
   } else if (peers) {
     entries = [
       // The picks have done their job once the group's dialog holds them.
@@ -555,6 +585,16 @@ function ListMenu({ phone }: { phone: boolean }) {
         agent={dialog === 'offboard' ? firable : null}
         onClose={closeDialog}
         onDone={refreshRoster}
+      />
+      <HireAgentDialog
+        open={dialog === 'hireAgent' && admin}
+        onClose={closeDialog}
+        onSaved={async (id) => {
+          await refreshRoster()
+          closeDialog()
+          const dm = me ? directRoomWith(useConversations.getState().list, me, id) : null
+          if (dm) navigate(href({ section: 'chats', id: dm }))
+        }}
       />
       <AddMembersDialog group={dialog === 'addMembers' && room?.kind === 'group' ? room : null} onClose={closeDialog} />
       {company && <InviteDialog company={company} open={dialog === 'invite'} onClose={closeDialog} />}
@@ -1374,9 +1414,10 @@ function Header({ phone, filter, setFilter, projects, add }: {
         onClose={add.close}
         entries={[
           { key: 'mail', label: t('chats.newEmail'), icon: <IMail />, onSelect: () => useApp.getState().openComposeNew() },
-          // The Agents section opens its hire dialog for ?new=1 (sections/agents).
-          { key: 'agent', label: t('chats.hireAgent'), icon: <IAgents />, onSelect: () => navigate(href({ section: 'agents', params: { new: '1' } })) },
-          ...(admin ? [{ key: 'invite', label: t('chats.invite'), icon: <IPlus />, onSelect: () => openDialog('invite', null) }] : []),
+          ...(admin ? [
+            { key: 'agent', label: t('chats.hireAgent'), icon: <IAgents />, onSelect: () => openDialog('hireAgent', null) },
+            { key: 'invite', label: t('chats.invite'), icon: <IPlus />, onSelect: () => openDialog('invite', null) },
+          ] : []),
         ]}
       />
     </>

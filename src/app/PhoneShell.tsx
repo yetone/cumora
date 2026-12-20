@@ -11,7 +11,6 @@ import { PanelSheet } from './panel/PanelSheet'
 import { ChatView } from './chat/ChatView'
 import { RecentRooms } from './chat/RecentRooms'
 import { Sidebar } from './chat/Sidebar'
-import { AgentsSection } from './sections/agents'
 import { BoardsSection } from './sections/boards'
 import { CalendarSection } from './sections/calendar'
 import { ConveneSection } from './sections/convene'
@@ -37,7 +36,6 @@ const SCREEN_NAME: Partial<Record<Section, MessageKey>> = {
   boards: 'nav.boards',
   shipping: 'nav.ship',
   observability: 'nav.observe',
-  agents: 'nav.agents',
   me: 'nav.me',
 }
 
@@ -46,7 +44,6 @@ function tabBarShown(route: Route): boolean {
     case 'chats':
     case 'mail':
     case 'whispers':
-    case 'agents':
       return route.id === null
     case 'shipping':
       return route.id === null && !route.search.has(SHIP_NEW)
@@ -99,7 +96,6 @@ function Screen({ section }: { section: Section }) {
     case 'calendar': return <CalendarSection stack />
     case 'library': return <LibrarySection />
     case 'boards': return <BoardsSection stack />
-    case 'agents': return <AgentsSection stack />
     case 'me': return <MeSection />
     case 'whispers': return <WhispersSection stack />
     case 'convene': return <ConveneSection stack />
@@ -114,7 +110,7 @@ export function PhoneShell() {
   const route = useRoute()
   const name = SCREEN_NAME[route.section]
   const tabs = tabBarShown(route)
-  const overTabs = route.section === 'chats' || route.section === 'agents'
+  const overTabs = route.section === 'chats'
   return (
     <div className="nx-phone">
       <main className="nx-phone__main" style={tabs && !overTabs ? { marginBottom: 'var(--nx-dock)' } : undefined}>

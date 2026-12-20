@@ -10,7 +10,7 @@ import { useCallback, useEffect, useLayoutEffect, useSyncExternalStore, type Mou
 import { bindShellBack } from './hardwareBack'
 
 export type Section =
-  | 'chats' | 'mail' | 'whispers' | 'agents' | 'boards' | 'calendar' | 'docs'
+  | 'chats' | 'mail' | 'whispers' | 'boards' | 'calendar' | 'docs'
   | 'shipping' | 'library' | 'observability' | 'convene' | 'me'
 
 /** Query params of the sheets a room opens over its chat: the phone's room
@@ -54,7 +54,6 @@ const SECTION_SEGMENTS: Record<string, Section> = {
   c: 'chats',
   mail: 'mail',
   whispers: 'whispers',
-  agents: 'agents',
   boards: 'boards',
   calendar: 'calendar',
   docs: 'docs',
@@ -71,6 +70,12 @@ const MAX_STACK = 8
 /** Paths this router owns. The admin console has its own router under /admin. */
 export function isAppPath(pathname: string): boolean {
   return pathname !== '/admin' && !pathname.startsWith('/admin/')
+}
+
+/** True for `/` or any path whose leading segment names a current section. */
+export function isKnownAppPath(pathname: string): boolean {
+  const first = pathname.split('/').filter(Boolean)[0]
+  return !first || first in SECTION_SEGMENTS
 }
 
 function parsePeek(raw: string): Peek | null {
@@ -103,8 +108,9 @@ export function samePeek(a: Peek | null | undefined, b: Peek | null | undefined)
 export function parseRoute(pathname: string, searchString: string): Route {
   const search = new URLSearchParams(searchString)
   const parts = pathname.split('/').filter(Boolean).map(decodeURIComponent)
-  const section = SECTION_SEGMENTS[parts[0] ?? ''] ?? 'chats'
-  const id = parts[1] ?? null
+  const known = parts[0] ? SECTION_SEGMENTS[parts[0]] : undefined
+  const section = known ?? 'chats'
+  const id = known ? (parts[1] ?? null) : null
   // A thread lives in the room the path names.
   const room = section === 'chats' && id !== null
   const stack = search.getAll('peek').map(parsePeek)

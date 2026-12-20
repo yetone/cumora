@@ -9,15 +9,18 @@
 import { useContext, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type SVGProps } from 'react'
 import { api } from '@/api/client'
 import { useApp } from '@/stores/app'
+import { useMe } from '@/stores/auth'
 import { useCalendar } from '@/stores/calendar'
 import { useConversations } from '@/stores/conversations'
 import { useParticipants } from '@/stores/participants'
 import { useLocale, useT, type Locale } from '@/lib/i18n'
 import { nextOccurrenceOnOrAfter } from '@/lib/recurrence'
+import { useIsMobile } from '@/lib/utils'
 import type { CalendarDispatch, CalendarEvent } from '@/types'
 import { dateFormatter, zoneName } from '../format'
 import { haptic } from '../haptics'
-import { href, linkClick, openPeek } from '../router'
+import { href, linkClick, openPeek, useSelectedRoom } from '../router'
+import { directRoomWith } from '../sections/agents/model'
 import { draftOf, patchOf, type Draft } from '../sections/calendar/draft'
 import {
   Field, KindField, NOTES_MAX, PeopleField, PrivacyField, PROMPT_MAX, ReminderFields, RepeatFields, RoomField, TITLE_MAX, WhenFields, type GroupProps,
@@ -457,8 +460,12 @@ export function TitleEdit({ ev, level, untitled }: { ev: CalendarEvent; level: 2
 export function EventRows({ ev }: { ev: CalendarEvent }) {
   const t = useT()
   const locale = useLocale()
+  const phone = useIsMobile()
+  const me = useMe()
+  const selected = useSelectedRoom()
   const inRoom = useContext(InPanel)
   const assignee = useParticipants((s) => (ev.assigneeId ? s.byId[ev.assigneeId] : undefined))
+  const assigneeRoom = useConversations((s) => (assignee && me ? directRoomWith(s.list, me, assignee.id) : null))
   const room = useConversations((s) => (ev.targetConversationId ? s.list.find((c) => c.id === ev.targetConversationId) : undefined))
   const start = new Date(ev.startAt)
   const agent = ev.kind === 'agent_task'
@@ -500,12 +507,16 @@ export function EventRows({ ev }: { ev: CalendarEvent }) {
           <EditRow
             ev={ev}
             label={t('calendar.assignee')}
-            value={!assignee ? t('calendar.nobody') : inRoom ? (
+            value={!assignee ? t('calendar.nobody') : inRoom || phone ? (
               <button type="button" className="nx-routine-kv__link" onClick={() => openPeek({ kind: 'agent', id: assignee.id })}>
                 <Avatar p={assignee} size={20} presence={assignee.kind === 'agent'} />{assignee.name}
               </button>
             ) : assignee.kind === 'agent' ? (
-              <a className="nx-routine-kv__link" href={href({ section: 'agents', id: assignee.id })} onClick={linkClick}>
+              <a
+                className="nx-routine-kv__link"
+                href={href({ section: 'chats', id: assigneeRoom ?? selected, stack: [{ kind: 'agent', id: assignee.id }] })}
+                onClick={linkClick}
+              >
                 <Avatar p={assignee} size={20} presence />{assignee.name}
               </a>
             ) : (

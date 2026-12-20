@@ -275,7 +275,7 @@ html.nx {
   -webkit-touch-callout: none;
 }
 .nx-tabbar > * { pointer-events: auto; }
-.nx-tabbar .lg-tab-bar[data-icons] { --lg-tab-width: min(96px, calc((100vw - 32px - 60px - 12px - 8px) / 3)); }
+.nx-tabbar .lg-tab-bar[data-icons] { --lg-tab-width: min(96px, calc((100vw - 32px - 60px - 12px - 8px) / 2)); }
 .nx-tabbar .lg-tab-icon svg,
 .nx-tabbar__more svg { width: 22px; height: 22px; }
 .nx-tabbar__more { --lg-control-size: 60px; }
