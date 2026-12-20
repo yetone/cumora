@@ -172,7 +172,7 @@ function Shell({ tab, load, count, children, onCreate, creating }: {
   return (
     <section className="nx-sidebar nx-library" data-phone aria-label={t(tab === 'documents' ? 'nav.docs' : 'nav.boards')}>
       <header className="nx-sidebar__head">
-        <MeAvatar phone />
+        <MeAvatar />
         {(creating || (load.status === 'loading' && count > 0)) && <Spinner label={t(creating ? 'library.creating' : tab === 'documents' ? 'docs.refreshing' : 'boards.refreshing')} />}
         <Segmented
           label={t('library.label')}

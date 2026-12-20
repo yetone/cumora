@@ -67,6 +67,7 @@ function layerRoot(): HTMLElement {
 }
 
 export function Portal({ children }: { children: ReactNode }) {
+  if (typeof document === 'undefined') return null
   return createPortal(children, layerRoot())
 }
 
@@ -215,6 +216,7 @@ export function Switch({ checked, onChange, label, disabled }: {
 export interface MenuItem {
   key: string
   label: string
+  lang?: string
   icon?: ReactNode
   /** Quiet text or a badge at the end of the row (a count, a time, a live tag). */
   detail?: ReactNode
@@ -305,7 +307,7 @@ export function Menu({ open, anchor, entries, onClose, header }: {
       origin = anchor.align === 'end' ? 'bottom right' : 'bottom left'
     }
     setPos({ left, top, origin })
-  }, [open, coarse, anchor, page])
+  }, [open, coarse, anchor, page, shown.length])
 
   useEffect(() => {
     if (!open) { setPos(null); setHi(-1); setPage(null); return }
@@ -314,9 +316,10 @@ export function Menu({ open, anchor, entries, onClose, header }: {
         e.preventDefault()
         if (page) { setPage(null); setHi(-1) } else onClose()
       }
-      if (e.key === 'ArrowDown') { e.preventDefault(); setHi((i) => (i + 1) % items.length) }
-      if (e.key === 'ArrowUp') { e.preventDefault(); setHi((i) => (i - 1 + items.length) % items.length) }
-      if (e.key === 'Enter' && hi >= 0 && items[hi]) { e.preventDefault(); activate(items[hi]) }
+      if (e.key === 'ArrowDown' && items.length > 0) { e.preventDefault(); setHi((i) => (i + 1) % items.length) }
+      if (e.key === 'ArrowUp' && items.length > 0) { e.preventDefault(); setHi((i) => (i - 1 + items.length) % items.length) }
+      const focusedHeaderButton = document.activeElement instanceof HTMLButtonElement && document.activeElement.getAttribute('role') !== 'menuitem'
+      if (e.key === 'Enter' && !focusedHeaderButton && hi >= 0 && items[hi]) { e.preventDefault(); activate(items[hi]) }
       const hit = shortcutItem(items, e)
       if (hit) { e.preventDefault(); activate(hit) }
     }
@@ -343,7 +346,7 @@ export function Menu({ open, anchor, entries, onClose, header }: {
         onClick={() => activate(e)}
       >
         {e.icon}
-        <span className="nx-menu__text">{e.label}</span>
+        <span className="nx-menu__text" lang={e.lang}>{e.label}</span>
         {e.detail && <span className="nx-menu__detail">{e.detail}</span>}
         {e.shortcut && !coarse && <Kbd>{e.shortcut}</Kbd>}
         {e.submenu && <IChevronRight className="nx-menu__more" />}

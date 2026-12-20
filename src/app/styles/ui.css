@@ -399,7 +399,7 @@ html.nx .nx-input.nx-pick:focus-visible { outline: none; }
 .nx-menu__item--danger svg { color: currentColor; }
 .nx-menu__item .nx-kbd { margin-left: auto; }
 .nx-menu__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nx-menu__detail { flex: none; margin-left: auto; padding-left: 12px; font-size: var(--text-caption); color: var(--muted-foreground); }
+.nx-menu__detail { display: inline-flex; align-items: center; gap: 4px; flex: none; margin-left: auto; padding-left: 12px; font-size: var(--text-caption); color: var(--muted-foreground); }
 .nx-menu__detail + .nx-kbd { margin-left: 8px; }
 .nx-menu__sep { height: 1px; margin: 4px 0; background: var(--border); }
 .nx-menu__label { padding: 8px 8px 4px; font-size: var(--text-caption); color: var(--muted-foreground); }

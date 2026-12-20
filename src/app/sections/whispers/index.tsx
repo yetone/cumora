@@ -143,7 +143,7 @@ function WhisperList({ route, phone, onResizeStart }: { route: Route; phone: boo
     <aside className="nx-sidebar nx-whispers__list" data-phone={phone || undefined} aria-label={t('nav.whispers')}>
       {onResizeStart && <ResizeHandle onMouseDown={onResizeStart} />}
       <header className="nx-sidebar__head">
-        <MeAvatar phone={phone} />
+        {phone && <MeAvatar />}
         {names.length > 0 && (
           <button
             type="button"
@@ -314,7 +314,7 @@ function Denied({ phone }: { phone: boolean }) {
   const t = useT()
   return (
     <div className="nx-whispers__denied" data-phone={phone || undefined}>
-      <header className="nx-sidebar__head"><MeAvatar phone={phone} /></header>
+      {phone && <header className="nx-sidebar__head"><MeAvatar /></header>}
       <div className="nx-empty nx-whispers__fill" role="alert">
         <b>{t('whispers.denied')}</b>
         {t('whispers.deniedBody')}

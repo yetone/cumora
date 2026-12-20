@@ -1,23 +1,27 @@
 /**
- * The person's own avatar, at the top left of every top-level screen, and the
- * account menu it opens: the workspaces to switch to, the active one's
- * settings (its info for a member), Invite for owners and admins, New
- * workspace, Settings and Sign out. The status bar's workspace chip opens the
- * same menu. On a phone the menu is a sheet that starts with the person, the
- * appearance and every settings group.
+ * The viewer's own avatar and menus:
+ * - On desktop, RailProfileButton lives at the bottom of the left rail and
+ *   opens the profile menu (identity, icon buttons for appearance, language
+ *   and Settings, plus Sign out — workspace controls stay in StatusBar.tsx).
+ * - On a phone, MeAvatar sits at the top left of every top-level screen and
+ *   opens the account sheet (viewer, Settings, appearance, every settings
+ *   group, workspace switcher/settings and Sign out).
+ * - useAccountMenu also serves the desktop status bar and first-run onboarding
+ *   in 'workspace' mode (no personal Settings or Sign out).
  */
-import { useState } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import { api } from '@/api/client'
-import { useT } from '@/lib/i18n'
-import { useAppearanceStore } from '@/lib/theme'
+import { detectLocale, LOCALES, useLocaleStore, useT, type Locale, type MessageKey } from '@/lib/i18n'
+import { useAppearanceStore, type Appearance } from '@/lib/theme'
 import { useAuth } from '@/stores/auth'
+import type { Participant } from '@/types'
 import { accountRows, type AccountMenuKind } from './accountMenu'
 import { getRoute, href, isSettingsOpen, ME_SHEET, navigate, useRoute, withRoute } from './router'
-import { GROUP_ICON, GROUP_TITLE, GROUPS, roleKey } from './sections/me/parts'
+import { chooseLocale, GROUP_ICON, GROUP_TITLE, GROUPS, localeLabel, roleKey, useAutoLocale } from './sections/me/parts'
 import { CreateWorkspaceDialog, InviteDialog } from './sections/me/workspace'
 import { useDaemonOutdated, useMeParticipant } from './shellState'
 import { Avatar } from './ui/Avatar'
-import { ICheck, ISettings } from './ui/icons'
+import { IAlert, ICheck, IExit, IGear, IGlobe, IMonitor, IMoon, ISettings, ISun } from './ui/icons'
 import { Menu, Segmented, useMenu, useTooltip, type MenuEntry } from './ui/primitives'
 
 /** Opens Settings on group `group` (Profile by default) over the screen in the URL. */
@@ -31,8 +35,8 @@ async function signOut(): Promise<void> {
   location.assign('/')
 }
 
-/** The account menu for one trigger. `onWorkspaceSettings` lets first-run
- *  onboarding open its own settings dialog. */
+/** The workspace/account menu for one trigger. `onWorkspaceSettings` lets
+ *  first-run onboarding open its own settings dialog. */
 export function useAccountMenu(kind: AccountMenuKind, onWorkspaceSettings = () => openSettings('workspace')) {
   const t = useT()
   const companies = useAuth((s) => s.companies)
@@ -60,9 +64,8 @@ export function useAccountMenu(kind: AccountMenuKind, onWorkspaceSettings = () =
       case 'workspaceSettings': return { key: 'workspace', label: t(row.admin ? 'company.workspaceSettings' : 'company.workspaceInfo'), onSelect: onWorkspaceSettings }
       case 'invite': return { key: 'invite', label: t('company.invitePeople', { name: row.company.name }), onSelect: () => setDialog('invite') }
       case 'create': return { key: 'create', label: t('company.createNew'), onSelect: () => setDialog('create') }
-      case 'settings': return { key: 'me', label: t('nav.me'), onSelect: () => openSettings('profile') }
     }
-    return { key: 'signout', label: t('common.signOut'), danger: true, onSelect: () => void signOut() }
+    return { key: 'signout', label: t('common.signOut'), icon: <IExit />, danger: true, onSelect: () => void signOut() }
   })
   const layer = (
     <>
@@ -82,6 +85,267 @@ export function useAccountMenu(kind: AccountMenuKind, onWorkspaceSettings = () =
     </>
   )
   return { active, open: menu.open, toggleFrom: menu.toggleFrom, layer, invite: () => setDialog('invite') }
+}
+
+export type ProfilePicker = 'appearance' | 'language' | null
+
+function appearanceIcon(appearance: Appearance): JSX.Element {
+  return appearance === 'dark' ? <IMoon /> : appearance === 'light' ? <ISun /> : <IMonitor />
+}
+
+export interface ProfileMenuEntriesInput {
+  picker: ProfilePicker
+  appearance: Appearance
+  locale: Locale
+  autoLocale: boolean
+  detectedLocale: Locale
+  outdated: boolean
+  t: (key: MessageKey, vars?: Record<string, string | number>) => string
+  onAppearance: (next: Appearance) => void
+  onLocale: (next: Locale | 'auto') => void
+  onOpenComputers: () => void
+  onSignOut: () => void
+}
+
+/** Builds the desktop rail profile menu's selectable rows below its icon bar:
+ *  an inline appearance or language picker when expanded, an outdated-daemon
+ *  shortcut when needed, and Sign out. Workspace settings live in StatusBar. */
+export function profileMenuEntries({
+  picker,
+  appearance,
+  locale,
+  autoLocale,
+  detectedLocale,
+  outdated,
+  t,
+  onAppearance,
+  onLocale,
+  onOpenComputers,
+  onSignOut,
+}: ProfileMenuEntriesInput): MenuEntry[] {
+  const entries: MenuEntry[] = []
+  if (picker === 'appearance') {
+    entries.push(
+      { label: t('common.appearance') },
+      ...(['system', 'light', 'dark'] as const).map((key): MenuEntry => ({
+        key: `appearance-${key}`,
+        label: t(`common.appearance.${key}`),
+        icon: appearanceIcon(key),
+        detail: appearance === key ? <ICheck className="nx-profile-menu__check" /> : undefined,
+        onSelect: () => onAppearance(key),
+      })),
+      'sep',
+    )
+  } else if (picker === 'language') {
+    entries.push(
+      { label: t('common.language') },
+      {
+        key: 'locale-auto',
+        label: t('me.language.autoValue', { language: localeLabel(detectedLocale) }),
+        detail: autoLocale ? <ICheck className="nx-profile-menu__check" /> : undefined,
+        onSelect: () => onLocale('auto'),
+      },
+      ...LOCALES.map((item): MenuEntry => ({
+        key: `locale-${item.code}`,
+        label: item.label,
+        lang: item.code,
+        detail: !autoLocale && locale === item.code ? <ICheck className="nx-profile-menu__check" /> : undefined,
+        onSelect: () => onLocale(item.code),
+      })),
+      'sep',
+    )
+  } else if (outdated) {
+    entries.push(
+      {
+        key: 'daemon-outdated',
+        label: t('common.daemonOutdatedTip'),
+        icon: <IAlert />,
+        onSelect: onOpenComputers,
+      },
+      'sep',
+    )
+  }
+  entries.push({
+    key: 'signout',
+    label: t('common.signOut'),
+    icon: <IExit />,
+    danger: true,
+    onSelect: onSignOut,
+  })
+  return entries
+}
+
+function ProfileActionButton({
+  label,
+  active,
+  expanded,
+  hasPopup,
+  alert,
+  onClick,
+  children,
+}: {
+  label: string
+  active?: boolean
+  expanded?: boolean
+  hasPopup?: 'dialog'
+  alert?: boolean
+  onClick: () => void
+  children: ReactNode
+}) {
+  const tip = useTooltip(label)
+  return (
+    <button
+      type="button"
+      className="nx-profile-menu__btn"
+      data-haptic
+      aria-label={label}
+      aria-expanded={expanded}
+      aria-haspopup={hasPopup}
+      data-active={active || undefined}
+      onClick={onClick}
+      {...tip}
+    >
+      {children}
+      {alert && <span className="nx-profile-menu__alert" aria-hidden />}
+    </button>
+  )
+}
+
+/** Header of the desktop rail profile menu: viewer identity and the three
+ *  icon-only controls (appearance, language, Settings). */
+export function ProfileMenuHeader({
+  me,
+  email,
+  appearance,
+  picker,
+  settingsOpen,
+  outdated,
+  onTogglePicker,
+  onOpenSettings,
+}: {
+  me: Participant
+  email: string | null
+  appearance: Appearance
+  picker: ProfilePicker
+  settingsOpen: boolean
+  outdated: boolean
+  onTogglePicker: (next: 'appearance' | 'language') => void
+  onOpenSettings: () => void
+}) {
+  const t = useT()
+  return (
+    <div className="nx-profile-menu">
+      <div className="nx-profile-menu__me">
+        <Avatar p={me} size={28} />
+        <span className="nx-profile-menu__who">
+          <b>{me.name}</b>
+          {email && <span>{email}</span>}
+        </span>
+      </div>
+      <div className="nx-profile-menu__actions">
+        <ProfileActionButton
+          label={t('common.appearance')}
+          active={picker === 'appearance'}
+          expanded={picker === 'appearance'}
+          onClick={() => onTogglePicker('appearance')}
+        >
+          {appearanceIcon(appearance)}
+        </ProfileActionButton>
+        <ProfileActionButton
+          label={t('common.language')}
+          active={picker === 'language'}
+          expanded={picker === 'language'}
+          onClick={() => onTogglePicker('language')}
+        >
+          <IGlobe />
+        </ProfileActionButton>
+        <ProfileActionButton
+          label={t('nav.me')}
+          active={settingsOpen}
+          hasPopup="dialog"
+          alert={outdated}
+          onClick={onOpenSettings}
+        >
+          <IGear />
+        </ProfileActionButton>
+      </div>
+    </div>
+  )
+}
+
+/** Viewer avatar pinned at the bottom of the desktop rail, opening the
+ *  profile menu (appearance, language and Settings icon buttons + Sign out). */
+export function RailProfileButton() {
+  const t = useT()
+  const me = useMeParticipant()
+  const email = useAuth((s) => s.user?.email ?? null)
+  const outdated = useDaemonOutdated()
+  const settingsOpen = isSettingsOpen(useRoute())
+  const appearance = useAppearanceStore((s) => s.appearance)
+  const setAppearance = useAppearanceStore((s) => s.setAppearance)
+  const locale = useLocaleStore((s) => s.locale)
+  const autoLocale = useAutoLocale()
+  const menu = useMenu()
+  const [picker, setPicker] = useState<ProfilePicker>(null)
+  const close = useCallback(() => {
+    setPicker(null)
+    menu.close()
+  }, [menu])
+  const togglePicker = useCallback((next: 'appearance' | 'language') => {
+    setPicker((current) => (current === next ? null : next))
+  }, [])
+  const tip = useTooltip(outdated ? t('common.daemonOutdatedTip') : me.name)
+  const entries = profileMenuEntries({
+    picker,
+    appearance,
+    locale,
+    autoLocale,
+    detectedLocale: detectLocale(),
+    outdated,
+    t,
+    onAppearance: setAppearance,
+    onLocale: chooseLocale,
+    onOpenComputers: () => openSettings('computers'),
+    onSignOut: () => void signOut(),
+  })
+  return (
+    <>
+      <button
+        type="button"
+        className="nx-rail__item nx-rail__avatar"
+        data-haptic
+        aria-label={outdated ? `${me.name} · ${t('common.daemonOutdatedTip')}` : me.name}
+        aria-haspopup="menu"
+        aria-expanded={menu.open}
+        onClick={(e) => {
+          if (menu.open) { close(); return }
+          menu.toggleFrom(e.currentTarget)
+        }}
+        {...tip}
+      >
+        <Avatar p={me} size={32} />
+        {outdated && <span className="nx-self__alert nx-rail__alert" aria-hidden />}
+      </button>
+      <Menu
+        open={menu.open}
+        anchor={menu.anchor}
+        onClose={close}
+        header={(
+          <ProfileMenuHeader
+            me={me}
+            email={email}
+            appearance={appearance}
+            picker={picker}
+            settingsOpen={settingsOpen}
+            outdated={outdated}
+            onTogglePicker={togglePicker}
+            onOpenSettings={() => { close(); openSettings('profile') }}
+          />
+        )}
+        entries={entries}
+      />
+    </>
+  )
 }
 
 /** The top of the phone's account sheet: who is signed in where, Settings,
@@ -130,13 +394,13 @@ function SheetHead({ onClose }: { onClose: () => void }) {
   )
 }
 
-export function MeAvatar({ phone }: { phone: boolean }) {
+/** Phone top-level header avatar opening the full account & settings sheet. */
+export function MeAvatar() {
   const t = useT()
   const me = useMeParticipant()
   const outdated = useDaemonOutdated()
   const settingsOpen = isSettingsOpen(useRoute())
-  const account = useAccountMenu(phone ? 'phone' : 'desktop')
-  const tip = useTooltip(outdated ? t('common.daemonOutdatedTip') : me.name, 'below')
+  const account = useAccountMenu('phone')
   return (
     <>
       <button
@@ -148,7 +412,6 @@ export function MeAvatar({ phone }: { phone: boolean }) {
         aria-haspopup="menu"
         aria-expanded={account.open}
         onClick={(e) => account.toggleFrom(e.currentTarget)}
-        {...(phone ? {} : tip)}
       >
         <Avatar p={me} size={32} />
         {outdated && <span className="nx-self__alert" aria-hidden />}

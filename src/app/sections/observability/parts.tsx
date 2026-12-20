@@ -199,7 +199,7 @@ export function Head({ tab, phone, tools, busy, onRefresh }: { tab: Observabilit
     return (
       <header className="nx-obs__phead">
         <div className="nx-obs__prow">
-          <MeAvatar phone />
+          <MeAvatar />
           <IconButton className="nx-obs__refresh" ring label={t('obs.refresh')} onClick={onRefresh} aria-busy={busy || undefined}>
             {busy ? <Spinner /> : <IRepeat />}
           </IconButton>
@@ -211,7 +211,6 @@ export function Head({ tab, phone, tools, busy, onRefresh }: { tab: Observabilit
   }
   return (
     <header className="nx-obs__head">
-      <MeAvatar phone={false} />
       {tabs}
       <span className="nx-obs__grow" />
       <div className="nx-obs__tools">{tools}</div>
