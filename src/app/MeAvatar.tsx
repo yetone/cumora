@@ -12,7 +12,7 @@ import { useT } from '@/lib/i18n'
 import { useAppearanceStore } from '@/lib/theme'
 import { useAuth } from '@/stores/auth'
 import { accountRows, type AccountMenuKind } from './accountMenu'
-import { getRoute, href, ME_SHEET, navigate, useRoute, withRoute } from './router'
+import { getRoute, href, isSettingsOpen, ME_SHEET, navigate, useRoute, withRoute } from './router'
 import { GROUP_ICON, GROUP_TITLE, GROUPS, roleKey } from './sections/me/parts'
 import { CreateWorkspaceDialog, InviteDialog } from './sections/me/workspace'
 import { useDaemonOutdated, useMeParticipant } from './shellState'
@@ -20,8 +20,8 @@ import { Avatar } from './ui/Avatar'
 import { ICheck, ISettings } from './ui/icons'
 import { Menu, Segmented, useMenu, useTooltip, type MenuEntry } from './ui/primitives'
 
-/** Opens Settings on group `group` over the screen in the URL. */
-export const openSettings = (group: string) => navigate(withRoute(getRoute(), { params: { [ME_SHEET]: group } }))
+/** Opens Settings on group `group` (Profile by default) over the screen in the URL. */
+export const openSettings = (group = 'profile') => navigate(withRoute(getRoute(), { params: { [ME_SHEET]: group } }))
 
 async function signOut(): Promise<void> {
   // Revoke the session on the server before clearing local state, so a leaked
@@ -134,7 +134,7 @@ export function MeAvatar({ phone }: { phone: boolean }) {
   const t = useT()
   const me = useMeParticipant()
   const outdated = useDaemonOutdated()
-  const settingsOpen = useRoute().search.has(ME_SHEET)
+  const settingsOpen = isSettingsOpen(useRoute())
   const account = useAccountMenu(phone ? 'phone' : 'desktop')
   const tip = useTooltip(outdated ? t('common.daemonOutdatedTip') : me.name, 'below')
   return (

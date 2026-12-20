@@ -97,8 +97,8 @@ export function useAgentActions(onRefresh: () => Promise<void>): AgentActions {
   return { busy, failure, message, rehire }
 }
 
-/** Asks before off-boarding `agent`, from the Agents section and from a 1:1
- *  room's menu in the chat list. Open while `agent` is set. */
+/** Asks before off-boarding `agent`, from a 1:1 room's menu in the chat list.
+ *  Open while `agent` is set. */
 export function OffboardDialog({ agent, onClose, onDone }: {
   agent: Participant | null
   onClose: () => void

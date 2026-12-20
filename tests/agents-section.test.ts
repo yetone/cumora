@@ -9,7 +9,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { describe, it } from 'node:test'
 import {
-  agentState, departedAgentsOf, directRoomWith, engineOf, INHERIT_ENGINE, initialEngineChoice, savePlan, type AgentForm,
+  agentState, departedAgentsOf, directRoomWith, engineOf, INHERIT_ENGINE, initialEngineChoice, isFormDirty, savePlan, type AgentForm,
 } from '../src/app/sections/agents/model'
 import type { Computer, Conversation, Participant } from '../src/types'
 
@@ -138,5 +138,70 @@ describe('save', () => {
     assert.equal(plan.assign?.providerProfile, 'p1')
     assert.equal(plan.assign?.engine, 'claude')
     assert.equal(plan.update.avatarUrl, null)
+  })
+})
+
+describe('inline edit dirty detection', () => {
+  it('stays clean when form matches an existing agent and detects edits on every field', () => {
+    const agent = person('nova', {
+      name: 'Nova',
+      role: 'Product Manager',
+      systemPrompt: 'You ship products.',
+      bio: 'Sharp prioritization.',
+      avatarBg: '#FFB088',
+      avatarUrl: 'https://example.test/nova.png',
+      computerId: 'mbp',
+      engine: 'claude',
+      providerProfile: '',
+      model: 'opus',
+      fastModel: 'haiku',
+      nativeFastMode: true,
+    })
+    const baseline = form({
+      name: 'Nova',
+      role: 'Product Manager',
+      systemPrompt: 'You ship products.',
+      bio: 'Sharp prioritization.',
+      avatarBg: '#FFB088',
+      avatarUrl: 'https://example.test/nova.png',
+      computerId: 'mbp',
+      engineChoice: INHERIT_ENGINE,
+      providerProfile: '',
+      model: 'opus',
+      fastModel: 'haiku',
+      nativeFastMode: true,
+    })
+    assert.equal(isFormDirty(agent, baseline, hosts, 'cloud'), false)
+    const mutations: Array<Partial<AgentForm>> = [
+      { name: 'Nova 2' },
+      { role: 'PM' },
+      { systemPrompt: 'You ship faster.' },
+      { bio: 'Clear prioritization.' },
+      { avatarBg: '#7C5CFF' },
+      { avatarUrl: null },
+      { computerId: 'vps' },
+      { engineChoice: 'codex' },
+      { providerProfile: 'p1' },
+      { model: 'sonnet' },
+      { fastModel: '' },
+      { nativeFastMode: false },
+    ]
+    for (const patch of mutations) {
+      assert.equal(isFormDirty(agent, { ...baseline, ...patch }, hosts, 'cloud'), true, JSON.stringify(patch))
+    }
+  })
+
+  it('tracks cloud defaults without false dirty state and checks blank create drafts', () => {
+    const cloudAgent = person('saga', { name: 'Saga', systemPrompt: 'You write.', avatarBg: '#FFB088' })
+    assert.equal(isFormDirty(cloudAgent, form(), hosts, 'cloud'), false)
+    assert.equal(isFormDirty(null, form({ name: '   ', systemPrompt: '' }), hosts, 'cloud'), false)
+    assert.equal(isFormDirty(null, form({ name: 'Herald', systemPrompt: '' }), hosts, 'cloud'), true)
+  })
+
+  it('keeps agent profile and inline editing free of dialogs and Agents-section dialog routes', async () => {
+    const profileSource = await readFile(new URL('../src/app/sections/agents/Profile.tsx', import.meta.url), 'utf8')
+    const editorSource = await readFile(new URL('../src/app/sections/agents/Editor.tsx', import.meta.url), 'utf8')
+    assert.doesNotMatch(profileSource, /dialogHref|OffboardDialog|ConfirmDialog|<Dialog\b/)
+    assert.doesNotMatch(editorSource, /ConfirmDialog|<Dialog\b/)
   })
 })

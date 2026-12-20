@@ -79,6 +79,10 @@ export function initialEngineChoice(agent: Participant | null, computer: Pick<Co
   return engine === advertised[0] ? INHERIT_ENGINE : engine
 }
 
+/** Intercepts leaving an editor with unsaved changes: runs `proceed` at once
+ *  when clean, or asks inline and runs `proceed` after the user confirms. */
+export type LeaveGuard = (proceed: () => void) => void
+
 export interface AgentForm {
   name: string
   role: string
@@ -93,6 +97,45 @@ export interface AgentForm {
   providerProfile: string
   engineChoice: string
   computerId: string
+}
+
+/** Whether the form has unsaved edits relative to `agent`, or non-empty draft
+ *  values when creating a new agent. */
+export function isFormDirty(
+  agent: Participant | null,
+  form: AgentForm,
+  computers: Record<string, Computer>,
+  defaultComputerId: string | undefined,
+): boolean {
+  if (!agent) {
+    return Boolean(
+      form.name.trim()
+      || form.role.trim()
+      || form.systemPrompt.trim()
+      || form.bio.trim()
+      || form.model.trim()
+      || form.fastModel.trim()
+      || form.providerProfile
+      || form.nativeFastMode,
+    )
+  }
+  const host = agent.computerId ? computers[agent.computerId] : undefined
+  const savedComputer = agent.computerId ?? defaultComputerId ?? ''
+  const savedEngine = initialEngineChoice(agent, host)
+  return (
+    form.name !== agent.name
+    || form.role !== (agent.role ?? '')
+    || form.systemPrompt !== (agent.systemPrompt ?? '')
+    || form.bio !== (agent.bio ?? '')
+    || form.avatarBg !== agent.avatarBg
+    || form.avatarUrl !== (agent.avatarUrl ?? null)
+    || form.computerId !== savedComputer
+    || form.engineChoice !== savedEngine
+    || form.providerProfile !== (agent.providerProfile ?? '')
+    || form.model !== (agent.model ?? '')
+    || form.fastModel !== (agent.fastModel ?? '')
+    || form.nativeFastMode !== Boolean(agent.nativeFastMode)
+  )
 }
 
 export interface Assignment {

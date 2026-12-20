@@ -39,8 +39,8 @@ import {
   alertsIn, alertsOf, buildSections, inChatList, matchesFilter, pickRoom, prunePicks, STATIC_FILTERS, unreadOf,
   type ListFilter, type Picks, type RoomGroup, type StaticFilter,
 } from './listModel'
-import { AgentEditorDialog } from '../sections/agents/Editor'
-import { directRoomWith } from '../sections/agents/model'
+import { AgentEditor } from '../sections/agents/Editor'
+import { directRoomWith, type LeaveGuard } from '../sections/agents/model'
 import { OffboardDialog, refreshRoster } from '../sections/agents/shared'
 import { InviteDialog } from '../sections/me/workspace'
 import { whispersHref } from '../sections/whispers/link'
@@ -428,6 +428,24 @@ function roomEntries(c: Conversation, ctx: {
   ]
 }
 
+function HireAgentDialog({ open, onClose, onSaved }: {
+  open: boolean
+  onClose: () => void
+  onSaved: (id: string) => Promise<void>
+}) {
+  const t = useT()
+  const guard = useRef<LeaveGuard | null>(null)
+  const tryClose = useCallback(() => {
+    if (guard.current) guard.current(onClose)
+    else onClose()
+  }, [onClose])
+  return (
+    <Dialog open={open} onClose={tryClose} title={t('agent.newAgent')}>
+      {open && <AgentEditor key="new" agent={null} onCancel={onClose} onSaved={onSaved} guard={guard} />}
+    </Dialog>
+  )
+}
+
 function ListMenu({ phone }: { phone: boolean }) {
   const t = useT()
   const locale = useLocale()
@@ -568,9 +586,8 @@ function ListMenu({ phone }: { phone: boolean }) {
         onClose={closeDialog}
         onDone={refreshRoster}
       />
-      <AgentEditorDialog
+      <HireAgentDialog
         open={dialog === 'hireAgent' && admin}
-        agent={null}
         onClose={closeDialog}
         onSaved={async (id) => {
           await refreshRoster()

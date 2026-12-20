@@ -20,16 +20,23 @@ export const SETTINGS_SHEET = 'settings'
 /** Query param of the desktop's Settings, a dialog over the screen it opened
  *  from (sections/me); it names the open group. A phone keeps `/me/<group>`. */
 export const ME_SHEET = 'me'
+
+/** True while Settings is open on screen (desktop `?me=` dialog or phone `/me`). */
+export function isSettingsOpen(route: Pick<Route, 'section' | 'search'>): boolean {
+  return route.section === 'me' || route.search.has(ME_SHEET)
+}
 /** Query param of the room whose live session `/convene` shows. */
 export const CONVENE_ROOM = 'conversation'
 /** Query param of Ship's new-feature form. */
 export const SHIP_NEW = 'new'
 
+export type AgentTab = 'profile' | 'edit'
+
 /** One level of the panel beside a room (a sheet on a phone): a reply thread
  *  or something a message points at. */
 export type Peek =
   | { kind: 'thread'; id: string }
-  | { kind: 'agent'; id: string }
+  | { kind: 'agent'; id: string; tab?: AgentTab }
   | { kind: 'doc'; id: string }
   | { kind: 'board'; id: string; cardId: string | null }
   | { kind: 'event'; id: string }
@@ -75,7 +82,7 @@ function parsePeek(raw: string): Peek | null {
   const [kind, id, extra] = raw.split(':')
   if (!id) return null
   if (kind === 'thread') return { kind, id }
-  if (kind === 'agent') return { kind, id }
+  if (kind === 'agent') return extra === 'edit' ? { kind, id, tab: 'edit' } : { kind, id }
   if (kind === 'doc') return { kind, id }
   if (kind === 'event') return { kind, id }
   if (kind === 'board') return { kind, id, cardId: extra || null }
@@ -83,7 +90,15 @@ function parsePeek(raw: string): Peek | null {
 }
 
 export function encodePeek(p: Peek): string {
-  return p.kind === 'board' ? `board:${p.id}${p.cardId ? `:${p.cardId}` : ''}` : `${p.kind}:${p.id}`
+  if (p.kind === 'board') return `board:${p.id}${p.cardId ? `:${p.cardId}` : ''}`
+  if (p.kind === 'agent') return `agent:${p.id}${p.tab === 'edit' ? ':edit' : ''}`
+  return `${p.kind}:${p.id}`
+}
+
+/** Stable key for the panel body: switching an agent's Profile/Edit tab keeps
+ *  the view mounted so the segmented pill glides and the panel does not slide. */
+export function peekBodyKey(p: Peek): string {
+  return p.kind === 'agent' ? `agent:${p.id}` : encodePeek(p)
 }
 
 export function samePeek(a: Peek | null | undefined, b: Peek | null | undefined): boolean {
@@ -288,7 +303,21 @@ export function openPeek(item: Peek): void {
     navigate(withRoute(r, { stack: [...r.stack.slice(0, -1), item] }), { replace: true })
     return
   }
+  if (top?.kind === 'agent' && item.kind === 'agent' && top.id === item.id) {
+    navigate(withRoute(r, { stack: [...r.stack.slice(0, -1), item] }), { replace: true })
+    return
+  }
   navigate(withRoute(r, { stack: inPanel ? [...r.stack, item].slice(-MAX_STACK) : [item] }))
+}
+
+/** Switch the top agent peek between Profile and Edit without pushing history. */
+export function setAgentPeekTab(id: string, tab: AgentTab): void {
+  const r = getRoute()
+  const top = r.stack[r.stack.length - 1]
+  if (!top || top.kind !== 'agent' || top.id !== id) return
+  const next: Peek = tab === 'edit' ? { kind: 'agent', id, tab: 'edit' } : { kind: 'agent', id }
+  if (samePeek(top, next)) return
+  navigate(withRoute(r, { stack: [...r.stack.slice(0, -1), next] }), { replace: true })
 }
 
 /** Back to the first `level` items; 0 closes the panel. It walks back through
