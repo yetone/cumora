@@ -62,6 +62,19 @@ import {
   ALL_HANDS_PEOPLE_ARCHIVE_SQL, allHandsAgentsOnlyChecksum, moveAllHandsPeople,
 } from './migrations/0017-all-hands-agents-only.js'
 import { COMPUTER_HOST_INFO_SQL, computerHostInfoChecksum } from './migrations/0018-computer-host-info.js'
+import { CODING_SESSIONS_SQL, codingSessionsChecksum } from './migrations/0019-coding-sessions.js'
+import {
+  CODING_EPHEMERAL_AND_NETWORK_SQL,
+  codingEphemeralAndNetworkChecksum,
+} from './migrations/0020-coding-ephemeral-and-network.js'
+import {
+  CODING_SESSION_TELEMETRY_SQL,
+  codingSessionTelemetryChecksum,
+} from './migrations/0021-coding-session-telemetry.js'
+import {
+  CODING_SESSION_CONTROL_SQL,
+  codingSessionControlChecksum,
+} from './migrations/0022-coding-session-control.js'
 
 /** Frozen data backfill embedded in migration 0001. Exported so its behavior
  * can be exercised against PostgreSQL without replaying the whole migration. */
@@ -2695,6 +2708,30 @@ const VERSIONED_MIGRATIONS: readonly VersionedMigration[] = [
     sourceChecksum: computerHostInfoChecksum(),
     transactional: true,
     up: async (client) => { await client.query(COMPUTER_HOST_INFO_SQL) },
+  },
+  {
+    ...SCHEMA_MIGRATIONS[18],
+    sourceChecksum: codingSessionsChecksum(),
+    transactional: true,
+    up: async (client) => { await client.query(CODING_SESSIONS_SQL) },
+  },
+  {
+    ...SCHEMA_MIGRATIONS[19],
+    sourceChecksum: codingEphemeralAndNetworkChecksum(),
+    transactional: true,
+    up: async (client) => { await client.query(CODING_EPHEMERAL_AND_NETWORK_SQL) },
+  },
+  {
+    ...SCHEMA_MIGRATIONS[20],
+    sourceChecksum: codingSessionTelemetryChecksum(),
+    transactional: true,
+    up: async (client) => { await client.query(CODING_SESSION_TELEMETRY_SQL) },
+  },
+  {
+    ...SCHEMA_MIGRATIONS[21],
+    sourceChecksum: codingSessionControlChecksum(),
+    transactional: true,
+    up: async (client) => { await client.query(CODING_SESSION_CONTROL_SQL) },
   },
 ]
 

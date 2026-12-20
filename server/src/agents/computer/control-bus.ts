@@ -102,6 +102,28 @@ export async function deliverEngineUpdate(computerId: string, engine: string, id
   return redis.publish(CH_COMPUTER_CONTROL_PREFIX + computerId, JSON.stringify(event))
 }
 
+/** Low-latency nudge for a paired computer's coding worker; DB polling is the durable fallback. */
+export function deliverCodingWork(computerId: string, id: string): Promise<number> {
+  const event: ComputerControlEvent = { kind: 'coding.work', id, at: Date.now() }
+  return redis.publish(CH_COMPUTER_CONTROL_PREFIX + computerId, JSON.stringify(event))
+}
+
+/** Low-latency targeted stop/force-kill signal for one running coding session on a paired computer. */
+export function deliverCodingControl(
+  computerId: string,
+  control: { action: 'stop' | 'kill'; sessionId: string; workId: string },
+): Promise<number> {
+  const event: ComputerControlEvent = {
+    kind: 'coding.control',
+    id: `coding.control-${randomUUID()}`,
+    at: Date.now(),
+    action: control.action,
+    sessionId: control.sessionId,
+    workId: control.workId,
+  }
+  return redis.publish(CH_COMPUTER_CONTROL_PREFIX + computerId, JSON.stringify(event))
+}
+
 /** Tell a supervised daemon to restart and re-read its host-wide security mode. */
 export async function deliverComputerSecurityMode(computerId: string, unsandboxed: boolean): Promise<number> {
   const event: ComputerControlEvent = {
@@ -109,6 +131,32 @@ export async function deliverComputerSecurityMode(computerId: string, unsandboxe
     id: `security.mode-${randomUUID()}`,
     at: Date.now(),
     unsandboxed,
+  }
+  return redis.publish(CH_COMPUTER_CONTROL_PREFIX + computerId, JSON.stringify(event))
+}
+
+/** Tell a connected daemon to update its sandboxed outbound internet setting live. */
+export async function deliverComputerNetworkMode(computerId: string, networkAllowed: boolean): Promise<number> {
+  const event: ComputerControlEvent = {
+    kind: 'network.mode',
+    id: `network.mode-${randomUUID()}`,
+    at: Date.now(),
+    networkAllowed,
+  }
+  return redis.publish(CH_COMPUTER_CONTROL_PREFIX + computerId, JSON.stringify(event))
+}
+
+/** Opaque nudge telling a paired daemon to start/cancel a GitHub auth flow or disconnect. */
+export async function deliverComputerGithubAuth(
+  computerId: string,
+  action: 'device' | 'pat' | 'logout' | 'cancel',
+  id: string,
+): Promise<number> {
+  const event: ComputerControlEvent = {
+    kind: 'github.auth',
+    id,
+    at: Date.now(),
+    action,
   }
   return redis.publish(CH_COMPUTER_CONTROL_PREFIX + computerId, JSON.stringify(event))
 }

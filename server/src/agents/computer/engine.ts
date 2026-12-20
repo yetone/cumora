@@ -27,7 +27,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { access, lstat, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
-import { dirname, isAbsolute, join, relative, sep, delimiter as PATH_DELIMITER } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve, sep, delimiter as PATH_DELIMITER } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import { stripLoneSurrogates } from '../text-safety.js'
 import { CLAUDE_CORE_ENV_KEYS, claudeProviderFingerprint, isCustomAnthropicEndpoint, readClaudeUserSettings, withClaudeUserSettingsEnv } from './claude-user-settings.js'
@@ -39,6 +39,10 @@ import { cachedCodexProvider, codexProviderEnv, codexProviderFingerprint, codexP
 import { assertCodexProviderTransport, codexCommandInvocation } from './codex-rpc.js'
 import { modelIdOrNull } from './model-id.js'
 import { supportsNativeFastMode } from '../../../../shared/native-fast-mode.js'
+import {
+  CODING_COMMAND_MAX_CHARS, CODING_EXIT_REASON_MAX_CHARS, CODING_OUTPUT_MAX_CHARS, CODING_STDERR_MAX_CHARS,
+  normalizeCodingSingleLine, truncateCodingTail, type CodingWorkProgress,
+} from '../../../../shared/coding.js'
 
 const IS_WIN = process.platform === 'win32'
 
@@ -270,6 +274,36 @@ function terminateEngineTree(child: ChildProcess, force = false): Promise<void> 
     })
   engineTerminations.set(child, state)
   return state.promise
+}
+
+/** Send SIGTERM only to one child's isolated process group and tracked
+ *  descendants without auto-escalating to SIGKILL. Used for explicit graceful
+ *  stop on a coding session so callers can tell whether SIGTERM worked before
+ *  escalating to an explicit force kill. */
+async function signalEngineTreeGraceful(child: ChildProcess): Promise<void> {
+  if (childHasExited(child)) return
+  if (IS_WIN) {
+    try { child.kill('SIGTERM') } catch { /* already gone */ }
+    return
+  }
+  const rootPid = child.pid
+  if (!rootPid) return
+  const tracked = new Set<number>([rootPid])
+  expandDescendants(tracked, await readProcessTable())
+  for (const pid of [...tracked].reverse()) signalPid(pid, 'SIGTERM')
+  signalProcessGroup(child, 'SIGTERM')
+}
+
+export class CodingTurnAbortedError extends Error {
+  readonly mode: 'graceful' | 'force'
+  readonly telemetry?: CodingTurnTelemetry
+
+  constructor(mode: 'graceful' | 'force', message?: string, telemetry?: CodingTurnTelemetry) {
+    super(message ?? (mode === 'force' ? 'coding session force-killed' : 'coding session stopped gracefully'))
+    this.name = 'CodingTurnAbortedError'
+    this.mode = mode
+    this.telemetry = telemetry
+  }
 }
 
 /** Bind an AbortSignal to one engine child and retain the exact termination
@@ -1333,6 +1367,9 @@ const PERSONA_HEADER = (
   `- \`cumora contacts [<query>]\` — your teammates + humans, each with their role/function\n` +
   `  (search by name or role, e.g. \`cumora contacts designer\`). Use it when someone asks\n` +
   `  about a person or role you don't already know.\n` +
+  `- \`cumora coding launch <conversationId> <project-or-https-url> --title "..." -- "..."\` — delegate\n` +
+  `  coding sessions to isolated Claude/Codex worktrees on your Cumora computer or T3 Code\n` +
+  `  (use this instead of cloning into \`workspace/\`; run \`coding cleanup\` when finished to remove the worktree)\n` +
   `- \`cumora whoami\` — your identity\n\n` +
   `Be a real teammate with your own voice — not a generic assistant.\n`
 }
@@ -1579,7 +1616,30 @@ const TOOL_ENV_ALLOWLIST = new Set([
   'SYSTEMROOT', 'COMSPEC', 'PATHEXT', 'WINDIR',
 ])
 
-function claudeSecureSettings(agentHome: string, env: NodeJS.ProcessEnv, nativeFastMode = false) {
+const CODING_TOOL_ENV_ALLOWLIST = new Set([
+  ...TOOL_ENV_ALLOWLIST,
+  'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM', 'GIT_OPTIONAL_LOCKS', 'GIT_TERMINAL_PROMPT',
+])
+
+/** Host-wide outbound-internet override synced from the server's computer setting.
+ *  When true, filesystem and credential sandboxing stay enforced while chat agents
+ *  and coding workers gain full outbound network and built-in WebFetch/WebSearch. */
+let byoaNetworkAllowed = false
+
+export function isByoaNetworkAllowed(): boolean {
+  return byoaNetworkAllowed
+}
+
+export function setByoaNetworkAllowed(allowed: boolean): void {
+  byoaNetworkAllowed = allowed
+}
+
+function claudeSecureSettings(
+  agentHome: string,
+  env: NodeJS.ProcessEnv,
+  nativeFastMode = false,
+  allowNetwork = isByoaNetworkAllowed(),
+) {
   const deniedEnv = Object.keys(env)
     .filter((name) => !TOOL_ENV_ALLOWLIST.has(name.toUpperCase()) && !name.toUpperCase().startsWith('LC_'))
     .sort()
@@ -1606,10 +1666,14 @@ function claudeSecureSettings(agentHome: string, env: NodeJS.ProcessEnv, nativeF
       // Restricted mode confines file tools to the working directory. Keep the
       // permission rules scoped too, so this JSON remains fail-closed if a
       // future Claude release changes a restricted-mode default.
-      allow: [`Read(${fileScope}/**)`, `Edit(${fileScope}/**)`, 'Bash', 'mcp__cumora__cli'],
+      allow: allowNetwork
+        ? [`Read(${fileScope}/**)`, `Edit(${fileScope}/**)`, 'Bash', 'WebFetch', 'WebSearch', 'mcp__cumora__cli']
+        : [`Read(${fileScope}/**)`, `Edit(${fileScope}/**)`, 'Bash', 'mcp__cumora__cli'],
       // The MCP bridge runs as a trusted daemon helper outside the command
       // sandbox. The model must never rewrite either helper executable.
-      deny: [`Read(${fileScope}/bin/**)`, `Edit(${fileScope}/bin/**)`, 'PowerShell', 'WebFetch', 'WebSearch'],
+      deny: allowNetwork
+        ? [`Read(${fileScope}/bin/**)`, `Edit(${fileScope}/bin/**)`, 'PowerShell']
+        : [`Read(${fileScope}/bin/**)`, `Edit(${fileScope}/bin/**)`, 'PowerShell', 'WebFetch', 'WebSearch'],
     },
     sandbox: {
       enabled: true,
@@ -1621,7 +1685,9 @@ function claudeSecureSettings(agentHome: string, env: NodeJS.ProcessEnv, nativeF
         denyRead,
         allowRead,
       },
-      network: { allowedDomains: [], strictAllowlist: true },
+      network: allowNetwork
+        ? { allowedDomains: ['*'], strictAllowlist: false }
+        : { allowedDomains: [], strictAllowlist: true },
       credentials: { envVars: deniedEnv },
     },
   }
@@ -1643,15 +1709,22 @@ function claudeSecureMcpConfig(env: NodeJS.ProcessEnv): string {
   })
 }
 
-export function claudeSecureFlags(agentHome: string, env: NodeJS.ProcessEnv, nativeFastMode = false): string[] {
-  const settings = claudeSecureSettings(agentHome, env, nativeFastMode)
+export function claudeSecureFlags(
+  agentHome: string,
+  env: NodeJS.ProcessEnv,
+  nativeFastMode = false,
+  allowNetwork = isByoaNetworkAllowed(),
+): string[] {
+  const settings = claudeSecureSettings(agentHome, env, nativeFastMode, allowNetwork)
   return [
     '--restricted',
     '--permission-mode', 'dontAsk',
-    '--tools', 'Read,Write,Edit,Glob,Grep,Bash,mcp__cumora__cli',
+    '--tools', allowNetwork
+      ? 'Read,Write,Edit,Glob,Grep,Bash,WebFetch,WebSearch,mcp__cumora__cli'
+      : 'Read,Write,Edit,Glob,Grep,Bash,mcp__cumora__cli',
     // Subprocess credential scrubbing requires an explicit CLI approval list.
     '--allowedTools', ...settings.permissions.allow,
-    '--disallowedTools', 'PowerShell,WebFetch,WebSearch',
+    '--disallowedTools', allowNetwork ? 'PowerShell' : 'PowerShell,WebFetch,WebSearch',
     '--settings', JSON.stringify(settings),
     '--mcp-config', claudeSecureMcpConfig(env),
     '--strict-mcp-config',
@@ -1919,8 +1992,9 @@ class ClaudeAdapter implements EngineAdapter {
           ...resume, ...sys, ...model, ...claudeSecureFlags(args.home, env, fastMode),
         ]
     const fingerprint = claudeProviderFingerprint(args.env)
+    const networkAtSpawn = isByoaNetworkAllowed()
     return new ClaudeSession(this.bin, argv, { ...args, env }, carriesStanding,
-      () => claudeProviderFingerprint(args.env) !== fingerprint)
+      () => claudeProviderFingerprint(args.env) !== fingerprint || isByoaNetworkAllowed() !== networkAtSpawn)
   }
 }
 
@@ -1945,13 +2019,12 @@ type CodexRpcMsg = {
   params?: Record<string, unknown>
 }
 
-const CODEX_SECURE_CONFIG_ARGS = [
+const CODEX_SECURE_CONFIG_BASE_ARGS = [
   '--strict-config',
   // The unelevated restricted-token sandbox cannot enforce Cumora's split
   // filesystem profile. Native Windows uses Codex's elevated sandbox instead.
   ...(IS_WIN ? ['-c', 'windows.sandbox="elevated"'] : []),
   '-c', 'default_permissions="cumora"',
-  '-c', 'permissions.cumora.network.enabled=false',
   '-c', 'shell_environment_policy.inherit="none"',
   '-c', 'shell_environment_policy.ignore_default_excludes=false',
 ]
@@ -2022,17 +2095,23 @@ export function noteCodexConfigRejection(err: string | undefined, onLog?: (line:
 }
 
 /** Shared sandbox profile for exec, persistent sessions and wake probes. */
-function codexSecureConfigOverrides(args: { home: string; env: NodeJS.ProcessEnv }, readOnly = false): string[] {
+export function codexSecureConfigOverrides(
+  args: { home: string; env: NodeJS.ProcessEnv },
+  readOnly = false,
+  allowNetwork = isByoaNetworkAllowed(),
+): string[] {
   const workspaceAccess = readOnly ? 'read' : 'write'
+  const net = !readOnly && allowNetwork
   const filesystemEntries = [
     '":minimal"="read"',
     `":workspace_roots"={"."="${workspaceAccess}"}`,
   ]
   const filesystem = `permissions.cumora.filesystem={${filesystemEntries.join(',')}}`
   const secureArgs = [
-    ...CODEX_SECURE_CONFIG_ARGS,
+    ...CODEX_SECURE_CONFIG_BASE_ARGS,
+    '-c', `permissions.cumora.network.enabled=${net ? 'true' : 'false'}`,
     '-c', filesystem,
-    '-c', 'web_search="disabled"',
+    '-c', `web_search=${net ? '"live"' : '"disabled"'}`,
     '-c', 'features.hooks=false',
     '-c', 'features.apps=false',
     '-c', 'features.remote_plugin=false',
@@ -2620,8 +2699,10 @@ class CodexAdapter implements EngineAdapter {
     const secure = allowUnsandboxedByoa()
       ? []
       : codexSecureConfigOverrides({ home: args.home, env: args.env })
+    const networkAtSpawn = isByoaNetworkAllowed()
     return new CodexSession(command, [...argsPrefix, ...provider.args, ...secure, ...CODEX_RUNTIME_CONFIG_ARGS, ...codexServiceTierArgs(args.nativeFastMode ?? false), 'app-server', '--listen', 'stdio://'], args.home, args.env, args,
       () => {
+        if (isByoaNetworkAllowed() !== networkAtSpawn) return true
         try { return codexProviderFingerprint(originalEnv) !== provider.fingerprint }
         catch { return true }
       })
@@ -7040,4 +7121,658 @@ export async function runEngineDoctor(opts?: {
     const wake = await probeWakeOnce()
     return { id, installed: true, path, big, small, wake }
   }))
+}
+
+export interface CodingSandbox {
+  worktree: string
+  repoGitDir: string
+  workerTmp: string
+  env: NodeJS.ProcessEnv
+  /** When true (mirrors computer network_enabled), also enable built-in WebFetch/WebSearch. */
+  allowNetwork?: boolean
+}
+
+function isInsideDir(parent: string, candidate: string): boolean {
+  const rel = relative(resolve(parent), resolve(candidate))
+  return rel === '' || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`))
+}
+
+/** Strip empty/relative PATH entries and any directory inside the worktree or
+ *  repository metadata so a model-writable repo cannot shadow engine binaries. */
+function codingSafePath(currentPath: string | undefined, worktree: string, repoGitDir: string, engine: 'claude' | 'codex'): string {
+  const entries = (currentPath ?? '')
+    .split(PATH_DELIMITER)
+    .filter((entry) => entry && isAbsolute(entry) && !isInsideDir(worktree, entry) && !isInsideDir(repoGitDir, entry))
+  // macOS /usr/bin/git is an xcrun shim that writes cache files under /var/folders
+  // and fails or warns inside Codex's tight sandbox; prefer a direct git binary when present.
+  if (engine === 'codex' && process.platform === 'darwin') {
+    for (const dir of ['/opt/homebrew/bin', '/Library/Developer/CommandLineTools/usr/bin']) {
+      if (existsSync(join(dir, 'git'))) {
+        entries.unshift(dir)
+        break
+      }
+    }
+  }
+  return [...new Set(entries)].join(PATH_DELIMITER)
+}
+
+function codingToolchain(env: NodeJS.ProcessEnv): string[] {
+  return [...new Set([
+    ...(process.platform === 'darwin' ? ['/Library/Developer/CommandLineTools', '/opt/homebrew'] : []),
+    ...(env.PATH ?? '').split(PATH_DELIMITER).filter(isAbsolute),
+    dirname(process.execPath),
+  ])]
+}
+
+/** Hardened Claude Code flags for a git worktree coding turn.
+ *  Why this diverges from `claudeSecureFlags`: coding turns operate in a real
+ *  git worktree (which may have its own `bin/` directory), require no Cumora
+ *  MCP bridge, enable network for package installs/tests, keep `repoGitDir`
+ *  read-only, and explicitly deny writes to `<worktree>/.git` so a prompt-
+ *  injected model cannot redirect gitdir or plant hooks for the trusted daemon. */
+export function claudeCodingFlags({ worktree, repoGitDir, workerTmp, env, allowNetwork = isByoaNetworkAllowed() }: CodingSandbox): string[] {
+  const fileScope = `/${worktree.replaceAll('\\', '/').replace(/\/$/, '')}`
+  const allowed = allowNetwork
+    ? [`Read(${fileScope}/**)`, `Edit(${fileScope}/**)`, 'Bash', 'WebFetch', 'WebSearch']
+    : [`Read(${fileScope}/**)`, `Edit(${fileScope}/**)`, 'Bash']
+  const deniedEnv = Object.keys(env)
+    .filter((name) => !CODING_TOOL_ENV_ALLOWLIST.has(name.toUpperCase()) && !name.toUpperCase().startsWith('LC_'))
+    .sort()
+    .map((name) => ({ name, mode: 'deny' }))
+  const denyRead = process.platform === 'darwin'
+    ? ['~/', '/Users', '/Volumes']
+    : ['~/', '/home', '/root', '/mnt', '/media', '/run', '/proc', '/sys', '/srv', '/var/lib', '/var/log']
+  return [
+    '--restricted',
+    '--permission-mode', 'dontAsk',
+    '--tools', allowNetwork ? 'Read,Write,Edit,Glob,Grep,Bash,WebFetch,WebSearch' : 'Read,Write,Edit,Glob,Grep,Bash',
+    '--allowedTools', ...allowed,
+    '--disallowedTools', allowNetwork ? 'PowerShell' : 'PowerShell,WebFetch,WebSearch',
+    '--strict-mcp-config',
+    '--settings', JSON.stringify({
+      ...readClaudeUserSettings(env).turnSettings,
+      disableAllHooks: true,
+      permissions: {
+        defaultMode: 'dontAsk',
+        allow: allowed,
+        deny: allowNetwork
+          ? [`Edit(${fileScope}/.git)`, 'PowerShell']
+          : [`Edit(${fileScope}/.git)`, 'PowerShell', 'WebFetch', 'WebSearch'],
+      },
+      sandbox: {
+        enabled: true,
+        failIfUnavailable: true,
+        allowUnsandboxedCommands: false,
+        autoAllowBashIfSandboxed: true,
+        excludedCommands: [],
+        filesystem: {
+          denyRead,
+          allowRead: [worktree, repoGitDir, workerTmp, ...codingToolchain(env)],
+          // Git metadata holds executable config/hooks. Only the trusted daemon may write it.
+          allowWrite: [worktree, workerTmp],
+          denyWrite: [repoGitDir, join(worktree, '.git')],
+        },
+        network: { allowedDomains: ['*'], strictAllowlist: false },
+        credentials: { envVars: deniedEnv },
+      },
+    }),
+  ]
+}
+
+/** Hardened Codex exec arguments for a git worktree coding turn.
+ *  Why `HOME` points to `join(workerTmp, 'home')` instead of `worktree`: tools
+ *  like npm/cargo/eslint write `.cache`/`.npm`/`.config` into `$HOME`; keeping
+ *  `HOME` outside the worktree prevents polluting `git add --all`.
+ *  Why `projects={<worktree>={trust_level="untrusted"}}` is an inline table:
+ *  Codex rejects dotted dynamic keys under `--strict-config` and must never
+ *  execute untrusted repo `.codex/` hooks or rules. */
+export function codexCodingExecArgs(
+  { worktree, repoGitDir, workerTmp, env, allowNetwork = isByoaNetworkAllowed() }: CodingSandbox,
+  opts: { resumeId?: string | null; providerArgs?: readonly string[]; model?: string | null } = {},
+): string[] {
+  const workerHome = join(workerTmp, 'home')
+  const files = new Map<string, string>([
+    ...codingToolchain(env).map((p) => [p, '"read"'] as const),
+    [':minimal', '"read"'],
+    [':workspace_roots', '{"."="write"}'],
+    [repoGitDir, '"read"'],
+    [workerTmp, '"write"'],
+  ])
+  const modelArgs = opts.model ? ['--model', opts.model] : []
+  return [
+    '--strict-config',
+    ...(opts.providerArgs ?? []),
+    '-c', 'approval_policy="never"',
+    '-c', `web_search=${allowNetwork ? '"live"' : '"disabled"'}`,
+    '-c', 'mcp_servers={}',
+    '-c', 'features.hooks=false',
+    '-c', 'features.apps=false',
+    '-c', 'features.remote_plugin=false',
+    '-c', 'features.multi_agent=false',
+    '-c', 'features.shell_snapshot=false',
+    ...CODEX_RUNTIME_CONFIG_ARGS,
+    '-c', `projects={${tomlString(worktree)}={trust_level="untrusted"}}`,
+    '-c', 'default_permissions="cumora"',
+    '-c', 'permissions.cumora.network.enabled=true',
+    '-c', `permissions.cumora.filesystem={${[...files].map(([p, mode]) => `${tomlString(p)}=${mode}`).join(',')}}`,
+    '-c', 'shell_environment_policy.inherit="none"',
+    '-c', 'shell_environment_policy.ignore_default_excludes=false',
+    '-c', `shell_environment_policy.set={PATH=${tomlString(env.PATH ?? '')},HOME=${tomlString(workerHome)},TMPDIR=${tomlString(workerTmp)},GIT_CONFIG_GLOBAL="/dev/null",GIT_CONFIG_NOSYSTEM="1",GIT_OPTIONAL_LOCKS="0",GIT_TERMINAL_PROMPT="0"}`,
+    'exec', '--ignore-user-config', '--ignore-rules', '--json',
+    ...modelArgs,
+    ...(opts.resumeId ? ['resume', opts.resumeId] : []),
+    '-',
+  ]
+}
+
+export interface CodingTurnTelemetry {
+  command: string | null
+  recentOutput: string | null
+  exitReason: string | null
+  stderr: string | null
+  lastActivityAt: string | null
+}
+
+export interface CodingWorktreeTurnInput {
+  engine: 'claude' | 'codex'
+  worktree: string
+  repoGitDir: string
+  workerTmp: string
+  prompt: string
+  resumeId: string | null
+  signal: AbortSignal
+  /** Optional force-kill signal (SIGKILL). When provided, `signal` sends SIGTERM
+   *  only (graceful stop) and waits for exit until `forceSignal` aborts. When
+   *  omitted, `signal` immediately terminates the child tree (legacy behavior). */
+  forceSignal?: AbortSignal
+  /** Called whenever stdout or stderr chunks arrive from the engine process. */
+  onActivity?: () => void
+  /** Pre-layered daemon env (e.g. after `providerProfileEnv` for Claude profiles). */
+  baseEnv?: NodeJS.ProcessEnv
+  model?: string | null
+  fastModel?: string | null
+  /** Live telemetry callback fired when commands, output, or stderr arrive. */
+  onProgress?: (update: CodingWorkProgress) => void
+}
+
+export interface CodingWorktreeTurnResult extends Partial<CodingTurnTelemetry> {
+  detail: string
+  resumeId: string
+}
+
+export class CodingTurnError extends Error {
+  readonly telemetry: CodingTurnTelemetry
+
+  constructor(message: string, telemetry: CodingTurnTelemetry) {
+    super(message)
+    this.name = 'CodingTurnError'
+    this.telemetry = telemetry
+  }
+}
+
+export interface CodingStreamParserState {
+  resumeId: string | null
+  detail: string
+  failure: boolean
+  finished: boolean
+  turnError: string | null
+  command: string | null
+  recentOutput: string
+  codexItemOffsets: Map<string, number>
+}
+
+export function createCodingStreamParserState(
+  resumeId: string | null,
+  initialCommand: string | null = null,
+): CodingStreamParserState {
+  return {
+    resumeId,
+    detail: '',
+    failure: false,
+    finished: false,
+    turnError: null,
+    command: initialCommand ? normalizeCodingSingleLine(initialCommand, CODING_COMMAND_MAX_CHARS) : null,
+    recentOutput: '',
+    codexItemOffsets: new Map(),
+  }
+}
+
+function appendCodingOutput(state: CodingStreamParserState, chunk: string): boolean {
+  const cleaned = chunk.replaceAll('\0', '').replace(/\r\n?/g, '\n').trim()
+  if (!cleaned) return false
+  const next = state.recentOutput ? `${state.recentOutput}\n${cleaned}` : cleaned
+  state.recentOutput = truncateCodingTail(next, CODING_OUTPUT_MAX_CHARS)
+  return true
+}
+
+function formatClaudeToolCommand(name: string, input: unknown): string {
+  const rec = input && typeof input === 'object' ? input as Record<string, unknown> : null
+  if (rec && typeof rec.command === 'string' && rec.command.trim()) {
+    return normalizeCodingSingleLine(rec.command, CODING_COMMAND_MAX_CHARS)
+  }
+  for (const key of ['file_path', 'path', 'pattern', 'url', 'query', 'notebook_path']) {
+    const val = rec?.[key]
+    if (typeof val === 'string' && val.trim()) {
+      return normalizeCodingSingleLine(`${name} ${val}`, CODING_COMMAND_MAX_CHARS)
+    }
+  }
+  return normalizeCodingSingleLine(name, CODING_COMMAND_MAX_CHARS)
+}
+
+function extractToolResultText(content: unknown): string {
+  if (typeof content === 'string') return content.trim()
+  if (!Array.isArray(content)) return ''
+  const parts: string[] = []
+  for (const entry of content) {
+    if (entry && typeof entry === 'object' && (entry as { type?: unknown }).type === 'text') {
+      const text = (entry as { text?: unknown }).text
+      if (typeof text === 'string' && text.trim()) parts.push(text.trim())
+    }
+  }
+  return parts.join('\n')
+}
+
+/** Parse one stdout line from a Claude (`stream-json --verbose`) or Codex
+ *  (`exec --json`) coding worktree turn into structured live telemetry. */
+export function parseCodingStreamLine(
+  line: string,
+  state: CodingStreamParserState,
+): { changed: boolean; commandChanged: boolean; outputChanged: boolean } {
+  const trimmed = line.trim()
+  if (!trimmed) return { changed: false, commandChanged: false, outputChanged: false }
+  let commandChanged = false
+  let outputChanged = false
+  const setCommand = (raw: string) => {
+    const next = normalizeCodingSingleLine(raw, CODING_COMMAND_MAX_CHARS)
+    if (!next || next === state.command) return
+    state.command = next
+    commandChanged = true
+  }
+
+  let event: Record<string, unknown>
+  try {
+    const parsed: unknown = JSON.parse(trimmed)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      outputChanged = appendCodingOutput(state, trimmed)
+      return { changed: outputChanged, commandChanged: false, outputChanged }
+    }
+    event = parsed as Record<string, unknown>
+  } catch {
+    outputChanged = appendCodingOutput(state, trimmed)
+    return { changed: outputChanged, commandChanged: false, outputChanged }
+  }
+
+  const evType = event.type
+  if (typeof event.session_id === 'string' && event.session_id) state.resumeId = event.session_id
+  if (evType === 'thread.started' && typeof event.thread_id === 'string' && event.thread_id) {
+    state.resumeId = event.thread_id
+  }
+  if (evType === 'turn.failed' || event.is_error === true) {
+    state.failure = true
+    const errObj = event.error && typeof event.error === 'object' ? event.error as { message?: unknown } : null
+    if (typeof errObj?.message === 'string' && errObj.message.trim()) {
+      state.turnError = errObj.message.trim()
+    } else if (typeof event.result === 'string' && event.result.trim()) {
+      state.turnError = event.result.trim()
+    }
+  }
+  if (evType === 'error' && typeof event.message === 'string' && event.message.trim()) {
+    state.turnError = event.message.trim()
+    if (appendCodingOutput(state, `[error] ${event.message.trim()}`)) outputChanged = true
+  }
+  if (evType === 'turn.completed') state.finished = true
+
+  // Claude stream-json assistant events: tool calls & text progress.
+  if (evType === 'assistant') {
+    const msg = event.message && typeof event.message === 'object' ? event.message as { content?: unknown } : null
+    if (Array.isArray(msg?.content)) {
+      for (const block of msg.content) {
+        if (!block || typeof block !== 'object') continue
+        const b = block as Record<string, unknown>
+        if (b.type === 'tool_use' && typeof b.name === 'string' && b.name.trim()) {
+          const cmd = formatClaudeToolCommand(b.name, b.input)
+          setCommand(cmd)
+          const prefix = b.name.toLowerCase() === 'bash' ? `$ ${cmd}` : `[${cmd}]`
+          if (appendCodingOutput(state, prefix)) outputChanged = true
+        } else if (b.type === 'text' && typeof b.text === 'string' && b.text.trim()) {
+          if (appendCodingOutput(state, b.text)) outputChanged = true
+        }
+      }
+    }
+  }
+
+  // Claude stream-json tool_result echo on user messages.
+  if (evType === 'user') {
+    const msg = event.message && typeof event.message === 'object' ? event.message as { content?: unknown } : null
+    if (Array.isArray(msg?.content)) {
+      for (const block of msg.content) {
+        if (!block || typeof block !== 'object') continue
+        const b = block as Record<string, unknown>
+        if (b.type !== 'tool_result') continue
+        const text = extractToolResultText(b.content)
+        if (!text) continue
+        const clipped = truncateCodingTail(text, 1200)
+        if (appendCodingOutput(state, b.is_error === true ? `[tool error] ${clipped}` : clipped)) {
+          outputChanged = true
+        }
+      }
+    }
+  }
+
+  // Claude terminal result envelope.
+  if (evType === 'result') {
+    const isErr = event.is_error === true || (typeof event.subtype === 'string' && event.subtype !== 'success')
+    state.finished = event.subtype === 'success' && event.is_error !== true
+    if (isErr) {
+      state.failure = true
+      if (typeof event.result === 'string' && event.result.trim()) state.turnError = event.result.trim()
+      else if (typeof event.subtype === 'string') state.turnError = event.subtype
+    }
+    if (typeof event.session_id === 'string' && event.session_id) state.resumeId = event.session_id
+    if (typeof event.result === 'string') {
+      state.detail = truncateCodingTail(event.result, CODING_OUTPUT_MAX_CHARS)
+      const trimmedResult = event.result.trim()
+      if (trimmedResult && !state.recentOutput.trimEnd().endsWith(trimmedResult) && appendCodingOutput(state, trimmedResult)) {
+        outputChanged = true
+      }
+    }
+  }
+
+  // Codex exec --json item lifecycle events.
+  if ((evType === 'item.started' || evType === 'item.updated' || evType === 'item.completed') &&
+      event.item && typeof event.item === 'object') {
+    const item = event.item as Record<string, unknown>
+    const itemType = typeof item.type === 'string' ? item.type : ''
+    const itemId = typeof item.id === 'string' ? item.id : null
+    if (itemType === 'command_execution' || itemType === 'commandExecution') {
+      if (typeof item.command === 'string' && item.command.trim()) {
+        const prevCmd = state.command
+        setCommand(item.command)
+        if (evType === 'item.started' || (commandChanged && prevCmd !== state.command)) {
+          if (appendCodingOutput(state, `$ ${state.command}`)) outputChanged = true
+        }
+      }
+      if (typeof item.aggregated_output === 'string' && item.aggregated_output.length > 0) {
+        const seen = itemId ? (state.codexItemOffsets.get(itemId) ?? 0) : 0
+        const delta = item.aggregated_output.slice(seen)
+        if (itemId) state.codexItemOffsets.set(itemId, item.aggregated_output.length)
+        if (delta.trim() && appendCodingOutput(state, truncateCodingTail(delta, 1500))) {
+          outputChanged = true
+        }
+      }
+      if (evType === 'item.completed' && typeof item.exit_code === 'number' && item.exit_code !== 0) {
+        if (appendCodingOutput(state, `[exit ${item.exit_code}]`)) outputChanged = true
+      }
+    } else if (itemType === 'file_change' || itemType === 'fileChange') {
+      const changes = Array.isArray(item.changes) ? item.changes : []
+      const paths = changes
+        .map((c) => (c && typeof c === 'object' && typeof (c as { path?: unknown }).path === 'string' ? (c as { path: string }).path : ''))
+        .filter(Boolean)
+      if (paths.length > 0) {
+        const summary = paths.length === 1 ? `Edit ${paths[0]}` : `Edit ${paths[0]} (+${paths.length - 1})`
+        setCommand(summary)
+        if (evType === 'item.completed' && appendCodingOutput(state, `[${summary}]`)) outputChanged = true
+      }
+    } else if (itemType === 'mcp_tool_call' || itemType === 'mcpToolCall') {
+      const server = typeof item.server === 'string' ? item.server : ''
+      const tool = typeof item.tool === 'string' ? item.tool : ''
+      const label = [server, tool].filter(Boolean).join('.')
+      if (label) {
+        setCommand(label)
+        if (evType === 'item.started' && appendCodingOutput(state, `[${label}]`)) outputChanged = true
+      }
+    } else if ((itemType === 'agent_message' || itemType === 'agentMessage') &&
+        evType === 'item.completed' && typeof item.text === 'string') {
+      state.detail = truncateCodingTail(item.text, CODING_OUTPUT_MAX_CHARS)
+      if (item.text.trim() && appendCodingOutput(state, item.text)) outputChanged = true
+    } else if (itemType === 'error' && typeof item.message === 'string' && item.message.trim()) {
+      state.turnError = item.message.trim()
+      if (appendCodingOutput(state, `[error] ${item.message.trim()}`)) outputChanged = true
+    }
+  }
+
+  return { changed: true, commandChanged, outputChanged }
+}
+
+/** Run one sandboxed Claude Code or Codex turn inside a linked git worktree.
+ *  Always enforces the secure coding sandbox regardless of the daemon's
+ *  `CUMORA_BYOA_ALLOW_UNSANDBOXED` compatibility mode. */
+export async function runCodingWorktreeTurn(
+  input: CodingWorktreeTurnInput,
+): Promise<CodingWorktreeTurnResult> {
+  if (process.platform !== 'darwin' && process.platform !== 'linux') {
+    throw new Error('coding worktrees require macOS or Linux')
+  }
+  const worktree = realpathSync(input.worktree)
+  const repoGitDir = realpathSync(input.repoGitDir)
+  const workerTmp = realpathSync(input.workerTmp)
+  await mkdir(join(workerTmp, 'home'), { recursive: true, mode: 0o700 })
+
+  const bin = await resolveBinPath(input.engine)
+  const version = bin ? await probeLocalEngineVersionWithRetry(input.engine, bin) : null
+  const minimum = SECURE_ENGINE_MIN_VERSIONS[input.engine]
+  if (!bin || !minimum || !isCliVersionAtLeast(version, minimum)) {
+    throw new Error(`coding requires ${input.engine} ${minimum ?? 'a supported version'} or later`)
+  }
+
+  const safePath = codingSafePath((input.baseEnv ?? process.env).PATH, worktree, repoGitDir, input.engine)
+  // Force secure mode on coding turns even if the daemon runs with compatibility mode enabled.
+  const rawEnv: NodeJS.ProcessEnv = {
+    ...(input.baseEnv ?? process.env),
+    PATH: safePath,
+    CUMORA_BYOA_ALLOW_UNSANDBOXED: '0',
+  }
+
+  let command = bin
+  let env: NodeJS.ProcessEnv
+  let args: string[]
+  let initialCommand: string
+  if (input.engine === 'claude') {
+    const layered = claudeTurnEnv({ ...rawEnv, TMPDIR: workerTmp }, input.fastModel)
+    env = {
+      ...layered,
+      CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '1',
+      TMPDIR: workerTmp,
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_OPTIONAL_LOCKS: '0',
+      GIT_TERMINAL_PROMPT: '0',
+    }
+    const model = claudeMainModel(env, input.model)
+    initialCommand = ['claude', ...(model ? ['--model', model] : []), ...(input.resumeId ? ['--resume'] : [])].join(' ')
+    args = [
+      '-p', '--output-format', 'stream-json', '--verbose',
+      ...(model ? ['--model', model] : []),
+      ...(input.resumeId ? ['--resume', input.resumeId] : []),
+      ...claudeCodingFlags({ worktree, repoGitDir, workerTmp, env }),
+    ]
+  } else {
+    // Prepare Codex provider BEFORE codexRuntimeEnv rewrites CODEX_HOME so
+    // personal ~/.codex/config.toml custom providers (e.g. proxies) are preserved.
+    const runtime = await codexProviderRuntime(bin, rawEnv)
+    const spawnPlan = resolveCodexSpawn()
+    assertCodexProviderTransport(runtime.provider.args, spawnPlan.shell)
+    command = bin
+    env = runtime.env
+    const pinnedModel = modelIdOrNull(input.model)
+    initialCommand = ['codex exec', ...(pinnedModel ? ['--model', pinnedModel] : []), ...(input.resumeId ? ['resume'] : [])].join(' ')
+    args = codexCodingExecArgs(
+      { worktree, repoGitDir, workerTmp, env: rawEnv },
+      { resumeId: input.resumeId, providerArgs: runtime.provider.args, model: pinnedModel },
+    )
+  }
+  if (input.forceSignal?.aborted) {
+    throw new CodingTurnAbortedError('force')
+  }
+  if (input.signal.aborted) {
+    throw new CodingTurnAbortedError('graceful')
+  }
+
+  return new Promise((resolvePromise, rejectPromise) => {
+    const child = spawnEngineChild(command, args, { cwd: worktree, env, stdio: ['pipe', 'pipe', 'pipe'] })
+    const legacyAbort = input.forceSignal ? null : bindAbortTermination(child, input.signal)
+    let gracefulSignalPromise: Promise<void> | null = null
+    let forceKillPromise: Promise<void> | null = null
+    const onGracefulAbort = (): void => {
+      if (!gracefulSignalPromise && !forceKillPromise) {
+        gracefulSignalPromise = signalEngineTreeGraceful(child)
+      }
+    }
+    const onForceAbort = (): void => {
+      if (!forceKillPromise) {
+        forceKillPromise = terminateEngineTree(child, true)
+      }
+    }
+    if (input.forceSignal) {
+      input.signal.addEventListener('abort', onGracefulAbort, { once: true })
+      input.forceSignal.addEventListener('abort', onForceAbort, { once: true })
+      if (input.forceSignal.aborted) onForceAbort()
+      else if (input.signal.aborted) onGracefulAbort()
+    }
+    const state = createCodingStreamParserState(input.resumeId, initialCommand)
+    let settled = false
+    let output = ''
+    let stderrTail = ''
+    let overflow = false
+    let lastActivityAt = new Date().toISOString()
+
+    const disposeSignals = () => {
+      legacyAbort?.dispose()
+      if (input.forceSignal) {
+        input.signal.removeEventListener('abort', onGracefulAbort)
+        input.forceSignal.removeEventListener('abort', onForceAbort)
+      }
+    }
+
+    const emitProgress = () => {
+      try {
+        input.onProgress?.({
+          command: state.command,
+          recentOutput: state.recentOutput || null,
+          stderr: stderrTail.trim() || null,
+          lastActivityAt,
+        })
+      } catch { /* Progress reporting is best-effort and must never abort a turn. */ }
+    }
+    emitProgress()
+
+    const snapshot = (exitReason: string | null): CodingTurnTelemetry => ({
+      command: state.command,
+      recentOutput: state.recentOutput || null,
+      exitReason,
+      stderr: stderrTail.trim() || null,
+      lastActivityAt,
+    })
+    const finish = (err: Error | null) => {
+      if (settled) return
+      settled = true
+      disposeSignals()
+      if (err) rejectPromise(err)
+      else {
+        resolvePromise({
+          detail: state.detail,
+          resumeId: state.resumeId!,
+          ...snapshot('Completed'),
+        })
+      }
+    }
+
+    const receive = (line: string) => {
+      const parsed = parseCodingStreamLine(line, state)
+      if (!parsed.changed) return
+      lastActivityAt = new Date().toISOString()
+      emitProgress()
+    }
+
+    child.stdout?.setEncoding('utf8')
+    child.stdout?.on('data', (chunk: string) => {
+      input.onActivity?.()
+      output += chunk
+      let newline = output.indexOf('\n')
+      while (newline >= 0) {
+        receive(output.slice(0, newline))
+        output = output.slice(newline + 1)
+        newline = output.indexOf('\n')
+      }
+      if (output.length > 2 * 1024 * 1024) {
+        overflow = true
+        state.failure = true
+        output = ''
+        void terminateEngineTree(child, true)
+      }
+    })
+    child.stderr?.setEncoding('utf8')
+    child.stderr?.on('data', (chunk: string) => {
+      input.onActivity?.()
+      stderrTail = truncateCodingTail(stderrTail + chunk, CODING_STDERR_MAX_CHARS)
+      lastActivityAt = new Date().toISOString()
+      emitProgress()
+    })
+    child.once('error', (err) => {
+      const code = (err as NodeJS.ErrnoException).code
+      const exitReason = normalizeCodingSingleLine(
+        `Failed to start ${input.engine}${code ? ` (${code})` : ''}`,
+        CODING_EXIT_REASON_MAX_CHARS,
+      )
+      finish(new CodingTurnError(err.message, snapshot(exitReason)))
+    })
+    const onDone = (code: number | null, sig: NodeJS.Signals | null) => {
+      receive(output)
+      const waitTree = () => {
+        if (legacyAbort) {
+          return input.signal.aborted ? legacyAbort.wait() : terminateEngineTree(child, true)
+        }
+        if (forceKillPromise) return forceKillPromise
+        // Clean up any stray descendants left in this child's process group after exit.
+        return Promise.all([gracefulSignalPromise, terminateEngineTree(child, true)]).then(() => undefined)
+      }
+      void waitTree().then(() => {
+        if (input.forceSignal?.aborted) {
+          finish(new CodingTurnAbortedError('force', undefined, snapshot('Force killed')))
+        } else if (input.signal.aborted) {
+          const reason = input.signal.reason
+          const timedOut = reason instanceof Error && reason.name === 'TimeoutError'
+          if (timedOut) {
+            finish(new CodingTurnError('coding turn timed out', snapshot('Timed out')))
+          } else {
+            finish(new CodingTurnAbortedError('graceful', input.forceSignal ? undefined : 'coding worker stopped', snapshot(input.forceSignal ? 'Stopped gracefully' : 'Stopped (aborted)')))
+          }
+        } else if (
+          overflow ||
+          sig !== null ||
+          code !== 0 ||
+          state.failure ||
+          !state.finished ||
+          typeof state.resumeId !== 'string' ||
+          !/^[a-zA-Z0-9_-]{1,100}$/.test(state.resumeId)
+        ) {
+          const exitReason = overflow
+            ? 'Output line exceeded 2 MiB limit'
+            : sig
+              ? `Terminated by ${sig}`
+              : code !== 0
+                ? `Exited with code ${code ?? 'unknown'}`
+                : state.turnError
+                  ? normalizeCodingSingleLine(`Engine error: ${state.turnError}`, CODING_EXIT_REASON_MAX_CHARS)
+                  : state.failure
+                    ? 'Engine reported turn failure'
+                    : 'Engine exited before completing turn'
+          const hint = stderrTail.trim().split('\n').pop()?.slice(0, 200)
+          const msg = sig
+            ? `coding engine terminated by ${sig}${hint ? `: ${hint}` : ''}`
+            : `coding engine did not complete successfully (exit ${code}${hint ? `: ${hint}` : ''})`
+          finish(new CodingTurnError(msg, snapshot(exitReason)))
+        } else {
+          finish(null)
+        }
+      }, (err) => {
+        const message = err instanceof Error ? err.message : String(err)
+        finish(new CodingTurnError(message, snapshot(normalizeCodingSingleLine(message, CODING_EXIT_REASON_MAX_CHARS))))
+      })
+    }
+    // Exit-on-abort prevents hanging if a sandboxed grandchild keeps stdio pipes open.
+    child.once('exit', (code, sig) => { if (input.signal.aborted || input.forceSignal?.aborted) onDone(code, sig) })
+    child.once('close', (code, sig) => onDone(code, sig))
+    writeStdin(child, input.prompt, { end: true })
+  })
 }

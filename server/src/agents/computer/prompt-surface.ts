@@ -61,3 +61,24 @@ export function calendarExampleText(surface: ActionSurface, agentId: string): st
     `"--prompt","<what future-you does>"]}\` — each word its own argv entry, no quoting. `
   )
 }
+
+/** How to delegate coding sessions to Cumora Coding Machines instead of
+ *  cloning repositories into the agent's own home `workspace/`. */
+export function codingMachinesText(surface: ActionSurface): string {
+  if (surface === 'cli') {
+    return (
+      'Coding sessions (Coding Machines): when asked to run or delegate a coding session, do NOT clone into `workspace/` — ' +
+      'use `cumora coding` so the work runs in an isolated Claude/Codex worktree on your Cumora computer or a connected T3 Code server and appears in the room Coding tab. ' +
+      'List pre-registered repos with `cumora coding projects <conversationId>`, OR pass any HTTPS Git repository URL (e.g. `https://github.com/owner/repo`) directly to ' +
+      '`cumora coding launch <conversationId> <project-or-https-url> --title "<title>" -- "<prompt>"` (Cumora caches the bare repo for fast `git fetch` reuse while isolating each session in its own worktree; run `cumora coding cleanup <session>` when finished to remove the worktree and reclaim disk space, and idle worktrees are also cleaned automatically after 24h). ' +
+      'Run `cumora coding help` for `list`/`read`/`send`/`stop`/`kill`/`cancel`/`retry`/`publish`/`cleanup`.'
+    )
+  }
+  return (
+    'Coding sessions (Coding Machines): when asked to run or delegate a coding session, do NOT clone into `workspace/` — ' +
+    'use `mcp__cumora__cli` with `coding` so the work runs in an isolated Claude/Codex worktree on your Cumora computer or a connected T3 Code server and appears in the room Coding tab. ' +
+    'List pre-registered repos with `{"argv":["coding","projects","<conversationId>"]}`, OR pass any HTTPS Git repository URL (e.g. `https://github.com/owner/repo`) directly to ' +
+    '`{"argv":["coding","launch","<conversationId>","<project-or-https-url>","--title","<title>","--","<prompt>"]}` (Cumora caches the bare repo for fast `git fetch` reuse while isolating each session in its own worktree; run `{"argv":["coding","cleanup","<session>"]}` when finished to remove the worktree and reclaim disk space, and idle worktrees are also cleaned automatically after 24h). ' +
+    'Run `{"argv":["coding","help"]}` for `list`/`read`/`send`/`stop`/`kill`/`cancel`/`retry`/`publish`/`cleanup`.'
+  )
+}

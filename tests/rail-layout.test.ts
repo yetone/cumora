@@ -148,7 +148,6 @@ describe('railStore persistence via /me/preferences', () => {
   let meAvatar: typeof import('../src/app/MeAvatar')
   let RailSectionListComponent: typeof import('../src/app/Rail')['RailSectionList']
   let HiddenRailToggleComponent: typeof import('../src/app/Rail')['HiddenRailToggle']
-  let SettingsButtonComponent: typeof import('../src/app/Rail')['SettingsButton']
   const storageDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
   const windowDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'window')
   const locationDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'location')
@@ -224,7 +223,6 @@ describe('railStore persistence via /me/preferences', () => {
     const railModule = await server.ssrLoadModule('/src/app/Rail.tsx')
     RailSectionListComponent = railModule.RailSectionList
     HiddenRailToggleComponent = railModule.HiddenRailToggle
-    SettingsButtonComponent = railModule.SettingsButton
   })
 
   after(async () => {
@@ -291,24 +289,10 @@ describe('railStore persistence via /me/preferences', () => {
     assert.deepEqual(afterRollback.order, ['mail', 'chats'])
   })
 
-  it('renders the rail Settings gear button with localized labels, active state, and default profile target', () => {
+  it('opens Settings on the default profile group over the current route', () => {
     setLoc('/c/room-1?peek=thread%3Am1')
     assert.equal(router.isSettingsOpen(router.getRoute()), false)
-    assert.equal(i18n.translate('en', 'nav.me'), 'Settings')
-    assert.equal(i18n.translate('ko', 'nav.me'), '설정')
-    assert.equal(i18n.translate('zh-CN', 'nav.me'), '设置')
 
-    const idleHtml = renderToStaticMarkup(createElement(SettingsButtonComponent, { active: false }))
-    assert.match(idleHtml, /class="nx-rail__item"/)
-    assert.match(idleHtml, /aria-label="Settings"/)
-    assert.match(idleHtml, /aria-haspopup="dialog"/)
-    assert.doesNotMatch(idleHtml, /aria-current="page"/)
-
-    const activeHtml = renderToStaticMarkup(createElement(SettingsButtonComponent, { active: true }))
-    assert.match(activeHtml, /aria-label="Settings"/)
-    assert.match(activeHtml, /aria-current="page"/)
-
-    // Default openSettings() opens the first Settings group ('profile') over the current route.
     meAvatar.openSettings()
     assert.equal(loc.pathname, '/c/room-1')
     assert.equal(new URLSearchParams(loc.search).get(router.ME_SHEET), 'profile')

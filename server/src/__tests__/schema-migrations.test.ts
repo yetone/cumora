@@ -30,6 +30,10 @@ const { mergePhonePreferenceKeysChecksum } = await import('../db/migrations/0015
 const { messageAsksChecksum } = await import('../db/migrations/0016-message-asks.js')
 const { allHandsAgentsOnlyChecksum } = await import('../db/migrations/0017-all-hands-agents-only.js')
 const { computerHostInfoChecksum } = await import('../db/migrations/0018-computer-host-info.js')
+const { codingSessionsChecksum } = await import('../db/migrations/0019-coding-sessions.js')
+const { codingEphemeralAndNetworkChecksum } = await import('../db/migrations/0020-coding-ephemeral-and-network.js')
+const { codingSessionTelemetryChecksum } = await import('../db/migrations/0021-coding-session-telemetry.js')
+const { codingSessionControlChecksum } = await import('../db/migrations/0022-coding-session-control.js')
 const { verifySchemaCompatibility } = await import('../db/schema-version.js')
 type SchemaVersionQueryable = import('../db/schema-version.js').SchemaVersionQueryable
 
@@ -105,6 +109,22 @@ test('the all-hands agents-only migration matches its immutable manifest checksu
 
 test('the Computer host info migration matches its immutable manifest checksum', () => {
   assert.equal(computerHostInfoChecksum(), SCHEMA_MIGRATIONS[17].checksum)
+})
+
+test('the coding sessions migration matches its immutable manifest checksum', () => {
+  assert.equal(codingSessionsChecksum(), SCHEMA_MIGRATIONS[18].checksum)
+})
+
+test('the ephemeral coding and computer network mode migration matches its immutable manifest checksum', () => {
+  assert.equal(codingEphemeralAndNetworkChecksum(), SCHEMA_MIGRATIONS[19].checksum)
+})
+
+test('the coding session telemetry migration matches its immutable manifest checksum', () => {
+  assert.equal(codingSessionTelemetryChecksum(), SCHEMA_MIGRATIONS[20].checksum)
+})
+
+test('the coding session control migration matches its immutable manifest checksum', () => {
+  assert.equal(codingSessionControlChecksum(), SCHEMA_MIGRATIONS[21].checksum)
 })
 
 test('the migration owner accepts an exact prefix and reports its pending suffix', () => {

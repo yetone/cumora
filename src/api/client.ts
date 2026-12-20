@@ -1,8 +1,10 @@
 import { getActiveCompanyId, getAuthToken, useAuth } from '@/stores/auth'
 import type { EngineUpdate } from '../../shared/engine-update'
+import type { GithubAuthJob } from '../../shared/github-auth'
 import type { AttachmentDescriptor } from '../../shared/attachments'
 import type { HostInfo } from '../../shared/host-info'
 import type { AgentRequestStyle } from '../../shared/agentChange'
+import type { CodingPublishAction, CodingSession, CodingStopMode, CodingTimeouts, CodingWorkSummary } from '../../shared/coding'
 import type {
   BoardCardComment, BoardCardLookup, BoardSnapshot, BoardSummary,
   CalendarDispatch, CalendarEvent, CalendarEventKind, CalendarEventStatus,
@@ -279,6 +281,10 @@ export interface ApiComputer {
   daemon_supervised?: boolean | null
   unsandboxed_enabled?: boolean
   unsandboxed_active?: boolean
+  network_enabled?: boolean
+  network_active?: boolean
+  coding_idle_timeout_sec?: number | null
+  coding_max_runtime_sec?: number | null
   /** Newest published cumora daemon version, for the upgrade banner. */
   latest_daemon_version?: string | null
   /** True when this BYOA daemon is behind the latest version → show upgrade banner. */
@@ -1099,6 +1105,16 @@ export const api = {
     http<{ ok: boolean; delivered: boolean; supervised: boolean | null; active: boolean; online: boolean }>(
       `/computers/${encodeURIComponent(id)}/unsandboxed-mode`,
       { method: 'PUT', body: JSON.stringify({ enabled }) }),
+  /** Persist a computer-wide sandboxed outbound-internet override and signal its daemon. */
+  setComputerNetworkMode: (id: string, enabled: boolean) =>
+    http<{ ok: boolean; delivered: boolean; supervised: boolean | null; active: boolean; online: boolean }>(
+      `/computers/${encodeURIComponent(id)}/network-mode`,
+      { method: 'PUT', body: JSON.stringify({ enabled }) }),
+  /** Persist per-computer coding session inactivity and max-runtime timeout overrides. */
+  setComputerCodingTimeouts: (id: string, timeouts: CodingTimeouts) =>
+    http<{ ok: boolean; idleTimeoutSec: number | null; maxRuntimeSec: number | null }>(
+      `/computers/${encodeURIComponent(id)}/coding-timeouts`,
+      { method: 'PUT', body: JSON.stringify(timeouts) }),
   /** Start one update; its operation id distinguishes completion from scans. */
   updateComputerEngine: (id: string, engine: string) =>
     http<{ ok: boolean; updateId: string }>(
@@ -1106,6 +1122,25 @@ export const api = {
       { method: 'POST', body: JSON.stringify({ engine }) }),
   getComputerEngineUpdate: (id: string, updateId: string) =>
     http<EngineUpdate>(`/computers/${encodeURIComponent(id)}/engine-updates/${encodeURIComponent(updateId)}`),
+  /** Start a GitHub OAuth Device Flow sign-in on a paired computer. */
+  startComputerGithubDeviceAuth: (id: string) =>
+    http<{ ok: boolean; job: GithubAuthJob }>(
+      `/computers/${encodeURIComponent(id)}/github-auth/device`,
+      { method: 'POST', body: '{}' }),
+  /** Deliver a one-time GitHub PAT to a paired computer for verification and local storage. */
+  submitComputerGithubPat: (id: string, token: string) =>
+    http<{ ok: boolean; job: GithubAuthJob }>(
+      `/computers/${encodeURIComponent(id)}/github-auth/pat`,
+      { method: 'POST', body: JSON.stringify({ token }) }),
+  /** Disconnect the Cumora-managed GitHub account stored on a paired computer. */
+  disconnectComputerGithubAuth: (id: string) =>
+    http<{ ok: boolean; job: GithubAuthJob }>(
+      `/computers/${encodeURIComponent(id)}/github-auth`,
+      { method: 'DELETE' }),
+  getComputerGithubAuthJob: (id: string, jobId: string) =>
+    http<GithubAuthJob>(`/computers/${encodeURIComponent(id)}/github-auth/${encodeURIComponent(jobId)}`),
+  cancelComputerGithubAuthJob: (id: string, jobId: string) =>
+    http<{ ok: boolean }>(`/computers/${encodeURIComponent(id)}/github-auth/${encodeURIComponent(jobId)}`, { method: 'DELETE' }),
   /** Read per-engine default model settings for a computer. */
   getEngineDefaults: (id: string) =>
     http<{ defaults: EngineDefaultsMap }>(
@@ -1608,6 +1643,48 @@ export const api = {
     }),
   deleteDocument: (id: string) =>
     http<{ ok: boolean }>(`/documents/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  /* ============== Coding Machines ============== */
+  listCodingSessions: (conversationId: string) =>
+    http<{ sessions: CodingSession[] }>(`/conversations/${encodeURIComponent(conversationId)}/coding`),
+  getCodingSession: (sessionId: string) =>
+    http<ApiCodingSessionDetail>(`/coding/sessions/${encodeURIComponent(sessionId)}`),
+  setCodingTrust: (sessionId: string, enabled: boolean) =>
+    http<{ enabled: boolean }>(`/coding/sessions/${encodeURIComponent(sessionId)}/trust`, {
+      method: 'PUT', body: JSON.stringify({ enabled }),
+    }),
+  stopCodingSession: (sessionId: string) =>
+    http<{ id: string; workId?: string; mode: CodingStopMode; status: string; delivered: boolean }>(
+      `/coding/sessions/${encodeURIComponent(sessionId)}/stop`, { method: 'POST', body: '{}' }),
+  killCodingSession: (sessionId: string) =>
+    http<{ id: string; workId: string; mode: 'force'; status: string; delivered: boolean }>(
+      `/coding/sessions/${encodeURIComponent(sessionId)}/kill`,
+      { method: 'POST', body: JSON.stringify({ confirm: true }) }),
+  cancelQueuedCodingWork: (sessionId: string) =>
+    http<{ id: string; workId: string; cancelledKind: string; endReason: 'cancelled' }>(
+      `/coding/sessions/${encodeURIComponent(sessionId)}/queued/cancel`, { method: 'POST', body: '{}' }),
+  retryCodingSession: (sessionId: string) =>
+    http<{ id: string; workId: string; operationKind: string; retriedFrom: 'queued' | 'failed' }>(
+      `/coding/sessions/${encodeURIComponent(sessionId)}/retry`, { method: 'POST', body: '{}' }),
+  cancelCodingSession: (sessionId: string) =>
+    http<{ ok: boolean }>(`/coding/sessions/${encodeURIComponent(sessionId)}/cancel`, {
+      method: 'POST',
+    }),
+}
+
+export interface ApiCodingPublishRequest {
+  id: string
+  messageId: string | null
+  action: CodingPublishAction
+  state: 'pending' | 'queued' | 'running' | 'completed' | 'rejected' | 'failed' | 'stale'
+  headSha: string
+}
+
+export interface ApiCodingSessionDetail extends CodingSession {
+  trusted: boolean
+  requests: ApiCodingPublishRequest[]
+  activeWork?: CodingWorkSummary | null
+  lastWork?: CodingWorkSummary | null
+  canRetry?: boolean
 }
 
 export interface ApiDocument {
@@ -1713,6 +1790,11 @@ export type WsEvent =
       messageId: string
       ask: PublicAsk
       open: OpenAsks
+    }
+  | {
+      type: 'coding.updated'
+      conversationId: string
+      sessionId: string
     }
   | {
       type: 'workspace.membership'

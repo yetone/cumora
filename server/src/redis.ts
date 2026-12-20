@@ -44,6 +44,7 @@ export const CH_TYPING = 'cumora:typing'
 export const CH_STATUS = 'cumora:status'
 export const CH_REACTIONS = 'cumora:reactions'
 export const CH_POLLS = 'cumora:polls'
+export const CH_CODING = 'cumora:coding'
 export const CH_ASKS = 'cumora:asks'
 export const CH_GROUP_PULLED = 'cumora:group.pulled'
 export const CH_CONVO_UPDATED = 'cumora:convo.updated'
@@ -456,6 +457,7 @@ export type BroadcastEvent = MessageNewEvent | MessageDeltaEvent | TypingEvent
   | CalendarEventChangedEvent
   | PollUpdatedEvent
   | AskUpdatedEvent
+  | (TenantTagged & { type: 'coding.updated'; conversationId: string; sessionId: string })
   | ComputerStatusEvent
   | WorkspaceMembershipEvent
 

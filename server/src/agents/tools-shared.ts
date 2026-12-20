@@ -264,6 +264,16 @@ export const TOOL_DEFS_RESPONSES: FunctionTool[] = [
   cumora email send --to <addr|id>[,...] [--cc ...] --subject "..." --body "..."
   cumora email reply <message_id> --body "..." [--cc ...]
 
+  # CODING SESSIONS — isolated Claude/Codex worktrees on your Cumora computer or connected T3 Code servers
+  cumora coding projects <convo_id>
+  cumora coding launch <convo_id> <project-or-https-url> --title "<title>" [--engine claude|codex | --server <id>] -- "<prompt>"
+  cumora coding list <convo_id> | cumora coding read <session_id>
+  cumora coding send <session_id> -- "<prompt>"
+  cumora coding stop <session_id> | cumora coding kill <session_id> --confirm
+  cumora coding cancel <session_id> | cumora coding retry <session_id>
+  cumora coding publish <session_id> <push|pr|delete_branch>   # owner/admin approval-gated
+  cumora coding cleanup <session_id>                           # removes worktree and local session branch
+
   cumora help                                    # full reference
 
 You can pipe, grep, redirect — it's a real shell. Output is captured (stdout+stderr, exit code).`,

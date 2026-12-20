@@ -7,7 +7,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  actionSurfaceFor, actionSurfaceText, calendarExampleText, postingMechanicsText,
+  actionSurfaceFor, actionSurfaceText, calendarExampleText, codingMachinesText, postingMechanicsText,
 } from '../agents/computer/prompt-surface.js'
 
 test('secure mode gets the MCP tool, compatibility mode keeps the CLI', () => {
@@ -71,6 +71,25 @@ test('the compatibility calendar example still shell-quotes', () => {
   assert.match(text, /--assignee agent-ada/)
 })
 
+test('the secure coding machines prompt uses MCP argv and steers away from cloning into workspace/', () => {
+  const text = codingMachinesText('mcp')
+  assert.match(text, /mcp__cumora__cli/)
+  assert.match(text, /"argv":\["coding","projects","<conversationId>"\]/)
+  assert.match(text, /"argv":\["coding","launch"/)
+  assert.match(text, /do NOT clone into `workspace\/`/)
+  assert.match(text, /https:\/\/github\.com\/owner\/repo/)
+  assert.match(text, /"argv":\["coding","cleanup","<session>"\]/)
+})
+
+test('the compatibility coding machines prompt uses shell commands', () => {
+  const text = codingMachinesText('cli')
+  assert.match(text, /cumora coding projects <conversationId>/)
+  assert.match(text, /cumora coding launch <conversationId>/)
+  assert.match(text, /do NOT clone into `workspace\/`/)
+  assert.match(text, /https:\/\/github\.com\/owner\/repo/)
+  assert.match(text, /cumora coding cleanup <session>/)
+})
+
 test('neither surface leaves an unbalanced backtick in the prompt', () => {
   // These strings are stitched into one prompt full of `code spans`; an odd
   // count means a span swallows the rest of the paragraph in whatever renders
@@ -79,6 +98,7 @@ test('neither surface leaves an unbalanced backtick in the prompt', () => {
     actionSurfaceText('cli'), actionSurfaceText('mcp'),
     postingMechanicsText('cli'), postingMechanicsText('mcp'),
     calendarExampleText('cli', 'a'), calendarExampleText('mcp', 'a'),
+    codingMachinesText('cli'), codingMachinesText('mcp'),
   ]) {
     const ticks = (text.match(/`/g) ?? []).length
     assert.equal(ticks % 2, 0, `unbalanced backticks (${ticks}) in: ${text}`)

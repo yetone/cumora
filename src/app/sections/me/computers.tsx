@@ -20,13 +20,18 @@ import { haptic } from '../../haptics'
 import { useLastPresent } from '../../hooks'
 import { getRoute, type Route } from '../../router'
 import { Combobox } from '../../ui/Combobox'
-import { Dialog, IconButton, Menu, Spinner, useMenu } from '../../ui/primitives'
+import { Dialog, IconButton, Menu, Segmented, Spinner, useMenu } from '../../ui/primitives'
 import { IComputer, IMore, IPlus, ITrash } from '../../ui/icons'
 import {
   Advanced, Badge, Block, closeSheet, CopyCode, count, DisclosureRow, ErrorLine, errorText, Finding, ICloud, IServer, List,
   OffOnRow, openSheet, Pending, PopUp, Row, SkeletonRows, Status, type Tone,
 } from './parts'
-import { applyCompatibility, compatState, DAEMON_COMMAND, pairCommand, pollPendingMode, rescanEngines, runEngineUpdate } from './computerOps'
+import {
+  applyCodingTimeouts, applyCompatibility, applyNetworkAccess, compatState, DAEMON_COMMAND, disconnectGithubAuth,
+  githubAuthState, networkState, pairCommand, pollGithubAuthJob, pollPendingMode, rescanEngines,
+  runEngineUpdate, supportsGithubAuth, supportsNetworkMode,
+} from './computerOps'
+import type { GithubAuthJob } from '../../../../shared/github-auth'
 
 /** The order people look for engines in; anything unknown goes last. */
 const CLI_ORDER = ['claude', 'cursor', 'codex', 'grok', 'opencode', 'pi', 'gemini', 'qwen', 'zcode', 'maka', 'omp', 'hermes']
@@ -144,15 +149,178 @@ function EngineRow({ c, row, updating, onUpdate }: {
   )
 }
 
-/** Compatibility mode lifts the sandbox for every agent on one computer. The
- *  daemon applies it on restart, so the switch waits for the daemon to say so. */
+/** GitHub account status and sign-in/disconnect controls for BYOA Coding Machines. */
+function GithubAccountRow({ c, onNotice }: { c: Computer; onNotice: (message: string) => void }) {
+  const t = useT()
+  const supported = supportsGithubAuth(c)
+  const gh = githubAuthState(c)
+  const [disconnecting, setDisconnecting] = useState(false)
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const offline = c.status === 'offline'
+
+  if (!supported) {
+    return (
+      <List>
+        <Row
+          find={false}
+          label={t('me.github.title')}
+          hint={t('me.github.updateRequiredHint')}
+        >
+          <span className="nx-me-acts">
+            <Badge tone="wait">{t('me.computers.daemonUpdateRequired')}</Badge>
+          </span>
+        </Row>
+      </List>
+    )
+  }
+
+  const sourceLabel = gh.source === 'device'
+    ? t('me.github.source.device')
+    : gh.source === 'pat'
+      ? t('me.github.source.pat')
+      : t('me.github.source.hostGh')
+
+  const badge = gh.state === 'connected'
+    ? <Badge tone="ok">{`@${gh.login ?? '?'} · ${sourceLabel}`}</Badge>
+    : gh.state === 'invalid'
+      ? <Badge tone="bad">{t('me.github.invalidBadge')}</Badge>
+      : <Badge>{t('me.github.notConnectedBadge')}</Badge>
+
+  const hint = gh.state === 'invalid' && gh.error
+    ? (
+      <>
+        <span className="nx-me-row__line nx-me-row__bad">{gh.error}</span>
+        <span className="nx-me-row__line">{t('me.github.hint')}</span>
+      </>
+    )
+    : gh.state === 'connected' && gh.error
+      ? (
+        <>
+          <span className="nx-me-row__line">{gh.error}</span>
+          <span className="nx-me-row__line">{t('me.github.hint')}</span>
+        </>
+      )
+      : t('me.github.hint')
+
+  const disconnect = async () => {
+    setDisconnecting(true)
+    setError(null)
+    try {
+      const message = await disconnectGithubAuth(c, t)
+      haptic('success')
+      onNotice(message)
+    } catch (e) {
+      haptic('error')
+      setError(errorText(e))
+    } finally {
+      setDisconnecting(false)
+    }
+  }
+
+  return (
+    <List>
+      <Row
+        find={false}
+        label={(
+          <>
+            {t('me.github.title')}
+            {badge}
+          </>
+        )}
+        hint={hint}
+      >
+        <span className="nx-me-acts">
+          <button
+            type="button"
+            className="nx-me-btn"
+            disabled={offline || disconnecting}
+            onClick={() => openSheet(getRoute(), 'github', { of: c.id })}
+          >
+            {gh.state === 'connected' ? t('me.github.switch') : t('me.github.connect')}
+          </button>
+          {gh.managed && (
+            <button
+              type="button"
+              className="nx-me-btn"
+              disabled={offline || disconnecting}
+              onClick={() => setConfirmDisconnect(true)}
+            >
+              {disconnecting && <Spinner />}
+              {t('me.github.disconnect')}
+            </button>
+          )}
+        </span>
+      </Row>
+      {error && <ErrorLine message={error} />}
+      <ConfirmDialog
+        open={confirmDisconnect}
+        title={t('me.github.disconnectTitle')}
+        body={t('me.github.disconnectConfirm', { name: c.name })}
+        action={t('me.github.disconnect')}
+        onClose={() => setConfirmDisconnect(false)}
+        onConfirm={disconnect}
+      />
+    </List>
+  )
+}
+
+const CODING_IDLE_TIMEOUT_PRESETS: ReadonlyArray<{ key: string; sec: number | null; label: MessageKey }> = [
+  { key: 'off', sec: null, label: 'me.codingTimeouts.offDefault' },
+  { key: '300', sec: 300, label: 'me.codingTimeouts.min5' },
+  { key: '600', sec: 600, label: 'me.codingTimeouts.min10' },
+  { key: '900', sec: 900, label: 'me.codingTimeouts.min15' },
+  { key: '1800', sec: 1800, label: 'me.codingTimeouts.min30' },
+  { key: '3600', sec: 3600, label: 'me.codingTimeouts.min60' },
+]
+
+export const CODING_MAX_RUNTIME_PRESETS: ReadonlyArray<{ key: string; sec: number | null; label: MessageKey }> = [
+  { key: 'off', sec: null, label: 'me.codingTimeouts.offDefault' },
+  { key: '1800', sec: 1800, label: 'me.codingTimeouts.min30' },
+  { key: '3600', sec: 3600, label: 'me.codingTimeouts.hour1' },
+  { key: '10800', sec: 10800, label: 'me.codingTimeouts.hour3' },
+  { key: '21600', sec: 21600, label: 'me.codingTimeouts.hour6' },
+  { key: '43200', sec: 43200, label: 'me.codingTimeouts.hour12' },
+  { key: '86400', sec: 86400, label: 'me.codingTimeouts.hour24' },
+]
+
+/** Host-wide sandbox toggles and coding session timeout settings for one computer. */
 function Compatibility({ c, onNotice }: { c: Computer; onNotice: (message: string) => void }) {
   const t = useT()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [asking, setAsking] = useState<boolean | null>(null)
   const shown = useLastPresent(asking)
+  const [netBusy, setNetBusy] = useState(false)
+  const [netError, setNetError] = useState<string | null>(null)
+  const [askingNet, setAskingNet] = useState<boolean | null>(null)
+  const shownNet = useLastPresent(askingNet)
+  const [timeoutBusy, setTimeoutBusy] = useState(false)
+  const [timeoutError, setTimeoutError] = useState<string | null>(null)
   const mode = compatState(c)
+  const net = networkState(c)
+  const netSupported = supportsNetworkMode(c)
+  const idleSec = c.codingIdleTimeoutSec ?? null
+  const maxSec = c.codingMaxRuntimeSec ?? null
+  const idleKey = idleSec === null ? 'off' : String(idleSec)
+  const maxKey = maxSec === null ? 'off' : String(maxSec)
+  const timeoutsChanged = idleSec !== null || maxSec !== null
+
+  const idleItems = useMemo(() => {
+    const items = CODING_IDLE_TIMEOUT_PRESETS.map((p) => ({ key: p.key, label: t(p.label) }))
+    if (idleSec !== null && !CODING_IDLE_TIMEOUT_PRESETS.some((p) => p.sec === idleSec)) {
+      items.push({ key: String(idleSec), label: t('me.codingTimeouts.customMinutes', { count: Math.round(idleSec / 60) }) })
+    }
+    return items
+  }, [idleSec, t])
+
+  const maxItems = useMemo(() => {
+    const items = CODING_MAX_RUNTIME_PRESETS.map((p) => ({ key: p.key, label: t(p.label) }))
+    if (maxSec !== null && !CODING_MAX_RUNTIME_PRESETS.some((p) => p.sec === maxSec)) {
+      items.push({ key: String(maxSec), label: t('me.codingTimeouts.customMinutes', { count: Math.round(maxSec / 60) }) })
+    }
+    return items
+  }, [maxSec, t])
   const toggle = async (enabled: boolean) => {
     setBusy(true)
     setError(null)
@@ -164,9 +332,49 @@ function Compatibility({ c, onNotice }: { c: Computer; onNotice: (message: strin
       setBusy(false)
     }
   }
+  const toggleNetwork = async (enabled: boolean) => {
+    setNetBusy(true)
+    setNetError(null)
+    try {
+      onNotice(await applyNetworkAccess(c, enabled, t))
+    } catch (e) {
+      setNetError(errorText(e))
+    } finally {
+      setNetBusy(false)
+    }
+  }
+  const saveTimeouts = async (nextIdleSec: number | null, nextMaxSec: number | null) => {
+    setTimeoutBusy(true)
+    setTimeoutError(null)
+    try {
+      onNotice(await applyCodingTimeouts(c, { idleTimeoutSec: nextIdleSec, maxRuntimeSec: nextMaxSec }, t))
+      haptic('success')
+    } catch (e) {
+      haptic('error')
+      setTimeoutError(errorText(e))
+    } finally {
+      setTimeoutBusy(false)
+    }
+  }
   return (
-    <Advanced changed={mode.on}>
+    <Advanced changed={mode.on || net.on || timeoutsChanged}>
       <List>
+        {!netSupported && !net.on ? (
+          <Row label={t('me.network.title')} hint={t('me.network.updateRequiredHint')}>
+            <span className="nx-me-acts">
+              <Badge tone="wait">{t('me.computers.daemonUpdateRequired')}</Badge>
+            </span>
+          </Row>
+        ) : (
+          <OffOnRow
+            label={t('me.network.title')}
+            hint={t('me.network.hint')}
+            on={net.on}
+            busy={netBusy}
+            error={netError}
+            onChange={setAskingNet}
+          />
+        )}
         <OffOnRow
           label={t('me.compat.title')}
           hint={t('me.compat.hint')}
@@ -175,7 +383,50 @@ function Compatibility({ c, onNotice }: { c: Computer; onNotice: (message: strin
           error={error}
           onChange={setAsking}
         />
+        <Row
+          find={false}
+          label={t('me.codingTimeouts.idleTitle')}
+          hint={t('me.codingTimeouts.idleHint')}
+        >
+          {timeoutBusy && <Spinner />}
+          <PopUp
+            label={t('me.codingTimeouts.idleTitle')}
+            value={idleKey}
+            disabled={timeoutBusy}
+            items={idleItems}
+            onChange={(key) => {
+              const nextIdle = key === 'off' ? null : Number(key)
+              void saveTimeouts(nextIdle, maxSec)
+            }}
+          />
+        </Row>
+        <Row
+          find={false}
+          label={t('me.codingTimeouts.maxTitle')}
+          hint={t('me.codingTimeouts.maxHint')}
+        >
+          {timeoutBusy && <Spinner />}
+          <PopUp
+            label={t('me.codingTimeouts.maxTitle')}
+            value={maxKey}
+            disabled={timeoutBusy}
+            items={maxItems}
+            onChange={(key) => {
+              const nextMax = key === 'off' ? null : Number(key)
+              void saveTimeouts(idleSec, nextMax)
+            }}
+          />
+        </Row>
+        {timeoutError && <ErrorLine message={timeoutError} />}
       </List>
+      <ConfirmDialog
+        open={askingNet !== null}
+        title={t('me.network.title')}
+        body={t(shownNet ? 'me.network.confirmOn' : 'me.network.confirmOff', { name: c.name })}
+        action={t(shownNet ? 'me.compat.turnOn' : 'me.compat.turnOff')}
+        onClose={() => setAskingNet(null)}
+        onConfirm={() => { if (askingNet !== null) void toggleNetwork(askingNet) }}
+      />
       <ConfirmDialog
         open={asking !== null}
         title={t('me.compat.title')}
@@ -208,6 +459,7 @@ const ComputerRow = memo(function ComputerRow({ c, agents, open, onToggle, updat
   const rows = cloud ? [] : engineRows(c)
   const status = STATUS[c.status] ?? STATUS.offline
   const mode = compatState(c)
+  const net = networkState(c)
   // The mode waits on a daemon restart that may need the owner's hand, so the
   // reason stays under the row whether or not the row is open.
   const waiting = mode.applying && c.daemonSupervised !== true
@@ -271,6 +523,9 @@ const ComputerRow = memo(function ComputerRow({ c, agents, open, onToggle, updat
           {!cloud && (mode.applying || mode.active) && (
             <Badge tone={mode.applying ? 'wait' : 'bad'}>{t(mode.applying ? 'me.compat.applying' : 'me.compat.badge')}</Badge>
           )}
+          {!cloud && !mode.active && (net.applying || net.active) && (
+            <Badge tone="wait">{t(net.applying ? 'me.network.applying' : 'me.network.badge')}</Badge>
+          )}
         </span>
         <span className="nx-me-row__hint">{summary}</span>
       </span>
@@ -328,6 +583,7 @@ const ComputerRow = memo(function ComputerRow({ c, agents, open, onToggle, updat
                     {rows.map((row) => <EngineRow key={row.id} c={c} row={row} updating={updating} onUpdate={(e) => void update(e)} />)}
                   </List>
                 )}
+              <GithubAccountRow c={c} onNotice={onNotice} />
               <Compatibility c={c} onNotice={onNotice} />
             </>
           )}
@@ -460,6 +716,226 @@ function RepairBody({ computer }: { computer: Computer }) {
       <div className="nx-form__actions">
         <button type="button" className="nx-btn nx-btn--primary" onClick={() => closeSheet('repair')}>{t('me.done')}</button>
       </div>
+    </div>
+  )
+}
+
+function GithubAuthBody({ computer, onNotice }: { computer: Computer; onNotice: (message: string) => void }) {
+  const t = useT()
+  const supported = supportsGithubAuth(computer)
+  const [method, setMethod] = useState<'device' | 'pat'>('device')
+  const [deviceJob, setDeviceJob] = useState<GithubAuthJob | null>(null)
+  const [deviceBusy, setDeviceBusy] = useState(false)
+  const [deviceError, setDeviceError] = useState<string | null>(null)
+  const [patToken, setPatToken] = useState('')
+  const [patBusy, setPatBusy] = useState(false)
+  const [patError, setPatError] = useState<string | null>(null)
+  const activeAbort = useRef<AbortController | null>(null)
+  const activeJobId = useRef<string | null>(null)
+
+  const abortActiveJob = (notifyServer: boolean) => {
+    activeAbort.current?.abort()
+    activeAbort.current = null
+    const id = activeJobId.current
+    activeJobId.current = null
+    if (notifyServer && id) {
+      void api.cancelComputerGithubAuthJob(computer.id, id).catch(() => {})
+    }
+  }
+
+  useEffect(() => () => {
+    abortActiveJob(true)
+  }, [computer.id])
+
+  if (!supported) {
+    return (
+      <div className="nx-form">
+        <p className="nx-me-text">{t('me.github.updateRequiredHint')}</p>
+        <div className="nx-form__actions">
+          <button type="button" className="nx-btn nx-btn--primary" onClick={() => closeSheet('github')}>{t('me.done')}</button>
+        </div>
+      </div>
+    )
+  }
+
+  const switchMethod = (next: 'device' | 'pat') => {
+    if (next === method) return
+    abortActiveJob(true)
+    setDeviceJob(null)
+    setDeviceBusy(false)
+    setDeviceError(null)
+    setPatBusy(false)
+    setPatError(null)
+    setMethod(next)
+  }
+
+  const startDevice = async () => {
+    abortActiveJob(true)
+    const controller = new AbortController()
+    activeAbort.current = controller
+    setDeviceBusy(true)
+    setDeviceError(null)
+    setDeviceJob(null)
+    try {
+      const { job } = await api.startComputerGithubDeviceAuth(computer.id)
+      if (controller.signal.aborted) {
+        void api.cancelComputerGithubAuthJob(computer.id, job.id).catch(() => {})
+        return
+      }
+      activeJobId.current = job.id
+      setDeviceJob(job)
+      const final = await pollGithubAuthJob(computer.id, job.id, {
+        mode: 'device',
+        signal: controller.signal,
+        pollMs: 1500,
+        timeoutMessage: t('me.github.timedOut'),
+        onUpdate: (next) => { if (!controller.signal.aborted) setDeviceJob(next) },
+      })
+      if (controller.signal.aborted) return
+      activeJobId.current = null
+      if (final.status === 'succeeded') {
+        haptic('success')
+        onNotice(t('me.github.connectedNotice', { login: final.login ?? 'GitHub', name: computer.name }))
+        closeSheet('github')
+      } else if (final.status === 'failed') {
+        haptic('error')
+        setDeviceError(final.error || t('me.github.failed'))
+      }
+    } catch (e) {
+      if (!controller.signal.aborted) {
+        haptic('error')
+        setDeviceError(errorText(e))
+      }
+    } finally {
+      if (activeAbort.current === controller) activeAbort.current = null
+      if (!controller.signal.aborted) setDeviceBusy(false)
+    }
+  }
+
+  const submitPat = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const trimmed = patToken.trim()
+    if (!trimmed) return
+    abortActiveJob(true)
+    const controller = new AbortController()
+    activeAbort.current = controller
+    setPatBusy(true)
+    setPatError(null)
+    try {
+      const { job } = await api.submitComputerGithubPat(computer.id, trimmed)
+      if (controller.signal.aborted) {
+        void api.cancelComputerGithubAuthJob(computer.id, job.id).catch(() => {})
+        return
+      }
+      activeJobId.current = job.id
+      const final = await pollGithubAuthJob(computer.id, job.id, {
+        mode: 'pat',
+        signal: controller.signal,
+        pollMs: 500,
+        timeoutMs: 30_000,
+        timeoutMessage: t('me.github.timedOut'),
+      })
+      if (controller.signal.aborted) return
+      activeJobId.current = null
+      if (final.status === 'succeeded') {
+        setPatToken('')
+        haptic('success')
+        onNotice(t('me.github.connectedNotice', { login: final.login ?? 'GitHub', name: computer.name }))
+        closeSheet('github')
+      } else {
+        haptic('error')
+        setPatError(final.error || t('me.github.failed'))
+      }
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        haptic('error')
+        setPatError(errorText(err))
+      }
+    } finally {
+      if (activeAbort.current === controller) activeAbort.current = null
+      if (!controller.signal.aborted) setPatBusy(false)
+    }
+  }
+
+  return (
+    <div className="nx-form">
+      <Segmented
+        label={t('me.github.methodLabel')}
+        value={method}
+        onChange={switchMethod}
+        items={[
+          { key: 'device', label: t('me.github.tabDevice') },
+          { key: 'pat', label: t('me.github.tabPat') },
+        ]}
+      />
+      {method === 'device' ? (
+        <>
+          <p className="nx-me-text">{t('me.github.deviceHint', { name: computer.name })}</p>
+          {deviceJob?.status === 'awaiting_user' && deviceJob.userCode && deviceJob.verificationUri ? (
+            <>
+              <p className="nx-me-note">{t('me.github.deviceStep1')}</p>
+              <CopyCode value={deviceJob.userCode} />
+              <p className="nx-me-note">{t('me.github.deviceStep2')}</p>
+              <div className="nx-form__actions">
+                <button
+                  type="button"
+                  className="nx-btn"
+                  onClick={() => { abortActiveJob(true); setDeviceJob(null); setDeviceBusy(false) }}
+                >
+                  {t('common.cancel')}
+                </button>
+                <a
+                  href={deviceJob.verificationUri}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="nx-btn nx-btn--primary"
+                >
+                  {t('me.github.openGithub')}
+                </a>
+              </div>
+              <Pending>{t('me.github.waitingApproval', { name: computer.name })}</Pending>
+            </>
+          ) : (
+            <>
+              {deviceBusy && <Pending>{t('me.github.startingDevice', { name: computer.name })}</Pending>}
+              {deviceError && <ErrorLine message={deviceError} onRetry={() => void startDevice()} />}
+              <div className="nx-form__actions">
+                <button type="button" className="nx-btn" onClick={() => closeSheet('github')}>{t('common.cancel')}</button>
+                <button type="button" className="nx-btn nx-btn--primary" disabled={deviceBusy} aria-busy={deviceBusy || undefined} onClick={() => void startDevice()}>
+                  {deviceBusy && <Spinner />}
+                  {t('me.github.startDevice')}
+                </button>
+              </div>
+            </>
+          )}
+        </>
+      ) : (
+        <form className="nx-form" onSubmit={(e) => void submitPat(e)}>
+          <p className="nx-me-text">{t('me.github.patHint', { name: computer.name })}</p>
+          <label className="nx-field">
+            <span className="nx-field__label">{t('me.github.patLabel')}</span>
+            <input
+              type="password"
+              className="nx-input nx-mono"
+              value={patToken}
+              onChange={(e) => setPatToken(e.target.value)}
+              placeholder="github_pat_… / ghp_…"
+              autoComplete="off"
+              spellCheck={false}
+              disabled={patBusy}
+            />
+          </label>
+          <p className="nx-me-note">{t('me.github.patScopeNote')}</p>
+          {patError && <ErrorLine message={patError} />}
+          <div className="nx-form__actions">
+            <button type="button" className="nx-btn" onClick={() => { abortActiveJob(true); closeSheet('github') }}>{t('common.cancel')}</button>
+            <button type="submit" className="nx-btn nx-btn--primary" disabled={patBusy || !patToken.trim()} aria-busy={patBusy || undefined}>
+              {patBusy && <Spinner />}
+              {t('me.github.patSubmit')}
+            </button>
+          </div>
+        </form>
+      )}
     </div>
   )
 }
@@ -655,7 +1131,7 @@ export function ComputersPage({ route }: { route: Route }) {
   const target = route.search.get('of')
   const sheetComputer = target ? byId[target] ?? null : null
   const modelsEngine = runnable(route.search.get('engine') ?? '')
-  const pendingMode = list.some((c) => c.kind !== 'cloud' && compatState(c).applying)
+  const pendingMode = list.some((c) => c.kind !== 'cloud' && (compatState(c).applying || networkState(c).applying))
 
   // Statuses change while nobody looks; refresh on open, quietly. The store
   // swallows fetch errors, so a failure is read back from `loaded`.
@@ -721,6 +1197,13 @@ export function ComputersPage({ route }: { route: Route }) {
         title={modelsEngine ? t('me.models.title', { engine: engineLabel(modelsEngine) }) : ''}
       >
         {sheetComputer && modelsEngine && <ModelsForm computer={sheetComputer} engine={modelsEngine} />}
+      </Dialog>
+      <Dialog
+        open={sheet === 'github' && sheetComputer !== null}
+        onClose={() => closeSheet('github')}
+        title={sheetComputer ? t('me.github.dialogTitle', { name: sheetComputer.name }) : ''}
+      >
+        {sheetComputer && <GithubAuthBody computer={sheetComputer} onNotice={setNotice} />}
       </Dialog>
     </>
   )

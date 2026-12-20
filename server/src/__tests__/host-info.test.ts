@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { restrictHostInfo, sanitizeHostInfo } from '../../../shared/host-info.js'
+import { COMPUTER_CAPABILITIES, computerSupportsCapability, restrictHostInfo, sanitizeHostInfo } from '../../../shared/host-info.js'
 import { cpuinfoSaysGuest, osReleaseName, vmFromVendor } from '../agents/computer/host-facts.js'
 
 test('a daemon report keeps known keys only, in bounded sizes, without control characters', () => {
@@ -64,4 +64,59 @@ test('the cpuinfo hypervisor flag and the os-release name are read from their fi
   assert.equal(osReleaseName('NAME="Ubuntu"\nPRETTY_NAME="Ubuntu 24.04.1 LTS"\n'), 'Ubuntu 24.04.1 LTS')
   assert.equal(osReleaseName("PRETTY_NAME='Alpine Linux v3.20'"), 'Alpine Linux v3.20')
   assert.equal(osReleaseName('NAME=Arch\n'), null)
+})
+
+test('sanitizeHostInfo filters capabilities and preserves them through restrictHostInfo', () => {
+  const withCaps = sanitizeHostInfo({
+    hostname: 'box-new',
+    capabilities: ['github.auth', 'network.mode', 'github.auth', 'unknown.cap', 42, 'coding.work'],
+  })
+  assert.ok(withCaps)
+  assert.deepEqual(withCaps.capabilities, ['github.auth', 'network.mode', 'coding.work'])
+  assert.deepEqual(restrictHostInfo(withCaps).capabilities, ['github.auth', 'network.mode', 'coding.work'])
+
+  const withoutCaps = sanitizeHostInfo({ hostname: 'box-0.20.0' })
+  assert.ok(withoutCaps)
+  assert.equal('capabilities' in withoutCaps, false)
+})
+
+test('computerSupportsCapability distinguishes outdated, pre-capability, and explicit-capability daemons', () => {
+  assert.equal(computerSupportsCapability(null, 'github.auth'), false)
+  assert.equal(computerSupportsCapability(undefined, 'network.mode'), false)
+
+  // Old npm 0.20.0 daemon: reports hostInfo without capabilities or githubAuth.
+  const oldDaemon = sanitizeHostInfo({ hostname: 'sa5-1', platform: 'linux' })
+  assert.equal(computerSupportsCapability(oldDaemon, 'github.auth'), false)
+  assert.equal(computerSupportsCapability(oldDaemon, 'network.mode'), false)
+  assert.equal(computerSupportsCapability(oldDaemon, 'coding.work'), false)
+
+  // Pre-capabilities fix/subagent-support daemon: no capabilities array yet, but reports githubAuth.
+  const preCapGithubDaemon = sanitizeHostInfo({
+    hostname: 'subagent-prev',
+    githubAuth: { state: 'not_connected', login: null, source: 'none', error: null, checkedAt: '2026-12-20T00:00:00.000Z' },
+  })
+  assert.equal(computerSupportsCapability(preCapGithubDaemon, 'github.auth'), true)
+  assert.equal(computerSupportsCapability(preCapGithubDaemon, 'network.mode'), true)
+  assert.equal(computerSupportsCapability(preCapGithubDaemon, 'coding.work'), true)
+
+  // Explicit capabilities are authoritative even if githubAuth probe returned null.
+  const newDaemonProbeFailed = sanitizeHostInfo({
+    hostname: 'new-box',
+    capabilities: [...COMPUTER_CAPABILITIES],
+    githubAuth: null,
+  })
+  assert.equal(computerSupportsCapability(newDaemonProbeFailed, 'github.auth'), true)
+  assert.equal(computerSupportsCapability(newDaemonProbeFailed, 'network.mode'), true)
+  assert.equal(computerSupportsCapability(newDaemonProbeFailed, 'coding.work'), true)
+
+  // Explicit capabilities omitting a signal override any githubAuth presence.
+  const restrictedCapDaemon = sanitizeHostInfo({
+    hostname: 'limited-box',
+    capabilities: ['engine.detect', 'engine.update', 'security.mode'],
+    githubAuth: { state: 'connected', login: 'octocat', source: 'pat', error: null, checkedAt: '2026-12-20T00:00:00.000Z' },
+  })
+  assert.equal(computerSupportsCapability(restrictedCapDaemon, 'github.auth'), false)
+  assert.equal(computerSupportsCapability(restrictedCapDaemon, 'network.mode'), false)
+  assert.equal(computerSupportsCapability(restrictedCapDaemon, 'coding.work'), false)
+  assert.equal(computerSupportsCapability(restrictedCapDaemon, 'engine.detect'), true)
 })

@@ -19,11 +19,11 @@ import {
   ensureRailPrefsLoaded, updateRailLayout, useRailDrag, useRailEditable, useRailLayout,
   type DropSide,
 } from './railStore'
-import { openSettings, RailProfileButton } from './MeAvatar'
+import { RailProfileButton } from './MeAvatar'
 import { href, isSettingsOpen, linkClick, navigate, selectedRoom, useRoute, useSelectedRoom } from './router'
 import { unreadBadge, useIsOwner, useMailUnread, useUnreadTotal } from './shellState'
 import {
-  IArrowDown, IArrowUp, IBoard, ICalendar, IChat, IChevronDown, IDoc, IEye, IEyeOff, IGear,
+  IArrowDown, IArrowUp, IBoard, ICalendar, IChat, IChevronDown, IDoc, IEye, IEyeOff,
   IMail, IObserve, IRefresh, IShip, IWhisper,
 } from './ui/icons'
 import {
@@ -280,7 +280,6 @@ export function Rail() {
       </div>
       <div className="nx-rail__foot">
         <RailProfileButton />
-        <SettingsButton active={settingsOpen} />
       </div>
       <Menu
         open={menuState.anchor !== null}
@@ -491,26 +490,5 @@ function RailLink({ section, active, visible, editable, hidden = false, onOpenMe
       {meta.icon}
       {unread > 0 && <span className="nx-badge nx-rail__badge">{unreadBadge(unread)}</span>}
     </a>
-  )
-}
-
-/** Direct Settings entry pinned at the bottom of the desktop rail. */
-export function SettingsButton({ active }: { active: boolean }) {
-  const t = useT()
-  const label = t('nav.me')
-  const tip = useTooltip(label)
-  return (
-    <button
-      type="button"
-      className="nx-rail__item"
-      data-haptic
-      aria-label={label}
-      aria-current={active ? 'page' : undefined}
-      aria-haspopup="dialog"
-      onClick={() => openSettings()}
-      {...tip}
-    >
-      <IGear />
-    </button>
   )
 }

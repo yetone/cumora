@@ -906,7 +906,129 @@ npx cumora@latest agent computer --pair <code> [--server <url>]
   platform tree terminator before reseeding: POSIX uses a dedicated process
   group plus bounded descendant discovery for children that detach from it;
   Windows waits for `taskkill /T /F` to finish.
+- **Sandboxed internet access override.** Owners and admins can enable
+  **Allow internet access** per computer in Settings (`PUT /api/computers/:id/network-mode`).
+  This keeps filesystem and credential env-var sandboxing enforced while
+  enabling outbound network and built-in `WebFetch`/`WebSearch` (`web_search="live"`
+  on Codex) for chat agents (and enabling `WebFetch`/`WebSearch` in coding
+  workers, whose command sandbox already allows outbound network for package
+  installs and git inspection), applying live as idle
+  persistent sessions recycle. `cumora secret` remains allowed because the
+  filesystem sandbox stays active; the UI warns that an agent with outbound
+  network could transmit stored secrets if prompt-injected.
 - **Unsandboxed compatibility is explicit and loud.** Setting
   `CUMORA_BYOA_ALLOW_UNSANDBOXED=1` restores the historical host-level blast
   radius and emits a startup warning; operators should use it only behind an
   external VM/container boundary.
+
+## Coding Machines
+
+A Cumora agent can delegate implementation work to either a built-in BYOA
+coding worker (sandboxed Claude Code or Codex in a linked Git worktree on its
+assigned macOS/Linux computer) or an operator-registered T3 Code MCP server.
+
+### Cached HTTPS URL repositories and local clones (BYOA)
+
+Agents can launch a BYOA coding session directly against any HTTPS Git
+repository URL (for example `https://github.com/owner/repo`) without
+pre-registering it on the host:
+
+```sh
+cumora coding launch <room> https://github.com/owner/repo --title "..." -- "..."
+```
+
+The daemon maintains one Cumora-managed `ghq`-style bare clone per URL at
+`~/.cumora/coding-repos/<host>/<owner>/<repo>.git` using the host's configured
+git/`gh` credentials (supporting both public and private repositories) while
+keeping repository metadata read-only to the model. The first run performs a
+shallow bare clone (`--depth=50`); subsequent runs reuse the cached bare
+repository with an incremental `git fetch --depth=50` so only new commits are
+downloaded. Each session runs in its own linked worktree under
+`~/.cumora/coding-worktrees/<sessionId>/`.
+
+Running `cumora coding cleanup <session>` or cancelling the session immediately
+removes the session worktree (including build outputs and dependencies) and its
+local `cumora/<sessionId>` branch while retaining the bare cache for fast
+re-runs, and hides the closed session from the room list; completed or failed
+BYOA sessions (both URL-cloned and pre-registered projects) left idle for 24
+hours are also cleaned up automatically by the server sweeper. The daemon's
+periodic garbage collector automatically removes unused bare caches (those with
+no active worktrees) once they are idle for 7 days or oldest-first (LRU)
+whenever total cache size exceeds 2 GiB, and prunes empty parent directories.
+
+Operators can also pre-register existing local primary clones (defaults: base
+`main`, remote `origin`):
+
+```sh
+cumora agent computer project add my-repo /absolute/path/to/clone [base] [remote]
+cumora agent computer project list
+cumora agent computer project remove my-repo
+```
+
+Registrations live in `~/.cumora/coding-projects.json` (regular file, owner-only
+mode `0600`). The daemon reports only project keys, labels, and registration
+fingerprints to Cumora; local clone paths stay on the host.
+
+### Isolation and approval boundaries
+
+- **Worktree sandbox is always enforced.** Coding turns always run inside the
+  Claude/Codex worktree sandbox even when the host daemon enables
+  `CUMORA_BYOA_ALLOW_UNSANDBOXED=1`. Repository `.git` metadata stays read-only
+  to the model, `<worktree>/.git` is verified with `O_NOFOLLOW` before every
+  trusted Git command, both Claude and Codex coding turns receive
+  `GIT_CONFIG_GLOBAL=/dev/null` and `GIT_CONFIG_NOSYSTEM=1` so in-worktree
+  `git` commands never fail on host `~/.gitconfig`, and the daemon commits
+  changes after each turn.
+- **Web-managed GitHub authentication for BYOA computers.** Owners and admins
+  can connect a GitHub account for any paired computer in **Settings →
+  Computers** using either **GitHub Browser login (OAuth Device Flow)** or a
+  **Personal Access Token (PAT)**. The daemon verifies the token directly with
+  GitHub and stores it locally in `~/.cumora/coding-github.json` (mode `0600`);
+  Cumora never stores GitHub tokens in Postgres or exposes them to sandboxed
+  agent turns. Host `git`/`gh` commands run by the coding worker supply the
+  token only to `https://github.com` via an inline env-backed credential helper
+  and `GH_TOKEN` (bypassing headless macOS Keychain locks).
+- **Live session status and failure telemetry.** While a BYOA coding job runs,
+  the daemon streams bounded, secret-redacted progress updates (executing
+  command, last activity timestamp, recent output tail up to 4,000 chars, and
+  stderr tail up to 4,000 chars) to `/api/computers/me/coding/work/:id/progress`
+  and reports final exit reason and stderr on completion or failure. Both the
+  room Coding tab and `cumora coding list` / `cumora coding read` expose command,
+  elapsed time, last activity, recent output, exit reason, and stderr.
+- **Actionable diagnostics on coding failures.** `cumora coding projects`,
+  `cumora coding read`, `cumora whoami`, and host `git`/`gh` failure details
+  include sanitized stderr plus live computer capability flags (`internet`,
+  `compatibility_mode`, `coding_turn_sandbox`, and `github_auth` status) so
+  agents can diagnose failed pushes, clones, or sign-ins accurately.
+- **External mutations require owner/admin approval.**
+  `cumora coding publish <session> <push|pr|delete_branch>` posts a room
+  approval card pinned to the exact committed `headSha`. Only an active
+  workspace owner or admin in the room can approve or reject.
+- **Standing trust is tightly scoped.** Selecting `Approve & always trust push/PR`
+  (or `PUT /api/coding/sessions/:id/trust`) scopes standing approval to
+  `(company, conversation, agent, computer, project_key, project_binding)` plus
+  the computer's current credential hash and grantor's active admin status.
+  `delete_branch` always requires explicit approval. Revoke via
+  `DELETE /api/coding/trust` or `PUT /api/coding/sessions/:id/trust`.
+- **T3 Code MCP servers.** Instance administrators who are workspace
+  owners/admins can register HTTPS T3 Code endpoints via
+  `POST /api/coding/servers` (`label`, `url`, `token`). Tokens are sealed with
+  AES-256-GCM derived from `AGENT_RUNTIME_SECRET` (refusing the development
+  default). Tailscale CGNAT and private admin endpoints are permitted while
+  loopback, cloud metadata, and link-local addresses are blocked on every
+  DNS-pinned connection.
+- **Per-session concurrency, targeted stop/kill, queued job control, and configurable timeouts.**
+  Coding sessions on a paired computer claim and execute concurrently per
+  `sessionId` (each in its own worktree and detached process group; `cleanup`
+  jobs never wait behind running turns), so one stalled session never blocks
+  `cleanup`, `send`, or new launches for other sessions. Agents and workspace
+  owners/admins can request a graceful stop (`SIGTERM`) first
+  (`cumora coding stop <session>` / `POST /api/coding/sessions/:id/stop`),
+  escalate to a confirmed force kill (`SIGKILL` scoped strictly to that
+  session's process tree: `cumora coding kill <session> --confirm` /
+  `POST /api/coding/sessions/:id/kill`), cancel or retry queued/failed work
+  (`cumora coding cancel|retry <session>`), and configure per-computer
+  inactivity and max-runtime timeouts in **Settings → Computers → Advanced**
+  (`PUT /api/computers/:id/coding-timeouts`, defaults: inactivity off, max
+  runtime off). Every controlled termination persists a structured
+  `endReason` (`graceful_stop`, `force_kill`, `timeout`, or `cancelled`).

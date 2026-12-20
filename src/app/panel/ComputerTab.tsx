@@ -19,6 +19,7 @@ import { useCopy } from '../hooks'
 import { defaultModelLabelOf, engineOf, modelLabelOf, providerLabel } from '../sections/agents/model'
 import { ICheck, ICopy } from '../ui/icons'
 import { Waiting } from './parts'
+import { computerSupportsCapability } from '../../../shared/host-info'
 import './computer.css'
 
 const REFRESH_MS = 30_000
@@ -89,6 +90,7 @@ function AgentComputer({ agent }: { agent: Participant }) {
     tags.push({ label: t(`agents.computer.${host.status}`), tone: host.status === 'online' ? 'live' : host.status === 'busy' ? 'warn' : 'idle', dot: true })
     tags.push({ label: t(host.kind === 'vps' ? 'computer.kindVps' : 'computer.kindLocal') })
     if (host.unsandboxedActive) tags.push({ label: t('computer.sandboxOffTag'), tone: 'warn' })
+    else if (host.networkActive) tags.push({ label: t('computer.internetTag'), tone: 'warn' })
     if (info?.vm) tags.push({ label: info.vm })
     if (info?.container) tags.push({ label: info.container })
     if (host.daemonOutdated) tags.push({ label: t('computer.outdatedTag'), tone: 'warn' })
@@ -152,6 +154,28 @@ function AgentComputer({ agent }: { agent: Participant }) {
       ...(host.daemonOutdated && host.latestDaemonVersion ? [{ label: t('computer.latest'), value: `v${host.latestDaemonVersion}`, mono: true }] : []),
       { label: t('computer.runsAs'), value: host.daemonSupervised === null || host.daemonSupervised === undefined ? t('computer.unknownValue') : t(host.daemonSupervised ? 'computer.runService' : 'computer.runTerminal') },
       { label: t('computer.sandbox'), value: t(host.unsandboxedActive ? 'computer.sandboxOff' : 'computer.sandboxOn') },
+      { label: t('computer.internet'), value: t(host.unsandboxedActive || host.networkActive ? 'computer.internetOn' : 'computer.internetOff') },
+      {
+        label: t('computer.github'),
+        value: !computerSupportsCapability(info, 'github.auth')
+          ? t('me.computers.daemonUpdateRequired')
+          : info?.githubAuth
+            ? info.githubAuth.state === 'connected'
+              ? t('computer.githubConnected', {
+                  login: info.githubAuth.login ?? '?',
+                  source: t(info.githubAuth.source === 'device' ? 'me.github.source.device'
+                    : info.githubAuth.source === 'pat' ? 'me.github.source.pat' : 'me.github.source.hostGh'),
+                })
+              : info.githubAuth.state === 'invalid'
+                ? t('computer.githubInvalid', {
+                    login: info.githubAuth.login ?? '?',
+                    error: info.githubAuth.error ?? t('computer.unknownValue'),
+                  })
+                : t('computer.githubNotConnected')
+            : t('computer.githubNotConnected'),
+        wide: info?.githubAuth?.state === 'invalid',
+        quiet: !computerSupportsCapability(info, 'github.auth'),
+      },
       ...(info?.nodeVersion ? [{ label: 'Node', value: info.nodeVersion, mono: true }] : []),
       ...(info?.timezone ? [{ label: t('computer.timezone'), value: info.timezone, mono: true }] : []),
       ...(engines ? [{ label: t('computer.engines'), value: engines, wide: true }] : []),

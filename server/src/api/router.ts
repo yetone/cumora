@@ -68,12 +68,18 @@ import {
   listComputers, revokeComputer, assignAgentToComputer, heartbeatComputer,
   cloudComputerId, issueRepairCode, requestEngineDetect, reportDetectedEngines,
   getComputerUnsandboxedMode, setComputerUnsandboxedMode,
-  setComputerDefaultEngine, updateEngineDefaults, getEngineDefaults, canUpdateEngine,
+  getComputerNetworkMode, setComputerNetworkMode, setComputerCodingTimeouts,
+  setComputerDefaultEngine, updateEngineDefaults, getEngineDefaults, canUpdateEngine, canConfigureComputer,
   rotateCompanyPairingCode, PAIRABLE_ENGINES, type EngineId,
 } from '../agents/computer/registry.js'
-import { attachComputerControlStream, deliverComputerSecurityMode, deliverEngineDetect, deliverEngineUpdate } from '../agents/computer/control-bus.js'
+import { attachComputerControlStream, deliverComputerGithubAuth, deliverComputerNetworkMode, deliverComputerSecurityMode, deliverEngineDetect, deliverEngineUpdate } from '../agents/computer/control-bus.js'
 import { getEngineUpdate, reportEngineUpdate, startEngineUpdate } from '../agents/computer/engine-update.js'
+import {
+  cancelGithubAuthJob, claimGithubPatSecret, getGithubAuthJob, isValidGithubPatInput,
+  publicGithubAuthJob, reportGithubAuthJob, startGithubAuthJob,
+} from '../agents/computer/github-auth-jobs.js'
 import { companyTier } from '../tier.js'
+import { registerCodingRoutes } from '../coding.js'
 import { createShippingRouter } from './shipping-router.js'
 import { grantAttachment, hasAttachmentGrant, isGrantableAttachmentKey } from '../attachments/grants.js'
 import {
@@ -81,8 +87,9 @@ import {
   parseRequestId, requestHash,
 } from '../idempotent-create.js'
 import { mentionPattern } from '../../../shared/mentions.js'
+import { isValidCodingTimeoutSec } from '../../../shared/coding.js'
 import { normalizeAttachments, type AttachmentDescriptor } from '../../../shared/attachments.js'
-import { restrictHostInfo, sanitizeHostInfo } from '../../../shared/host-info.js'
+import { computerSupportsCapability, restrictHostInfo, sanitizeHostInfo } from '../../../shared/host-info.js'
 
 /** Re-export so older imports (server/index.ts, agents/cli.ts) keep working
  *  after the storage abstraction moved this constant. */
@@ -1273,12 +1280,13 @@ api.post('/computers/pair', safe(async (req, res) => {
   const version = typeof req.body?.version === 'string' ? req.body.version : undefined
   const supervised = typeof req.body?.supervised === 'boolean' ? req.body.supervised : undefined
   const unsandboxed = typeof req.body?.unsandboxed === 'boolean' ? req.body.unsandboxed : undefined
+  const networkAllowed = typeof req.body?.networkAllowed === 'boolean' ? req.body.networkAllowed : undefined
   // Defer the "online" broadcast until AFTER seeding (below): the desktop flips
   // its onboarding gate on that event and immediately reloads its roster, so the
   // starter team + their DMs must already exist when it fires — otherwise
   // the user lands on an empty Conversations list that fills in a beat later.
   const host = sanitizeHostInfo(req.body?.host)
-  const paired = await pairComputer({ code, hostName, engines, detected, blocked: blockedAtPair, version, supervised, unsandboxed, host, deferBroadcast: true })
+  const paired = await pairComputer({ code, hostName, engines, detected, blocked: blockedAtPair, version, supervised, unsandboxed, networkAllowed, host, deferBroadcast: true })
   if (!paired) throw new HttpError(400, 'invalid pairing token')
   // Free-tier BYOA onboarding on pair. The daemon sends the engines list with
   // the user's CHOSEN engine first (`cumora agent computer --pair … --engine X`),
@@ -1356,6 +1364,58 @@ api.put('/computers/:id/unsandboxed-mode', safe(async (req, res) => {
   res.json({ ok: true, ...mode, delivered })
 }))
 
+// Persist per-computer coding session inactivity and max-runtime timeouts
+// (in seconds; null disables each timeout, which is the default).
+api.put('/computers/:id/coding-timeouts', safe(async (req, res) => {
+  const { companyId } = await requireCompanyRole(req)
+  const idleTimeoutSec = req.body?.idleTimeoutSec ?? null
+  const maxRuntimeSec = req.body?.maxRuntimeSec ?? null
+  if (!isValidCodingTimeoutSec(idleTimeoutSec) || !isValidCodingTimeoutSec(maxRuntimeSec)) {
+    throw new HttpError(400, 'coding timeouts must be null or an integer between 60 and 86400 seconds')
+  }
+  const updated = await setComputerCodingTimeouts({
+    computerId: String(req.params.id),
+    companyId,
+    idleTimeoutSec,
+    maxRuntimeSec,
+  })
+  if (!updated) throw new HttpError(404, 'computer not found or not configurable')
+  res.json({ ok: true, ...updated })
+}))
+
+// Persist a host-wide outbound-internet override while keeping filesystem and
+// credential sandboxing active. Connected daemons apply it live on idle session
+// recycle and immediately report the updated active state on heartbeat.
+api.put('/computers/:id/network-mode', safe(async (req, res) => {
+  const { companyId } = await requireCompanyRole(req)
+  if (typeof req.body?.enabled !== 'boolean') throw new HttpError(400, 'enabled must be a boolean')
+  const computerId = String(req.params.id)
+  const comp = await canConfigureComputer({ computerId, companyId })
+  if (!comp) throw new HttpError(404, 'computer not found or not configurable')
+  // Reject turning on (or toggling from default off) when the paired daemon
+  // does not handle `network.mode`, while still letting an admin clear a
+  // previously stuck enabled flag back to false.
+  if (!computerSupportsCapability(comp.hostInfo, 'network.mode') && (req.body.enabled || !comp.networkEnabled)) {
+    throw new HttpError(
+      409,
+      `${comp.name} runs an outdated daemon that does not support internet access controls. Update the daemon and try again.`,
+    )
+  }
+  const mode = await setComputerNetworkMode({
+    computerId, companyId, enabled: req.body.enabled,
+  })
+  if (!mode) throw new HttpError(404, 'computer not found or not configurable')
+  let delivered = mode.active === mode.enabled
+  if (!delivered && mode.online) {
+    try {
+      delivered = (await deliverComputerNetworkMode(computerId, req.body.enabled)) > 0
+    } catch (error) {
+      console.warn('[computers] network mode signal failed:', error instanceof Error ? error.message : String(error))
+    }
+  }
+  res.json({ ok: true, ...mode, delivered })
+}))
+
 // Run one engine's own updater on the paired machine — the button beside the
 // "update available" badge. The daemon executes it and reports the new version
 // through the usual rescan; a separate operation result acknowledges completion.
@@ -1400,6 +1460,143 @@ api.post('/computers/me/engine-updates/:updateId', safe(async (req, res) => {
   if (!(await reportEngineUpdate(computerId, String(req.params.updateId), status, error))) {
     throw new HttpError(409, 'engine update is no longer pending for this computer')
   }
+  res.json({ ok: true })
+}))
+
+// Web-initiated GitHub authentication for a paired computer's Coding Machines
+// (Device Flow browser login, one-time PAT delivery, and disconnect). Tokens
+// are never persisted in Postgres and never cross the SSE control stream.
+api.post('/computers/:id/github-auth/device', safe(async (req, res) => {
+  const { companyId } = await requireCompanyRole(req)
+  const computerId = String(req.params.id)
+  const comp = await canConfigureComputer({ computerId, companyId })
+  if (!comp) throw new HttpError(404, 'computer not found or not configurable')
+  if (!computerSupportsCapability(comp.hostInfo, 'github.auth')) {
+    throw new HttpError(
+      409,
+      `${comp.name} runs an outdated daemon that does not support GitHub sign-in. Update the daemon and try again.`,
+    )
+  }
+  const { job, replacedJobId } = await startGithubAuthJob({ computerId, companyId, mode: 'device' })
+  if (replacedJobId) {
+    await deliverComputerGithubAuth(computerId, 'cancel', replacedJobId).catch(() => {})
+  }
+  let delivered = false
+  try {
+    delivered = (await deliverComputerGithubAuth(computerId, 'device', job.id)) > 0
+  } catch (error) {
+    console.warn('[computers] github device auth signal failed:', error instanceof Error ? error.message : String(error))
+  }
+  if (!delivered) {
+    await reportGithubAuthJob(computerId, job.id, { status: 'failed', error: 'the computer has no connected control stream' })
+    throw new HttpError(409, `${comp.name} is offline. Start its daemon and try again.`)
+  }
+  res.json({ ok: true, job: publicGithubAuthJob(job) })
+}))
+
+api.post('/computers/:id/github-auth/pat', safe(async (req, res) => {
+  const { companyId } = await requireCompanyRole(req)
+  const computerId = String(req.params.id)
+  const comp = await canConfigureComputer({ computerId, companyId })
+  if (!comp) throw new HttpError(404, 'computer not found or not configurable')
+  if (!computerSupportsCapability(comp.hostInfo, 'github.auth')) {
+    throw new HttpError(
+      409,
+      `${comp.name} runs an outdated daemon that does not support GitHub sign-in. Update the daemon and try again.`,
+    )
+  }
+  const token = req.body?.token
+  if (!isValidGithubPatInput(token)) {
+    throw new HttpError(400, 'enter a valid GitHub personal access token without spaces or line breaks')
+  }
+  const { job, replacedJobId } = await startGithubAuthJob({
+    computerId, companyId, mode: 'pat', patToken: token,
+  })
+  if (replacedJobId) {
+    await deliverComputerGithubAuth(computerId, 'cancel', replacedJobId).catch(() => {})
+  }
+  let delivered = false
+  try {
+    delivered = (await deliverComputerGithubAuth(computerId, 'pat', job.id)) > 0
+  } catch (error) {
+    console.warn('[computers] github pat auth signal failed:', error instanceof Error ? error.message : String(error))
+  }
+  if (!delivered) {
+    await reportGithubAuthJob(computerId, job.id, { status: 'failed', error: 'the computer has no connected control stream' })
+    throw new HttpError(409, `${comp.name} is offline. Start its daemon and try again.`)
+  }
+  res.json({ ok: true, job: publicGithubAuthJob(job) })
+}))
+
+api.delete('/computers/:id/github-auth', safe(async (req, res) => {
+  const { companyId } = await requireCompanyRole(req)
+  const computerId = String(req.params.id)
+  const comp = await canConfigureComputer({ computerId, companyId })
+  if (!comp) throw new HttpError(404, 'computer not found or not configurable')
+  if (!computerSupportsCapability(comp.hostInfo, 'github.auth')) {
+    throw new HttpError(
+      409,
+      `${comp.name} runs an outdated daemon that does not support GitHub sign-in. Update the daemon and try again.`,
+    )
+  }
+  const { job, replacedJobId } = await startGithubAuthJob({ computerId, companyId, mode: 'logout' })
+  if (replacedJobId) {
+    await deliverComputerGithubAuth(computerId, 'cancel', replacedJobId).catch(() => {})
+  }
+  let delivered = false
+  try {
+    delivered = (await deliverComputerGithubAuth(computerId, 'logout', job.id)) > 0
+  } catch (error) {
+    console.warn('[computers] github logout signal failed:', error instanceof Error ? error.message : String(error))
+  }
+  if (!delivered) {
+    await reportGithubAuthJob(computerId, job.id, { status: 'failed', error: 'the computer has no connected control stream' })
+    throw new HttpError(409, `${comp.name} is offline. Start its daemon and try again.`)
+  }
+  res.json({ ok: true, job: publicGithubAuthJob(job) })
+}))
+
+api.get('/computers/:id/github-auth/:jobId', safe(async (req, res) => {
+  const { companyId } = await requireCompanyRole(req)
+  const job = await getGithubAuthJob(String(req.params.jobId))
+  if (!job || job.companyId !== companyId || job.computerId !== String(req.params.id)) {
+    throw new HttpError(404, 'GitHub sign-in request not found or expired')
+  }
+  res.json(publicGithubAuthJob(job))
+}))
+
+api.delete('/computers/:id/github-auth/:jobId', safe(async (req, res) => {
+  const { companyId } = await requireCompanyRole(req)
+  const computerId = String(req.params.id)
+  const jobId = String(req.params.jobId)
+  const cancelled = await cancelGithubAuthJob(companyId, computerId, jobId)
+  if (!cancelled) throw new HttpError(404, 'GitHub sign-in request not found or expired')
+  await deliverComputerGithubAuth(computerId, 'cancel', jobId).catch(() => {})
+  res.json({ ok: true })
+}))
+
+api.post('/computers/me/github-auth/:jobId/claim', safe(async (req, res) => {
+  const { computerId } = await requireDevice(req)
+  const token = await claimGithubPatSecret(computerId, String(req.params.jobId))
+  if (!token) throw new HttpError(404, 'GitHub token delivery expired or was already claimed')
+  res.json({ token })
+}))
+
+api.post('/computers/me/github-auth/:jobId', safe(async (req, res) => {
+  const { computerId } = await requireDevice(req)
+  const status = req.body?.status
+  if (status !== 'running' && status !== 'awaiting_user' && status !== 'succeeded' && status !== 'failed') {
+    throw new HttpError(400, 'invalid GitHub auth status')
+  }
+  const ok = await reportGithubAuthJob(computerId, String(req.params.jobId), {
+    status,
+    userCode: req.body?.userCode,
+    verificationUri: req.body?.verificationUri,
+    expiresAt: req.body?.expiresAt,
+    login: req.body?.login,
+    error: req.body?.error,
+  })
+  if (!ok) throw new HttpError(409, 'GitHub sign-in request is no longer active for this computer')
   res.json({ ok: true })
 }))
 
@@ -1482,6 +1679,13 @@ api.get('/computers/me/unsandboxed-mode', safe(async (req, res) => {
   res.json({ enabled })
 }))
 
+api.get('/computers/me/network-mode', safe(async (req, res) => {
+  const { computerId } = await requireDevice(req)
+  const enabled = await getComputerNetworkMode(computerId)
+  if (enabled === null) throw new HttpError(404, 'computer not found')
+  res.json({ enabled })
+}))
+
 // Daemon liveness heartbeat — keeps the computer 'online' (an offline sweep
 // flips it once heartbeats go stale).
 api.post('/computers/heartbeat', safe(async (req, res) => {
@@ -1489,14 +1693,18 @@ api.post('/computers/heartbeat', safe(async (req, res) => {
   const version = typeof req.body?.version === 'string' ? req.body.version : undefined
   const supervised = typeof req.body?.supervised === 'boolean' ? req.body.supervised : undefined
   const unsandboxedActive = typeof req.body?.unsandboxed === 'boolean' ? req.body.unsandboxed : undefined
+  const networkActive = typeof req.body?.networkAllowed === 'boolean' ? req.body.networkAllowed : undefined
   // Engines the daemon can currently see on PATH. Optional: an older daemon
   // sends none and its stored list is left exactly as it was.
   const engines = Array.isArray(req.body?.engines)
     ? (req.body.engines as unknown[]).filter((e): e is string => typeof e === 'string')
     : undefined
-  const detectRequested = await heartbeatComputer(computerId, version, supervised, engines, unsandboxedActive, sanitizeHostInfo(req.body?.host))
-  const unsandboxedEnabled = await getComputerUnsandboxedMode(computerId)
-  res.json({ ok: true, detectRequested, unsandboxedEnabled })
+  const detectRequested = await heartbeatComputer(computerId, version, supervised, engines, unsandboxedActive, sanitizeHostInfo(req.body?.host), networkActive)
+  const [unsandboxedEnabled, networkEnabled] = await Promise.all([
+    getComputerUnsandboxedMode(computerId),
+    getComputerNetworkMode(computerId),
+  ])
+  res.json({ ok: true, detectRequested, unsandboxedEnabled, networkEnabled })
 }))
 
 // Mint a per-agent runtime JWT for the calling computer (daemon refresh loop).
@@ -7516,6 +7724,8 @@ api.post('/push/unregister', async (req, res) => {
 // namespace cannot shadow any legacy API route. The router receives the same
 // tenant/role gates as the rest of this file; it never trusts company ids from
 // request bodies or URLs.
+registerCodingRoutes(api, { requireCompany, requireCompanyRole, requireDevice })
+
 api.use('/shipping', createShippingRouter({ pool, requireCompany, requireCompanyRole }))
 
 // Global error handler — must come after all routes. HttpError → status code.

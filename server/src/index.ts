@@ -20,6 +20,7 @@ import { backfillStarterAgents, backfillHumanGravatars, backfillStarterAvatars, 
 import { backfillMemoryEmbeddings } from './agents/embeddings.js'
 import { startStaleAgentRunSweeper } from './agents/observability.js'
 import { sweepOfflineComputers } from './agents/computer/registry.js'
+import { startCodingPoller } from './coding.js'
 import { closeComputerControlStreams } from './agents/computer/control-bus.js'
 import { closeWakeStreams } from './agents/runtime/wake-bus.js'
 import { sweepStaleNamespaces } from './agents/runtime/fs-namespace.js'
@@ -410,8 +411,10 @@ async function main() {
   // server.close() waits for every open connection, and a daemon never ends
   // its own event streams, so end them here and force what is left after
   // ten seconds.
+  const stopCodingPoller = startCodingPoller()
   const shutdown = async (sig: string) => {
     console.log(`[shutdown] ${sig}`)
+    await stopCodingPoller()
     stopRealtimeOutboxWorker()
     stopWorkspaceCleanupWorker()
     stopEmailGcWorker()

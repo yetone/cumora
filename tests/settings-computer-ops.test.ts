@@ -166,3 +166,164 @@ for (const outcome of ['succeeded', 'failed'] as const) {
     }
   })
 }
+
+test('capability helpers distinguish outdated daemons from updated daemons', () => {
+  const outdated = { id: 'old', hostInfo: { hostname: 'sa5-1', githubAuth: null } } as never
+  assert.equal(ops.supportsGithubAuth(outdated), false)
+  assert.equal(ops.supportsNetworkMode(outdated), false)
+
+  const updated = {
+    id: 'new',
+    hostInfo: { hostname: 'sa5-1', capabilities: ['coding.work', 'network.mode', 'github.auth'], githubAuth: null },
+  } as never
+  assert.equal(ops.supportsGithubAuth(updated), true)
+  assert.equal(ops.supportsNetworkMode(updated), true)
+})
+
+test('pollGithubAuthJob cancels the server job on timeout so a sealed PAT is not left behind', async () => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  const cancelled: Array<[string, string]> = []
+  const polled = mock.method(api, 'getComputerGithubAuthJob', async () => ({
+    id: 'job-pat-1',
+    mode: 'pat' as const,
+    status: 'queued' as const,
+  }))
+  const cancel = mock.method(api, 'cancelComputerGithubAuthJob', async (computerId: string, jobId: string) => {
+    cancelled.push([computerId, jobId])
+    return { ok: true }
+  })
+  try {
+    const running = ops.pollGithubAuthJob('computer-1', 'job-pat-1', {
+      mode: 'pat',
+      pollMs: 500,
+      timeoutMs: 1500,
+      timeoutMessage: 'localized timeout',
+    })
+    for (let i = 0; i < 4; i++) {
+      await flush()
+      mock.timers.tick(500)
+    }
+    const result = await running
+    assert.deepEqual(result, {
+      id: 'job-pat-1',
+      mode: 'pat',
+      status: 'failed',
+      error: 'localized timeout',
+    })
+    assert.deepEqual(cancelled, [['computer-1', 'job-pat-1']])
+  } finally {
+    polled.mock.restore()
+    cancel.mock.restore()
+    mock.timers.reset()
+  }
+})
+
+test('pollGithubAuthJob stops immediately on server-side queued fast-fail without cancelling again', async () => {
+  const cancelled: string[] = []
+  const polled = mock.method(api, 'getComputerGithubAuthJob', async () => ({
+    id: 'job-fast-fail',
+    mode: 'pat' as const,
+    status: 'failed' as const,
+    error: 'The daemon did not pick up this request in time.',
+  }))
+  const cancel = mock.method(api, 'cancelComputerGithubAuthJob', async (_c: string, jobId: string) => {
+    cancelled.push(jobId)
+    return { ok: true }
+  })
+  try {
+    const result = await ops.pollGithubAuthJob('computer-1', 'job-fast-fail', {
+      mode: 'pat',
+      pollMs: 500,
+      timeoutMs: 30_000,
+    })
+    assert.equal(result.status, 'failed')
+    assert.match(result.error ?? '', /did not pick up/)
+    assert.deepEqual(cancelled, [])
+  } finally {
+    polled.mock.restore()
+    cancel.mock.restore()
+  }
+})
+
+test('pollGithubAuthJob returns cancelled without timeout-cancel when aborted by signal', async () => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  const controller = new AbortController()
+  const cancelled: string[] = []
+  const polled = mock.method(api, 'getComputerGithubAuthJob', async () => ({
+    id: 'job-abort',
+    mode: 'pat' as const,
+    status: 'queued' as const,
+  }))
+  const cancel = mock.method(api, 'cancelComputerGithubAuthJob', async (_c: string, jobId: string) => {
+    cancelled.push(jobId)
+    return { ok: true }
+  })
+  try {
+    const running = ops.pollGithubAuthJob('computer-1', 'job-abort', {
+      mode: 'pat',
+      signal: controller.signal,
+      pollMs: 500,
+      timeoutMs: 30_000,
+    })
+    await flush()
+    controller.abort()
+    const result = await running
+    assert.deepEqual(result, { id: 'job-abort', mode: 'pat', status: 'cancelled' })
+    assert.deepEqual(cancelled, [])
+  } finally {
+    polled.mock.restore()
+    cancel.mock.restore()
+    mock.timers.reset()
+  }
+})
+
+test('coding timeouts save immediately and refresh the computers store', async () => {
+  let sent: unknown = null
+  let refreshed = 0
+  const saved = mock.method(api, 'setComputerCodingTimeouts', async (id: string, body: unknown) => {
+    assert.equal(id, 'computer')
+    sent = body
+    return { ok: true, idleTimeoutSec: 600, maxRuntimeSec: 3600 }
+  })
+  const restore = fakeRefresh(async () => { refreshed++ })
+  try {
+    const notice = await ops.applyCodingTimeouts(computer, { idleTimeoutSec: 600, maxRuntimeSec: 3600 }, t)
+    assert.equal(notice, 'me.codingTimeouts.saved')
+    assert.deepEqual(sent, { idleTimeoutSec: 600, maxRuntimeSec: 3600 })
+    assert.equal(refreshed, 1)
+  } finally {
+    saved.mock.restore()
+    restore()
+  }
+})
+
+test('coding max runtime defaults to off and exposes 30m, 1h, 3h, 6h, 12h, 24h presets', async () => {
+  const computersUi = await server.ssrLoadModule('/src/app/sections/me/computers.tsx') as {
+    CODING_MAX_RUNTIME_PRESETS: ReadonlyArray<{ key: string; sec: number | null; label: string }>
+  }
+  const i18n = await server.ssrLoadModule('/src/lib/i18n.ts') as typeof import('../src/lib/i18n')
+  assert.deepEqual(
+    computersUi.CODING_MAX_RUNTIME_PRESETS.map((p) => [p.key, p.sec]),
+    [
+      ['off', null],
+      ['1800', 1800],
+      ['3600', 3600],
+      ['10800', 10800],
+      ['21600', 21600],
+      ['43200', 43200],
+      ['86400', 86400],
+    ],
+  )
+  assert.deepEqual(
+    computersUi.CODING_MAX_RUNTIME_PRESETS.map((p) => i18n.translate('ko', p.label as Parameters<typeof i18n.translate>[1])),
+    ['끔 (기본값)', '30분', '1시간', '3시간', '6시간', '12시간', '24시간'],
+  )
+  assert.deepEqual(
+    computersUi.CODING_MAX_RUNTIME_PRESETS.map((p) => i18n.translate('en', p.label as Parameters<typeof i18n.translate>[1])),
+    ['Off (Default)', '30 min', '1 hour', '3 hours', '6 hours', '12 hours', '24 hours'],
+  )
+  assert.deepEqual(
+    computersUi.CODING_MAX_RUNTIME_PRESETS.map((p) => i18n.translate('zh-CN', p.label as Parameters<typeof i18n.translate>[1])),
+    ['关闭（默认）', '30 分钟', '1 小时', '3 小时', '6 小时', '12 小时', '24 小时'],
+  )
+})

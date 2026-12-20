@@ -40,7 +40,15 @@ import {
 import { parseSseStream, wakeStreamWasStable } from '../runtime/sse-parse.js'
 import { type ProviderProfile, providerProfileEnv, providerProfileFingerprint, providerProfileMetadata, readProviderProfiles, redactProviderSecret } from './provider-profiles.js'
 import { modelIdOrNull } from './model-id.js'
-import { parseComputerControlEvent } from './control-event.js'
+import { createCodingWorker, runCodingProjectCli } from './coding-worker.js'
+import { formatUnrecognizedControlEventWarning, parseComputerControlEvent } from './control-event.js'
+import {
+  deleteStoredGithubAuth,
+  probeGithubAuthStatus,
+  runGithubDeviceLogin,
+  sanitizeGithubErrorText,
+  saveGithubPatLogin,
+} from './github-auth.js'
 import { runEngineUpdate } from './cli-version.js'
 import { detectHostFacts, hostInfoNow } from './host-facts.js'
 import {
@@ -51,8 +59,8 @@ import {
 } from '../runtime/wake-options.js'
 import { SKYPE_EMOTICONS_GUIDE } from '../skype-emoticons.js'
 import { finalizeTriage, isRateLimited, parseTriage } from '../triage-core.js'
-import { type ActionSurface, actionSurfaceFor, actionSurfaceText, calendarExampleText, postingMechanicsText } from './prompt-surface.js'
-import { allowUnsandboxedByoa, classifyEngineFailure, detectEnginesWithStatus, ENGINE_IDS, engineFailureOf, engineVisionCapability, type DetectedEngineSnapshot, type EngineHopReport, type EngineId, type EngineRunResult, type EngineSession, type EngineUsage, enrichDetectedEngines, evaluateRunnableEngines, getAdapter, loginCodexRuntime, runEngineDoctor, type RunnableEngineEvaluation, snapshotDetectedEngines } from './engine.js'
+import { type ActionSurface, actionSurfaceFor, actionSurfaceText, calendarExampleText, codingMachinesText, postingMechanicsText } from './prompt-surface.js'
+import { allowUnsandboxedByoa, classifyEngineFailure, detectEnginesWithStatus, ENGINE_IDS, engineFailureOf, engineVisionCapability, isByoaNetworkAllowed, setByoaNetworkAllowed, type DetectedEngineSnapshot, type EngineHopReport, type EngineId, type EngineRunResult, type EngineSession, type EngineUsage, enrichDetectedEngines, evaluateRunnableEngines, getAdapter, loginCodexRuntime, runEngineDoctor, type RunnableEngineEvaluation, snapshotDetectedEngines } from './engine.js'
 import { EngineSessionStore, sessionIdPreview } from './session-store.js'
 import { CODEX_LOGIN_COMMAND, CODEX_MIGRATE_COMMAND, CODEX_SESSION_SCOPE, codexRuntimeHome } from './codex-runtime.js'
 import { cachedCodexProvider } from './codex-provider.js'
@@ -492,6 +500,8 @@ interface DaemonConfig {
   deviceToken: string
   /** Persisted host-wide compatibility mode; absent means secure default. */
   unsandboxed?: boolean
+  /** Persisted host-wide sandboxed internet override; absent means offline default. */
+  networkAllowed?: boolean
 }
 
 interface AgentInfo {
@@ -1115,6 +1125,7 @@ function helpText(): string {
     'Usage:',
     '  npx cumora@latest agent computer --pair <code> [--server <url>] [--engine <id>]',
     '  npx cumora@latest agent computer [--server <url>]',
+    '  npx cumora@latest agent computer project add|list|remove',
     '',
     'Setup:',
     '  --pair <code>        pair this machine to your account (code from',
@@ -1346,6 +1357,22 @@ async function syncUnsandboxedPreference(cfg: DaemonConfig): Promise<void> {
     if (cfg.unsandboxed) process.env.CUMORA_BYOA_ALLOW_UNSANDBOXED = '1'
     else delete process.env.CUMORA_BYOA_ALLOW_UNSANDBOXED
   }
+}
+
+/** Sync the server's durable sandboxed internet-access override before agent turns start. */
+async function syncNetworkPreference(cfg: DaemonConfig): Promise<void> {
+  try {
+    const result = await api<{ enabled?: unknown }>(cfg.serverUrl, '/api/computers/me/network-mode', {
+      headers: { Authorization: `Bearer ${cfg.deviceToken}` },
+    })
+    if (typeof result.enabled === 'boolean') {
+      cfg.networkAllowed = result.enabled
+      await saveConfig(cfg)
+    }
+  } catch (err) {
+    console.warn('[computer] could not refresh network mode; using the last saved preference:', err instanceof Error ? err.message : err)
+  }
+  setByoaNetworkAllowed(cfg.networkAllowed === true)
 }
 
 // ─── the `cumora` shim ──────────────────────────────────────────────────
@@ -1809,15 +1836,16 @@ async function doPair(code: string, serverUrl: string, preferredEngine?: string)
     ...await blockedSnapshotRows(evaluated.blocked),
   ]
   const unsandboxed = allowUnsandboxedByoa()
+  const networkAllowed = isByoaNetworkAllowed()
   const paired = await api<{ computerId: string; deviceToken: string }>(
     serverUrl, '/api/computers/pair',
     { method: 'POST', body: JSON.stringify({
       code, hostName: await detectHostName(), engines, detected: snapshot,
-      blocked: blockedIds, version: CURRENT_VERSION, supervised: SUPERVISED, unsandboxed,
+      blocked: blockedIds, version: CURRENT_VERSION, supervised: SUPERVISED, unsandboxed, networkAllowed,
       host: await hostInfoNow(await detectHostFacts(AGENTS_ROOT)),
     }) },
   )
-  await saveConfig({ serverUrl, computerId: paired.computerId, deviceToken: paired.deviceToken, unsandboxed })
+  await saveConfig({ serverUrl, computerId: paired.computerId, deviceToken: paired.deviceToken, unsandboxed, networkAllowed })
   console.log(`[computer] paired as ${paired.computerId} (default engine: ${engines[0] ?? 'none'}; available: ${engines.join(', ') || 'none'}) — starting…`)
 }
 
@@ -2210,6 +2238,14 @@ export class AgentRunner {
     console.warn(`[computer] ${this.agent.id} ${reason} — starting a FRESH engine session next wake`)
     this.setSessionId(null)
     await this.engineSession?.stop({ force: true })
+    this.engineSession = null
+  }
+
+  /** Stop an idle persistent engine process while preserving its resume session id,
+   *  so the next turn respawns with updated sandbox network flags seamlessly. */
+  async recycleIdleSession(): Promise<void> {
+    if (this.busy || !this.engineSession) return
+    await this.engineSession.stop({ force: true })
     this.engineSession = null
   }
 
@@ -3003,6 +3039,7 @@ export class AgentRunner {
       `"still need X?") and schedule your own check-back: ` +
       calendarExampleText(this.promptSurface(), this.agent.id) +
       `Stop only when the work is truly done or it's someone else's move.\n\n` +
+      codingMachinesText(this.promptSurface()) + `\n\n` +
       `Privacy: stay inside your home directory. Never read or expose files outside it — this machine ` +
       `holds the operator's private files.`
     )
@@ -3828,6 +3865,7 @@ async function doRun(serverOverride?: string): Promise<void> {
   // Resolve the server preference before engine discovery so every adapter
   // sees the same mode. Offline restarts fall back to the last saved value.
   await syncUnsandboxedPreference(cfg)
+  await syncNetworkPreference(cfg)
   let initialEngines: EngineId[]
   try {
     initialEngines = [...(await requireLocalEngine()).runnable]
@@ -4056,7 +4094,26 @@ async function doRun(serverOverride?: string): Promise<void> {
   // cannot be swallowed by the older scan finishing afterward.
   const rescanEngines = createEngineRescanQueue(scanEnginesOnce)
 
+  const codingWorker = createCodingWorker((path, body) => api(cfg.serverUrl, path, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${cfg.deviceToken}` },
+    body: JSON.stringify(body),
+  }))
+
+  const applyNetworkModeLive = async (enabled: boolean, reportImmediately: boolean): Promise<void> => {
+    const changed = cfg.networkAllowed !== enabled || isByoaNetworkAllowed() !== enabled
+    cfg.networkAllowed = enabled
+    setByoaNetworkAllowed(enabled)
+    if (changed) {
+      await saveConfig(cfg)
+      console.log(`[computer] sandboxed internet access ${enabled ? 'enabled' : 'disabled'} — recycling idle sessions`)
+      await Promise.all([...runners.values()].map((runner) => runner.recycleIdleSession().catch(() => {})))
+    }
+    if (reportImmediately) void heartbeat()
+  }
+
   const heartbeat = async (): Promise<void> => {
+    codingWorker.pull()
     try {
       const response = await fetch(`${cfg.serverUrl}/api/computers/heartbeat`, {
         method: 'POST',
@@ -4067,10 +4124,24 @@ async function doRun(serverOverride?: string): Promise<void> {
         // `supervised` tells the server HOW this daemon runs (service vs. a
         // foreground command), so the app's upgrade banner can show the right
         // update instructions for this machine.
-        body: JSON.stringify({ version: CURRENT_VERSION, supervised: SUPERVISED, unsandboxed: allowUnsandboxedByoa(), engines: engineInventory.current, host: await hostInfoNow(hostFacts) }),
+        body: JSON.stringify({
+          version: CURRENT_VERSION,
+          supervised: SUPERVISED,
+          unsandboxed: allowUnsandboxedByoa(),
+          networkAllowed: isByoaNetworkAllowed(),
+          engines: engineInventory.current,
+          host: await hostInfoNow(hostFacts),
+        }),
       })
       if (!response.ok) return
-      const heartbeatResult = await response.json().catch(() => null) as { detectRequested?: boolean; unsandboxedEnabled?: boolean | null } | null
+      const heartbeatResult = await response.json().catch(() => null) as {
+        detectRequested?: boolean
+        unsandboxedEnabled?: boolean | null
+        networkEnabled?: boolean | null
+      } | null
+      if (typeof heartbeatResult?.networkEnabled === 'boolean' && heartbeatResult.networkEnabled !== isByoaNetworkAllowed()) {
+        await applyNetworkModeLive(heartbeatResult.networkEnabled, true)
+      }
       if (typeof heartbeatResult?.unsandboxedEnabled === 'boolean' && heartbeatResult.unsandboxedEnabled !== allowUnsandboxedByoa()) {
         // A toggle made while this daemon was offline is picked up here. A
         // supervised daemon exits and is relaunched with the saved config;
@@ -4138,6 +4209,87 @@ async function doRun(serverOverride?: string): Promise<void> {
     })
     return updating
   }
+  let activeGithubAuth: { id: string; controller: AbortController } | null = null
+  const handleGithubAuthEvent = (action: 'device' | 'pat' | 'logout' | 'cancel', requestId: string): void => {
+    if (action === 'cancel') {
+      if (activeGithubAuth && activeGithubAuth.id === requestId) {
+        activeGithubAuth.controller.abort(new Error('cancelled by user'))
+      }
+      return
+    }
+    if (activeGithubAuth) {
+      activeGithubAuth.controller.abort(new Error('superseded by a new GitHub sign-in request'))
+      activeGithubAuth = null
+    }
+    const controller = new AbortController()
+    const current = { id: requestId, controller }
+    activeGithubAuth = current
+    const report = (payload: {
+      status: 'running' | 'awaiting_user' | 'succeeded' | 'failed'
+      userCode?: string
+      verificationUri?: string
+      expiresAt?: string
+      login?: string
+      error?: string
+    }) => api(cfg.serverUrl, `/api/computers/me/github-auth/${encodeURIComponent(requestId)}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${cfg.deviceToken}` },
+      body: JSON.stringify(payload),
+    })
+
+    void (async () => {
+      try {
+        if (action === 'device') {
+          await report({ status: 'running' })
+          const { login } = await runGithubDeviceLogin({
+            signal: controller.signal,
+            onCode: async ({ userCode, verificationUri, expiresAt }) => {
+              await report({ status: 'awaiting_user', userCode, verificationUri, expiresAt })
+            },
+          })
+          await probeGithubAuthStatus({ force: true }).catch(() => {})
+          await report({ status: 'succeeded', login })
+          console.log(`[computer] GitHub account connected via Device Flow: @${login}`)
+          void heartbeat()
+          return
+        }
+        if (action === 'pat') {
+          const claimed = await api<{ token?: unknown }>(
+            cfg.serverUrl,
+            `/api/computers/me/github-auth/${encodeURIComponent(requestId)}/claim`,
+            {
+              method: 'POST',
+              headers: { Authorization: `Bearer ${cfg.deviceToken}` },
+              body: '{}',
+            },
+          )
+          if (typeof claimed?.token !== 'string' || !claimed.token.trim()) {
+            throw new Error('GitHub token delivery expired or was already claimed')
+          }
+          const { login } = await saveGithubPatLogin(claimed.token, { signal: controller.signal })
+          await probeGithubAuthStatus({ force: true }).catch(() => {})
+          await report({ status: 'succeeded', login })
+          console.log(`[computer] GitHub account connected via PAT: @${login}`)
+          void heartbeat()
+          return
+        }
+        await report({ status: 'running' })
+        await deleteStoredGithubAuth()
+        await probeGithubAuthStatus({ force: true }).catch(() => {})
+        await report({ status: 'succeeded' })
+        console.log('[computer] Cumora-managed GitHub account disconnected')
+        void heartbeat()
+      } catch (err) {
+        if (controller.signal.aborted) return
+        const message = sanitizeGithubErrorText(err instanceof Error ? err.message : String(err))
+        console.warn(`[computer] GitHub auth (${action}) failed:`, message)
+        await report({ status: 'failed', error: message || 'GitHub authentication failed' }).catch(() => {})
+      } finally {
+        if (activeGithubAuth === current) activeGithubAuth = null
+      }
+    })()
+  }
+
   const controlStreamAbort = new AbortController()
   const controlStreamLoop = async (): Promise<void> => {
     let backoff = 1000
@@ -4160,13 +4312,23 @@ async function doRun(serverOverride?: string): Promise<void> {
             continue
           }
           const signal = event.data ? parseComputerControlEvent(event.data) : null
-          if (signal?.kind === 'engine.detect') void rescanEngines(true)
-          else if (signal?.kind === 'engine.update') void updateEngine(signal.engine, signal.id)
-          else if (signal?.kind === 'security.mode') {
+          if (!signal) {
+            console.warn(formatUnrecognizedControlEventWarning(event.event, event.data))
+            continue
+          }
+          if (signal.kind === 'coding.work') codingWorker.pull(true)
+          else if (signal.kind === 'coding.control') codingWorker.control(signal.sessionId, signal.workId, signal.action)
+          else if (signal.kind === 'engine.detect') void rescanEngines(true)
+          else if (signal.kind === 'engine.update') void updateEngine(signal.engine, signal.id)
+          else if (signal.kind === 'security.mode') {
             cfg.unsandboxed = signal.unsandboxed
             await saveConfig(cfg)
             if (SUPERVISED) void shutdown('security mode change', !signal.unsandboxed)
             else console.warn('[computer] security mode saved; restart this foreground daemon with `npx cumora@latest agent computer` to apply it (press Ctrl-C first)')
+          } else if (signal.kind === 'network.mode') {
+            await applyNetworkModeLive(signal.networkAllowed, true)
+          } else if (signal.kind === 'github.auth') {
+            handleGithubAuthEvent(signal.action, signal.id)
           }
         }
         if (!shuttingDown) console.warn(`[computer] control-stream closed by server · retry in ${backoff}ms`)
@@ -4203,7 +4365,7 @@ async function doRun(serverOverride?: string): Promise<void> {
   let upd: ReturnType<typeof setInterval> | undefined
   let idleWatch: ReturnType<typeof setInterval> | undefined
   let controlWatch: ReturnType<typeof setInterval> | undefined
-  const anyBusy = (): boolean => [...runners.values()].some((r) => r.isBusy)
+  const anyBusy = (): boolean => [...runners.values()].some((r) => r.isBusy) || codingWorker.isBusy
 
   // Graceful shutdown: stop accepting new wakes, give any in-flight turn a brief
   // window to FINISH (so it persists its session id + finalizes its run) before we
@@ -4213,18 +4375,23 @@ async function doRun(serverOverride?: string): Promise<void> {
     if (shuttingDown) return
     shuttingDown = true
     controlStreamAbort.abort()
+    activeGithubAuth?.controller.abort(new Error('daemon shutting down'))
     clearInterval(poll); clearInterval(beat); clearInterval(logrot); clearInterval(rescan)
     if (upd) clearInterval(upd)
     if (idleWatch) clearInterval(idleWatch)
     if (controlWatch) clearInterval(controlWatch)
     if (windowsShutdownRequest) await rm(windowsShutdownRequest, { force: true }).catch(() => {})
     for (const runner of runners.values()) runner.beginStop() // no new turns; leave in-flight running
+    codingWorker.beginStop()
     const deadline = Date.now() + SHUTDOWN_GRACE_MS
     if (anyBusy() && !immediate) console.log(`[computer] ${why}: waiting up to ${Math.round(SHUTDOWN_GRACE_MS / 1000)}s for in-flight turn(s) to finish…`)
     while (!immediate && anyBusy() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 500))
     // process.exit() follows immediately, so engine-specific delayed fallbacks
     // cannot run. Force each child to receive its termination signal first.
-    await Promise.all([...runners.values()].map((runner) => runner.stop({ forceEngine: true })))
+    await Promise.all([
+      ...[...runners.values()].map((runner) => runner.stop({ forceEngine: true })),
+      codingWorker.stop(),
+    ])
     console.log(`[computer] shutting down (${why})`)
     process.exit(0)
   }
@@ -4690,7 +4857,7 @@ const ONE_SHOT_FLAG_RE = new RegExp(`--(?:${ONE_SHOT_FLAGS.join('|')})\\b`)
  *  them to the command instead of matching the bare word, so a path like
  *  /opt/doctor-tools/ still reads as a daemon — the same rule the `--`
  *  anchoring exists for. */
-const ONE_SHOT_SUBCOMMAND_RE = /\bagent computer (?:doctor|help)\b/
+const ONE_SHOT_SUBCOMMAND_RE = /\bagent computer (?:doctor|help|project)\b/
 
 /** Is this `ps`-reported command line a long-running BYOA daemon that `--stop`
  *  should kill? True only for `agent computer` with no one-shot flag.
@@ -5143,6 +5310,7 @@ async function runDoctor(providerId?: string): Promise<void> {
 // ─── entry ──────────────────────────────────────────────────────────────
 
 export async function runComputerDaemon(argv: string[]): Promise<void> {
+  if (argv[0] === 'project') { await runCodingProjectCli(argv.slice(1)); return }
   const args = parseArgs(argv)
   if (args.provider !== undefined && !args.doctor) throw new Error('--provider requires --doctor')
   const serverUrl = (args.server || DEFAULT_SERVER).replace(/\/+$/, '')

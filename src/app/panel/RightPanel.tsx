@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { useT } from '@/lib/i18n'
 import { useMe } from '@/stores/auth'
+import { useCalendar } from '@/stores/calendar'
 import { useConversations } from '@/stores/conversations'
 import { useParticipants } from '@/stores/participants'
 import type { Conversation } from '@/types'
@@ -19,15 +20,16 @@ import { ROOM_SHEET, closePanel, getRoute, goBack, navigate, openPeek, useRoute,
 import { Avatar } from '../ui/Avatar'
 import { Dialog, IconButton, Segmented, dialogOpen } from '../ui/primitives'
 import { IHash, IMail, ISettings, IX } from '../ui/icons'
+import { CodingTab } from './CodingTab'
 import { ComputerTab } from './ComputerTab'
 import { openEdit } from './EditDialog'
 import { FilesTab } from './FilesTab'
 import { isPanelDocked, roomPanelOpen, setRoomPanel, setRoomPopup, usePanelDocked, useRoomPanel } from './layout'
 import { MembersTab } from './MembersTab'
-import { ComingSoon } from './parts'
+import { hasRoomRoutines } from './routines'
 import { RoutinesTab } from './RoutinesTab'
 import { InPanel } from './state'
-import { shownTab, tabsOf, type Tab } from './tabs'
+import { isHumanDirect, shownTab, tabsOf, type Tab } from './tabs'
 
 function panelShown(r: Route, open: boolean): boolean {
   return open && r.section === 'chats' && r.id !== null && r.stack.length === 0
@@ -103,7 +105,7 @@ function TabBody({ tab, c, phone }: { tab: Tab; c: Conversation; phone: boolean 
     case 'members': return <MembersTab c={c} />
     case 'files': return <FilesTab key={c.id} c={c} phone={phone} />
     case 'computer': return <ComputerTab c={c} />
-    case 'coding': return <ComingSoon />
+    case 'coding': return <CodingTab key={c.id} c={c} phone={phone} />
     default: {
       const _exhaustive: never = tab
       return _exhaustive
@@ -113,17 +115,28 @@ function TabBody({ tab, c, phone }: { tab: Tab; c: Conversation; phone: boolean 
 
 function PanelContent({ c, phone }: { c: Conversation; phone: boolean }) {
   const t = useT()
-  const tab = shownTab(c.kind, useRoomPanel((s) => s.tab))
+  const stored = useRoomPanel((s) => s.tab)
+  const humanDirect = useParticipants((s) => isHumanDirect(c, s.byId))
+  useEffect(() => {
+    if (!humanDirect) return
+    const cal = useCalendar.getState()
+    if (!cal.loaded && !cal.loading && !cal.error) void cal.load()
+  }, [humanDirect])
+  const hasRoutines = useCalendar((s) => (humanDirect && s.loaded ? hasRoomRoutines(s.events, c) : false))
+  const tabs = useParticipants((s) => tabsOf(c, s.byId, { hasRoutines }))
+  const tab = useParticipants((s) => shownTab(c, s.byId, stored, { hasRoutines }))
   return (
     <InPanel.Provider value>
     <div className="nx-room-panel">
       <Identity c={c} />
-      <Segmented
-        label={t('chat.details')}
-        value={tab}
-        onChange={(k) => setRoomPanel({ tab: k })}
-        items={tabsOf(c.kind).map((k) => ({ key: k, label: t(`panel.${k}`) }))}
-      />
+      {tabs.length > 1 && (
+        <Segmented
+          label={t('chat.details')}
+          value={tab}
+          onChange={(k) => setRoomPanel({ tab: k })}
+          items={tabs.map((k) => ({ key: k, label: t(`panel.${k}`) }))}
+        />
+      )}
       <TabBody tab={tab} c={c} phone={phone} />
     </div>
     </InPanel.Provider>

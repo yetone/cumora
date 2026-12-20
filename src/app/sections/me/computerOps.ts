@@ -8,7 +8,15 @@ import { api, getPairingServerOrigin } from '@/api/client'
 import type { MessageKey } from '@/lib/i18n'
 import { useComputers } from '@/stores/computers'
 import type { Computer } from '@/types'
+import type { CodingTimeouts } from '../../../../shared/coding'
 import { ENGINE_UPDATE_TTL_SECONDS } from '../../../../shared/engine-update'
+import {
+  GITHUB_AUTH_DEVICE_TTL_SECONDS,
+  type ComputerGithubAuthStatus,
+  type GithubAuthJob,
+  type GithubAuthJobMode,
+} from '../../../../shared/github-auth'
+import { computerSupportsCapability } from '../../../../shared/host-info'
 
 type Translate = (key: MessageKey, vars?: Record<string, string | number>) => string
 
@@ -20,7 +28,15 @@ export function pairCommand(code: string, flags = ''): string {
   return `${DAEMON_COMMAND} --pair ${code}${origin ? ` --server ${origin}` : ''}${flags}`
 }
 
-const sleep = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms) })
+const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve) => {
+  if (signal?.aborted) { resolve(); return }
+  const onAbort = () => { clearTimeout(timer); resolve() }
+  const timer = setTimeout(() => {
+    signal?.removeEventListener('abort', onAbort)
+    resolve()
+  }, ms)
+  signal?.addEventListener('abort', onAbort, { once: true })
+})
 
 /** A computer's compatibility mode as Settings shows it. It comes from the
  *  computer record alone, so a reload or a remount shows the same state. */
@@ -28,6 +44,83 @@ export function compatState(c: Computer): { on: boolean; active: boolean; applyi
   const on = Boolean(c.unsandboxedEnabled)
   const active = Boolean(c.unsandboxedActive)
   return { on, active, applying: on !== active }
+}
+
+/** A computer's sandboxed internet-access override as Settings shows it. */
+export function networkState(c: Computer): { on: boolean; active: boolean; applying: boolean } {
+  const on = Boolean(c.networkEnabled)
+  const active = Boolean(c.networkActive)
+  return { on, active, applying: on !== active }
+}
+
+/** Whether this computer's daemon supports web-initiated GitHub sign-in. */
+export function supportsGithubAuth(c: Computer): boolean {
+  return computerSupportsCapability(c.hostInfo, 'github.auth')
+}
+
+/** Whether this computer's daemon supports toggling sandboxed internet access. */
+export function supportsNetworkMode(c: Computer): boolean {
+  return computerSupportsCapability(c.hostInfo, 'network.mode')
+}
+
+/** A computer's reported GitHub authentication status for Coding Machines. */
+export function githubAuthState(c: Computer): ComputerGithubAuthStatus & { managed: boolean } {
+  const gh = c.hostInfo?.githubAuth
+  if (!gh) {
+    return { state: 'not_connected', login: null, source: 'none', error: null, checkedAt: null, managed: false }
+  }
+  return { ...gh, managed: gh.source === 'device' || gh.source === 'pat' }
+}
+
+/** Poll an active GitHub auth job until it finishes or `signal` aborts.
+ *  Cancels the server-side job on timeout so any sealed PAT is purged immediately. */
+export async function pollGithubAuthJob(
+  computerId: string,
+  jobId: string,
+  options: {
+    mode?: GithubAuthJobMode
+    onUpdate?: (job: GithubAuthJob) => void
+    signal?: AbortSignal
+    pollMs?: number
+    timeoutMs?: number
+    timeoutMessage?: string
+  } = {},
+): Promise<GithubAuthJob> {
+  const pollMs = options.pollMs ?? 1200
+  let mode: GithubAuthJobMode = options.mode ?? 'device'
+  const deadline = Date.now() + (options.timeoutMs ?? GITHUB_AUTH_DEVICE_TTL_SECONDS * 1000)
+  while (Date.now() < deadline) {
+    if (options.signal?.aborted) {
+      return { id: jobId, mode, status: 'cancelled' }
+    }
+    const job = await api.getComputerGithubAuthJob(computerId, jobId)
+    mode = job.mode
+    options.onUpdate?.(job)
+    if (job.status === 'succeeded' || job.status === 'failed' || job.status === 'cancelled') {
+      if (job.status === 'succeeded') await useComputers.getState().refresh()
+      return job
+    }
+    await sleep(pollMs, options.signal)
+  }
+  if (options.signal?.aborted) {
+    return { id: jobId, mode, status: 'cancelled' }
+  }
+  await api.cancelComputerGithubAuthJob(computerId, jobId).catch(() => {})
+  return { id: jobId, mode, status: 'failed', error: options.timeoutMessage ?? 'GitHub sign-in timed out.' }
+}
+
+/** Disconnect the Cumora-managed GitHub account on a paired computer. */
+export async function disconnectGithubAuth(c: Computer, t: Translate): Promise<string> {
+  const { job } = await api.disconnectComputerGithubAuth(c.id)
+  const final = await pollGithubAuthJob(c.id, job.id, {
+    mode: 'logout',
+    pollMs: 500,
+    timeoutMs: 20_000,
+    timeoutMessage: t('me.github.timedOut'),
+  })
+  await useComputers.getState().refresh()
+  if (final.status === 'failed') throw new Error(final.error || t('me.github.disconnectFailed'))
+  return t('me.github.disconnected', { name: c.name })
 }
 
 /** Ask for a fresh engine scan and wait until the daemon reports one. */
@@ -98,4 +191,29 @@ export async function applyCompatibility(c: Computer, enabled: boolean, t: Trans
     if (useComputers.getState().byId[c.id]?.unsandboxedActive === enabled) return applied()
   }
   return t('me.compat.unconfirmed')
+}
+
+/** Save a computer's sandboxed internet-access override and wait briefly for its
+ *  connected daemon to confirm the live mode via heartbeat. */
+export async function applyNetworkAccess(c: Computer, enabled: boolean, t: Translate): Promise<string> {
+  const result = await api.setComputerNetworkMode(c.id, enabled)
+  await useComputers.getState().refresh()
+  if (result.active === enabled) return t(enabled ? 'me.network.active' : 'me.network.off')
+  if (!result.online) return t('me.network.offline')
+  const deadline = Date.now() + 15_000
+  while (Date.now() < deadline) {
+    await sleep(500)
+    await useComputers.getState().refresh()
+    if (useComputers.getState().byId[c.id]?.networkActive === enabled) {
+      return t(enabled ? 'me.network.active' : 'me.network.off')
+    }
+  }
+  return t('me.network.unconfirmed')
+}
+
+/** Save per-computer coding session inactivity and max-runtime timeout overrides. */
+export async function applyCodingTimeouts(c: Computer, timeouts: CodingTimeouts, t: Translate): Promise<string> {
+  await api.setComputerCodingTimeouts(c.id, timeouts)
+  await useComputers.getState().refresh()
+  return t('me.codingTimeouts.saved')
 }

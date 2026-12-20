@@ -23,7 +23,7 @@ import { CH_STATUS } from '../../redis.js'
 import { enqueueBroadcast, nudgeRealtimeOutbox } from '../../realtime-outbox.js'
 import { normalizeTier, type Tier } from '../../tier.js'
 import { signAgentToken } from '../runtime/jwt.js'
-import type { HostInfo } from '../../../../shared/host-info.js'
+import { sanitizeHostInfo, type HostInfo } from '../../../../shared/host-info.js'
 import type { EngineModelCatalog, EngineModelOption, FastModelScope, ModelCatalogSource } from './model-catalog.js'
 
 export type ComputerKind = 'cloud' | 'local' | 'vps'
@@ -312,6 +312,12 @@ export interface ComputerRow {
   /** Requested compatibility mode and the mode reported by the live daemon. */
   unsandboxed_enabled: boolean
   unsandboxed_active: boolean
+  /** Requested sandboxed internet-access override and the mode reported by the live daemon. */
+  network_enabled: boolean
+  network_active: boolean
+  /** Optional per-computer coding session timeouts in seconds (NULL = defaults). */
+  coding_idle_timeout_sec: number | null
+  coding_max_runtime_sec: number | null
   detected_engines: DetectedEngine[]
   engines_detected_at: string | null
   detect_requested_at: string | null
@@ -493,6 +499,8 @@ export async function pairComputer(args: {
   supervised?: boolean
   /** Whether this daemon is currently running without the secure boundary. */
   unsandboxed?: boolean
+  /** Whether this daemon currently allows outbound internet inside the sandbox. */
+  networkAllowed?: boolean
   /** The machine as the daemon describes it; a re-pair from another machine replaces the old one's. */
   host?: HostInfo | null
   /** Skip the online WS broadcast so the caller can fire it later (e.g. after
@@ -509,6 +517,8 @@ export async function pairComputer(args: {
   const supervised = typeof args.supervised === 'boolean' ? args.supervised : null
   const unsandboxed = args.unsandboxed === true
   const unsandboxedActive = typeof args.unsandboxed === 'boolean' ? args.unsandboxed : null
+  const networkAllowed = args.networkAllowed === true
+  const networkActive = typeof args.networkAllowed === 'boolean' ? args.networkAllowed : null
   const host = args.host ? JSON.stringify(args.host) : null
   const deviceToken = randomBytes(32).toString('base64url')
   const reportedName = (args.hostName ?? '').slice(0, 80)
@@ -535,9 +545,10 @@ export async function pairComputer(args: {
               daemon_supervised = COALESCE($6, daemon_supervised),
               unsandboxed_active = COALESCE($7, unsandboxed_active),
               detected_engines = $8::jsonb, engines_detected_at = NOW(), detect_requested_at = NULL,
-              status = 'online', last_seen_at = NOW(), paired_at = NOW(), host_info = $9::jsonb
+              status = 'online', last_seen_at = NOW(), paired_at = NOW(), host_info = $9::jsonb,
+              network_active = COALESCE($10, network_active)
         WHERE id = $4`,
-      [hashToken(deviceToken), JSON.stringify(orderedEngines), reportedName, id, version, supervised, unsandboxedActive, reconnectDetectedJson, host],
+      [hashToken(deviceToken), JSON.stringify(orderedEngines), reportedName, id, version, supervised, unsandboxedActive, reconnectDetectedJson, host, networkActive],
     )
     if (!args.deferBroadcast) await broadcastComputerStatus(id, companyId, 'online')
     return { computerId: id, companyId, deviceToken }
@@ -580,18 +591,19 @@ export async function pairComputer(args: {
                 daemon_supervised = COALESCE($5, daemon_supervised),
                 unsandboxed_active = COALESCE($6, unsandboxed_active),
                 detected_engines = $7::jsonb, engines_detected_at = NOW(), detect_requested_at = NULL,
-                status = 'online', last_seen_at = NOW(), paired_at = NOW(), revoked_at = NULL, host_info = $8::jsonb
+                status = 'online', last_seen_at = NOW(), paired_at = NOW(), revoked_at = NULL, host_info = $8::jsonb,
+                network_active = COALESCE($9, network_active)
           WHERE id = $3`,
-        [hashToken(deviceToken), JSON.stringify(engines), id, version, supervised, unsandboxedActive, detectedJson, host],
+        [hashToken(deviceToken), JSON.stringify(engines), id, version, supervised, unsandboxedActive, detectedJson, host, networkActive],
       )
       paired = { computerId: id, companyId, deviceToken }
     } else {
       const computerId = `comp-${randomUUID().slice(0, 12)}`
       await client.query(
         `INSERT INTO computers
-           (id, company_id, owner_user_id, name, kind, available_engines, status, credential_hash, paired_at, last_seen_at, daemon_version, daemon_supervised, detected_engines, engines_detected_at, unsandboxed_enabled, unsandboxed_active, host_info)
-         VALUES ($1, $2, $3, $4, 'local', $5::jsonb, 'online', $6, NOW(), NOW(), $7, $8, $9::jsonb, NOW(), $10, $10, $11::jsonb)`,
-        [computerId, companyId, ownerUserId, name, JSON.stringify(engines), hashToken(deviceToken), version, supervised, detectedJson, unsandboxed, host],
+           (id, company_id, owner_user_id, name, kind, available_engines, status, credential_hash, paired_at, last_seen_at, daemon_version, daemon_supervised, detected_engines, engines_detected_at, unsandboxed_enabled, unsandboxed_active, host_info, network_enabled, network_active)
+         VALUES ($1, $2, $3, $4, 'local', $5::jsonb, 'online', $6, NOW(), NOW(), $7, $8, $9::jsonb, NOW(), $10, $10, $11::jsonb, $12, $12)`,
+        [computerId, companyId, ownerUserId, name, JSON.stringify(engines), hashToken(deviceToken), version, supervised, detectedJson, unsandboxed, host, networkAllowed],
       )
       paired = { computerId, companyId, deviceToken }
     }
@@ -617,10 +629,12 @@ export async function heartbeatComputer(
   detectedEngines?: string[],
   unsandboxedActive?: boolean,
   hostInfo?: HostInfo | null,
+  networkActive?: boolean,
 ): Promise<boolean> {
   const v = typeof version === 'string' && version ? version.slice(0, 32) : null
   const sup = typeof supervised === 'boolean' ? supervised : null
   const host = hostInfo ? JSON.stringify(hostInfo) : null
+  const net = typeof networkActive === 'boolean' ? networkActive : null
   // Liveness is the primary heartbeat contract. Refreshing the optional PATH
   // inventory must not run first: one transient read failure used to reject the
   // whole request, so a healthy daemon could be swept offline even though its
@@ -629,9 +643,10 @@ export async function heartbeatComputer(
     `UPDATE computers SET last_seen_at = NOW(), daemon_version = COALESCE($2, daemon_version),
             daemon_supervised = COALESCE($3, daemon_supervised),
             unsandboxed_active = COALESCE($4, unsandboxed_active),
-            host_info = COALESCE($5::jsonb, host_info)
+            host_info = COALESCE($5::jsonb, host_info),
+            network_active = COALESCE($6, network_active)
       WHERE id = $1 AND revoked_at IS NULL AND status = 'online' RETURNING detect_requested_at`,
-    [computerId, v, sup, typeof unsandboxedActive === 'boolean' ? unsandboxedActive : null, host],
+    [computerId, v, sup, typeof unsandboxedActive === 'boolean' ? unsandboxedActive : null, host, net],
   )
   let detectRequested = Boolean(bumped.rows[0]?.detect_requested_at)
   if (!bumped.rowCount) {
@@ -639,9 +654,10 @@ export async function heartbeatComputer(
       `UPDATE computers SET status = 'online', last_seen_at = NOW(), daemon_version = COALESCE($2, daemon_version),
               daemon_supervised = COALESCE($3, daemon_supervised),
               unsandboxed_active = COALESCE($4, unsandboxed_active),
-              host_info = COALESCE($5::jsonb, host_info)
+              host_info = COALESCE($5::jsonb, host_info),
+              network_active = COALESCE($6, network_active)
         WHERE id = $1 AND revoked_at IS NULL RETURNING company_id, detect_requested_at`,
-      [computerId, v, sup, typeof unsandboxedActive === 'boolean' ? unsandboxedActive : null, host],
+      [computerId, v, sup, typeof unsandboxedActive === 'boolean' ? unsandboxedActive : null, host, net],
     )
     detectRequested = Boolean(rows[0]?.detect_requested_at)
     if (rows[0]) await broadcastComputerStatus(computerId, rows[0].company_id, 'online')
@@ -896,7 +912,8 @@ export async function listComputers(companyId: string): Promise<ComputerWithUpgr
             COALESCE(detected_engines, '[]'::jsonb) AS detected_engines,
             engines_detected_at, detect_requested_at,
             COALESCE(engine_defaults, '{}'::jsonb) AS engine_defaults,
-            unsandboxed_enabled, unsandboxed_active, host_info
+            unsandboxed_enabled, unsandboxed_active, network_enabled, network_active,
+            coding_idle_timeout_sec, coding_max_runtime_sec, host_info
        FROM computers
       WHERE company_id = $1 AND revoked_at IS NULL
       ORDER BY (kind = 'cloud') DESC, created_at ASC`,
@@ -948,6 +965,67 @@ export async function setComputerUnsandboxedMode(args: {
     active: row.unsandboxed_active,
     supervised: row.daemon_supervised,
     online: row.status !== 'offline',
+  } : null
+}
+
+/** Read the desired sandboxed outbound-internet override for an authenticated daemon. */
+export async function getComputerNetworkMode(computerId: string): Promise<boolean | null> {
+  const { rows } = await pool.query<{ network_enabled: boolean }>(
+    `SELECT network_enabled FROM computers
+      WHERE id = $1 AND kind <> 'cloud' AND revoked_at IS NULL LIMIT 1`,
+    [computerId],
+  )
+  return rows[0]?.network_enabled ?? null
+}
+
+/** Store the requested sandboxed outbound-internet override and return live status. */
+export async function setComputerNetworkMode(args: {
+  computerId: string
+  companyId: string
+  enabled: boolean
+}): Promise<{ enabled: boolean; active: boolean; supervised: boolean | null; online: boolean } | null> {
+  const { rows } = await pool.query<{
+    network_enabled: boolean
+    network_active: boolean
+    daemon_supervised: boolean | null
+    status: ComputerStatus
+  }>(
+    `UPDATE computers SET network_enabled = $3
+      WHERE id = $1 AND company_id = $2 AND kind <> 'cloud' AND revoked_at IS NULL
+      RETURNING network_enabled, network_active, daemon_supervised, status`,
+    [args.computerId, args.companyId, args.enabled],
+  )
+  const row = rows[0]
+  return row ? {
+    enabled: row.network_enabled,
+    active: row.network_active,
+    supervised: row.daemon_supervised,
+    online: row.status !== 'offline',
+  } : null
+}
+
+/** Persist per-computer coding session timeout overrides (in seconds; NULL resets to defaults). */
+export async function setComputerCodingTimeouts(args: {
+  computerId: string
+  companyId: string
+  idleTimeoutSec: number | null
+  maxRuntimeSec: number | null
+}): Promise<{ idleTimeoutSec: number | null; maxRuntimeSec: number | null } | null> {
+  const { rows } = await pool.query<{
+    coding_idle_timeout_sec: number | null
+    coding_max_runtime_sec: number | null
+  }>(
+    `UPDATE computers
+        SET coding_idle_timeout_sec = $3,
+            coding_max_runtime_sec = $4
+      WHERE id = $1 AND company_id = $2 AND kind <> 'cloud' AND revoked_at IS NULL
+      RETURNING coding_idle_timeout_sec, coding_max_runtime_sec`,
+    [args.computerId, args.companyId, args.idleTimeoutSec, args.maxRuntimeSec],
+  )
+  const row = rows[0]
+  return row ? {
+    idleTimeoutSec: row.coding_idle_timeout_sec,
+    maxRuntimeSec: row.coding_max_runtime_sec,
   } : null
 }
 
@@ -1256,6 +1334,28 @@ export async function requestEngineDetect(args: {
     [args.computerId, args.companyId],
   )
   return Boolean(rowCount)
+}
+
+/** Verify a non-cloud paired computer belongs to `companyId` and is not revoked. */
+export async function canConfigureComputer(args: {
+  computerId: string
+  companyId: string
+}): Promise<{ id: string; name: string; online: boolean; hostInfo: HostInfo | null; networkEnabled: boolean } | null> {
+  const { rows } = await pool.query<{
+    id: string; name: string; status: string; host_info: unknown; network_enabled: boolean
+  }>(
+    `SELECT id, name, status, host_info, network_enabled FROM computers
+      WHERE id = $1 AND company_id = $2 AND kind <> 'cloud' AND revoked_at IS NULL LIMIT 1`,
+    [args.computerId, args.companyId],
+  )
+  const row = rows[0]
+  return row ? {
+    id: row.id,
+    name: row.name,
+    online: row.status !== 'offline',
+    hostInfo: sanitizeHostInfo(row.host_info),
+    networkEnabled: Boolean(row.network_enabled),
+  } : null
 }
 
 /** Authorize an app-initiated engine update. The computer must be this
