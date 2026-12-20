@@ -4,6 +4,8 @@
  * only the known keys, in bounded sizes, before it stores and shows them to the
  * workspace.
  */
+import { sanitizeGithubAuthStatus, type ComputerGithubAuthStatus } from './github-auth.js'
+
 export interface HostAddress {
   iface: string
   address: string
@@ -38,6 +40,8 @@ export interface HostInfo {
   loadAverage: [number, number, number] | null
   diskFreeBytes: number | null
   diskTotalBytes: number | null
+  /** Non-secret GitHub auth health for BYOA coding machines on this host. */
+  githubAuth?: ComputerGithubAuthStatus | null
   /** The server left out the account, the home and the addresses for a viewer who is not an owner or admin. */
   restricted: boolean
 }
@@ -98,6 +102,7 @@ export function sanitizeHostInfo(raw: unknown): HostInfo | null {
     loadAverage: load,
     diskFreeBytes: amount(r.diskFreeBytes),
     diskTotalBytes: amount(r.diskTotalBytes),
+    githubAuth: sanitizeGithubAuthStatus(r.githubAuth),
     restricted: false,
   }
 }

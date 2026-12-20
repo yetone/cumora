@@ -9,7 +9,11 @@ import {
   codingEngine, codingKey, codingKeyFromRepoUrl, codingProjects, codingSha, normalizeCodingRepoUrl,
   type CodingProject, type CodingWork, type CodingWorkResult,
 } from '../../../../shared/coding.js'
-import { runCodingWorktreeTurn, type CodingWorktreeTurnInput } from './engine.js'
+import { allowUnsandboxedByoa, isByoaNetworkAllowed, runCodingWorktreeTurn, type CodingWorktreeTurnInput } from './engine.js'
+import {
+  describeGithubAuthStatus, githubAuthPath, githubGitAuthOverlay, invalidateGithubAuthProbeCache,
+  probeGithubAuthStatus, readStoredGithubAuth, sanitizeGithubErrorText,
+} from './github-auth.js'
 import { providerProfileEnv, readProviderProfiles, redactProviderSecret, type ProviderProfile } from './provider-profiles.js'
 
 const run = promisify(execFile)
@@ -126,13 +130,73 @@ async function repoGit(projectPath: string): Promise<string> {
   return gitDir
 }
 
-async function git(gitDir: string, worktree: string, args: string[], signal?: AbortSignal): Promise<string> {
-  const result = await run('git', [`--git-dir=${gitDir}`, `--work-tree=${worktree}`, ...safeGitArgs, ...args], {
+type ExecError = NodeJS.ErrnoException & { stderr?: string; stdout?: string }
+
+function gitErrorDetail(error: unknown, secrets: readonly (string | null | undefined)[] = []): string {
+  const err = error as ExecError
+  const raw = typeof err?.stderr === 'string' && err.stderr.trim()
+    ? err.stderr
+    : typeof err?.stdout === 'string' && err.stdout.trim()
+      ? err.stdout
+      : err instanceof Error ? err.message : String(error)
+  return sanitizeGithubErrorText(raw, secrets)
+}
+
+function isGithubRemoteUrl(url: string | null | undefined): boolean {
+  if (!url) return false
+  return /(?:^https:\/\/(?:[^/@\s]+@)?github\.com\/|^ssh:\/\/git@github\.com\/|^git@github\.com:)/i.test(url.trim())
+}
+
+async function formatHostGitFailure(args: {
+  operation: string
+  error: unknown
+  remoteUrl?: string | null
+  authToken?: string | null
+  githubAuthFile?: string
+}): Promise<Error> {
+  const detail = gitErrorDetail(args.error, [args.authToken])
+  const githubRemote = isGithubRemoteUrl(args.remoteUrl)
+  if (githubRemote && /auth|token|credential|username|permission|denied|401|403|not found/i.test(detail)) {
+    invalidateGithubAuthProbeCache()
+  }
+  const githubAuth = await probeGithubAuthStatus({
+    filePath: args.githubAuthFile ?? githubAuthPath,
+    ...(githubRemote ? { force: false } : {}),
+  }).catch(() => null)
+  const diag = [
+    `internet=${isByoaNetworkAllowed() ? 'on' : 'off'}`,
+    `compatibility_mode=${allowUnsandboxedByoa() ? 'on' : 'off'}`,
+    'coding_turn_sandbox=always_enforced',
+    `github_auth=${describeGithubAuthStatus(githubAuth)}`,
+  ].join(', ')
+  const parts = [
+    `${args.operation} failed (host daemon, outside coding sandbox)${detail ? `: ${detail}` : ''}`,
+    `[computer: ${diag}]`,
+  ]
+  if (githubRemote && (!githubAuth || githubAuth.state !== 'connected')) {
+    parts.push('Action: connect a GitHub account for this computer in Settings → Computers (GitHub browser login or PAT).')
+  }
+  const code = (args.error as NodeJS.ErrnoException | null)?.code
+  return Object.assign(new Error(parts.join(' ')), code ? { code } : {})
+}
+
+async function git(
+  gitDir: string,
+  worktree: string,
+  args: string[],
+  signal?: AbortSignal,
+  authToken?: string | null,
+): Promise<string> {
+  const overlay = githubGitAuthOverlay(authToken)
+  const result = await run('git', [...overlay.gitArgs, `--git-dir=${gitDir}`, `--work-tree=${worktree}`, ...safeGitArgs, ...args], {
     // Run from outside model-written files. Every repository location is explicit.
-    cwd: dirname(gitDir), env: gitEnv(), timeout: 60_000, maxBuffer: 1024 * 1024, signal,
-  }).catch((error: NodeJS.ErrnoException) => {
-    // Git error output can include credential-bearing remote URLs.
-    throw Object.assign(new Error(`git ${args[0]} failed`), { code: error.code })
+    cwd: dirname(gitDir), env: { ...gitEnv(), ...overlay.env }, timeout: 60_000, maxBuffer: 1024 * 1024, signal,
+  }).catch((error: ExecError) => {
+    const detail = gitErrorDetail(error, [authToken])
+    throw Object.assign(new Error(detail ? `git ${args[0]} failed: ${detail}` : `git ${args[0]} failed`), {
+      code: error.code,
+      stderr: error.stderr,
+    })
   })
   return result.stdout.trim()
 }
@@ -254,8 +318,15 @@ export async function verifyCodingGitFile(worktree: string, gitDir: string): Pro
   }
 }
 
-function sanitizeWorkerError(message: string, projectPath: string, profile?: ProviderProfile | null): string {
+function sanitizeWorkerError(
+  message: string,
+  projectPath: string,
+  profile?: ProviderProfile | null,
+  authToken?: string | null,
+): string {
   let clean = redactProviderSecret(message, profile ?? undefined)
+  if (authToken && authToken.length >= 6) clean = clean.replaceAll(authToken, '<redacted>')
+  clean = clean.replace(/\b(?:gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+)\b/g, '<redacted>')
   const home = homedir()
   if (projectPath) clean = clean.replaceAll(projectPath, '<repo>')
   if (home) clean = clean.replaceAll(home, '~')
@@ -273,23 +344,48 @@ async function resolveCommitIdentityArgs(workGit: (args: string[]) => Promise<st
   return args
 }
 
-async function gitBare(gitDir: string, args: string[], signal?: AbortSignal): Promise<string> {
-  const result = await run('git', [`--git-dir=${gitDir}`, ...safeGitArgs, ...args], {
-    cwd: dirname(gitDir), env: gitEnv(), timeout: 60_000, maxBuffer: 1024 * 1024, signal,
-  }).catch((error: NodeJS.ErrnoException) => {
-    throw Object.assign(new Error(`git ${args[0]} failed`), { code: error.code })
+async function gitBare(
+  gitDir: string,
+  args: string[],
+  signal?: AbortSignal,
+  authToken?: string | null,
+): Promise<string> {
+  const overlay = githubGitAuthOverlay(authToken)
+  const result = await run('git', [...overlay.gitArgs, `--git-dir=${gitDir}`, ...safeGitArgs, ...args], {
+    cwd: dirname(gitDir), env: { ...gitEnv(), ...overlay.env }, timeout: 60_000, maxBuffer: 1024 * 1024, signal,
+  }).catch((error: ExecError) => {
+    const detail = gitErrorDetail(error, [authToken])
+    throw Object.assign(new Error(detail ? `git ${args[0]} failed: ${detail}` : `git ${args[0]} failed`), {
+      code: error.code,
+      stderr: error.stderr,
+    })
   })
   return result.stdout.trim()
 }
 
-async function cloneBareRepo(remoteUrl: string, bareRepo: string, signal: AbortSignal): Promise<void> {
-  await run('git', [
-    ...safeGitArgs, 'clone', '--bare', '--no-local', '--depth=50', '--', remoteUrl, bareRepo,
-  ], {
-    cwd: dirname(bareRepo), env: gitEnv(), timeout: 180_000, maxBuffer: 2 * 1024 * 1024, signal,
-  }).catch((error: NodeJS.ErrnoException) => {
-    throw Object.assign(new Error('git clone failed — check repository URL and host git/gh credentials'), { code: error.code })
-  })
+async function cloneBareRepo(
+  remoteUrl: string,
+  bareRepo: string,
+  signal: AbortSignal,
+  authToken?: string | null,
+  githubAuthFile?: string,
+): Promise<void> {
+  const overlay = githubGitAuthOverlay(authToken)
+  try {
+    await run('git', [
+      ...overlay.gitArgs, ...safeGitArgs, 'clone', '--bare', '--no-local', '--depth=50', '--', remoteUrl, bareRepo,
+    ], {
+      cwd: dirname(bareRepo), env: { ...gitEnv(), ...overlay.env }, timeout: 180_000, maxBuffer: 2 * 1024 * 1024, signal,
+    })
+  } catch (error) {
+    throw await formatHostGitFailure({
+      operation: 'git clone',
+      error,
+      remoteUrl,
+      authToken,
+      githubAuthFile,
+    })
+  }
 }
 
 function parseSymrefHead(output: string): string | null {
@@ -297,15 +393,24 @@ function parseSymrefHead(output: string): string | null {
   return match ? match[1] : null
 }
 
-async function fetchBareRepo(bareRepo: string, signal: AbortSignal): Promise<string> {
+async function fetchBareRepo(
+  bareRepo: string,
+  remoteUrl: string,
+  signal: AbortSignal,
+  authToken?: string | null,
+  githubAuthFile?: string,
+): Promise<string> {
   let symrefOut: string
   try {
-    symrefOut = await gitBare(bareRepo, ['ls-remote', '--symref', '--', 'origin', 'HEAD'], signal)
+    symrefOut = await gitBare(bareRepo, ['ls-remote', '--symref', '--', 'origin', 'HEAD'], signal, authToken)
   } catch (error) {
-    throw Object.assign(
-      new Error('git fetch failed — check repository URL and host git/gh credentials'),
-      { code: (error as NodeJS.ErrnoException).code },
-    )
+    throw await formatHostGitFailure({
+      operation: 'git fetch',
+      error,
+      remoteUrl,
+      authToken,
+      githubAuthFile,
+    })
   }
   let base = parseSymrefHead(symrefOut)
   if (!base) {
@@ -313,14 +418,23 @@ async function fetchBareRepo(bareRepo: string, signal: AbortSignal): Promise<str
   }
   if (!base || base.startsWith('-')) throw new Error('repository has no default branch')
   await gitBare(bareRepo, ['check-ref-format', `refs/heads/${base}`], signal)
-  await run('git', [
-    `--git-dir=${bareRepo}`, ...safeGitArgs,
-    'fetch', '--depth=50', '--no-tags', '--', 'origin', `+refs/heads/${base}:refs/remotes/origin/${base}`,
-  ], {
-    cwd: dirname(bareRepo), env: gitEnv(), timeout: 180_000, maxBuffer: 2 * 1024 * 1024, signal,
-  }).catch((error: NodeJS.ErrnoException) => {
-    throw Object.assign(new Error('git fetch failed — check repository URL and host git/gh credentials'), { code: error.code })
-  })
+  const overlay = githubGitAuthOverlay(authToken)
+  try {
+    await run('git', [
+      ...overlay.gitArgs, `--git-dir=${bareRepo}`, ...safeGitArgs,
+      'fetch', '--depth=50', '--no-tags', '--', 'origin', `+refs/heads/${base}:refs/remotes/origin/${base}`,
+    ], {
+      cwd: dirname(bareRepo), env: { ...gitEnv(), ...overlay.env }, timeout: 180_000, maxBuffer: 2 * 1024 * 1024, signal,
+    })
+  } catch (error) {
+    throw await formatHostGitFailure({
+      operation: 'git fetch',
+      error,
+      remoteUrl,
+      authToken,
+      githubAuthFile,
+    })
+  }
   const fetchedSha = await gitBare(bareRepo, ['rev-parse', '--verify', `refs/remotes/origin/${base}^{commit}`], signal)
   await gitBare(bareRepo, ['update-ref', `refs/heads/${base}`, fetchedSha], signal)
   await gitBare(bareRepo, ['symbolic-ref', 'HEAD', `refs/heads/${base}`], signal)
@@ -431,6 +545,8 @@ async function syncCachedBareRepo(
   canonicalUrl: string,
   remoteUrl: string,
   signal: AbortSignal,
+  authToken?: string | null,
+  githubAuthFile?: string,
 ): Promise<string> {
   const existing = await lstat(bareRepo).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return null
@@ -439,7 +555,7 @@ async function syncCachedBareRepo(
   if (!existing) {
     const tmpBare = `${bareRepo}.tmp-${randomUUID()}`
     try {
-      await cloneBareRepo(remoteUrl, tmpBare, signal)
+      await cloneBareRepo(remoteUrl, tmpBare, signal, authToken, githubAuthFile)
       if (process.platform !== 'win32') await chmod(tmpBare, 0o700)
       const base = await gitBare(tmpBare, ['symbolic-ref', '--short', 'HEAD'], signal).catch(() => '')
       if (!base || base.startsWith('-')) throw new Error('repository has no default branch')
@@ -457,7 +573,7 @@ async function syncCachedBareRepo(
     }
   }
   await verifyOwnedBareRepo(bareRepo, remoteUrl, signal)
-  const base = await fetchBareRepo(bareRepo, signal)
+  const base = await fetchBareRepo(bareRepo, remoteUrl, signal, authToken, githubAuthFile)
   await writeJsonMeta(join(bareRepo, REPO_CACHE_META_FILE), {
     version: 1, repoUrl: canonicalUrl, lastUsedAt: Date.now(),
   })
@@ -635,8 +751,11 @@ export async function runCodingWork(
   providersFile = providersPath,
   reposDir = repoCacheRoot,
   resolveRemoteUrl: (canonicalUrl: string) => string = (url) => url,
+  githubAuthFile = githubAuthPath,
 ): Promise<CodingWorkResult> {
   const op = work.operation
+  const storedGithub = await readStoredGithubAuth(githubAuthFile).catch(() => null)
+  const authToken = storedGithub?.token ?? null
   if (work.repoUrl) {
     const canonicalUrl = normalizeCodingRepoUrl(work.repoUrl)
     if (!canonicalUrl || canonicalUrl !== work.repoUrl ||
@@ -702,7 +821,7 @@ export async function runCodingWork(
       if (await lstat(wt).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error })) {
         throw new Error('coding worktree already exists')
       }
-      base = await syncCachedBareRepo(bareRepo, canonicalUrl, remoteUrl, signal)
+      base = await syncCachedBareRepo(bareRepo, canonicalUrl, remoteUrl, signal, authToken, githubAuthFile)
       await gitBare(bareRepo, ['check-ref-format', `refs/heads/${work.branch}`], signal)
       try {
         await gitBare(bareRepo, ['worktree', 'add', '--no-track', '-b', work.branch, wt, `refs/remotes/origin/${base}`], signal)
@@ -743,6 +862,8 @@ export async function runCodingWork(
       signal,
       turn,
       providersFile,
+      authToken,
+      githubAuthFile,
     })
   }
 
@@ -801,6 +922,8 @@ export async function runCodingWork(
     signal,
     turn,
     providersFile,
+    authToken,
+    githubAuthFile,
   })
 }
 
@@ -818,11 +941,16 @@ async function executeWorktreeOperation(ctx: {
   signal: AbortSignal
   turn: (input: CodingWorktreeTurnInput) => Promise<{ detail: string; resumeId: string }>
   providersFile: string
+  authToken: string | null
+  githubAuthFile: string
 }): Promise<CodingWorkResult> {
-  const { work, op, common, wt, admin, remote, base, remoteDigest, sanitizePath, ghCwd, signal, turn, providersFile } = ctx
-  const workGit = async (args: string[], gitSignal?: AbortSignal) => {
+  const {
+    work, op, common, wt, admin, remote, base, remoteDigest, sanitizePath, ghCwd,
+    signal, turn, providersFile, authToken, githubAuthFile,
+  } = ctx
+  const workGit = async (args: string[], gitSignal?: AbortSignal, withAuth = false) => {
     await verifyCodingGitFile(wt, admin)
-    return git(admin, wt, args, gitSignal)
+    return git(admin, wt, args, gitSignal, withAuth ? authToken : null)
   }
 
   await verifyCodingGitFile(wt, admin)
@@ -852,7 +980,6 @@ async function executeWorktreeOperation(ctx: {
       const prompt = [
         'Implement and verify changes locally in this git worktree.',
         'Cumora handles git commit and publication after your turn; do not attempt to push.',
-        'If you run git status or git diff in Claude bash, prefix with GIT_CONFIG_GLOBAL=/dev/null.',
         'Report checks run and any blockers concisely.',
         '',
         op.prompt,
@@ -869,13 +996,13 @@ async function executeWorktreeOperation(ctx: {
       }
       return {
         ok: true,
-        detail: sanitizeWorkerError(result.detail, sanitizePath, profile),
+        detail: sanitizeWorkerError(result.detail, sanitizePath, profile, authToken),
         resumeId: result.resumeId,
         headSha: await workGit(['rev-parse', 'HEAD'], signal),
       }
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'coding turn failed'
-      throw new Error(sanitizeWorkerError(msg, sanitizePath, profile))
+      throw new Error(sanitizeWorkerError(msg, sanitizePath, profile, authToken))
     } finally {
       await rm(workerTmp, { recursive: true, force: true })
     }
@@ -891,10 +1018,20 @@ async function executeWorktreeOperation(ctx: {
   const ref = `refs/heads/${work.branch}`
   signal.throwIfAborted()
   if (op.kind === 'delete_branch') {
-    await workGit([
-      'push', '--no-follow-tags', '--recurse-submodules=no',
-      `--force-with-lease=${ref}:${op.approvedHeadSha}`, '--', remote, `:${ref}`,
-    ])
+    try {
+      await workGit([
+        'push', '--no-follow-tags', '--recurse-submodules=no',
+        `--force-with-lease=${ref}:${op.approvedHeadSha}`, '--', remote, `:${ref}`,
+      ], undefined, true)
+    } catch (error) {
+      throw await formatHostGitFailure({
+        operation: 'git push (delete remote branch)',
+        error,
+        remoteUrl: url,
+        authToken,
+        githubAuthFile,
+      })
+    }
     return { ok: true, detail: 'Remote coding branch deleted' }
   }
   let githubRepo: string | undefined
@@ -903,23 +1040,40 @@ async function executeWorktreeOperation(ctx: {
     if (!githubRepo) throw new Error('pull requests require a github.com push remote')
   }
   // Never abort mid-push once started; let git finish so the outcome stays known.
-  await workGit(['push', '--no-follow-tags', '--recurse-submodules=no', '--', remote, `${op.approvedHeadSha}:${ref}`])
+  try {
+    await workGit(['push', '--no-follow-tags', '--recurse-submodules=no', '--', remote, `${op.approvedHeadSha}:${ref}`], undefined, true)
+  } catch (error) {
+    throw await formatHostGitFailure({
+      operation: 'git push',
+      error,
+      remoteUrl: url,
+      authToken,
+      githubAuthFile,
+    })
+  }
   if (!githubRepo) return { ok: true, detail: 'Approved commit pushed' }
   await verifyCodingGitFile(wt, admin)
+  const ghEnv = authToken ? { ...gitEnv(), GH_TOKEN: authToken } : gitEnv()
   const prUrl = await run('gh', [
     'pr', 'create', '--repo', githubRepo, '--base', base,
     '--head', work.branch, `--title=${work.title}`, `--body=Cumora coding session ${work.sessionId}`,
-  ], { cwd: ghCwd, env: gitEnv(), timeout: 60_000, maxBuffer: 1024 * 1024 })
+  ], { cwd: ghCwd, env: ghEnv, timeout: 60_000, maxBuffer: 1024 * 1024 })
     .then(({ stdout }) => stdout.trim())
-    .catch(async () => {
+    .catch(async (createErr) => {
       // If a PR already exists for this branch (e.g. second turn pushed), return its URL cleanly.
       const existing = await run('gh', [
         'pr', 'view', work.branch, '--repo', githubRepo!, '--json', 'url', '--jq', '.url',
-      ], { cwd: ghCwd, env: gitEnv(), timeout: 30_000, maxBuffer: 256 * 1024 })
+      ], { cwd: ghCwd, env: ghEnv, timeout: 30_000, maxBuffer: 256 * 1024 })
         .then(({ stdout }) => stdout.trim())
         .catch(() => '')
       if (existing.startsWith('https://github.com/')) return existing
-      throw new Error('Approved commit was pushed, but pull request creation failed')
+      throw await formatHostGitFailure({
+        operation: 'gh pr create (commit was pushed)',
+        error: createErr,
+        remoteUrl: url,
+        authToken,
+        githubAuthFile,
+      })
     })
   return { ok: true, detail: 'Pull request ready', link: prUrl }
 }

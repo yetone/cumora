@@ -1303,6 +1303,20 @@ export async function requestEngineDetect(args: {
   return Boolean(rowCount)
 }
 
+/** Verify a non-cloud paired computer belongs to `companyId` and is not revoked. */
+export async function canConfigureComputer(args: {
+  computerId: string
+  companyId: string
+}): Promise<{ id: string; name: string; online: boolean } | null> {
+  const { rows } = await pool.query<{ id: string; name: string; status: string }>(
+    `SELECT id, name, status FROM computers
+      WHERE id = $1 AND company_id = $2 AND kind <> 'cloud' AND revoked_at IS NULL LIMIT 1`,
+    [args.computerId, args.companyId],
+  )
+  const row = rows[0]
+  return row ? { id: row.id, name: row.name, online: row.status !== 'offline' } : null
+}
+
 /** Authorize an app-initiated engine update. The computer must be this
  *  company's, and the engine must be one it already reported as outdated — the
  *  card is the only place the button exists, and a daemon should never be told

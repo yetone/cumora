@@ -69,11 +69,15 @@ import {
   cloudComputerId, issueRepairCode, requestEngineDetect, reportDetectedEngines,
   getComputerUnsandboxedMode, setComputerUnsandboxedMode,
   getComputerNetworkMode, setComputerNetworkMode,
-  setComputerDefaultEngine, updateEngineDefaults, getEngineDefaults, canUpdateEngine,
+  setComputerDefaultEngine, updateEngineDefaults, getEngineDefaults, canUpdateEngine, canConfigureComputer,
   rotateCompanyPairingCode, PAIRABLE_ENGINES, type EngineId,
 } from '../agents/computer/registry.js'
-import { attachComputerControlStream, deliverComputerNetworkMode, deliverComputerSecurityMode, deliverEngineDetect, deliverEngineUpdate } from '../agents/computer/control-bus.js'
+import { attachComputerControlStream, deliverComputerGithubAuth, deliverComputerNetworkMode, deliverComputerSecurityMode, deliverEngineDetect, deliverEngineUpdate } from '../agents/computer/control-bus.js'
 import { getEngineUpdate, reportEngineUpdate, startEngineUpdate } from '../agents/computer/engine-update.js'
+import {
+  cancelGithubAuthJob, claimGithubPatSecret, getGithubAuthJob, isValidGithubPatInput,
+  publicGithubAuthJob, reportGithubAuthJob, startGithubAuthJob,
+} from '../agents/computer/github-auth-jobs.js'
 import { companyTier } from '../tier.js'
 import { registerCodingRoutes } from '../coding.js'
 import { createShippingRouter } from './shipping-router.js'
@@ -1424,6 +1428,125 @@ api.post('/computers/me/engine-updates/:updateId', safe(async (req, res) => {
   if (!(await reportEngineUpdate(computerId, String(req.params.updateId), status, error))) {
     throw new HttpError(409, 'engine update is no longer pending for this computer')
   }
+  res.json({ ok: true })
+}))
+
+// Web-initiated GitHub authentication for a paired computer's Coding Machines
+// (Device Flow browser login, one-time PAT delivery, and disconnect). Tokens
+// are never persisted in Postgres and never cross the SSE control stream.
+api.post('/computers/:id/github-auth/device', safe(async (req, res) => {
+  const { companyId } = await requireCompanyRole(req)
+  const computerId = String(req.params.id)
+  const comp = await canConfigureComputer({ computerId, companyId })
+  if (!comp) throw new HttpError(404, 'computer not found or not configurable')
+  const { job, replacedJobId } = await startGithubAuthJob({ computerId, companyId, mode: 'device' })
+  if (replacedJobId) {
+    await deliverComputerGithubAuth(computerId, 'cancel', replacedJobId).catch(() => {})
+  }
+  let delivered = false
+  try {
+    delivered = (await deliverComputerGithubAuth(computerId, 'device', job.id)) > 0
+  } catch (error) {
+    console.warn('[computers] github device auth signal failed:', error instanceof Error ? error.message : String(error))
+  }
+  if (!delivered) {
+    await reportGithubAuthJob(computerId, job.id, { status: 'failed', error: 'the computer has no connected control stream' })
+    throw new HttpError(409, `${comp.name} is offline. Start its daemon and try again.`)
+  }
+  res.json({ ok: true, job: publicGithubAuthJob(job) })
+}))
+
+api.post('/computers/:id/github-auth/pat', safe(async (req, res) => {
+  const { companyId } = await requireCompanyRole(req)
+  const computerId = String(req.params.id)
+  const comp = await canConfigureComputer({ computerId, companyId })
+  if (!comp) throw new HttpError(404, 'computer not found or not configurable')
+  const token = req.body?.token
+  if (!isValidGithubPatInput(token)) {
+    throw new HttpError(400, 'enter a valid GitHub personal access token without spaces or line breaks')
+  }
+  const { job, replacedJobId } = await startGithubAuthJob({
+    computerId, companyId, mode: 'pat', patToken: token,
+  })
+  if (replacedJobId) {
+    await deliverComputerGithubAuth(computerId, 'cancel', replacedJobId).catch(() => {})
+  }
+  let delivered = false
+  try {
+    delivered = (await deliverComputerGithubAuth(computerId, 'pat', job.id)) > 0
+  } catch (error) {
+    console.warn('[computers] github pat auth signal failed:', error instanceof Error ? error.message : String(error))
+  }
+  if (!delivered) {
+    await reportGithubAuthJob(computerId, job.id, { status: 'failed', error: 'the computer has no connected control stream' })
+    throw new HttpError(409, `${comp.name} is offline. Start its daemon and try again.`)
+  }
+  res.json({ ok: true, job: publicGithubAuthJob(job) })
+}))
+
+api.delete('/computers/:id/github-auth', safe(async (req, res) => {
+  const { companyId } = await requireCompanyRole(req)
+  const computerId = String(req.params.id)
+  const comp = await canConfigureComputer({ computerId, companyId })
+  if (!comp) throw new HttpError(404, 'computer not found or not configurable')
+  const { job, replacedJobId } = await startGithubAuthJob({ computerId, companyId, mode: 'logout' })
+  if (replacedJobId) {
+    await deliverComputerGithubAuth(computerId, 'cancel', replacedJobId).catch(() => {})
+  }
+  let delivered = false
+  try {
+    delivered = (await deliverComputerGithubAuth(computerId, 'logout', job.id)) > 0
+  } catch (error) {
+    console.warn('[computers] github logout signal failed:', error instanceof Error ? error.message : String(error))
+  }
+  if (!delivered) {
+    await reportGithubAuthJob(computerId, job.id, { status: 'failed', error: 'the computer has no connected control stream' })
+    throw new HttpError(409, `${comp.name} is offline. Start its daemon and try again.`)
+  }
+  res.json({ ok: true, job: publicGithubAuthJob(job) })
+}))
+
+api.get('/computers/:id/github-auth/:jobId', safe(async (req, res) => {
+  const { companyId } = await requireCompanyRole(req)
+  const job = await getGithubAuthJob(String(req.params.jobId))
+  if (!job || job.companyId !== companyId || job.computerId !== String(req.params.id)) {
+    throw new HttpError(404, 'GitHub sign-in request not found or expired')
+  }
+  res.json(publicGithubAuthJob(job))
+}))
+
+api.delete('/computers/:id/github-auth/:jobId', safe(async (req, res) => {
+  const { companyId } = await requireCompanyRole(req)
+  const computerId = String(req.params.id)
+  const jobId = String(req.params.jobId)
+  const cancelled = await cancelGithubAuthJob(companyId, computerId, jobId)
+  if (!cancelled) throw new HttpError(404, 'GitHub sign-in request not found or expired')
+  await deliverComputerGithubAuth(computerId, 'cancel', jobId).catch(() => {})
+  res.json({ ok: true })
+}))
+
+api.post('/computers/me/github-auth/:jobId/claim', safe(async (req, res) => {
+  const { computerId } = await requireDevice(req)
+  const token = await claimGithubPatSecret(computerId, String(req.params.jobId))
+  if (!token) throw new HttpError(404, 'GitHub token delivery expired or was already claimed')
+  res.json({ token })
+}))
+
+api.post('/computers/me/github-auth/:jobId', safe(async (req, res) => {
+  const { computerId } = await requireDevice(req)
+  const status = req.body?.status
+  if (status !== 'running' && status !== 'awaiting_user' && status !== 'succeeded' && status !== 'failed') {
+    throw new HttpError(400, 'invalid GitHub auth status')
+  }
+  const ok = await reportGithubAuthJob(computerId, String(req.params.jobId), {
+    status,
+    userCode: req.body?.userCode,
+    verificationUri: req.body?.verificationUri,
+    expiresAt: req.body?.expiresAt,
+    login: req.body?.login,
+    error: req.body?.error,
+  })
+  if (!ok) throw new HttpError(409, 'GitHub sign-in request is no longer active for this computer')
   res.json({ ok: true })
 }))
 

@@ -130,6 +130,21 @@ export async function deliverComputerNetworkMode(computerId: string, networkAllo
   return redis.publish(CH_COMPUTER_CONTROL_PREFIX + computerId, JSON.stringify(event))
 }
 
+/** Opaque nudge telling a paired daemon to start/cancel a GitHub auth flow or disconnect. */
+export async function deliverComputerGithubAuth(
+  computerId: string,
+  action: 'device' | 'pat' | 'logout' | 'cancel',
+  id: string,
+): Promise<number> {
+  const event: ComputerControlEvent = {
+    kind: 'github.auth',
+    id,
+    at: Date.now(),
+    action,
+  }
+  return redis.publish(CH_COMPUTER_CONTROL_PREFIX + computerId, JSON.stringify(event))
+}
+
 /** Attach the authenticated daemon's long-lived SSE control stream. */
 export async function attachComputerControlStream(
   computerId: string,

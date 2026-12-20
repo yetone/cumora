@@ -972,7 +972,24 @@ fingerprints to Cumora; local clone paths stay on the host.
   Claude/Codex worktree sandbox even when the host daemon enables
   `CUMORA_BYOA_ALLOW_UNSANDBOXED=1`. Repository `.git` metadata stays read-only
   to the model, `<worktree>/.git` is verified with `O_NOFOLLOW` before every
-  trusted Git command, and the daemon commits changes after each turn.
+  trusted Git command, both Claude and Codex coding turns receive
+  `GIT_CONFIG_GLOBAL=/dev/null` and `GIT_CONFIG_NOSYSTEM=1` so in-worktree
+  `git` commands never fail on host `~/.gitconfig`, and the daemon commits
+  changes after each turn.
+- **Web-managed GitHub authentication for BYOA computers.** Owners and admins
+  can connect a GitHub account for any paired computer in **Settings →
+  Computers** using either **GitHub Browser login (OAuth Device Flow)** or a
+  **Personal Access Token (PAT)**. The daemon verifies the token directly with
+  GitHub and stores it locally in `~/.cumora/coding-github.json` (mode `0600`);
+  Cumora never stores GitHub tokens in Postgres or exposes them to sandboxed
+  agent turns. Host `git`/`gh` commands run by the coding worker supply the
+  token only to `https://github.com` via an inline env-backed credential helper
+  and `GH_TOKEN` (bypassing headless macOS Keychain locks).
+- **Actionable diagnostics on coding failures.** `cumora coding projects`,
+  `cumora coding read`, `cumora whoami`, and host `git`/`gh` failure details
+  include sanitized stderr plus live computer capability flags (`internet`,
+  `compatibility_mode`, `coding_turn_sandbox`, and `github_auth` status) so
+  agents can diagnose failed pushes, clones, or sign-ins accurately.
 - **External mutations require owner/admin approval.**
   `cumora coding publish <session> <push|pr|delete_branch>` posts a room
   approval card pinned to the exact committed `headSha`. Only an active

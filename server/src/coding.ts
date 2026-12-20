@@ -8,6 +8,7 @@ import {
   CODING_PUBLISH_ACTIONS, codingEngine, codingKeyFromRepoUrl, codingProjects, codingSha, normalizeCodingRepoUrl,
   type CodingOperation, type CodingPublishAction, type CodingSession, type CodingStanding, type CodingWork, type CodingWorkResult,
 } from '../../shared/coding.js'
+import { sanitizeGithubAuthStatus, type ComputerGithubAuthStatus } from '../../shared/github-auth.js'
 import { joinBodyArgs, type ParsedArgs } from './agents/cli-parse.js'
 import type { CliResult } from './agents/cli-result.js'
 import { deliverCodingWork } from './agents/computer/control-bus.js'
@@ -545,6 +546,88 @@ async function hasActiveTrust(client: PoolClient | typeof pool, s: Session): Pro
   return Boolean(rowCount)
 }
 
+export interface CodingComputerDiagnostics {
+  name: string
+  status: string
+  internetEnabled: boolean
+  internetActive: boolean
+  compatibilityModeEnabled: boolean
+  compatibilityModeActive: boolean
+  codingTurnSandbox: 'always_enforced'
+  githubAuth: ComputerGithubAuthStatus
+}
+
+type ComputerDiagRow = {
+  name: string
+  status: string
+  network_enabled: boolean
+  network_active: boolean
+  unsandboxed_enabled: boolean
+  unsandboxed_active: boolean
+  host_info: unknown
+}
+
+export function buildComputerDiagnostics(row: ComputerDiagRow): CodingComputerDiagnostics {
+  const hostInfo = row.host_info && typeof row.host_info === 'object' ? row.host_info as Record<string, unknown> : null
+  const githubAuth: ComputerGithubAuthStatus = sanitizeGithubAuthStatus(hostInfo?.githubAuth) ?? {
+    state: 'not_connected',
+    login: null,
+    source: 'none',
+    error: null,
+    checkedAt: null,
+  }
+  return {
+    name: row.name,
+    status: row.status,
+    internetEnabled: Boolean(row.network_enabled),
+    internetActive: Boolean(row.network_active),
+    compatibilityModeEnabled: Boolean(row.unsandboxed_enabled),
+    compatibilityModeActive: Boolean(row.unsandboxed_active),
+    codingTurnSandbox: 'always_enforced',
+    githubAuth,
+  }
+}
+
+export function formatComputerDiagnostics(diag: CodingComputerDiagnostics): string {
+  const gh = diag.githubAuth
+  const ghText = gh.state === 'connected'
+    ? `connected (@${gh.login ?? 'unknown'} via ${gh.source}${gh.error ? `; ${gh.error}` : ''})`
+    : gh.state === 'invalid'
+      ? `invalid (@${gh.login ?? 'unknown'} via ${gh.source}${gh.error ? `: ${gh.error}` : ''})`
+      : 'not_connected'
+  const internet = diag.internetActive === diag.internetEnabled
+    ? (diag.internetActive ? 'on' : 'off')
+    : `${diag.internetActive ? 'on' : 'off'} (pending ${diag.internetEnabled ? 'on' : 'off'})`
+  const compat = diag.compatibilityModeActive === diag.compatibilityModeEnabled
+    ? (diag.compatibilityModeActive ? 'on' : 'off')
+    : `${diag.compatibilityModeActive ? 'on' : 'off'} (pending ${diag.compatibilityModeEnabled ? 'on' : 'off'})`
+  return `[computer ${diag.name}: status=${diag.status}, internet=${internet}, compatibility_mode=${compat}, coding_turn_sandbox=${diag.codingTurnSandbox}, github_auth=${ghText}]`
+}
+
+async function readComputerDiagnostics(companyId: string, computerId: string | null): Promise<CodingComputerDiagnostics | null> {
+  if (!computerId) return null
+  const { rows: [row] } = await pool.query<ComputerDiagRow>(
+    `SELECT name, status, network_enabled, network_active, unsandboxed_enabled, unsandboxed_active, host_info
+       FROM computers
+      WHERE id = $1 AND company_id = $2 AND kind <> 'cloud' AND revoked_at IS NULL LIMIT 1`,
+    [computerId, companyId],
+  )
+  return row ? buildComputerDiagnostics(row) : null
+}
+
+async function readAgentComputerDiagnostics(actor: Agent): Promise<CodingComputerDiagnostics | null> {
+  const { rows: [row] } = await pool.query<ComputerDiagRow>(
+    `SELECT c.name, c.status, c.network_enabled, c.network_active,
+            c.unsandboxed_enabled, c.unsandboxed_active, c.host_info
+       FROM participants p
+       JOIN computers c ON c.id = p.computer_id AND c.company_id = p.company_id
+        AND c.kind <> 'cloud' AND c.revoked_at IS NULL
+      WHERE p.id = $1 AND p.company_id = $2 LIMIT 1`,
+    [actor.agentId, actor.companyId],
+  )
+  return row ? buildComputerDiagnostics(row) : null
+}
+
 async function readCoding(companyId: string, participantId: string, id: string) {
   const { rows: [session] } = await pool.query<Session>(
     'SELECT * FROM coding_sessions WHERE company_id = $1 AND id = $2',
@@ -557,8 +640,11 @@ async function readCoding(companyId: string, participantId: string, id: string) 
     'SELECT id, message_id AS "messageId", action, state, approved_head_sha AS "headSha" FROM coding_publish_requests WHERE session_id = $1 ORDER BY created_at DESC LIMIT 30',
     [id],
   )
-  const trusted = await hasActiveTrust(pool, session)
-  return { ...view(session), trusted, requests }
+  const [trusted, computer] = await Promise.all([
+    hasActiveTrust(pool, session),
+    readComputerDiagnostics(companyId, session.computer_id),
+  ])
+  return { ...view(session), trusted, requests, ...(computer ? { computer } : {}) }
 }
 
 async function queue(client: PoolClient, s: Session, operation: CodingOperation, publishId: string | null = null) {
@@ -925,8 +1011,10 @@ export function parseCodingCli(parsed: ParsedArgs): CodingCommand {
 
 async function listProjects(actor: Agent, room: string) {
   await roomMember(actor.companyId, actor.agentId, room)
-  const { rows: [local] } = await pool.query<{ coding_projects: unknown }>(
-    `SELECT c.coding_projects FROM participants p JOIN computers c
+  const { rows: [local] } = await pool.query<ComputerDiagRow & { coding_projects: unknown; kind: string }>(
+    `SELECT c.coding_projects, c.kind, c.name, c.status, c.network_enabled, c.network_active,
+            c.unsandboxed_enabled, c.unsandboxed_active, c.host_info
+       FROM participants p JOIN computers c
        ON c.id = p.computer_id AND c.company_id = p.company_id AND c.revoked_at IS NULL
       WHERE p.id = $1 AND p.company_id = $2`,
     [actor.agentId, actor.companyId],
@@ -940,10 +1028,12 @@ async function listProjects(actor: Agent, room: string) {
     catch { return { id: server.id, label: server.label, error: 'T3 project catalog unavailable' } }
   }))
   const byoa = codingProjects(local?.coding_projects ?? [])
+  const computer = local && local.kind !== 'cloud' ? buildComputerDiagnostics(local) : null
   const hasT3Projects = t3.some((entry) => 'projects' in entry && Array.isArray(entry.projects) && entry.projects.length > 0)
   return {
     byoa,
     t3,
+    ...(computer ? { computer } : {}),
     ...(byoa.length === 0 && !hasT3Projects
       ? { hint: 'No pre-registered coding projects yet. You can launch a BYOA session directly with any HTTPS Git URL (`cumora coding launch <room> https://github.com/owner/repo --title "<title>" -- "<prompt>"`), or the operator can pre-register a local clone with `cumora agent computer project add <key> <local-repo-path>`.' }
       : {}),
@@ -955,17 +1045,27 @@ export async function runCodingCli(parsed: ParsedArgs, actor: Agent): Promise<Cl
     return { ok: true, exitCode: 0, text: CODING_USAGE }
   }
   const command = parseCodingCli(parsed)
-  let result: unknown
-  switch (command.command) {
-    case 'projects': result = await listProjects(actor, command.target); break
-    case 'list': result = await listCoding(actor.companyId, actor.agentId, command.target); break
-    case 'read': result = await readCoding(actor.companyId, actor.agentId, command.target); break
-    case 'launch': result = await launch(actor, command.target, command.options); break
-    case 'send': result = await nextOperation(actor, command.target, { kind: 'send', prompt: command.prompt }); break
-    case 'cleanup': result = await nextOperation(actor, command.target, { kind: 'cleanup' }); break
-    case 'publish': result = await requestPublish(actor, command.target, command.action); break
+  try {
+    let result: unknown
+    switch (command.command) {
+      case 'projects': result = await listProjects(actor, command.target); break
+      case 'list': result = await listCoding(actor.companyId, actor.agentId, command.target); break
+      case 'read': result = await readCoding(actor.companyId, actor.agentId, command.target); break
+      case 'launch': result = await launch(actor, command.target, command.options); break
+      case 'send': result = await nextOperation(actor, command.target, { kind: 'send', prompt: command.prompt }); break
+      case 'cleanup': result = await nextOperation(actor, command.target, { kind: 'cleanup' }); break
+      case 'publish': result = await requestPublish(actor, command.target, command.action); break
+    }
+    return { ok: true, exitCode: 0, text: JSON.stringify(result, null, 2) }
+  } catch (error) {
+    if (error instanceof HttpError) {
+      const diag = await readAgentComputerDiagnostics(actor).catch(() => null)
+      if (diag && !error.message.includes('[computer ')) {
+        throw new HttpError(error.status, `${error.message} ${formatComputerDiagnostics(diag)}`)
+      }
+    }
+    throw error
   }
-  return { ok: true, exitCode: 0, text: JSON.stringify(result, null, 2) }
 }
 
 function resolveCodingModelPins(row: {
@@ -1387,7 +1487,7 @@ export function buildCodingWakeBrief(
       ? (many ? 'Coding sessions finished with failures' : 'A coding session failed')
       : (many ? 'Coding sessions finished' : 'A coding session completed'),
     body:
-      `${inspect} and tell this room how it went in a short message, unless you already did. ` +
+      `${inspect}${failed ? ' (check `detail` and `computer` for exact stderr, internet/compatibility mode, and GitHub auth status — do not guess)' : ''} and tell this room how it went in a short message, unless you already did. ` +
       `Then ${CODING_DECIDE}`,
   }
 }

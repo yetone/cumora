@@ -1,5 +1,6 @@
 import { getActiveCompanyId, getAuthToken, useAuth } from '@/stores/auth'
 import type { EngineUpdate } from '../../shared/engine-update'
+import type { GithubAuthJob } from '../../shared/github-auth'
 import type { AttachmentDescriptor } from '../../shared/attachments'
 import type { HostInfo } from '../../shared/host-info'
 import type { AgentRequestStyle } from '../../shared/agentChange'
@@ -1114,6 +1115,25 @@ export const api = {
       { method: 'POST', body: JSON.stringify({ engine }) }),
   getComputerEngineUpdate: (id: string, updateId: string) =>
     http<EngineUpdate>(`/computers/${encodeURIComponent(id)}/engine-updates/${encodeURIComponent(updateId)}`),
+  /** Start a GitHub OAuth Device Flow sign-in on a paired computer. */
+  startComputerGithubDeviceAuth: (id: string) =>
+    http<{ ok: boolean; job: GithubAuthJob }>(
+      `/computers/${encodeURIComponent(id)}/github-auth/device`,
+      { method: 'POST', body: '{}' }),
+  /** Deliver a one-time GitHub PAT to a paired computer for verification and local storage. */
+  submitComputerGithubPat: (id: string, token: string) =>
+    http<{ ok: boolean; job: GithubAuthJob }>(
+      `/computers/${encodeURIComponent(id)}/github-auth/pat`,
+      { method: 'POST', body: JSON.stringify({ token }) }),
+  /** Disconnect the Cumora-managed GitHub account stored on a paired computer. */
+  disconnectComputerGithubAuth: (id: string) =>
+    http<{ ok: boolean; job: GithubAuthJob }>(
+      `/computers/${encodeURIComponent(id)}/github-auth`,
+      { method: 'DELETE' }),
+  getComputerGithubAuthJob: (id: string, jobId: string) =>
+    http<GithubAuthJob>(`/computers/${encodeURIComponent(id)}/github-auth/${encodeURIComponent(jobId)}`),
+  cancelComputerGithubAuthJob: (id: string, jobId: string) =>
+    http<{ ok: boolean }>(`/computers/${encodeURIComponent(id)}/github-auth/${encodeURIComponent(jobId)}`, { method: 'DELETE' }),
   /** Read per-engine default model settings for a computer. */
   getEngineDefaults: (id: string) =>
     http<{ defaults: EngineDefaultsMap }>(

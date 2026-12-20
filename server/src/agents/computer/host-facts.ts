@@ -14,6 +14,7 @@ import * as fsp from 'node:fs/promises'
 import { cpus, freemem, homedir, hostname, loadavg, networkInterfaces, release, totalmem, type, uptime, userInfo, version } from 'node:os'
 import { promisify } from 'node:util'
 import type { HostAddress, HostInfo } from '../../../../shared/host-info.js'
+import { probeGithubAuthStatus } from './github-auth.js'
 
 const execFileP = promisify(execFile)
 
@@ -201,6 +202,7 @@ async function readNow(facts: HostFacts): Promise<HostInfo> {
   const disk = typeof fsp.statfs === 'function' && facts.home
     ? await fsp.statfs(facts.home).catch(() => null)
     : null
+  const githubAuth = await probeGithubAuthStatus().catch(() => null)
   return {
     ...facts,
     addresses: hostAddresses(),
@@ -209,6 +211,7 @@ async function readNow(facts: HostFacts): Promise<HostInfo> {
     loadAverage: process.platform === 'win32' ? null : (loadavg() as [number, number, number]),
     diskFreeBytes: disk ? disk.bavail * disk.bsize : null,
     diskTotalBytes: disk ? disk.blocks * disk.bsize : null,
+    githubAuth,
     restricted: false,
   }
 }

@@ -53,6 +53,20 @@ test('network mode control events carry only a boolean mode', () => {
   })), null)
 })
 
+test('github auth control events carry only opaque actions, never tokens', () => {
+  for (const action of ['device', 'pat', 'logout', 'cancel'] as const) {
+    assert.deepEqual(parseComputerControlEvent(JSON.stringify({
+      kind: 'github.auth', id: 'gh-1', at: 1, action,
+    })), { kind: 'github.auth', id: 'gh-1', at: 1, action })
+  }
+  assert.equal(parseComputerControlEvent(JSON.stringify({
+    kind: 'github.auth', id: 'gh-1', at: 1, action: 'exec',
+  })), null)
+  assert.equal(parseComputerControlEvent(JSON.stringify({
+    kind: 'github.auth', id: 'gh-1', at: 1,
+  })), null)
+})
+
 test('an immediate forced refresh arriving during a scan gets a forced follow-up', async () => {
   let releaseFirst!: () => void
   const firstGate = new Promise<void>((resolve) => { releaseFirst = resolve })

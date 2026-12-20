@@ -5,6 +5,9 @@ import { after, before, beforeEach, test } from 'node:test'
 import type { CodingWork } from '../../../shared/coding.js'
 import { runCli } from '../agents/cli.js'
 import { answerAsk, closeAsk, dismissAsk, openCounts, openQuestions } from '../asks.js'
+import {
+  cancelGithubAuthJob, claimGithubPatSecret, getGithubAuthJob, reportGithubAuthJob, startGithubAuthJob,
+} from '../agents/computer/github-auth-jobs.js'
 import { pool } from '../db/pool.js'
 import { buildApiTestApp, ensureSchemaOnce, resetAllTables, teardownAll } from './_helpers.js'
 
@@ -270,7 +273,44 @@ test('[integration] BYOA launch, claim with providerProfile, atomic approval+tru
   assert.equal(netSetRes.status, 200)
   const netSetBody = await netSetRes.json() as { enabled: boolean; active: boolean }
   assert.equal(netSetBody.enabled, true)
-  const hbRes = await devicePost('/computers/heartbeat', { version: '0.20.0', supervised: true, unsandboxed: false, networkAllowed: true })
+  const hbRes = await devicePost('/computers/heartbeat', {
+    version: '0.20.0',
+    supervised: true,
+    unsandboxed: false,
+    networkAllowed: true,
+    host: {
+      hostname: 'mbp-test.local',
+      platform: 'darwin',
+      osName: 'macOS 15',
+      kernel: '24.0.0',
+      arch: 'arm64',
+      rosetta: false,
+      cpuModel: 'Apple M3',
+      cpuCores: 8,
+      memoryBytes: 16_000_000_000,
+      vm: false,
+      container: null,
+      nodeVersion: 'v24.0.0',
+      timezone: 'Asia/Seoul',
+      bootedAt: '2026-12-20T00:00:00.000Z',
+      user: 'tester',
+      home: '/Users/tester',
+      agentsDir: '/Users/tester/.cumora/agents',
+      addresses: [],
+      memoryFreeBytes: 4_000_000_000,
+      loadAverage: [1, 1, 1],
+      diskFreeBytes: 50_000_000_000,
+      diskTotalBytes: 100_000_000_000,
+      githubAuth: {
+        state: 'connected',
+        login: 'opgg-ai-devops',
+        source: 'device',
+        error: null,
+        checkedAt: '2026-12-20T11:00:00.000Z',
+      },
+      restricted: false,
+    },
+  })
   assert.equal(hbRes.status, 200)
   assert.equal((hbRes.body as unknown as { networkEnabled: boolean }).networkEnabled, true)
   const { rows: [netRow] } = await pool.query<{ network_enabled: boolean; network_active: boolean }>(
@@ -278,6 +318,81 @@ test('[integration] BYOA launch, claim with providerProfile, atomic approval+tru
     [COMPUTER_ID],
   )
   assert.deepEqual(netRow, { network_enabled: true, network_active: true })
+
+  // `coding projects`, `coding read`, and `whoami --json` expose live computer diagnostics (internet, compat, githubAuth).
+  const projOut = await runCli(['coding', 'projects', ROOM_A, '--as', AGENT_ID])
+  assert.equal(projOut.ok, true, projOut.text)
+  const projJson = JSON.parse(projOut.text) as { computer?: { internetActive: boolean; compatibilityModeActive: boolean; githubAuth: { state: string; login: string } } }
+  assert.equal(projJson.computer?.internetActive, true)
+  assert.equal(projJson.computer?.compatibilityModeActive, false)
+  assert.equal(projJson.computer?.githubAuth.state, 'connected')
+  assert.equal(projJson.computer?.githubAuth.login, 'opgg-ai-devops')
+
+  const readOut = await runCli(['coding', 'read', urlSessionId, '--as', AGENT_ID])
+  assert.equal(readOut.ok, true, readOut.text)
+  const readJson = JSON.parse(readOut.text) as { computer?: { internetActive: boolean; githubAuth: { login: string } } }
+  assert.equal(readJson.computer?.internetActive, true)
+  assert.equal(readJson.computer?.githubAuth.login, 'opgg-ai-devops')
+
+  const whoamiOut = await runCli(['whoami', '--json', '--as', AGENT_ID])
+  assert.equal(whoamiOut.ok, true, whoamiOut.text)
+  const whoamiJson = JSON.parse(whoamiOut.text) as { computer?: { internetActive: boolean; githubAuth: { login: string } } }
+  assert.equal(whoamiJson.computer?.internetActive, true)
+  assert.equal(whoamiJson.computer?.githubAuth.login, 'opgg-ai-devops')
+
+  // Non-admin member cannot initiate computer GitHub login; offline computer returns 409 cleanly.
+  const memberGhRes = await fetch(`${memberBase}/api/computers/${COMPUTER_ID}/github-auth/device`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-company-id': COMPANY_ID },
+    body: '{}',
+  })
+  assert.equal(memberGhRes.status, 403)
+  const offlinePatRes = await fetch(`${ownerBase}/api/computers/${COMPUTER_ID}/github-auth/pat`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-company-id': COMPANY_ID },
+    body: JSON.stringify({ token: 'ghp_testIntegrationToken123456' }),
+  })
+  assert.equal(offlinePatRes.status, 409, 'no connected control-stream must fail closed with 409 and never retain PAT')
+
+  // Real Redis single-use sealed PAT claim, Device Flow progress/cancel, and URL validation.
+  const { job: patJob } = await startGithubAuthJob({
+    computerId: COMPUTER_ID, companyId: COMPANY_ID, mode: 'pat', patToken: 'ghp_realRedisSingleUse123456',
+  })
+  const wrongCompClaim = await claimGithubPatSecret('other-computer', patJob.id)
+  assert.equal(wrongCompClaim, null, 'another computer must never claim this PAT')
+  const claimedToken = await claimGithubPatSecret(COMPUTER_ID, patJob.id)
+  assert.equal(claimedToken, 'ghp_realRedisSingleUse123456')
+  const secondClaim = await claimGithubPatSecret(COMPUTER_ID, patJob.id)
+  assert.equal(secondClaim, null, 'PAT secret must be atomically deleted after single claim')
+  assert.equal(await reportGithubAuthJob(COMPUTER_ID, patJob.id, { status: 'succeeded', login: 'kargnas' }), true)
+  const patStatusRes = await fetch(`${ownerBase}/api/computers/${COMPUTER_ID}/github-auth/${patJob.id}`, {
+    headers: { 'x-company-id': COMPANY_ID },
+  })
+  assert.equal(patStatusRes.status, 200)
+  const patStatusBody = await patStatusRes.json() as { status: string; login?: string; token?: string }
+  assert.equal(patStatusBody.status, 'succeeded')
+  assert.equal(patStatusBody.login, 'kargnas')
+  assert.equal(patStatusBody.token, undefined)
+
+  const { job: devJob } = await startGithubAuthJob({
+    computerId: COMPUTER_ID, companyId: COMPANY_ID, mode: 'device',
+  })
+  assert.equal(
+    await reportGithubAuthJob(COMPUTER_ID, devJob.id, {
+      status: 'awaiting_user', userCode: 'WXYZ-9876', verificationUri: 'https://evil.example/login/device',
+    }),
+    false,
+    'non-github verificationUri must be rejected',
+  )
+  assert.equal(
+    await reportGithubAuthJob(COMPUTER_ID, devJob.id, {
+      status: 'awaiting_user', userCode: 'WXYZ-9876', verificationUri: 'https://github.com/login/device',
+    }),
+    true,
+  )
+  assert.equal((await getGithubAuthJob(devJob.id))?.userCode, 'WXYZ-9876')
+  assert.equal(await cancelGithubAuthJob(COMPANY_ID, COMPUTER_ID, devJob.id), true)
+  assert.equal((await getGithubAuthJob(devJob.id))?.status, 'cancelled')
 
   // 14. Company deletion cascades every coding_* table cleanly.
   await pool.query('DELETE FROM companies WHERE id = $1', [COMPANY_ID])

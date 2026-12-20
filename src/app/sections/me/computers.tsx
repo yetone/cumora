@@ -20,13 +20,17 @@ import { haptic } from '../../haptics'
 import { useLastPresent } from '../../hooks'
 import { getRoute, type Route } from '../../router'
 import { Combobox } from '../../ui/Combobox'
-import { Dialog, IconButton, Menu, Spinner, useMenu } from '../../ui/primitives'
+import { Dialog, IconButton, Menu, Segmented, Spinner, useMenu } from '../../ui/primitives'
 import { IComputer, IMore, IPlus, ITrash } from '../../ui/icons'
 import {
   Advanced, Badge, Block, closeSheet, CopyCode, count, DisclosureRow, ErrorLine, errorText, Finding, ICloud, IServer, List,
   OffOnRow, openSheet, Pending, PopUp, Row, SkeletonRows, Status, type Tone,
 } from './parts'
-import { applyCompatibility, applyNetworkAccess, compatState, DAEMON_COMMAND, networkState, pairCommand, pollPendingMode, rescanEngines, runEngineUpdate } from './computerOps'
+import {
+  applyCompatibility, applyNetworkAccess, compatState, DAEMON_COMMAND, disconnectGithubAuth,
+  githubAuthState, networkState, pairCommand, pollGithubAuthJob, pollPendingMode, rescanEngines, runEngineUpdate,
+} from './computerOps'
+import type { GithubAuthJob } from '../../../../shared/github-auth'
 
 /** The order people look for engines in; anything unknown goes last. */
 const CLI_ORDER = ['claude', 'cursor', 'codex', 'grok', 'opencode', 'pi', 'gemini', 'qwen', 'zcode', 'maka', 'omp', 'hermes']
@@ -139,6 +143,105 @@ function EngineRow({ c, row, updating, onUpdate }: {
         </div>
       )}
     </div>
+  )
+}
+
+/** GitHub account status and sign-in/disconnect controls for BYOA Coding Machines. */
+function GithubAccountRow({ c, onNotice }: { c: Computer; onNotice: (message: string) => void }) {
+  const t = useT()
+  const gh = githubAuthState(c)
+  const [disconnecting, setDisconnecting] = useState(false)
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const offline = c.status === 'offline'
+
+  const sourceLabel = gh.source === 'device'
+    ? t('me.github.source.device')
+    : gh.source === 'pat'
+      ? t('me.github.source.pat')
+      : t('me.github.source.hostGh')
+
+  const badge = gh.state === 'connected'
+    ? <Badge tone="ok">{`@${gh.login ?? '?'} · ${sourceLabel}`}</Badge>
+    : gh.state === 'invalid'
+      ? <Badge tone="bad">{t('me.github.invalidBadge')}</Badge>
+      : <Badge>{t('me.github.notConnectedBadge')}</Badge>
+
+  const hint = gh.state === 'invalid' && gh.error
+    ? (
+      <>
+        <span className="nx-me-row__line nx-me-row__bad">{gh.error}</span>
+        <span className="nx-me-row__line">{t('me.github.hint')}</span>
+      </>
+    )
+    : gh.state === 'connected' && gh.error
+      ? (
+        <>
+          <span className="nx-me-row__line">{gh.error}</span>
+          <span className="nx-me-row__line">{t('me.github.hint')}</span>
+        </>
+      )
+      : t('me.github.hint')
+
+  const disconnect = async () => {
+    setDisconnecting(true)
+    setError(null)
+    try {
+      const message = await disconnectGithubAuth(c, t)
+      haptic('success')
+      onNotice(message)
+    } catch (e) {
+      haptic('error')
+      setError(errorText(e))
+    } finally {
+      setDisconnecting(false)
+    }
+  }
+
+  return (
+    <List>
+      <Row
+        find={false}
+        label={(
+          <>
+            {t('me.github.title')}
+            {badge}
+          </>
+        )}
+        hint={hint}
+      >
+        <span className="nx-me-acts">
+          <button
+            type="button"
+            className="nx-me-btn"
+            disabled={offline || disconnecting}
+            onClick={() => openSheet(getRoute(), 'github', { of: c.id })}
+          >
+            {gh.state === 'connected' ? t('me.github.switch') : t('me.github.connect')}
+          </button>
+          {gh.managed && (
+            <button
+              type="button"
+              className="nx-me-btn"
+              disabled={offline || disconnecting}
+              onClick={() => setConfirmDisconnect(true)}
+            >
+              {disconnecting && <Spinner />}
+              {t('me.github.disconnect')}
+            </button>
+          )}
+        </span>
+      </Row>
+      {error && <ErrorLine message={error} />}
+      <ConfirmDialog
+        open={confirmDisconnect}
+        title={t('me.github.disconnectTitle')}
+        body={t('me.github.disconnectConfirm', { name: c.name })}
+        action={t('me.github.disconnect')}
+        onClose={() => setConfirmDisconnect(false)}
+        onConfirm={disconnect}
+      />
+    </List>
   )
 }
 
@@ -362,6 +465,7 @@ const ComputerRow = memo(function ComputerRow({ c, agents, open, onToggle, updat
                     {rows.map((row) => <EngineRow key={row.id} c={c} row={row} updating={updating} onUpdate={(e) => void update(e)} />)}
                   </List>
                 )}
+              <GithubAccountRow c={c} onNotice={onNotice} />
               <Compatibility c={c} onNotice={onNotice} />
             </>
           )}
@@ -494,6 +598,189 @@ function RepairBody({ computer }: { computer: Computer }) {
       <div className="nx-form__actions">
         <button type="button" className="nx-btn nx-btn--primary" onClick={() => closeSheet('repair')}>{t('me.done')}</button>
       </div>
+    </div>
+  )
+}
+
+function GithubAuthBody({ computer, onNotice }: { computer: Computer; onNotice: (message: string) => void }) {
+  const t = useT()
+  const [method, setMethod] = useState<'device' | 'pat'>('device')
+  const [deviceJob, setDeviceJob] = useState<GithubAuthJob | null>(null)
+  const [deviceBusy, setDeviceBusy] = useState(false)
+  const [deviceError, setDeviceError] = useState<string | null>(null)
+  const [patToken, setPatToken] = useState('')
+  const [patBusy, setPatBusy] = useState(false)
+  const [patError, setPatError] = useState<string | null>(null)
+  const activeAbort = useRef<AbortController | null>(null)
+  const activeJobId = useRef<string | null>(null)
+
+  const abortActiveDevice = (notifyServer: boolean) => {
+    activeAbort.current?.abort()
+    activeAbort.current = null
+    const id = activeJobId.current
+    activeJobId.current = null
+    if (notifyServer && id) {
+      void api.cancelComputerGithubAuthJob(computer.id, id).catch(() => {})
+    }
+  }
+
+  useEffect(() => () => {
+    abortActiveDevice(true)
+  }, [computer.id])
+
+  const switchMethod = (next: 'device' | 'pat') => {
+    if (next === method) return
+    abortActiveDevice(true)
+    setDeviceJob(null)
+    setDeviceBusy(false)
+    setDeviceError(null)
+    setPatError(null)
+    setMethod(next)
+  }
+
+  const startDevice = async () => {
+    abortActiveDevice(true)
+    const controller = new AbortController()
+    activeAbort.current = controller
+    setDeviceBusy(true)
+    setDeviceError(null)
+    setDeviceJob(null)
+    try {
+      const { job } = await api.startComputerGithubDeviceAuth(computer.id)
+      if (controller.signal.aborted) return
+      activeJobId.current = job.id
+      setDeviceJob(job)
+      const final = await pollGithubAuthJob(computer.id, job.id, {
+        signal: controller.signal,
+        pollMs: 1500,
+        onUpdate: (next) => { if (!controller.signal.aborted) setDeviceJob(next) },
+      })
+      if (controller.signal.aborted) return
+      activeJobId.current = null
+      if (final.status === 'succeeded') {
+        haptic('success')
+        onNotice(t('me.github.connectedNotice', { login: final.login ?? 'GitHub', name: computer.name }))
+        closeSheet('github')
+      } else if (final.status === 'failed') {
+        haptic('error')
+        setDeviceError(final.error || t('me.github.failed'))
+      }
+    } catch (e) {
+      if (!controller.signal.aborted) {
+        haptic('error')
+        setDeviceError(errorText(e))
+      }
+    } finally {
+      if (activeAbort.current === controller) activeAbort.current = null
+      if (!controller.signal.aborted) setDeviceBusy(false)
+    }
+  }
+
+  const submitPat = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const trimmed = patToken.trim()
+    if (!trimmed) return
+    setPatBusy(true)
+    setPatError(null)
+    try {
+      const { job } = await api.submitComputerGithubPat(computer.id, trimmed)
+      const final = await pollGithubAuthJob(computer.id, job.id, { pollMs: 500, timeoutMs: 30_000 })
+      if (final.status === 'succeeded') {
+        setPatToken('')
+        haptic('success')
+        onNotice(t('me.github.connectedNotice', { login: final.login ?? 'GitHub', name: computer.name }))
+        closeSheet('github')
+      } else {
+        haptic('error')
+        setPatError(final.error || t('me.github.failed'))
+      }
+    } catch (err) {
+      haptic('error')
+      setPatError(errorText(err))
+    } finally {
+      setPatBusy(false)
+    }
+  }
+
+  return (
+    <div className="nx-form">
+      <Segmented
+        label={t('me.github.methodLabel')}
+        value={method}
+        onChange={switchMethod}
+        items={[
+          { key: 'device', label: t('me.github.tabDevice') },
+          { key: 'pat', label: t('me.github.tabPat') },
+        ]}
+      />
+      {method === 'device' ? (
+        <>
+          <p className="nx-me-text">{t('me.github.deviceHint', { name: computer.name })}</p>
+          {deviceJob?.status === 'awaiting_user' && deviceJob.userCode && deviceJob.verificationUri ? (
+            <>
+              <p className="nx-me-note">{t('me.github.deviceStep1')}</p>
+              <CopyCode value={deviceJob.userCode} />
+              <p className="nx-me-note">{t('me.github.deviceStep2')}</p>
+              <div className="nx-form__actions">
+                <button
+                  type="button"
+                  className="nx-btn"
+                  onClick={() => { abortActiveDevice(true); setDeviceJob(null); setDeviceBusy(false) }}
+                >
+                  {t('common.cancel')}
+                </button>
+                <a
+                  href={deviceJob.verificationUri}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="nx-btn nx-btn--primary"
+                >
+                  {t('me.github.openGithub')}
+                </a>
+              </div>
+              <Pending>{t('me.github.waitingApproval', { name: computer.name })}</Pending>
+            </>
+          ) : (
+            <>
+              {deviceBusy && <Pending>{t('me.github.startingDevice', { name: computer.name })}</Pending>}
+              {deviceError && <ErrorLine message={deviceError} onRetry={() => void startDevice()} />}
+              <div className="nx-form__actions">
+                <button type="button" className="nx-btn" onClick={() => closeSheet('github')}>{t('common.cancel')}</button>
+                <button type="button" className="nx-btn nx-btn--primary" disabled={deviceBusy} aria-busy={deviceBusy || undefined} onClick={() => void startDevice()}>
+                  {deviceBusy && <Spinner />}
+                  {t('me.github.startDevice')}
+                </button>
+              </div>
+            </>
+          )}
+        </>
+      ) : (
+        <form className="nx-form" onSubmit={(e) => void submitPat(e)}>
+          <p className="nx-me-text">{t('me.github.patHint', { name: computer.name })}</p>
+          <label className="nx-field">
+            <span className="nx-field__label">{t('me.github.patLabel')}</span>
+            <input
+              type="password"
+              className="nx-input nx-mono"
+              value={patToken}
+              onChange={(e) => setPatToken(e.target.value)}
+              placeholder="github_pat_… / ghp_…"
+              autoComplete="off"
+              spellCheck={false}
+              disabled={patBusy}
+            />
+          </label>
+          <p className="nx-me-note">{t('me.github.patScopeNote')}</p>
+          {patError && <ErrorLine message={patError} />}
+          <div className="nx-form__actions">
+            <button type="button" className="nx-btn" disabled={patBusy} onClick={() => closeSheet('github')}>{t('common.cancel')}</button>
+            <button type="submit" className="nx-btn nx-btn--primary" disabled={patBusy || !patToken.trim()} aria-busy={patBusy || undefined}>
+              {patBusy && <Spinner />}
+              {t('me.github.patSubmit')}
+            </button>
+          </div>
+        </form>
+      )}
     </div>
   )
 }
@@ -753,6 +1040,13 @@ export function ComputersPage({ route }: { route: Route }) {
         title={modelsEngine ? t('me.models.title', { engine: engineLabel(modelsEngine) }) : ''}
       >
         {sheetComputer && modelsEngine && <ModelsForm computer={sheetComputer} engine={modelsEngine} />}
+      </Dialog>
+      <Dialog
+        open={sheet === 'github' && sheetComputer !== null}
+        onClose={() => closeSheet('github')}
+        title={sheetComputer ? t('me.github.dialogTitle', { name: sheetComputer.name }) : ''}
+      >
+        {sheetComputer && <GithubAuthBody computer={sheetComputer} onNotice={setNotice} />}
       </Dialog>
     </>
   )

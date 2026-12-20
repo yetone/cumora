@@ -14,6 +14,10 @@ import {
 import {
   claudeCodingFlags, claudeSecureFlags, codexCodingExecArgs, codexSecureConfigOverrides,
 } from '../agents/computer/engine.js'
+import {
+  deleteStoredGithubAuth, githubGitAuthOverlay, parseHostGhAuthStatus, probeGithubAuthStatus,
+  readStoredGithubAuth, runGithubDeviceLogin, sanitizeGithubErrorText, saveGithubPatLogin,
+} from '../agents/computer/github-auth.js'
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
@@ -78,6 +82,10 @@ test('coding flags keep repository metadata read-only, scrub lowercase/uppercase
       PRIVATE_TEST_VALUE: 'fixture',
       lc_ctype: 'en_US.UTF-8',
       custom_lower_secret: 'hidden',
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_OPTIONAL_LOCKS: '0',
+      GIT_TERMINAL_PROMPT: '0',
     },
   }
   const claude = claudeCodingFlags(sandbox)
@@ -92,6 +100,9 @@ test('coding flags keep repository metadata read-only, scrub lowercase/uppercase
   assert.ok(settings.sandbox.credentials.envVars.some((v: { name: string }) => v.name === 'PRIVATE_TEST_VALUE'))
   assert.ok(settings.sandbox.credentials.envVars.some((v: { name: string }) => v.name === 'custom_lower_secret'))
   assert.ok(!settings.sandbox.credentials.envVars.some((v: { name: string }) => v.name === 'lc_ctype'))
+  for (const gitVar of ['GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM', 'GIT_OPTIONAL_LOCKS', 'GIT_TERMINAL_PROMPT']) {
+    assert.ok(!settings.sandbox.credentials.envVars.some((v: { name: string }) => v.name === gitVar), `${gitVar} must stay allowed in Claude coding turns`)
+  }
 
   const codex = codexCodingExecArgs(sandbox, {
     resumeId: 'resume-fixture',
@@ -533,4 +544,175 @@ test('gcCodingRepoCache enforces 7-day TTL, 2 GB LRU cap, active worktree protec
   assert.ok((await lstat(inFlight)).isDirectory())
   assert.ok((await lstat(freshNewest)).isDirectory())
   assert.ok((await lstat(freshTmp)).isDirectory())
+})
+
+test('GitHub Device Flow, PAT storage, host gh status parsing, and token redaction work end-to-end', async (t) => {
+  const root = await fixture(t)
+  const authFile = join(root, 'coding-github.json')
+
+  // 1. Parse real host `gh auth status` output where active account is invalid and secondary is valid.
+  const invalidHostOut = [
+    'github.com',
+    '  X Failed to log in to github.com account kargnas (default)',
+    '  - Active account: true',
+    '  - The token in default is invalid.',
+    '',
+    '  ✓ Logged in to github.com account opgg-ai-devops (/Users/kargnas/.config/gh/hosts.yml)',
+    '  - Active account: false',
+  ].join('\n')
+  const parsedInvalid = parseHostGhAuthStatus(invalidHostOut)
+  assert.equal(parsedInvalid.state, 'invalid')
+  assert.equal(parsedInvalid.login, 'kargnas')
+  assert.equal(parsedInvalid.source, 'host_gh')
+  assert.match(parsedInvalid.error ?? '', /invalid/i)
+
+  const validHostOut = [
+    'github.com',
+    '  ✓ Logged in to github.com account opgg-ai-devops (/Users/kargnas/.config/gh/hosts.yml)',
+    '  - Active account: true',
+  ].join('\n')
+  const parsedValid = parseHostGhAuthStatus(validHostOut)
+  assert.equal(parsedValid.state, 'connected')
+  assert.equal(parsedValid.login, 'opgg-ai-devops')
+  assert.equal(parsedValid.source, 'host_gh')
+
+  // 2. Device Flow handles authorization_pending -> slow_down -> access_token -> verify -> 0600 file.
+  let pollCount = 0
+  const receivedCodes: string[] = []
+  const sleepIntervals: number[] = []
+  const mockFetch: typeof fetch = async (url, init) => {
+    const u = String(url)
+    if (u === 'https://github.com/login/device/code') {
+      return Response.json({
+        device_code: 'dev-code-1',
+        user_code: 'ABCD-1234',
+        verification_uri: 'https://github.com/login/device',
+        expires_in: 600,
+        interval: 2,
+      })
+    }
+    if (u === 'https://github.com/login/oauth/access_token') {
+      pollCount++
+      if (pollCount === 1) return Response.json({ error: 'authorization_pending' })
+      if (pollCount === 2) return Response.json({ error: 'slow_down', interval: 7 })
+      return Response.json({ access_token: 'gho_testDeviceTokenSecret123456' })
+    }
+    if (u === 'https://api.github.com/user') {
+      const auth = new Headers(init?.headers).get('authorization')
+      if (auth === 'Bearer gho_testDeviceTokenSecret123456') return Response.json({ login: 'octocat' })
+      if (auth === 'Bearer github_pat_validTestPat987654') return Response.json({ login: 'opgg-ai-devops' })
+      return new Response('Unauthorized', { status: 401 })
+    }
+    throw new Error(`unexpected fetch URL: ${u}`)
+  }
+
+  const deviceRes = await runGithubDeviceLogin({
+    filePath: authFile,
+    fetchFn: mockFetch,
+    sleepFn: async (ms) => { sleepIntervals.push(ms) },
+    onCode: ({ userCode, verificationUri }) => {
+      assert.equal(verificationUri, 'https://github.com/login/device')
+      receivedCodes.push(userCode)
+    },
+  })
+  assert.equal(deviceRes.login, 'octocat')
+  assert.deepEqual(receivedCodes, ['ABCD-1234'])
+  assert.deepEqual(sleepIntervals, [2000, 2000, 7000])
+  const storedDevice = await readStoredGithubAuth(authFile)
+  assert.equal(storedDevice?.method, 'device')
+  assert.equal(storedDevice?.login, 'octocat')
+  assert.equal((await lstat(authFile)).mode & 0o777, 0o600)
+
+  const probedDevice = await probeGithubAuthStatus({ force: true, filePath: authFile, fetchFn: mockFetch })
+  assert.equal(probedDevice.state, 'connected')
+  assert.equal(probedDevice.login, 'octocat')
+  assert.equal(probedDevice.source, 'device')
+
+  // 3. PAT save validates token, rejects bad tokens without overwriting, and overwrites on success.
+  await assert.rejects(
+    saveGithubPatLogin('ghp_invalidToken000000', { filePath: authFile, fetchFn: mockFetch }),
+    /HTTP 401/,
+  )
+  assert.equal((await readStoredGithubAuth(authFile))?.login, 'octocat', 'rejected PAT must not clobber existing auth')
+
+  const patRes = await saveGithubPatLogin('github_pat_validTestPat987654', { filePath: authFile, fetchFn: mockFetch })
+  assert.equal(patRes.login, 'opgg-ai-devops')
+  assert.equal((await readStoredGithubAuth(authFile))?.method, 'pat')
+
+  // 4. Rejects insecure permissions or symlinks, and cleans up on delete.
+  await chmod(authFile, 0o644)
+  await assert.rejects(readStoredGithubAuth(authFile), /mode 0600/)
+  await chmod(authFile, 0o600)
+  const link = join(root, 'link-gh.json')
+  await symlink(authFile, link)
+  await assert.rejects(readStoredGithubAuth(link), /regular file/)
+  await deleteStoredGithubAuth(authFile)
+  assert.equal(await readStoredGithubAuth(authFile), null)
+
+  // 5. Credential helper overlay supplies token only via env (never argv) and sanitizer redacts tokens.
+  const overlay = githubGitAuthOverlay('ghp_superSecretToken123456')
+  assert.equal(overlay.env.CUMORA_GH_TOKEN, 'ghp_superSecretToken123456')
+  assert.equal(overlay.env.GH_TOKEN, 'ghp_superSecretToken123456')
+  assert.ok(!overlay.gitArgs.join(' ').includes('ghp_superSecretToken123456'))
+  const redacted = sanitizeGithubErrorText(
+    'fatal: https://user:ghp_superSecretToken123456@github.com/a/b failed with github_pat_ABC123xyz',
+    ['ghp_superSecretToken123456'],
+  )
+  assert.ok(!redacted.includes('ghp_superSecretToken123456'))
+  assert.ok(!redacted.includes('github_pat_ABC123xyz'))
+  assert.match(redacted, /<redacted>/)
+})
+
+test('host git push failures include sanitized stderr and live computer capability diagnostics', async (t) => {
+  const root = await fixture(t)
+  const repo = join(root, 'primary')
+  const remote = join(root, 'remote.git')
+  const worktrees = join(root, 'worktrees')
+  const missingAuthFile = join(root, 'no-github-auth.json')
+  git(root, 'init', '-b', 'main', repo)
+  git(root, 'init', '--bare', remote)
+  git(repo, 'config', 'user.name', 'Cumora Test')
+  git(repo, 'config', 'user.email', 'cumora-test@example.invalid')
+  git(repo, 'remote', 'add', 'origin', remote)
+  await writeFile(join(repo, 'README'), 'base\n')
+  git(repo, 'add', 'README')
+  git(repo, 'commit', '-m', 'base')
+
+  const project: LocalCodingProject = {
+    key: 'demo', label: 'Demo', path: repo, base: 'main', remote: 'origin',
+    remoteDigest: createHash('sha256').update(remote).digest('hex'),
+  }
+  const id = randomUUID()
+  const branch = `cumora/${id}`
+  const work: CodingWork = {
+    id: randomUUID(), sessionId: id, projectKey: project.key, projectBinding: codingProjectBinding(project),
+    engine: 'codex', branch, title: 'Test push failure diagnostics', resumeId: null,
+    operation: { kind: 'launch', prompt: 'Edit' },
+  }
+  const signal = new AbortController().signal
+  const launched = await runCodingWork(
+    work, project, signal, worktrees,
+    async (args) => {
+      await writeFile(join(args.worktree, 'README'), 'edited\n')
+      return { resumeId: 'diag-1', detail: 'Edited' }
+    },
+    join(root, 'providers.json'),
+    join(root, 'repos'),
+    (u) => u,
+    missingAuthFile,
+  )
+  assert.ok(launched.headSha)
+  // Delete bare remote so `git push` fails with a real git stderr message.
+  await rm(remote, { recursive: true, force: true })
+  await assert.rejects(
+    runCodingWork(
+      { ...work, operation: { kind: 'push', approvedHeadSha: launched.headSha } },
+      project, signal, worktrees, undefined, join(root, 'providers.json'), join(root, 'repos'), (u) => u, missingAuthFile,
+    ),
+    (err: Error) => {
+      assert.match(err.message, /git push failed \(host daemon, outside coding sandbox\)/)
+      assert.match(err.message, /\[computer: internet=(on|off), compatibility_mode=(on|off), coding_turn_sandbox=always_enforced, github_auth=/)
+      return true
+    },
+  )
 })

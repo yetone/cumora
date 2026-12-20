@@ -28,6 +28,7 @@ import {
   askSecretAttachmentKey, computerRefusal, MIN_SECRET_DAEMON, secretsDisabled, secretsEnabled, takeRefusal,
 } from '../askSecrets.js'
 import { SECRET_TAKE_WINDOW_MS } from '../../../shared/askSecret.js'
+import { sanitizeGithubAuthStatus } from '../../../shared/github-auth.js'
 import {
   AGENT_FIELDS, AGENT_FLAGS, AGENT_HELP, AGENT_USAGE, checkRequest, engineRefusal, loadAgent, redactFields, requestSummary,
   type AgentChangeRequest,
@@ -561,17 +562,50 @@ async function cmdWhoami(parsed: ParsedArgs): Promise<CliResult> {
   if (!companyId) return err(`cannot resolve active company for ${id}`)
   const { rows } = await pool.query<{
     id: string; kind: string; name: string; role: string | null;
-    status: string; bio: string | null; tools: string[] | null
+    status: string; bio: string | null; tools: string[] | null;
+    computer_name: string | null; computer_kind: string | null; computer_status: string | null;
+    network_enabled: boolean | null; network_active: boolean | null;
+    unsandboxed_enabled: boolean | null; unsandboxed_active: boolean | null;
+    host_info: unknown
   }>(
-    `SELECT id, kind, name, role, status, bio, tools
-       FROM participants
-      WHERE id = $1 AND company_id = $2
-        AND kind = 'agent' AND departed_at IS NULL`,
+    `SELECT p.id, p.kind, p.name, p.role, p.status, p.bio, p.tools,
+            c.name AS computer_name, c.kind AS computer_kind, c.status AS computer_status,
+            c.network_enabled, c.network_active, c.unsandboxed_enabled, c.unsandboxed_active, c.host_info
+       FROM participants p
+       LEFT JOIN computers c
+         ON c.id = p.computer_id AND c.company_id = p.company_id AND c.revoked_at IS NULL
+      WHERE p.id = $1 AND p.company_id = $2
+        AND p.kind = 'agent' AND p.departed_at IS NULL`,
     [id, companyId],
   )
   const p = rows[0]
   if (!p) return err(`unknown participant: ${id}`)
-  if (parsed.flags.json) return ok(JSON.stringify(p, null, 2))
+  const hostObj = p.host_info && typeof p.host_info === 'object' ? p.host_info as Record<string, unknown> : null
+  const computer = p.computer_name && p.computer_kind && p.computer_kind !== 'cloud'
+    ? {
+        name: p.computer_name,
+        kind: p.computer_kind,
+        status: p.computer_status ?? 'offline',
+        internetEnabled: Boolean(p.network_enabled),
+        internetActive: Boolean(p.network_active),
+        compatibilityModeEnabled: Boolean(p.unsandboxed_enabled),
+        compatibilityModeActive: Boolean(p.unsandboxed_active),
+        codingTurnSandbox: 'always_enforced' as const,
+        githubAuth: sanitizeGithubAuthStatus(hostObj?.githubAuth) ?? {
+          state: 'not_connected' as const,
+          login: null,
+          source: 'none' as const,
+          error: null,
+          checkedAt: null,
+        },
+      }
+    : null
+  if (parsed.flags.json) {
+    return ok(JSON.stringify({
+      id: p.id, kind: p.kind, name: p.name, role: p.role, status: p.status, bio: p.bio, tools: p.tools,
+      ...(computer ? { computer } : {}),
+    }, null, 2))
+  }
 
   const { rows: convos } = await pool.query<{ id: string; title: string; kind: string }>(
     `SELECT id, title, kind FROM conversations
@@ -591,6 +625,13 @@ async function cmdWhoami(parsed: ParsedArgs): Promise<CliResult> {
       ORDER BY updated_at DESC`,
     [id, companyId],
   )
+  const ghSummary = computer
+    ? computer.githubAuth.state === 'connected'
+      ? `connected (@${computer.githubAuth.login ?? 'unknown'} via ${computer.githubAuth.source})`
+      : computer.githubAuth.state === 'invalid'
+        ? `invalid (@${computer.githubAuth.login ?? 'unknown'} via ${computer.githubAuth.source}${computer.githubAuth.error ? `: ${computer.githubAuth.error}` : ''})`
+        : 'not_connected'
+    : null
   const lines = [
     `id:        ${p.id}`,
     `name:      ${p.name}`,
@@ -599,6 +640,7 @@ async function cmdWhoami(parsed: ParsedArgs): Promise<CliResult> {
     `status:    ${p.status}`,
     p.bio ? `bio:       ${p.bio}` : '',
     p.tools && p.tools.length ? `tools:     ${p.tools.join(', ')}` : '',
+    computer ? `computer:  ${computer.name} (${computer.status}, internet=${computer.internetActive ? 'on' : 'off'}, compatibility_mode=${computer.compatibilityModeActive ? 'on' : 'off'}, github_auth=${ghSummary})` : '',
     '',
     `member of ${convos.length} conversation(s):`,
     ...convos.map((c) => `  · [${c.kind.padEnd(7)}] ${c.id.padEnd(28)} ${c.title}`),

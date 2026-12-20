@@ -42,6 +42,13 @@ import { type ProviderProfile, providerProfileEnv, providerProfileFingerprint, p
 import { modelIdOrNull } from './model-id.js'
 import { createCodingWorker, runCodingProjectCli } from './coding-worker.js'
 import { parseComputerControlEvent } from './control-event.js'
+import {
+  deleteStoredGithubAuth,
+  probeGithubAuthStatus,
+  runGithubDeviceLogin,
+  sanitizeGithubErrorText,
+  saveGithubPatLogin,
+} from './github-auth.js'
 import { runEngineUpdate } from './cli-version.js'
 import { detectHostFacts, hostInfoNow } from './host-facts.js'
 import {
@@ -4202,6 +4209,87 @@ async function doRun(serverOverride?: string): Promise<void> {
     })
     return updating
   }
+  let activeGithubAuth: { id: string; controller: AbortController } | null = null
+  const handleGithubAuthEvent = (action: 'device' | 'pat' | 'logout' | 'cancel', requestId: string): void => {
+    if (action === 'cancel') {
+      if (activeGithubAuth && activeGithubAuth.id === requestId) {
+        activeGithubAuth.controller.abort(new Error('cancelled by user'))
+      }
+      return
+    }
+    if (activeGithubAuth) {
+      activeGithubAuth.controller.abort(new Error('superseded by a new GitHub sign-in request'))
+      activeGithubAuth = null
+    }
+    const controller = new AbortController()
+    const current = { id: requestId, controller }
+    activeGithubAuth = current
+    const report = (payload: {
+      status: 'running' | 'awaiting_user' | 'succeeded' | 'failed'
+      userCode?: string
+      verificationUri?: string
+      expiresAt?: string
+      login?: string
+      error?: string
+    }) => api(cfg.serverUrl, `/api/computers/me/github-auth/${encodeURIComponent(requestId)}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${cfg.deviceToken}` },
+      body: JSON.stringify(payload),
+    })
+
+    void (async () => {
+      try {
+        if (action === 'device') {
+          await report({ status: 'running' })
+          const { login } = await runGithubDeviceLogin({
+            signal: controller.signal,
+            onCode: async ({ userCode, verificationUri, expiresAt }) => {
+              await report({ status: 'awaiting_user', userCode, verificationUri, expiresAt })
+            },
+          })
+          await probeGithubAuthStatus({ force: true }).catch(() => {})
+          await report({ status: 'succeeded', login })
+          console.log(`[computer] GitHub account connected via Device Flow: @${login}`)
+          void heartbeat()
+          return
+        }
+        if (action === 'pat') {
+          const claimed = await api<{ token?: unknown }>(
+            cfg.serverUrl,
+            `/api/computers/me/github-auth/${encodeURIComponent(requestId)}/claim`,
+            {
+              method: 'POST',
+              headers: { Authorization: `Bearer ${cfg.deviceToken}` },
+              body: '{}',
+            },
+          )
+          if (typeof claimed?.token !== 'string' || !claimed.token.trim()) {
+            throw new Error('GitHub token delivery expired or was already claimed')
+          }
+          const { login } = await saveGithubPatLogin(claimed.token, { signal: controller.signal })
+          await probeGithubAuthStatus({ force: true }).catch(() => {})
+          await report({ status: 'succeeded', login })
+          console.log(`[computer] GitHub account connected via PAT: @${login}`)
+          void heartbeat()
+          return
+        }
+        await report({ status: 'running' })
+        await deleteStoredGithubAuth()
+        await probeGithubAuthStatus({ force: true }).catch(() => {})
+        await report({ status: 'succeeded' })
+        console.log('[computer] Cumora-managed GitHub account disconnected')
+        void heartbeat()
+      } catch (err) {
+        if (controller.signal.aborted) return
+        const message = sanitizeGithubErrorText(err instanceof Error ? err.message : String(err))
+        console.warn(`[computer] GitHub auth (${action}) failed:`, message)
+        await report({ status: 'failed', error: message || 'GitHub authentication failed' }).catch(() => {})
+      } finally {
+        if (activeGithubAuth === current) activeGithubAuth = null
+      }
+    })()
+  }
+
   const controlStreamAbort = new AbortController()
   const controlStreamLoop = async (): Promise<void> => {
     let backoff = 1000
@@ -4234,6 +4322,8 @@ async function doRun(serverOverride?: string): Promise<void> {
             else console.warn('[computer] security mode saved; restart this foreground daemon with `npx cumora@latest agent computer` to apply it (press Ctrl-C first)')
           } else if (signal?.kind === 'network.mode') {
             await applyNetworkModeLive(signal.networkAllowed, true)
+          } else if (signal?.kind === 'github.auth') {
+            handleGithubAuthEvent(signal.action, signal.id)
           }
         }
         if (!shuttingDown) console.warn(`[computer] control-stream closed by server · retry in ${backoff}ms`)
@@ -4280,6 +4370,7 @@ async function doRun(serverOverride?: string): Promise<void> {
     if (shuttingDown) return
     shuttingDown = true
     controlStreamAbort.abort()
+    activeGithubAuth?.controller.abort(new Error('daemon shutting down'))
     clearInterval(poll); clearInterval(beat); clearInterval(logrot); clearInterval(rescan)
     if (upd) clearInterval(upd)
     if (idleWatch) clearInterval(idleWatch)

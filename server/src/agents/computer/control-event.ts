@@ -7,13 +7,17 @@ export type ComputerControlEvent =
   | { kind: 'engine.update'; id: string; at: number; engine: string }
   | { kind: 'security.mode'; id: string; at: number; unsandboxed: boolean }
   | { kind: 'network.mode'; id: string; at: number; networkAllowed: boolean }
+  /** Opaque nudge only; PAT secrets are never carried on the control stream. */
+  | { kind: 'github.auth'; id: string; at: number; action: 'device' | 'pat' | 'logout' | 'cancel' }
 
 const ENGINE_ID = /^[a-z][a-z0-9-]{0,31}$/
+const GITHUB_AUTH_ACTIONS = new Set(['device', 'pat', 'logout', 'cancel'])
 
 export function parseComputerControlEvent(raw: string): ComputerControlEvent | null {
   try {
     const value = JSON.parse(raw) as {
-      kind?: unknown; id?: unknown; at?: unknown; engine?: unknown; unsandboxed?: unknown; networkAllowed?: unknown
+      kind?: unknown; id?: unknown; at?: unknown; engine?: unknown
+      unsandboxed?: unknown; networkAllowed?: unknown; action?: unknown
     } | null
     if (!value) return null
     const { kind, id, at } = value
@@ -24,6 +28,9 @@ export function parseComputerControlEvent(raw: string): ComputerControlEvent | n
     }
     if (kind === 'network.mode' && typeof value.networkAllowed === 'boolean') {
       return { kind, id, at, networkAllowed: value.networkAllowed }
+    }
+    if (kind === 'github.auth' && typeof value.action === 'string' && GITHUB_AUTH_ACTIONS.has(value.action)) {
+      return { kind, id, at, action: value.action as 'device' | 'pat' | 'logout' | 'cancel' }
     }
     const { engine } = value
     // Only a plain engine id crosses the wire: the daemon picks the command, so

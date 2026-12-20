@@ -6,7 +6,8 @@ import type { PublicAsk } from '../asks.js'
 
 process.env.OPENAI_API_KEY ??= 'test-key'
 const {
-  buildCodingWakeBrief, codingApprovalOptions, codingRepoUrlBinding, connectCodingT3, decisionForCodingApproval,
+  buildCodingWakeBrief, buildComputerDiagnostics, codingApprovalOptions, codingRepoUrlBinding,
+  connectCodingT3, decisionForCodingApproval, formatComputerDiagnostics,
   hasCodingTrust, isBlockedT3Ip, normalizeCodingStanding,
   parseCodingCli, resolveT3Target, runCodingCli, safeCodingLink,
 } = await import('../coding.js')
@@ -203,6 +204,35 @@ test('coding wake and reminder prompts follow opgginc guardrails for secrets, qu
   const completed = buildCodingWakeBrief('change', 'room-1', [{ id: 's1', standing: 'completed', backend: 'byoa' }])
   assert.match(completed.body, /cumora coding read s1/)
   assert.match(completed.body, /cumora coding send/)
+
+  const failed = buildCodingWakeBrief('change', 'room-1', [{ id: 's1', standing: 'failed', backend: 'byoa' }])
+  assert.match(failed.body, /check `detail` and `computer`/)
+  assert.match(failed.body, /internet\/compatibility mode, and GitHub auth status/)
+
+  const diag = buildComputerDiagnostics({
+    name: 'mbp-opgg.local',
+    status: 'online',
+    network_enabled: true,
+    network_active: false,
+    unsandboxed_enabled: false,
+    unsandboxed_active: false,
+    host_info: {
+      githubAuth: {
+        state: 'invalid',
+        login: 'kargnas',
+        source: 'host_gh',
+        error: 'token invalid',
+        checkedAt: '2026-12-20T10:00:00.000Z',
+      },
+    },
+  })
+  assert.equal(diag.internetEnabled, true)
+  assert.equal(diag.internetActive, false)
+  assert.equal(diag.githubAuth.state, 'invalid')
+  const formatted = formatComputerDiagnostics(diag)
+  assert.match(formatted, /internet=off \(pending on\)/)
+  assert.match(formatted, /compatibility_mode=off/)
+  assert.match(formatted, /github_auth=invalid \(@kargnas via host_gh: token invalid\)/)
 
   const help = await runCodingCli(parseArgs(['help']), { companyId: 'co', agentId: 'a' })
   assert.equal(help.ok, true)

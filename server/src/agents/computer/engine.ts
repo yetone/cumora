@@ -1582,6 +1582,11 @@ const TOOL_ENV_ALLOWLIST = new Set([
   'SYSTEMROOT', 'COMSPEC', 'PATHEXT', 'WINDIR',
 ])
 
+const CODING_TOOL_ENV_ALLOWLIST = new Set([
+  ...TOOL_ENV_ALLOWLIST,
+  'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM', 'GIT_OPTIONAL_LOCKS', 'GIT_TERMINAL_PROMPT',
+])
+
 /** Host-wide outbound-internet override synced from the server's computer setting.
  *  When true, filesystem and credential sandboxing stay enforced while chat agents
  *  and coding workers gain full outbound network and built-in WebFetch/WebSearch. */
@@ -7137,7 +7142,7 @@ export function claudeCodingFlags({ worktree, repoGitDir, workerTmp, env, allowN
     ? [`Read(${fileScope}/**)`, `Edit(${fileScope}/**)`, 'Bash', 'WebFetch', 'WebSearch']
     : [`Read(${fileScope}/**)`, `Edit(${fileScope}/**)`, 'Bash']
   const deniedEnv = Object.keys(env)
-    .filter((name) => !TOOL_ENV_ALLOWLIST.has(name.toUpperCase()) && !name.toUpperCase().startsWith('LC_'))
+    .filter((name) => !CODING_TOOL_ENV_ALLOWLIST.has(name.toUpperCase()) && !name.toUpperCase().startsWith('LC_'))
     .sort()
     .map((name) => ({ name, mode: 'deny' }))
   const denyRead = process.platform === 'darwin'
@@ -7274,7 +7279,15 @@ export async function runCodingWorktreeTurn(
   let args: string[]
   if (input.engine === 'claude') {
     const layered = claudeTurnEnv({ ...rawEnv, TMPDIR: workerTmp }, input.fastModel)
-    env = { ...layered, CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '1', TMPDIR: workerTmp }
+    env = {
+      ...layered,
+      CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '1',
+      TMPDIR: workerTmp,
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_OPTIONAL_LOCKS: '0',
+      GIT_TERMINAL_PROMPT: '0',
+    }
     const model = claudeMainModel(env, input.model)
     args = [
       '-p', '--output-format', 'json',
