@@ -146,6 +146,8 @@ describe('railStore persistence via /me/preferences', () => {
   let i18n: typeof import('../src/lib/i18n')
   let router: typeof import('../src/app/router')
   let meAvatar: typeof import('../src/app/MeAvatar')
+  let RailSectionListComponent: typeof import('../src/app/Rail')['RailSectionList']
+  let HiddenRailToggleComponent: typeof import('../src/app/Rail')['HiddenRailToggle']
   let SettingsButtonComponent: typeof import('../src/app/Rail')['SettingsButton']
   const storageDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
   const windowDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'window')
@@ -219,7 +221,10 @@ describe('railStore persistence via /me/preferences', () => {
     i18n = await server.ssrLoadModule('/src/lib/i18n.ts')
     router = await server.ssrLoadModule('/src/app/router.ts')
     meAvatar = await server.ssrLoadModule('/src/app/MeAvatar.tsx')
-    SettingsButtonComponent = (await server.ssrLoadModule('/src/app/Rail.tsx')).SettingsButton
+    const railModule = await server.ssrLoadModule('/src/app/Rail.tsx')
+    RailSectionListComponent = railModule.RailSectionList
+    HiddenRailToggleComponent = railModule.HiddenRailToggle
+    SettingsButtonComponent = railModule.SettingsButton
   })
 
   after(async () => {
@@ -309,5 +314,125 @@ describe('railStore persistence via /me/preferences', () => {
     assert.equal(new URLSearchParams(loc.search).get(router.ME_SHEET), 'profile')
     assert.equal(new URLSearchParams(loc.search).get('peek'), 'thread:m1')
     assert.equal(router.isSettingsOpen(router.getRoute()), true)
+  })
+
+  it('renders the hidden-section arrow toggle with localized labels and only shows it when sections are hidden', () => {
+    setLoc('/c/room-1')
+    assert.equal(i18n.translate('en', 'nav.rail.show'), 'Show')
+    assert.equal(i18n.translate('ko', 'nav.rail.show'), '다시 보기')
+    assert.equal(i18n.translate('zh-CN', 'nav.rail.show'), '显示')
+    assert.equal(i18n.translate('en', 'nav.rail.expandHidden'), 'Expand hidden')
+    assert.equal(i18n.translate('ko', 'nav.rail.expandHidden'), '숨긴 항목 펼치기')
+    assert.equal(i18n.translate('zh-CN', 'nav.rail.expandHidden'), '展开隐藏项')
+    assert.equal(i18n.translate('en', 'nav.rail.collapseHidden'), 'Collapse hidden')
+    assert.equal(i18n.translate('ko', 'nav.rail.collapseHidden'), '숨긴 항목 접기')
+    assert.equal(i18n.translate('zh-CN', 'nav.rail.collapseHidden'), '收起隐藏项')
+
+    const collapsedToggle = renderToStaticMarkup(createElement(HiddenRailToggleComponent, {
+      open: false,
+      controlsId: 'rail-hidden-list',
+      onToggle: () => {},
+    }))
+    assert.match(collapsedToggle, /class="nx-rail__item nx-rail__toggle"/)
+    assert.match(collapsedToggle, /aria-label="Expand hidden"/)
+    assert.match(collapsedToggle, /aria-expanded="false"/)
+    assert.doesNotMatch(collapsedToggle, /aria-controls=/)
+
+    const expandedToggle = renderToStaticMarkup(createElement(HiddenRailToggleComponent, {
+      open: true,
+      controlsId: 'rail-hidden-list',
+      onToggle: () => {},
+    }))
+    assert.match(expandedToggle, /aria-label="Collapse hidden"/)
+    assert.match(expandedToggle, /aria-expanded="true"/)
+    assert.match(expandedToggle, /aria-controls="rail-hidden-list"/)
+
+    const noop = () => {}
+
+    // No hidden sections: arrow toggle must stay absent even if hiddenOpen were true.
+    const noHiddenHtml = renderToStaticMarkup(createElement(RailSectionListComponent, {
+      visible: ['chats', 'mail', 'boards', 'calendar', 'docs'],
+      hidden: [],
+      hiddenOpen: true,
+      hiddenListId: 'rail-hidden-list',
+      activeSection: 'chats',
+      editable: true,
+      onToggleHidden: noop,
+      onOpenItemMenu: noop,
+    }))
+    assert.doesNotMatch(noHiddenHtml, /nx-rail__toggle/)
+    assert.doesNotMatch(noHiddenHtml, /nx-rail__hidden/)
+    assert.match(noHiddenHtml, /data-rail-section="docs"/)
+
+    // Some sections hidden (collapsed): arrow toggle sits after the last visible icon and hidden links stay out.
+    const someHiddenCollapsedHtml = renderToStaticMarkup(createElement(RailSectionListComponent, {
+      visible: ['chats', 'mail', 'calendar'],
+      hidden: ['boards', 'docs'],
+      hiddenOpen: false,
+      hiddenListId: 'rail-hidden-list',
+      activeSection: 'chats',
+      editable: true,
+      onToggleHidden: noop,
+      onOpenItemMenu: noop,
+    }))
+    assert.match(someHiddenCollapsedHtml, /nx-rail__toggle/)
+    assert.match(someHiddenCollapsedHtml, /aria-expanded="false"/)
+    assert.doesNotMatch(someHiddenCollapsedHtml, /nx-rail__hidden/)
+    assert.doesNotMatch(someHiddenCollapsedHtml, /data-rail-section="boards"/)
+    assert.doesNotMatch(someHiddenCollapsedHtml, /data-rail-section="docs"/)
+    assert.ok(
+      someHiddenCollapsedHtml.lastIndexOf('data-rail-section="calendar"') < someHiddenCollapsedHtml.indexOf('nx-rail__toggle'),
+      'toggle arrow should sit after the last visible section icon',
+    )
+
+    // Some sections hidden (expanded): hidden items render below the arrow as non-draggable navigable links.
+    const someHiddenExpandedHtml = renderToStaticMarkup(createElement(RailSectionListComponent, {
+      visible: ['chats', 'mail', 'calendar'],
+      hidden: ['boards', 'docs'],
+      hiddenOpen: true,
+      hiddenListId: 'rail-hidden-list',
+      activeSection: 'docs',
+      editable: true,
+      onToggleHidden: noop,
+      onOpenItemMenu: noop,
+    }))
+    assert.match(someHiddenExpandedHtml, /aria-expanded="true"/)
+    assert.match(someHiddenExpandedHtml, /aria-controls="rail-hidden-list"/)
+    assert.match(someHiddenExpandedHtml, /id="rail-hidden-list" class="nx-rail__hidden"/)
+    assert.match(someHiddenExpandedHtml, /href="\/boards"[^>]*data-rail-section="boards" data-rail-hidden="true"/)
+    assert.match(someHiddenExpandedHtml, /href="\/docs"[^>]*data-rail-section="docs" data-rail-hidden="true" aria-current="page"/)
+    const hiddenChunk = someHiddenExpandedHtml.slice(someHiddenExpandedHtml.indexOf('id="rail-hidden-list"'))
+    assert.doesNotMatch(hiddenChunk, /draggable="true"/)
+    assert.ok(
+      someHiddenExpandedHtml.indexOf('nx-rail__toggle') < someHiddenExpandedHtml.indexOf('id="rail-hidden-list"'),
+      'expanded hidden items should open directly below the toggle arrow',
+    )
+
+    // All sections hidden: arrow toggle remains in place and expands all hidden items when toggled open.
+    const allHiddenCollapsedHtml = renderToStaticMarkup(createElement(RailSectionListComponent, {
+      visible: [],
+      hidden: ['chats', 'mail'],
+      hiddenOpen: false,
+      hiddenListId: 'rail-hidden-list',
+      activeSection: 'chats',
+      editable: true,
+      onToggleHidden: noop,
+      onOpenItemMenu: noop,
+    }))
+    assert.match(allHiddenCollapsedHtml, /nx-rail__toggle/)
+    assert.doesNotMatch(allHiddenCollapsedHtml, /data-rail-section=/)
+
+    const allHiddenExpandedHtml = renderToStaticMarkup(createElement(RailSectionListComponent, {
+      visible: [],
+      hidden: ['chats', 'mail'],
+      hiddenOpen: true,
+      hiddenListId: 'rail-hidden-list',
+      activeSection: 'mail',
+      editable: true,
+      onToggleHidden: noop,
+      onOpenItemMenu: noop,
+    }))
+    assert.match(allHiddenExpandedHtml, /data-rail-section="chats" data-rail-hidden="true"/)
+    assert.match(allHiddenExpandedHtml, /data-rail-section="mail" data-rail-hidden="true" aria-current="page"/)
   })
 })
