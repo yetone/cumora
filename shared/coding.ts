@@ -6,15 +6,13 @@ export const CODING_END_REASONS = ['graceful_stop', 'force_kill', 'timeout', 'ca
 export type CodingEndReason = typeof CODING_END_REASONS[number]
 export type CodingStopMode = 'graceful' | 'force'
 
-/** Default per-job max runtime (45 minutes), matching historical worker behavior. */
-export const CODING_DEFAULT_MAX_RUNTIME_SEC = 45 * 60
 export const CODING_MIN_TIMEOUT_SEC = 60
 export const CODING_MAX_TIMEOUT_SEC = 24 * 60 * 60
 
 export interface CodingTimeouts {
   /** Inactivity timeout in seconds; null disables idle timeouts (default). */
   idleTimeoutSec: number | null
-  /** Maximum wall-clock runtime in seconds; null uses CODING_DEFAULT_MAX_RUNTIME_SEC. */
+  /** Maximum wall-clock runtime in seconds; null disables max runtime limits (default). */
   maxRuntimeSec: number | null
 }
 
@@ -94,8 +92,8 @@ export interface CodingWork {
   fastModel?: string | null
   /** Optional per-computer inactivity timeout in milliseconds; null/omitted disables idle timeout. */
   idleTimeoutMs?: number | null
-  /** Optional per-computer max wall-clock runtime in milliseconds; omitted uses CODING_DEFAULT_MAX_RUNTIME_SEC * 1000. */
-  maxRuntimeMs?: number
+  /** Optional per-computer max wall-clock runtime in milliseconds; null/omitted disables max runtime limit. */
+  maxRuntimeMs?: number | null
   operation: CodingOperation
 }
 

@@ -5,7 +5,7 @@ import { BlockList, isIP } from 'node:net'
 import type { Request, Response, Router } from 'express'
 import type { PoolClient } from 'pg'
 import {
-  CODING_COMMAND_MAX_CHARS, CODING_DEFAULT_MAX_RUNTIME_SEC, CODING_EXIT_REASON_MAX_CHARS,
+  CODING_COMMAND_MAX_CHARS, CODING_EXIT_REASON_MAX_CHARS,
   CODING_OUTPUT_MAX_CHARS, CODING_PUBLISH_ACTIONS, CODING_STDERR_MAX_CHARS,
   codingEngine, codingKeyFromRepoUrl, codingProjects, codingSha, computeCodingElapsedMs,
   isCodingEndReason, normalizeCodingRepoUrl, normalizeCodingSingleLine, truncateCodingTail,
@@ -1757,7 +1757,7 @@ async function claimComputer(
         resumeId: s.resume_id,
         ...pins,
         idleTimeoutMs: comp.coding_idle_timeout_sec ? comp.coding_idle_timeout_sec * 1000 : null,
-        maxRuntimeMs: (comp.coding_max_runtime_sec ?? CODING_DEFAULT_MAX_RUNTIME_SEC) * 1000,
+        maxRuntimeMs: comp.coding_max_runtime_sec ? comp.coding_max_runtime_sec * 1000 : null,
         operation: work.operation,
       },
     }
@@ -1989,7 +1989,7 @@ export async function sweepCodingWork() {
     }>(
       `SELECT s.*, w.id AS work_id,
               (w.state = 'running' AND w.cancel_mode = 'force'
-               AND w.cancel_requested_at < now() - make_interval(secs => $2)) AS force_kill_expired,
+               AND w.cancel_requested_at < now() - make_interval(secs => $1)) AS force_kill_expired,
               (w.state = 'queued' AND s.computer_id IS NOT NULL AND w.operation->>'kind' <> 'cleanup'
                AND NOT EXISTS (
                  SELECT 1 FROM computers c2
@@ -2001,9 +2001,10 @@ export async function sweepCodingWork() {
          JOIN coding_sessions s ON s.id = w.session_id
          LEFT JOIN computers c ON c.id = s.computer_id AND c.company_id = s.company_id
         WHERE (w.state = 'running' AND w.cancel_mode = 'force'
-               AND w.cancel_requested_at < now() - make_interval(secs => $2))
+               AND w.cancel_requested_at < now() - make_interval(secs => $1))
            OR (w.state = 'running'
-               AND w.claimed_at < now() - make_interval(secs => COALESCE(c.coding_max_runtime_sec, $1) + 900))
+               AND c.coding_max_runtime_sec IS NOT NULL
+               AND w.claimed_at < now() - make_interval(secs => c.coding_max_runtime_sec + 900))
            OR (w.state = 'queued' AND w.created_at < now() - interval '1 day')
            OR (w.state = 'queued' AND s.computer_id IS NOT NULL AND w.operation->>'kind' <> 'cleanup'
                AND NOT EXISTS (
@@ -2013,7 +2014,7 @@ export async function sweepCodingWork() {
                   WHERE c2.id = s.computer_id AND c2.company_id = s.company_id AND c2.revoked_at IS NULL
                ))
         ORDER BY w.created_at LIMIT 20 FOR UPDATE OF s SKIP LOCKED`,
-      [CODING_DEFAULT_MAX_RUNTIME_SEC, FORCE_KILL_SWEEP_GRACE_SEC],
+      [FORCE_KILL_SWEEP_GRACE_SEC],
     )
     for (const s of rows) {
       const { rows: [work] } = await client.query<Work>('SELECT * FROM coding_work WHERE id = $1', [s.work_id])

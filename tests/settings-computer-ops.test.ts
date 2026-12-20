@@ -296,3 +296,34 @@ test('coding timeouts save immediately and refresh the computers store', async (
     restore()
   }
 })
+
+test('coding max runtime defaults to off and exposes 30m, 1h, 3h, 6h, 12h, 24h presets', async () => {
+  const computersUi = await server.ssrLoadModule('/src/app/sections/me/computers.tsx') as {
+    CODING_MAX_RUNTIME_PRESETS: ReadonlyArray<{ key: string; sec: number | null; label: string }>
+  }
+  const i18n = await server.ssrLoadModule('/src/lib/i18n.ts') as typeof import('../src/lib/i18n')
+  assert.deepEqual(
+    computersUi.CODING_MAX_RUNTIME_PRESETS.map((p) => [p.key, p.sec]),
+    [
+      ['off', null],
+      ['1800', 1800],
+      ['3600', 3600],
+      ['10800', 10800],
+      ['21600', 21600],
+      ['43200', 43200],
+      ['86400', 86400],
+    ],
+  )
+  assert.deepEqual(
+    computersUi.CODING_MAX_RUNTIME_PRESETS.map((p) => i18n.translate('ko', p.label as Parameters<typeof i18n.translate>[1])),
+    ['끔 (기본값)', '30분', '1시간', '3시간', '6시간', '12시간', '24시간'],
+  )
+  assert.deepEqual(
+    computersUi.CODING_MAX_RUNTIME_PRESETS.map((p) => i18n.translate('en', p.label as Parameters<typeof i18n.translate>[1])),
+    ['Off (Default)', '30 min', '1 hour', '3 hours', '6 hours', '12 hours', '24 hours'],
+  )
+  assert.deepEqual(
+    computersUi.CODING_MAX_RUNTIME_PRESETS.map((p) => i18n.translate('zh-CN', p.label as Parameters<typeof i18n.translate>[1])),
+    ['关闭（默认）', '30 分钟', '1 小时', '3 小时', '6 小时', '12 小时', '24 小时'],
+  )
+})

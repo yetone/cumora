@@ -1231,7 +1231,7 @@ test('graceful stop terminates an obedient process cleanly with endReason gracef
     {
       id: workIdleActiveId, sessionId: sessionIdleActive, projectKey: 'demo', projectBinding: binding,
       engine: 'codex', branch: `cumora/${sessionIdleActive}`, title: 'Idle active', resumeId: null,
-      idleTimeoutMs: 260, maxRuntimeMs: 10_000,
+      idleTimeoutMs: 260, maxRuntimeMs: null,
       operation: { kind: 'launch', prompt: 'ACTIVE_CHATTY' },
     },
     {

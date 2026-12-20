@@ -1365,7 +1365,7 @@ api.put('/computers/:id/unsandboxed-mode', safe(async (req, res) => {
 }))
 
 // Persist per-computer coding session inactivity and max-runtime timeouts
-// (in seconds; null resets to defaults: idle off, max runtime 45 minutes).
+// (in seconds; null disables each timeout, which is the default).
 api.put('/computers/:id/coding-timeouts', safe(async (req, res) => {
   const { companyId } = await requireCompanyRole(req)
   const idleTimeoutSec = req.body?.idleTimeoutSec ?? null
@@ -1414,25 +1414,6 @@ api.put('/computers/:id/network-mode', safe(async (req, res) => {
     }
   }
   res.json({ ok: true, ...mode, delivered })
-}))
-
-// Persist per-computer coding session inactivity and max-runtime timeouts
-// (in seconds; null resets to defaults: idle off, max runtime 45 minutes).
-api.put('/computers/:id/coding-timeouts', safe(async (req, res) => {
-  const { companyId } = await requireCompanyRole(req)
-  const idleTimeoutSec = req.body?.idleTimeoutSec ?? null
-  const maxRuntimeSec = req.body?.maxRuntimeSec ?? null
-  if (!isValidCodingTimeoutSec(idleTimeoutSec) || !isValidCodingTimeoutSec(maxRuntimeSec)) {
-    throw new HttpError(400, 'coding timeouts must be null or an integer between 60 and 86400 seconds')
-  }
-  const updated = await setComputerCodingTimeouts({
-    computerId: String(req.params.id),
-    companyId,
-    idleTimeoutSec,
-    maxRuntimeSec,
-  })
-  if (!updated) throw new HttpError(404, 'computer not found or not configurable')
-  res.json({ ok: true, ...updated })
 }))
 
 // Run one engine's own updater on the paired machine — the button beside the

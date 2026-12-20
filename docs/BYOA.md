@@ -1028,5 +1028,5 @@ fingerprints to Cumora; local clone paths stay on the host.
   (`cumora coding cancel|retry <session>`), and configure per-computer
   inactivity and max-runtime timeouts in **Settings → Computers → Advanced**
   (`PUT /api/computers/:id/coding-timeouts`, defaults: inactivity off, max
-  runtime 45 minutes). Every controlled termination persists a structured
+  runtime off). Every controlled termination persists a structured
   `endReason` (`graceful_stop`, `force_kill`, `timeout`, or `cancelled`).

@@ -6,7 +6,7 @@ import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, sep } from 'node:path'
 import { promisify } from 'node:util'
 import {
-  CODING_COMMAND_MAX_CHARS, CODING_DEFAULT_MAX_RUNTIME_SEC, CODING_EXIT_REASON_MAX_CHARS,
+  CODING_COMMAND_MAX_CHARS, CODING_EXIT_REASON_MAX_CHARS,
   CODING_OUTPUT_MAX_CHARS, CODING_STDERR_MAX_CHARS, codingEngine, codingKey, codingKeyFromRepoUrl,
   codingProjects, codingSha, normalizeCodingRepoUrl, normalizeCodingSingleLine, truncateCodingTail,
   type CodingControlDirective, type CodingEndReason, type CodingProject, type CodingWork,
@@ -1627,7 +1627,7 @@ export function createCodingWorker(
       : null
     const maxRuntimeMs = typeof work.maxRuntimeMs === 'number' && work.maxRuntimeMs > 0
       ? work.maxRuntimeMs
-      : CODING_DEFAULT_MAX_RUNTIME_SEC * 1000
+      : null
 
     const gracefulController = new AbortController()
     const forceController = new AbortController()
@@ -1709,10 +1709,12 @@ export function createCodingWorker(
         if (previousJob) await previousJob.promise.catch(() => {})
         if (stop.signal.aborted) job.requestForceKill(job.requestedEndReason ?? 'graceful_stop')
 
-        job.maxRuntimeTimer = setTimeout(() => {
-          triggerTimeout('max_runtime', maxRuntimeMs)
-        }, maxRuntimeMs)
-        job.maxRuntimeTimer.unref?.()
+        if (maxRuntimeMs !== null) {
+          job.maxRuntimeTimer = setTimeout(() => {
+            triggerTimeout('max_runtime', maxRuntimeMs)
+          }, maxRuntimeMs)
+          job.maxRuntimeTimer.unref?.()
+        }
 
         if (!work.repoUrl && !project && work.operation.kind !== 'cleanup') {
           throw new Error('coding project is no longer registered')
@@ -1747,7 +1749,7 @@ export function createCodingWorker(
             }
           : { lastActivityAt: new Date().toISOString() }
         if (job.timeoutKind) {
-          const duration = formatTimeoutDuration(job.timeoutMs ?? maxRuntimeMs)
+          const duration = formatTimeoutDuration(job.timeoutMs ?? maxRuntimeMs ?? idleTimeoutMs ?? 0)
           const detail = job.timeoutKind === 'idle'
             ? `Coding session timed out after ${duration} without activity`
             : `Coding session timed out after ${duration} (max runtime limit)`

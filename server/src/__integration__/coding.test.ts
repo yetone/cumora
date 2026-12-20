@@ -669,9 +669,16 @@ test('[integration] stalled session control: independent concurrent sessions, st
   const workA = claimA.body.work
   assert.ok(workA)
   assert.equal(workA.sessionId, sessionA)
-  // Default timeouts preserve historical behavior: idle off (null), max runtime 45 minutes.
+  // Default timeouts are off (null) for both inactivity and max runtime.
   assert.equal(workA.idleTimeoutMs, null)
-  assert.equal(workA.maxRuntimeMs, 45 * 60_000)
+  assert.equal(workA.maxRuntimeMs, null)
+
+  // With max runtime off (null), backdating claimed_at past 2 hours must NOT sweep the running job.
+  await pool.query("UPDATE coding_work SET claimed_at = now() - interval '2 hours' WHERE id = $1", [workA.id])
+  await sweepCodingWork()
+  const stillRunningA = await runCli(['coding', 'read', sessionA, '--as', AGENT_ID])
+  assert.equal((JSON.parse(stillRunningA.text) as { standing: string }).standing, 'running')
+  await pool.query('UPDATE coding_work SET claimed_at = now() WHERE id = $1', [workA.id])
 
   // While Session A is still `running`, Session B launches and is immediately claimed (NOT blocked as queued!).
   const launchB = await runCli(['coding', 'launch', ROOM_A, 'app', '--title', 'Independent B', '--as', AGENT_ID, '--', 'Do work'])
@@ -837,10 +844,18 @@ test('[integration] stalled session control: independent concurrent sessions, st
   const setTimeoutRes = await fetch(`${ownerBase}/api/computers/${COMPUTER_ID}/coding-timeouts`, {
     method: 'PUT',
     headers: { 'content-type': 'application/json', 'x-company-id': COMPANY_ID },
-    body: JSON.stringify({ idleTimeoutSec: 300, maxRuntimeSec: 1800 }),
+    body: JSON.stringify({ idleTimeoutSec: 300, maxRuntimeSec: 86400 }),
   })
   assert.equal(setTimeoutRes.status, 200)
-  assert.deepEqual(await setTimeoutRes.json(), { ok: true, idleTimeoutSec: 300, maxRuntimeSec: 1800 })
+  assert.deepEqual(await setTimeoutRes.json(), { ok: true, idleTimeoutSec: 300, maxRuntimeSec: 86400 })
+
+  const setShortTimeoutRes = await fetch(`${ownerBase}/api/computers/${COMPUTER_ID}/coding-timeouts`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json', 'x-company-id': COMPANY_ID },
+    body: JSON.stringify({ idleTimeoutSec: 300, maxRuntimeSec: 1800 }),
+  })
+  assert.equal(setShortTimeoutRes.status, 200)
+  assert.deepEqual(await setShortTimeoutRes.json(), { ok: true, idleTimeoutSec: 300, maxRuntimeSec: 1800 })
 
   const launchD = await runCli(['coding', 'launch', ROOM_A, 'app', '--title', 'Timed D', '--as', AGENT_ID, '--', 'Run with timeouts'])
   const { id: sessionD } = JSON.parse(launchD.text) as { id: string }

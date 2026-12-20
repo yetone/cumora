@@ -31,7 +31,6 @@ import {
   githubAuthState, networkState, pairCommand, pollGithubAuthJob, pollPendingMode, rescanEngines,
   runEngineUpdate, supportsGithubAuth, supportsNetworkMode,
 } from './computerOps'
-import { CODING_DEFAULT_MAX_RUNTIME_SEC } from '../../../../shared/coding'
 import type { GithubAuthJob } from '../../../../shared/github-auth'
 
 /** The order people look for engines in; anything unknown goes last. */
@@ -275,13 +274,14 @@ const CODING_IDLE_TIMEOUT_PRESETS: ReadonlyArray<{ key: string; sec: number | nu
   { key: '3600', sec: 3600, label: 'me.codingTimeouts.min60' },
 ]
 
-const CODING_MAX_RUNTIME_PRESETS: ReadonlyArray<{ key: string; sec: number | null; label: MessageKey }> = [
-  { key: '900', sec: 900, label: 'me.codingTimeouts.min15' },
+export const CODING_MAX_RUNTIME_PRESETS: ReadonlyArray<{ key: string; sec: number | null; label: MessageKey }> = [
+  { key: 'off', sec: null, label: 'me.codingTimeouts.offDefault' },
   { key: '1800', sec: 1800, label: 'me.codingTimeouts.min30' },
-  { key: 'default', sec: null, label: 'me.codingTimeouts.min45Default' },
-  { key: '3600', sec: 3600, label: 'me.codingTimeouts.min60' },
-  { key: '7200', sec: 7200, label: 'me.codingTimeouts.hour2' },
-  { key: '14400', sec: 14400, label: 'me.codingTimeouts.hour4' },
+  { key: '3600', sec: 3600, label: 'me.codingTimeouts.hour1' },
+  { key: '10800', sec: 10800, label: 'me.codingTimeouts.hour3' },
+  { key: '21600', sec: 21600, label: 'me.codingTimeouts.hour6' },
+  { key: '43200', sec: 43200, label: 'me.codingTimeouts.hour12' },
+  { key: '86400', sec: 86400, label: 'me.codingTimeouts.hour24' },
 ]
 
 /** Host-wide sandbox toggles and coding session timeout settings for one computer. */
@@ -303,8 +303,8 @@ function Compatibility({ c, onNotice }: { c: Computer; onNotice: (message: strin
   const idleSec = c.codingIdleTimeoutSec ?? null
   const maxSec = c.codingMaxRuntimeSec ?? null
   const idleKey = idleSec === null ? 'off' : String(idleSec)
-  const maxKey = maxSec === null || maxSec === CODING_DEFAULT_MAX_RUNTIME_SEC ? 'default' : String(maxSec)
-  const timeoutsChanged = idleSec !== null || (maxSec !== null && maxSec !== CODING_DEFAULT_MAX_RUNTIME_SEC)
+  const maxKey = maxSec === null ? 'off' : String(maxSec)
+  const timeoutsChanged = idleSec !== null || maxSec !== null
 
   const idleItems = useMemo(() => {
     const items = CODING_IDLE_TIMEOUT_PRESETS.map((p) => ({ key: p.key, label: t(p.label) }))
@@ -316,7 +316,7 @@ function Compatibility({ c, onNotice }: { c: Computer; onNotice: (message: strin
 
   const maxItems = useMemo(() => {
     const items = CODING_MAX_RUNTIME_PRESETS.map((p) => ({ key: p.key, label: t(p.label) }))
-    if (maxSec !== null && maxSec !== CODING_DEFAULT_MAX_RUNTIME_SEC && !CODING_MAX_RUNTIME_PRESETS.some((p) => p.sec === maxSec)) {
+    if (maxSec !== null && !CODING_MAX_RUNTIME_PRESETS.some((p) => p.sec === maxSec)) {
       items.push({ key: String(maxSec), label: t('me.codingTimeouts.customMinutes', { count: Math.round(maxSec / 60) }) })
     }
     return items
@@ -412,7 +412,7 @@ function Compatibility({ c, onNotice }: { c: Computer; onNotice: (message: strin
             disabled={timeoutBusy}
             items={maxItems}
             onChange={(key) => {
-              const nextMax = key === 'default' ? null : Number(key)
+              const nextMax = key === 'off' ? null : Number(key)
               void saveTimeouts(idleSec, nextMax)
             }}
           />
