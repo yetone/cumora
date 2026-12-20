@@ -20,22 +20,17 @@ import { SettingsDialog } from './sections/me'
 import { PhoneShell } from './PhoneShell'
 import { initPushNotifications } from '@/lib/push'
 import { useIsMobile } from '@/lib/utils'
-import { useT, type MessageKey } from '@/lib/i18n'
-import { useAppearanceStore, type Appearance } from '@/lib/theme'
 import { useConversations } from '@/stores/conversations'
 import { useDevtools } from '@/stores/devtools'
 import './document'
-import { forgetRoom, href, layoutHref, linkClick, ME_SHEET, navigate, useRoute, useSelectedRoom, useShellRoute, type Section } from './router'
-import { unreadBadge, useIsOwner, useMailUnread, useUnreadTotal } from './shellState'
-import { Menu, Spinner, TooltipLayer, useMenu, useTooltip } from './ui/primitives'
+import { forgetRoom, href, layoutHref, ME_SHEET, navigate, useRoute, useShellRoute, type Section } from './router'
+import { Spinner, TooltipLayer } from './ui/primitives'
 import { Palette } from './chat/Palette'
+import { Rail } from './Rail'
 import { StatusBar } from './StatusBar'
 import { useRecentRooms, visitRoom } from './chat/recentStore'
 import { bindPressHaptics } from './haptics'
 import { ownTitleBar, TitleStrip } from './TitleStrip'
-import {
-  IAgents, IBoard, ICalendar, IChat, ICheck, IDoc, IMail, IMonitor, IMoon, IObserve, IShip, ISun, IWhisper,
-} from './ui/icons'
 import 'glisse/styles.css'
 import './styles/shell.css'
 import './styles/chat.css'
@@ -186,106 +181,5 @@ function DesktopShell() {
       </div>
       <StatusBar />
     </div>
-  )
-}
-
-interface NavItem { section: Section; label: MessageKey; icon: JSX.Element }
-
-const NAV: NavItem[] = [
-  { section: 'chats', label: 'nav.chats', icon: <IChat /> },
-  { section: 'mail', label: 'nav.mail', icon: <IMail /> },
-  { section: 'whispers', label: 'nav.whispers', icon: <IWhisper /> },
-  { section: 'shipping', label: 'nav.ship', icon: <IShip /> },
-  { section: 'observability', label: 'nav.observe', icon: <IObserve /> },
-  { section: 'boards', label: 'nav.boards', icon: <IBoard /> },
-  { section: 'calendar', label: 'nav.calendar', icon: <ICalendar /> },
-  { section: 'docs', label: 'nav.docs', icon: <IDoc /> },
-  { section: 'agents', label: 'nav.agents', icon: <IAgents /> },
-]
-
-/** Whispers are for the workspace owner (the server gates them), observability
- *  for workspaces with devtools on. */
-function useNav(): NavItem[] {
-  const owner = useIsOwner()
-  const devtools = useDevtools((s) => s.enabled)
-  return NAV.filter((n) => (n.section !== 'whispers' || owner) && (n.section !== 'observability' || devtools))
-}
-
-function Rail() {
-  const t = useT()
-  const nav = useNav()
-  const route = useRoute()
-  return (
-    <nav className="nx-rail" aria-label={t('nav.sections')}>
-      <div className="nx-rail__items">
-        {nav.map((item) => <RailLink key={item.section} item={item} active={route.section === item.section} />)}
-      </div>
-      <AppearanceButton />
-    </nav>
-  )
-}
-
-function RailLink({ item, active }: { item: NavItem; active: boolean }) {
-  const t = useT()
-  const tip = useTooltip(t(item.label))
-  const chats = useUnreadTotal()
-  const mail = useMailUnread()
-  const unread = item.section === 'chats' ? chats : item.section === 'mail' ? mail : 0
-  // Coming back to chats reopens the room that was open.
-  const room = useSelectedRoom()
-  return (
-    <a
-      href={href({ section: item.section, id: item.section === 'chats' ? room : null })}
-      onClick={linkClick}
-      className="nx-rail__item"
-      data-haptic
-      aria-current={active ? 'page' : undefined}
-      aria-label={t(item.label)}
-      {...tip}
-    >
-      {item.icon}
-      {unread > 0 && <span className="nx-badge nx-rail__badge">{unreadBadge(unread)}</span>}
-    </a>
-  )
-}
-
-/** System / Light / Dark, one click from anywhere on a desktop. */
-function AppearanceButton() {
-  const t = useT()
-  const appearance = useAppearanceStore((s) => s.appearance)
-  const setAppearance = useAppearanceStore((s) => s.setAppearance)
-  const menu = useMenu()
-  const tip = useTooltip(t('common.appearance'))
-  const icon = appearance === 'dark' ? <IMoon /> : appearance === 'light' ? <ISun /> : <IMonitor />
-  const option = (key: Appearance, label: MessageKey, glyph: JSX.Element) => ({
-    key,
-    label: t(label),
-    icon: appearance === key ? <ICheck /> : glyph,
-    onSelect: () => setAppearance(key),
-  })
-  return (
-    <>
-      <button
-        type="button"
-        className="nx-rail__item"
-        aria-label={t('common.appearance')}
-        aria-haspopup="menu"
-        onClick={(e) => menu.toggleFrom(e.currentTarget)}
-        {...tip}
-      >
-        {icon}
-      </button>
-      <Menu
-        open={menu.open}
-        anchor={menu.anchor}
-        onClose={menu.close}
-        entries={[
-          { label: t('common.appearance') },
-          option('system', 'common.appearance.system', <IMonitor />),
-          option('light', 'common.appearance.light', <ISun />),
-          option('dark', 'common.appearance.dark', <IMoon />),
-        ]}
-      />
-    </>
   )
 }

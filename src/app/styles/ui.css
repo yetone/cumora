@@ -237,7 +237,7 @@
   border-radius: var(--radius-sm);
   background: var(--card);
   box-shadow: inset 0 0 0 1px var(--input);
-  font: 400 var(--text-body) / 1 var(--font-sans);
+  font: 400 var(--text-body) / 1.4 var(--font-sans);
   color: var(--foreground);
   transition: box-shadow var(--duration-quick);
 }
@@ -264,7 +264,7 @@ textarea.nx-input { height: auto; min-height: 72px; padding: 8px 12px; line-heig
   border-radius: var(--radius-sm);
   background: var(--card);
   box-shadow: inset 0 0 0 1px var(--input);
-  font: 400 var(--text-caption) / 1 var(--font-sans);
+  font: 400 var(--text-caption) / 1.4 var(--font-sans);
   color: var(--foreground);
   white-space: nowrap;
   transition: box-shadow var(--duration-quick);
