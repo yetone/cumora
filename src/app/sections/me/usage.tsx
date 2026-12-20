@@ -39,13 +39,35 @@ function percent(w: ApiQuotaWindow): number | null {
   return w.limitUsd != null && w.limitUsd > 0 ? Math.min(100, (w.usedUsd / w.limitUsd) * 100) : null
 }
 
-/** The fullest window, for the Usage row of the group list. */
+/** The fullest window, for the Usage row of the group list and the status bar. */
 export function useUsageValue(): number | null {
   const snapshot = useQuota((s) => s.data?.snapshot ?? null)
   useEffect(() => { if (!useQuota.getState().data && !useQuota.getState().busy) void useQuota.getState().load() }, [])
   if (!snapshot) return null
   const all = PERIODS.map((p) => percent(snapshot[p.key])).filter((n): n is number => n !== null)
   return all.length ? Math.round(Math.max(...all)) : null
+}
+
+const RELOAD_GAP = 60_000
+
+/** Agents spend all day, so a value that stays on screen is read again when
+ *  the app comes back to the foreground, at most once a minute. */
+export function useUsageReload(): void {
+  useEffect(() => {
+    let last = Date.now()
+    const reload = () => {
+      const quota = useQuota.getState()
+      if (document.visibilityState !== 'visible' || quota.busy || Date.now() - last < RELOAD_GAP) return
+      last = Date.now()
+      void quota.load()
+    }
+    document.addEventListener('visibilitychange', reload)
+    window.addEventListener('focus', reload)
+    return () => {
+      document.removeEventListener('visibilitychange', reload)
+      window.removeEventListener('focus', reload)
+    }
+  }, [])
 }
 
 function usd(n: number, locale: Locale): string {

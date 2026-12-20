@@ -232,11 +232,17 @@ export type MenuEntry = MenuItem | 'sep' | { label: string }
 /** The key of the row that leaves a submenu. */
 const BACK = '__back'
 
-export interface MenuAnchor { x: number; y: number; align?: 'start' | 'end' }
+export interface MenuAnchor {
+  x: number
+  y: number
+  align?: 'start' | 'end'
+  /** Where a menu that has no room below its trigger ends, above the trigger. */
+  above?: number
+}
 
 export function anchorFrom(el: Element, align: 'start' | 'end' = 'start'): MenuAnchor {
   const r = el.getBoundingClientRect()
-  return { x: align === 'end' ? r.right : r.left, y: r.bottom + 4, align }
+  return { x: align === 'end' ? r.right : r.left, y: r.bottom + 4, above: r.top - 4, align }
 }
 
 /** A right-click while a menu is open never brings up the browser's own menu
@@ -287,13 +293,15 @@ export function Menu({ open, anchor, entries, onClose, header }: {
   useLayoutEffect(() => {
     if (!open || coarse || !anchor || !ref.current) return
     // Clamp into the viewport and flip above the anchor when there is no room.
-    const r = ref.current.getBoundingClientRect()
-    let left = anchor.align === 'end' ? anchor.x - r.width : anchor.x
-    left = Math.max(8, Math.min(left, window.innerWidth - r.width - 8))
+    // The offset sizes leave out the entrance's 0.96 scale, which
+    // getBoundingClientRect includes.
+    const { offsetWidth: width, offsetHeight: height } = ref.current
+    let left = anchor.align === 'end' ? anchor.x - width : anchor.x
+    left = Math.max(8, Math.min(left, window.innerWidth - width - 8))
     let top = anchor.y
     let origin = anchor.align === 'end' ? 'top right' : 'top left'
-    if (top + r.height > window.innerHeight - 8) {
-      top = Math.max(8, anchor.y - r.height - 12)
+    if (top + height > window.innerHeight - 8) {
+      top = Math.max(8, (anchor.above ?? anchor.y - 12) - height)
       origin = anchor.align === 'end' ? 'bottom right' : 'bottom left'
     }
     setPos({ left, top, origin })
