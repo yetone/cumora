@@ -45,6 +45,7 @@ No top-level screen shows its section's title, and the rail has no avatar.
 - The avatar opens the account menu: the workspaces to switch to, the active one's settings (Workspace info for a member, who sees the same page), Invite people for owners and admins, New workspace, Settings and Sign out. On a phone it is a sheet that starts with the viewer, a Settings button, the appearance and every settings group, and leaves out the Settings row.
 - A desktop window ends in the status bar (`src/app/StatusBar.tsx`). Its first chip is the workspace, which opens the same account menu; then the computers online (a menu of the machines), the agents (Agent trust) and the fullest usage window, each opening its Settings group, and Invite people for owners and admins at the end. A chip that has nothing to show stays out, and usage is read again when the app comes back to the foreground. The rail keeps no workspace button; its first section lines up with the header row.
 - Every section on the desktop rail (`src/app/Rail.tsx`) can be hidden or reordered from its right-click menu (long-press on touch, Shift+F10 or Menu key on keyboard), and reordered by mouse drag with a drop line outside the flow. Right-clicking or long-pressing empty space on the rail restores hidden sections or resets the rail to default; if every section is hidden, a restore button stays in place. Hiding the active section moves to the first remaining visible section. The layout is stored in per-user preferences (`railLayout`).
+- The bottom of the desktop rail pins the appearance switcher above a Settings gear button (`nav.me`), which opens the default Settings group (`profile`) and shows active while Settings is open. Both stay pinned outside the scrollable section list so they remain visible on short or narrow desktop windows and when all rail sections are hidden.
 - A landmark with no visible heading is named with its section's `nav.*` label.
 
 ## Before the app
@@ -85,6 +86,7 @@ The room panel stacks what a message points at instead of showing only one item 
 - The room's kind decides the room panel's tabs, never its member count. Every room has Routines, Coding, Computer and Files; a channel (every kind but `direct`) adds its member count and a Members tab, last, so the shared tabs keep their places between rooms. A DM shows neither, and its peer's avatar opens their profile. Coding lists the room's BYOA and T3 Code coding sessions grouped by standing (`waiting` first, `closed` last and dimmed), refreshes on `coding.updated` and window visibility, and opens each session in place (`?coding=`) with branch/commit facts, owner/admin trust and cleanup controls, publish approval links into chat, and quote-in-chat (tap button or swipe left on touch).
 - Files lists the photos and files sent in the room, mail attachments included, newest first. Chips keep All, Photos or Files; in All, photos sent one after another share rows of three between the file rows. An item has one action: it goes to its message. A phone closes the sheet first, and the panel that floats below 1280px closes so it does not cover the message.
 - Computer shows the machine one of the room's agents runs on, picked from the room's agents when it has several: the machine's name and a copy-all button, tags for its state (status dot, kind, no sandbox, VM, container, outdated daemon), a jump list, then Overview, System, Network, Agent and Daemon as dense facts in two columns, where a long value takes the whole row. It reads the computers again every 30 s while it is open. A viewer the server restricted sees why the addresses, OS user and home folder are missing, and an old daemon's computer says to update it.
+- An active agent's profile in the panel has Profile and Edit tabs (`Segmented`), with the tab kept in the `peek` param (`agent:<id>:edit`). Every editable field (AI portrait, avatar color, name, role, style prompt, bio, computer, engine, provider, models, fast mode) edits inline inside the Edit tab, with an expand toggle for the style prompt, an inline unsaved-changes bar in the pinned footer when leaving with edits, and inline confirmation for firing the agent; no dialog opens for editing.
 - On a phone the stack is a sheet. Beside a room it opens at half height, so the message stays in view; elsewhere it opens at full height. The grip and the header drag it up to full height, down to half height, then down one level.
 
 ## Schedule
@@ -135,7 +137,7 @@ Whispers (`src/app/sections/whispers/`) uses the shared list-detail skeleton: a 
 - The workspace's Everyone room is one of them: people never join it, so it is not in the chat list. It stays in the list even behind 50 newer whispers, and with a single agent.
 - Every message sits on the left with its author's avatar, name and time, because the reader is not in the conversation. There is no composer.
 - New messages and new whispers arrive over the socket (`whisper.message`, sent to the owner only), so there is no refresh control.
-- `?agent=a,b` lists the whispers those agents are all in. The agent menu's Whisper item and a room's whisper line link there; the line opens the pair's newest whisper.
+- `?agent=a,b` lists the whispers those agents are all in. An agent DM menu's Whisper item and a room's whisper line link there; the line opens the pair's newest whisper.
 
 ## Live session
 
@@ -178,3 +180,4 @@ Settings (`src/app/sections/me/`) follows the settings rules of [magpie](https:/
 - Status is a dot beside its word; a failure is an ✕ in the same place.
 - ⌘F goes to the settings search field. On a desktop, Escape closes the dialog; on a phone, Escape and ⌘[ run the screen's back button.
 - Buttons keep the app's pointer cursor and the app's font.
+- Workspace settings lists fired agents (avatar, name, role and fired time) for owners and admins, with an in-place Re-hire button and an empty state when none are fired.

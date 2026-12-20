@@ -65,10 +65,11 @@ g.history = {
 g.Event = class { constructor(public type: string) {} }
 
 const {
-  href, parseRoute, withRoute, navigate, getRoute,
+  href, parseRoute, withRoute, navigate, getRoute, isKnownAppPath, isSettingsOpen,
   openPeek, popPeek, closePanel, markPanelClick, handleHardwareBack, fullHref, layoutHref,
+  encodePeek, peekBodyKey, setAgentPeekTab,
   chatLayer, trackRoom, selectedRoom, roomInView, dropRoom, forgetRoom, openRoom,
-  CONVENE_ROOM, SHIP_NEW,
+  CONVENE_ROOM, ME_SHEET, SHIP_NEW,
 } = await import('../src/app/router')
 const { observabilityParams, observabilityQuery } = await import('../src/app/sections/observability/params')
 
@@ -112,6 +113,17 @@ describe('routes', () => {
     assert.deepEqual(parseRoute('/library', '?peek=thread:m1&peek=doc:d1&peek=nope:x&peek=agent').stack, [{ kind: 'doc', id: 'd1' }])
   })
 
+  it('round-trips an agent edit tab in the peek param and keeps a stable body key', () => {
+    const url = href({ section: 'chats', id: 'r1', stack: [{ kind: 'agent', id: 'nova', tab: 'edit' }] })
+    assert.equal(url, '/c/r1?peek=agent%3Anova%3Aedit')
+    assert.deepEqual(parseRoute('/c/r1', '?peek=agent:nova:edit').stack, [{ kind: 'agent', id: 'nova', tab: 'edit' }])
+    assert.deepEqual(parseRoute('/c/r1', '?peek=agent:nova:unknown').stack, [{ kind: 'agent', id: 'nova' }])
+    assert.equal(encodePeek({ kind: 'agent', id: 'nova' }), 'agent:nova')
+    assert.equal(encodePeek({ kind: 'agent', id: 'nova', tab: 'edit' }), 'agent:nova:edit')
+    assert.equal(peekBodyKey({ kind: 'agent', id: 'nova' }), 'agent:nova')
+    assert.equal(peekBodyKey({ kind: 'agent', id: 'nova', tab: 'edit' }), 'agent:nova')
+  })
+
   it('keeps the newest eight levels of a deeper link', () => {
     const q = Array.from({ length: 10 }, (_, i) => `peek=doc:d${i}`).join('&')
     const stack = parseRoute('/c/r1', `?${q}`).stack
@@ -123,6 +135,28 @@ describe('routes', () => {
     const r = parseRoute('/c/r1', '?peek=agent:a1&tab=x')
     assert.equal(withRoute(r, { id: 'r2' }), '/c/r2?tab=x')
     assert.equal(withRoute(r, { params: { tab: 'y' } }), '/c/r1?peek=agent%3Aa1&tab=y')
+  })
+
+  it('routes unknown paths to chats without capturing a room id', () => {
+    const unknown = parseRoute('/unknown/some-id', '')
+    assert.deepEqual([unknown.section, unknown.id], ['chats', null])
+    assert.equal(isKnownAppPath('/unknown/some-id'), false)
+    const removed = parseRoute('/agents/saga', '')
+    assert.deepEqual([removed.section, removed.id], ['chats', null])
+    assert.equal(isKnownAppPath('/agents/saga'), false)
+    assert.equal(isKnownAppPath('/'), true)
+    assert.equal(isKnownAppPath('/c/r1'), true)
+  })
+
+  it('detects when Settings is open across desktop query params and phone paths', () => {
+    assert.equal(isSettingsOpen(parseRoute('/', '')), false)
+    assert.equal(isSettingsOpen(parseRoute('/c/r1', '?peek=thread:m1')), false)
+    assert.equal(isSettingsOpen(parseRoute('/boards/b1', '?card=c1')), false)
+    assert.equal(isSettingsOpen(parseRoute('/', `?${ME_SHEET}=profile`)), true)
+    assert.equal(isSettingsOpen(parseRoute('/c/r1', `?peek=thread:m1&${ME_SHEET}=workspace`)), true)
+    assert.equal(isSettingsOpen(parseRoute('/boards/b1', `?${ME_SHEET}=computers`)), true)
+    assert.equal(isSettingsOpen(parseRoute('/me', '')), true)
+    assert.equal(isSettingsOpen(parseRoute('/me/general', '')), true)
   })
 })
 
@@ -248,6 +282,24 @@ describe('panel stack', () => {
     assert.equal(calls.at(-1), 'replace /c/r1?peek=thread%3Am1&peek=board%3Ab1%3Ac2')
   })
 
+  it('switches an agent peek between Profile and Edit in place without adding history', () => {
+    reset(['/c/r1', { nxDepth: 0 }])
+    outside(() => openPeek({ kind: 'agent', id: 'nova' }))
+    calls.length = 0
+    setAgentPeekTab('nova', 'edit')
+    assert.deepEqual(getRoute().stack, [{ kind: 'agent', id: 'nova', tab: 'edit' }])
+    assert.deepEqual(calls, ['replace /c/r1?peek=agent%3Anova%3Aedit'])
+    setAgentPeekTab('nova', 'profile')
+    assert.deepEqual(getRoute().stack, [{ kind: 'agent', id: 'nova' }])
+    assert.equal(calls.at(-1), 'replace /c/r1?peek=agent%3Anova')
+    openPeek({ kind: 'agent', id: 'nova', tab: 'edit' })
+    assert.deepEqual(getRoute().stack, [{ kind: 'agent', id: 'nova', tab: 'edit' }])
+    assert.equal(calls.at(-1), 'replace /c/r1?peek=agent%3Anova%3Aedit')
+    closePanel()
+    assert.equal(calls.at(-1), 'go -1')
+    assert.equal(url(), '/c/r1')
+  })
+
   it('keeps a stack opened from the room behind the next one, and still closes to the room', async () => {
     await threeLevels()
     outside(() => openPeek({ kind: 'doc', id: 'd1' }))
@@ -312,7 +364,7 @@ describe('the selected room', () => {
       ['/c/r1', '?room=1', 'sheet', null],
       ['/c/r1', '?settings=1', 'sheet', null],
       ['/c/r1', '?peek=thread:m1', 'sheet', null],
-      ['/agents', '', 'list', null],
+      ['/boards', '', 'list', null],
     ]
     for (const [path, query, layer, inView] of cases) {
       const route = parseRoute(path, query)
@@ -329,7 +381,7 @@ describe('the selected room', () => {
     assert.equal(chatLayer(settings, false), 'sheet')
     trackRoom(settings, false)
     assert.equal(roomInView(), null)
-    trackRoom(parseRoute('/agents', ''), false)
+    trackRoom(parseRoute('/boards', ''), false)
     assert.equal(roomInView(), null)
     assert.equal(selectedRoom(), 'r1')
   })
@@ -385,7 +437,7 @@ describe('the selected room', () => {
     reset(['/c/r1', null])
     openRoom('r2')
     assert.deepEqual(calls, ['push /c/r2'])
-    reset(['/agents', null])
+    reset(['/boards', null])
     openRoom('r2')
     assert.deepEqual(calls, ['push /c/r2'])
   })

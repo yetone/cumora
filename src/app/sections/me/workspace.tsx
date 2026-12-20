@@ -1,7 +1,7 @@
 /**
  * Workspace: switch or create workspaces. Owners and admins also manage the
- * members, their roles and the invitations (the server lets nobody else list
- * them), and the owner can delete the workspace.
+ * members, their roles, the invitations and fired agents, and the owner can
+ * delete the workspace.
  */
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, ws, type ApiInvitation, type ApiInvitationWithToken, type ApiWorkspaceMember } from '@/api/client'
@@ -10,14 +10,16 @@ import { useLocale, useT, type MessageKey } from '@/lib/i18n'
 import { useAuth, type AuthCompany } from '@/stores/auth'
 import { useParticipants } from '@/stores/participants'
 import type { Participant } from '@/types'
-import { relative } from '../../format'
+import { dateFormatter, relative } from '../../format'
 import { ConfirmDialog } from '../../chat/RoomDialogs'
 import { haptic } from '../../haptics'
 import { useLastPresent } from '../../hooks'
 import type { Route } from '../../router'
+import { departedAgentsOf } from '../agents/model'
+import { refreshRoster } from '../agents/shared'
 import { Avatar } from '../../ui/Avatar'
 import { Dialog, IconButton, Menu, Spinner, useMenu } from '../../ui/primitives'
-import { ICheck, IMore, IPlus } from '../../ui/icons'
+import { ICheck, IMore, IPlus, IRepeat } from '../../ui/icons'
 import {
   Badge, Block, closeSheet, CopyCode, count, DisclosureRow, dropSheet, ErrorLine, errorText, List, LongList, OffOnRow,
   openSheet, PopUp, roleKey, Row, Seg, SkeletonRow, SkeletonRows,
@@ -445,6 +447,108 @@ function Invitations({ company, route }: { company: AuthCompany; route: Route })
   )
 }
 
+const FIRED_STAMP: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'short' }
+const FIRED_EXACT: Intl.DateTimeFormatOptions = { dateStyle: 'full', timeStyle: 'medium' }
+
+const FiredAgentRow = memo(function FiredAgentRow({ agent, busy, onRehire }: {
+  agent: Participant
+  busy: boolean
+  onRehire: (agent: Participant) => void
+}) {
+  const t = useT()
+  const locale = useLocale()
+  const departed = agent.departedAt ? new Date(agent.departedAt) : null
+  const validDate = departed !== null && !Number.isNaN(departed.getTime())
+  const firedStamp = validDate ? dateFormatter(locale, FIRED_STAMP).format(departed) : null
+  const firedTitle = validDate ? dateFormatter(locale, FIRED_EXACT).format(departed) : undefined
+  const firedLabel = firedStamp ? t('agents.departedOn', { date: firedStamp }) : null
+  return (
+    <Row
+      find={false}
+      lead={<span className="nx-me-gone"><Avatar p={agent} size={28} presence={false} /></span>}
+      label={agent.name}
+      hint={(agent.role || firedLabel) ? (
+        <span className="nx-me-row__line">
+          {agent.role && <>{agent.role}{firedLabel && ' · '}</>}
+          {firedLabel && <time className="nx-me-time" dateTime={agent.departedAt ?? undefined} title={firedTitle}>{firedLabel}</time>}
+        </span>
+      ) : undefined}
+    >
+      <button
+        type="button"
+        className="nx-me-btn"
+        disabled={busy}
+        aria-busy={busy || undefined}
+        onClick={() => onRehire(agent)}
+      >
+        {busy ? <Spinner /> : <IRepeat />}
+        {t('agents.rehire')}
+      </button>
+    </Row>
+  )
+})
+
+function FiredAgents() {
+  const t = useT()
+  const loaded = useParticipants((s) => s.loaded)
+  const byId = useParticipants((s) => s.byId)
+  const fired = useMemo(() => departedAgentsOf(Object.values(byId)), [byId])
+  const [loadError, setLoadError] = useState(false)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(() => new Set())
+  const busyRef = useRef(new Set<string>())
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => { alive.current = false }
+  }, [])
+  const refresh = useCallback(() => {
+    setLoadError(false)
+    void useParticipants.getState().refresh().then(() => {
+      if (alive.current) setLoadError(!useParticipants.getState().loaded)
+    })
+  }, [])
+  useEffect(refresh, [refresh])
+
+  const onRehire = useCallback(async (agent: Participant) => {
+    if (busyRef.current.has(agent.id)) return
+    busyRef.current.add(agent.id)
+    setBusyIds(new Set(busyRef.current))
+    setActionError(null)
+    try {
+      await api.rehireAgent(agent.id)
+      await refreshRoster()
+      haptic('success')
+    } catch (e) {
+      haptic('error')
+      if (alive.current) setActionError(t('agents.rehireFailed', { error: errorText(e) }))
+    } finally {
+      busyRef.current.delete(agent.id)
+      if (alive.current) setBusyIds(new Set(busyRef.current))
+    }
+  }, [t])
+
+  return (
+    <Block title={t('me.workspace.firedAgents')} hint={t('me.workspace.firedAgentsHint')}>
+      {!loaded && loadError && <ErrorLine message={t('agents.loadFailed')} onRetry={refresh} />}
+      {actionError && <ErrorLine message={actionError} />}
+      {!loaded ? (
+        !loadError && <SkeletonRows n={2} />
+      ) : (
+        <List>
+          {fired.length === 0
+            ? <p className="nx-me-empty">{t('me.workspace.firedNone')}</p>
+            : (
+              <LongList items={fired} itemKey={(a) => a.id}>
+                {(agent) => <FiredAgentRow agent={agent} busy={busyIds.has(agent.id)} onRehire={onRehire} />}
+              </LongList>
+            )}
+        </List>
+      )}
+    </Block>
+  )
+}
+
 /** Creates a workspace and opens it, from this page and from the rail.
  *  `onCreated` runs before the switch, while the old workspace still shows. */
 export function CreateWorkspaceDialog({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: () => void }) {
@@ -564,6 +668,7 @@ export function WorkspacePage({ route }: { route: Route }) {
       </List>
       {active && admin && <Members key={`m-${active.id}`} company={active} />}
       {active && admin && <Invitations key={`i-${active.id}`} company={active} route={route} />}
+      {active && admin && <FiredAgents key={`f-${active.id}`} />}
       {active?.role === 'owner' && (
         <List>
           <Row

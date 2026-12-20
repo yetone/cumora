@@ -5,6 +5,8 @@
 import assert from 'node:assert/strict'
 import { after, before, describe, it, mock } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { createServer, type ViteDevServer } from 'vite'
 import {
   DEFAULT_RAIL_LAYOUT, DEFAULT_RAIL_ORDER, fullRailOrder, hideRailSection, isRailCustomized,
@@ -28,10 +30,11 @@ describe('railLayout model', () => {
     )
   })
 
-  it('appends sections missing from a stored order in default order', () => {
-    const layout = normalizeRailLayout({ order: ['agents', 'mail'], hidden: [] })
+  it('appends sections missing from a stored order in default order and drops removed sections', () => {
+    const layout = normalizeRailLayout({ order: ['docs', 'agents', 'mail'], hidden: ['agents'] })
+    assert.deepEqual(layout.hidden, [])
     assert.deepEqual(fullRailOrder(layout), [
-      'agents',
+      'docs',
       'mail',
       'chats',
       'whispers',
@@ -39,7 +42,6 @@ describe('railLayout model', () => {
       'observability',
       'boards',
       'calendar',
-      'docs',
     ])
   })
 
@@ -63,16 +65,16 @@ describe('railLayout model', () => {
 
   it('moves one visible slot past hidden and unavailable sections while keeping their positions', () => {
     // Non-owner without devtools: whispers and observability are unavailable.
-    const available: RailSection[] = ['chats', 'mail', 'shipping', 'boards', 'calendar', 'docs', 'agents']
+    const available: RailSection[] = ['chats', 'mail', 'shipping', 'boards', 'calendar', 'docs']
     let layout = hideRailSection('shipping')(DEFAULT_RAIL_LAYOUT)
     assert.deepEqual(partitionRailSections(available, layout).visible, [
-      'chats', 'mail', 'boards', 'calendar', 'docs', 'agents',
+      'chats', 'mail', 'boards', 'calendar', 'docs',
     ])
 
     // Moving boards up steps directly above mail (past hidden shipping and unavailable whispers/observability).
     layout = moveRailSection(available, 'boards', -1)(layout)
     assert.deepEqual(partitionRailSections(available, layout).visible, [
-      'chats', 'boards', 'mail', 'calendar', 'docs', 'agents',
+      'chats', 'boards', 'mail', 'calendar', 'docs',
     ])
     // Hidden shipping and unavailable sections remain in full order.
     assert.ok(fullRailOrder(layout).includes('whispers'))
@@ -82,13 +84,13 @@ describe('railLayout model', () => {
     // Moving boards back down restores the original visible order relative to mail.
     layout = moveRailSection(available, 'boards', 1)(layout)
     assert.deepEqual(partitionRailSections(available, layout).visible, [
-      'chats', 'mail', 'boards', 'calendar', 'docs', 'agents',
+      'chats', 'mail', 'boards', 'calendar', 'docs',
     ])
 
     // Unhiding shipping brings it back at its remembered slot between mail and boards.
     layout = showRailSection('shipping')(layout)
     assert.deepEqual(partitionRailSections(available, layout).visible, [
-      'chats', 'mail', 'shipping', 'boards', 'calendar', 'docs', 'agents',
+      'chats', 'mail', 'shipping', 'boards', 'calendar', 'docs',
     ])
   })
 
@@ -141,7 +143,20 @@ describe('railStore persistence via /me/preferences', () => {
   let api: typeof import('../src/api/client')['api']
   let prefsStore: typeof import('../src/stores/preferences')['usePrefs']
   let railStore: typeof import('../src/app/railStore')
+  let i18n: typeof import('../src/lib/i18n')
+  let router: typeof import('../src/app/router')
+  let meAvatar: typeof import('../src/app/MeAvatar')
+  let SettingsButtonComponent: typeof import('../src/app/Rail')['SettingsButton']
   const storageDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  const windowDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  const locationDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'location')
+  const historyDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'history')
+  const loc = { pathname: '/', search: '' }
+  const setLoc = (url: string) => {
+    const [p, q] = url.split('?')
+    loc.pathname = p
+    loc.search = q ? `?${q}` : ''
+  }
 
   let stored: Record<string, unknown> = {}
   let failGet = false
@@ -151,13 +166,31 @@ describe('railStore persistence via /me/preferences', () => {
   const settle = async () => { for (let i = 0; i < 30; i++) await new Promise((r) => setTimeout(r, 0)) }
 
   before(async () => {
-    const storage = new Map<string, string>()
-    Object.defineProperty(globalThis, 'localStorage', {
+    const storage = new Map<string, string>([['cumora.locale', 'en']])
+    const localStorageStub = {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+      removeItem: (key: string) => storage.delete(key),
+    }
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: localStorageStub })
+    Object.defineProperty(globalThis, 'location', { configurable: true, value: loc })
+    Object.defineProperty(globalThis, 'history', {
       configurable: true,
       value: {
-        getItem: (key: string) => storage.get(key) ?? null,
-        setItem: (key: string, value: string) => storage.set(key, value),
-        removeItem: (key: string) => storage.delete(key),
+        state: { nxDepth: 0 },
+        pushState: (_s: unknown, _t: string, url: string) => setLoc(url),
+        replaceState: (_s: unknown, _t: string, url: string) => setLoc(url),
+      },
+    })
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: {
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        dispatchEvent: () => true,
+        matchMedia: () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }),
+        location: loc,
+        localStorage: localStorageStub,
       },
     })
     server = await createServer({
@@ -183,13 +216,23 @@ describe('railStore persistence via /me/preferences', () => {
     mock.method(api, 'getAllAutonomy', async () => [])
     prefsStore = (await server.ssrLoadModule('/src/stores/preferences.ts')).usePrefs
     railStore = await server.ssrLoadModule('/src/app/railStore.ts')
+    i18n = await server.ssrLoadModule('/src/lib/i18n.ts')
+    router = await server.ssrLoadModule('/src/app/router.ts')
+    meAvatar = await server.ssrLoadModule('/src/app/MeAvatar.tsx')
+    SettingsButtonComponent = (await server.ssrLoadModule('/src/app/Rail.tsx')).SettingsButton
   })
 
   after(async () => {
     mock.restoreAll()
     await server?.close()
-    if (storageDescriptor) Object.defineProperty(globalThis, 'localStorage', storageDescriptor)
-    else Reflect.deleteProperty(globalThis, 'localStorage')
+    const restore = (name: string, desc: PropertyDescriptor | undefined) => {
+      if (desc) Object.defineProperty(globalThis, name, desc)
+      else Reflect.deleteProperty(globalThis, name)
+    }
+    restore('localStorage', storageDescriptor)
+    restore('window', windowDescriptor)
+    restore('location', locationDescriptor)
+    restore('history', historyDescriptor)
   })
 
   it('stays read-only until preferences load, then persists without clobbering other keys', async () => {
@@ -241,5 +284,30 @@ describe('railStore persistence via /me/preferences', () => {
     const afterRollback = normalizeRailLayout(prefsStore.getState().prefs[RAIL_PREF_KEY])
     assert.deepEqual(afterRollback.hidden, ['boards'])
     assert.deepEqual(afterRollback.order, ['mail', 'chats'])
+  })
+
+  it('renders the rail Settings gear button with localized labels, active state, and default profile target', () => {
+    setLoc('/c/room-1?peek=thread%3Am1')
+    assert.equal(router.isSettingsOpen(router.getRoute()), false)
+    assert.equal(i18n.translate('en', 'nav.me'), 'Settings')
+    assert.equal(i18n.translate('ko', 'nav.me'), '설정')
+    assert.equal(i18n.translate('zh-CN', 'nav.me'), '设置')
+
+    const idleHtml = renderToStaticMarkup(createElement(SettingsButtonComponent, { active: false }))
+    assert.match(idleHtml, /class="nx-rail__item"/)
+    assert.match(idleHtml, /aria-label="Settings"/)
+    assert.match(idleHtml, /aria-haspopup="dialog"/)
+    assert.doesNotMatch(idleHtml, /aria-current="page"/)
+
+    const activeHtml = renderToStaticMarkup(createElement(SettingsButtonComponent, { active: true }))
+    assert.match(activeHtml, /aria-label="Settings"/)
+    assert.match(activeHtml, /aria-current="page"/)
+
+    // Default openSettings() opens the first Settings group ('profile') over the current route.
+    meAvatar.openSettings()
+    assert.equal(loc.pathname, '/c/room-1')
+    assert.equal(new URLSearchParams(loc.search).get(router.ME_SHEET), 'profile')
+    assert.equal(new URLSearchParams(loc.search).get('peek'), 'thread:m1')
+    assert.equal(router.isSettingsOpen(router.getRoute()), true)
   })
 })

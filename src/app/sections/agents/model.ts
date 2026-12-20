@@ -14,38 +14,14 @@ export function agentState(p: Participant, host: Computer | undefined): AgentSta
 export const isLive = (s: AgentState): boolean => s === 'working' || s === 'thinking'
 export const isBusy = (s: AgentState): boolean => isLive(s) || s === 'waiting'
 
-export type Filter = 'all' | 'working' | 'idle' | 'departed'
-const FILTERS: Filter[] = ['all', 'working', 'idle', 'departed']
-
-export function parseFilter(raw: string | null): Filter {
-  return FILTERS.includes(raw as Filter) ? raw as Filter : 'all'
-}
-
-export interface Team { agents: Participant[]; busy: Set<string>; former: Participant[]; humans: Participant[] }
-
-/** Active agents by name (and which of them are busy), off-boarded agents
- *  newest first, and the viewer's human teammates by name. */
-export function teamOf(people: Participant[], hosts: Record<string, Computer>, me: string | null): Team {
-  const out: Team = { agents: [], busy: new Set<string>(), former: [], humans: [] }
-  for (const p of [...people].sort((a, b) => a.name.localeCompare(b.name))) {
-    if (p.kind === 'human') {
-      if (p.id !== me && !p.departedAt) out.humans.push(p)
-    } else if (p.departedAt) {
-      out.former.push(p)
-    } else {
-      out.agents.push(p)
-      if (isBusy(agentState(p, p.computerId ? hosts[p.computerId] : undefined))) out.busy.add(p.id)
-    }
+/** Fired agents, most recently fired first, then by name. */
+export function departedAgentsOf(people: Iterable<Participant>): Participant[] {
+  const out: Participant[] = []
+  for (const p of people) {
+    if (p.kind === 'agent' && p.departedAt) out.push(p)
   }
-  out.former.sort((a, b) => (b.departedAt ?? '').localeCompare(a.departedAt ?? ''))
+  out.sort((a, b) => (b.departedAt ?? '').localeCompare(a.departedAt ?? '') || a.name.localeCompare(b.name))
   return out
-}
-
-/** The rows a filter other than All shows. */
-export function agentsFor(team: Team, filter: Exclude<Filter, 'all'>): Participant[] {
-  if (filter === 'working') return team.agents.filter((p) => team.busy.has(p.id))
-  if (filter === 'idle') return team.agents.filter((p) => !team.busy.has(p.id))
-  return team.former
 }
 
 /** The viewer's 1:1 room with `id`, if the list holds one. */
@@ -103,6 +79,10 @@ export function initialEngineChoice(agent: Participant | null, computer: Pick<Co
   return engine === advertised[0] ? INHERIT_ENGINE : engine
 }
 
+/** Intercepts leaving an editor with unsaved changes: runs `proceed` at once
+ *  when clean, or asks inline and runs `proceed` after the user confirms. */
+export type LeaveGuard = (proceed: () => void) => void
+
 export interface AgentForm {
   name: string
   role: string
@@ -117,6 +97,45 @@ export interface AgentForm {
   providerProfile: string
   engineChoice: string
   computerId: string
+}
+
+/** Whether the form has unsaved edits relative to `agent`, or non-empty draft
+ *  values when creating a new agent. */
+export function isFormDirty(
+  agent: Participant | null,
+  form: AgentForm,
+  computers: Record<string, Computer>,
+  defaultComputerId: string | undefined,
+): boolean {
+  if (!agent) {
+    return Boolean(
+      form.name.trim()
+      || form.role.trim()
+      || form.systemPrompt.trim()
+      || form.bio.trim()
+      || form.model.trim()
+      || form.fastModel.trim()
+      || form.providerProfile
+      || form.nativeFastMode,
+    )
+  }
+  const host = agent.computerId ? computers[agent.computerId] : undefined
+  const savedComputer = agent.computerId ?? defaultComputerId ?? ''
+  const savedEngine = initialEngineChoice(agent, host)
+  return (
+    form.name !== agent.name
+    || form.role !== (agent.role ?? '')
+    || form.systemPrompt !== (agent.systemPrompt ?? '')
+    || form.bio !== (agent.bio ?? '')
+    || form.avatarBg !== agent.avatarBg
+    || form.avatarUrl !== (agent.avatarUrl ?? null)
+    || form.computerId !== savedComputer
+    || form.engineChoice !== savedEngine
+    || form.providerProfile !== (agent.providerProfile ?? '')
+    || form.model !== (agent.model ?? '')
+    || form.fastModel !== (agent.fastModel ?? '')
+    || form.nativeFastMode !== Boolean(agent.nativeFastMode)
+  )
 }
 
 export interface Assignment {

@@ -1,5 +1,5 @@
 /**
- * The phone tab bar: three destinations on a bar of liquid glass (glisse's
+ * The phone tab bar: two destinations on a bar of liquid glass (glisse's
  * TabBar), and a round glass button beside it with a sheet of the rest, as
  * iOS 26 sets a tab bar's search apart. It floats over the screen it switches.
  */
@@ -10,7 +10,7 @@ import { useDevtools } from '@/stores/devtools'
 import { href, linkClick, navigate, useRoute, type Route } from './router'
 import { unreadBadge, useIsOwner, useMailUnread, useUnreadTotal } from './shellState'
 import { Menu, useMenu } from './ui/primitives'
-import { IAgents, IBoard, ICalendar, IChat, IDoc, IGrid, IMail, IObserve, IShip, IWhisper } from './ui/icons'
+import { IBoard, ICalendar, IChat, IDoc, IGrid, IMail, IObserve, IShip, IWhisper } from './ui/icons'
 
 /** The phone's library holds documents and boards, one at a time. */
 export type LibraryTab = 'documents' | 'boards'
@@ -29,9 +29,8 @@ const TabLink = forwardRef<HTMLAnchorElement, AnchorHTMLAttributes<HTMLAnchorEle
   return <a ref={ref} href={href} {...props} data-haptic onClick={(e) => linkClick(e, { replace: true })} />
 })
 
-function selectedTab(route: Route): 'chats' | 'agents' | 'boards' | null {
+function selectedTab(route: Route): 'chats' | 'boards' | null {
   if (route.section === 'chats') return 'chats'
-  if (route.section === 'agents') return 'agents'
   if (route.section === 'library' && libraryTabOf(route) === 'boards') return 'boards'
   return null
 }
@@ -73,7 +72,6 @@ export function TabBar() {
               </span>
             ),
           },
-          { value: 'agents', label: t('nav.agents'), href: href({ section: 'agents' }), icon: <IAgents /> },
           { value: 'boards', label: t('nav.boards'), href: libraryHref('boards'), icon: <IBoard /> },
         ]}
       />

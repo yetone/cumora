@@ -10,7 +10,6 @@ import { lazy, Suspense, useEffect, useLayoutEffect } from 'react'
 // their stylesheets have always come before ui.css, which wins the ties.
 import { ChatsLayout } from './chat/ChatsLayout'
 import { Compose, MailSection } from './sections/mail'
-import { AgentsSection } from './sections/agents'
 import { BoardsSection } from './sections/boards'
 import { CalendarSection } from './sections/calendar'
 import { ConveneSection } from './sections/convene'
@@ -23,7 +22,7 @@ import { useIsMobile } from '@/lib/utils'
 import { useConversations } from '@/stores/conversations'
 import { useDevtools } from '@/stores/devtools'
 import './document'
-import { forgetRoom, href, layoutHref, ME_SHEET, navigate, useRoute, useShellRoute, type Section } from './router'
+import { forgetRoom, href, isKnownAppPath, layoutHref, ME_SHEET, navigate, useRoute, useShellRoute, withRoute, type Section } from './router'
 import { Spinner, TooltipLayer } from './ui/primitives'
 import { Palette } from './chat/Palette'
 import { Rail } from './Rail'
@@ -41,6 +40,7 @@ export function AppShell() {
   useShellRoute(phone)
   useSettingsUrl(phone)
   useLayoutUrl(phone)
+  useUnknownPathGuard()
   useGoneRoomGuard()
   useRoomSectionUrl()
   useRecentVisits()
@@ -85,6 +85,14 @@ function useLayoutUrl(phone: boolean): void {
   useLayoutEffect(() => {
     if (to) navigate(to, { replace: true })
   }, [to])
+}
+
+/** Any path whose leading segment does not name a section replaces the URL with Chats. */
+function useUnknownPathGuard(): void {
+  const route = useRoute()
+  useLayoutEffect(() => {
+    if (!isKnownAppPath(location.pathname)) navigate(withRoute(route, { section: 'chats', id: null }), { replace: true })
+  }, [route])
 }
 
 /** Marks the page `data-input="pointer"` after a click or a tap, until Tab or
@@ -158,7 +166,6 @@ function DesktopScreen({ section }: { section: Section }) {
   switch (section) {
     case 'chats': return <ChatsLayout />
     case 'mail': return <MailSection stack={false} />
-    case 'agents': return <AgentsSection stack={false} />
     case 'boards': return <BoardsSection stack={false} />
     case 'calendar': return <CalendarSection stack={false} />
     case 'docs': return <DocsSection />
