@@ -81,7 +81,7 @@
   background: var(--card);
   box-shadow: inset 0 0 0 1px var(--border);
   color: var(--foreground);
-  font: 500 var(--text-caption) / 1 var(--font-sans);
+  font: 500 var(--text-caption) / 1.4 var(--font-sans);
   text-decoration: none;
   transition: background-color var(--duration-quick);
 }

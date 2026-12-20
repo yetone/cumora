@@ -1014,7 +1014,7 @@
   border-radius: 999px;
   background: var(--popover);
   box-shadow: var(--shadow-float);
-  font: 500 var(--text-caption) / 1 var(--font-sans);
+  font: 500 var(--text-caption) / 1.4 var(--font-sans);
   color: var(--foreground);
   opacity: 0;
   pointer-events: none;
