@@ -113,17 +113,21 @@ function TabBody({ tab, c, phone }: { tab: Tab; c: Conversation; phone: boolean 
 
 function PanelContent({ c, phone }: { c: Conversation; phone: boolean }) {
   const t = useT()
-  const tab = shownTab(c.kind, useRoomPanel((s) => s.tab))
+  const stored = useRoomPanel((s) => s.tab)
+  const tabs = useParticipants((s) => tabsOf(c, s.byId))
+  const tab = useParticipants((s) => shownTab(c, s.byId, stored))
   return (
     <InPanel.Provider value>
     <div className="nx-room-panel">
       <Identity c={c} />
-      <Segmented
-        label={t('chat.details')}
-        value={tab}
-        onChange={(k) => setRoomPanel({ tab: k })}
-        items={tabsOf(c.kind).map((k) => ({ key: k, label: t(`panel.${k}`) }))}
-      />
+      {tabs.length > 1 && (
+        <Segmented
+          label={t('chat.details')}
+          value={tab}
+          onChange={(k) => setRoomPanel({ tab: k })}
+          items={tabs.map((k) => ({ key: k, label: t(`panel.${k}`) }))}
+        />
+      )}
       <TabBody tab={tab} c={c} phone={phone} />
     </div>
     </InPanel.Provider>
