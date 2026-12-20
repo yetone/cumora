@@ -1,11 +1,12 @@
 /**
  * Coding = the coding machine sessions (BYOA Claude/Codex worktrees and T3 Code
- * threads) launched for this room, grouped by standing (waiting first, closed
- * last and dimmed). Follows `coding.updated` on the workspace WebSocket and
- * reloads when the window returns to the foreground without clearing what is on
- * screen. A row opens the session detail in place (`?coding=<id>`) with copyable
- * branch/SHA/ID facts, standing-trust toggle (BYOA, owners/admins), close/cleanup
- * action (owners/admins), publish approval history with jump-to-message, and
+ * threads) launched for this room, grouped by standing (waiting first; closed
+ * sessions leave the list as soon as cleanup removes their worktree). Follows
+ * `coding.updated` on the workspace WebSocket and reloads when the window
+ * returns to the foreground without clearing what is on screen. A row opens the
+ * session detail in place (`?coding=<id>`) with copyable branch/SHA/ID facts,
+ * standing-trust toggle (BYOA, owners/admins), close/cleanup action
+ * (owners/admins), publish approval history with jump-to-message, and
  * quote-in-chat (tap button or swipe left on touch).
  */
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -474,7 +475,7 @@ export function CodingTab({ c, phone }: { c: Conversation; phone: boolean }) {
     return <Waiting label={t('coding.loading')} />
   }
 
-  if (sessions.length === 0) {
+  if (groups.length === 0) {
     return (
       <div className="nx-empty">
         <b>{t('coding.empty')}</b>

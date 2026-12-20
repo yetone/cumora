@@ -8,8 +8,8 @@ process.env.OPENAI_API_KEY ??= 'test-key'
 const {
   buildCodingWakeBrief, buildComputerDiagnostics, codingApprovalOptions, codingRepoUrlBinding,
   connectCodingT3, decisionForCodingApproval, formatComputerDiagnostics,
-  hasCodingTrust, isBlockedT3Ip, normalizeCodingStanding,
-  parseCodingCli, resolveT3Target, runCodingCli, safeCodingLink,
+  hasCodingTrust, isBlockedT3Ip, LIST_CODING_SESSIONS_SQL, normalizeCodingStanding,
+  parseCodingCli, resolveT3Target, runCodingCli, safeCodingLink, SWEEP_IDLE_BYOA_SESSIONS_SQL,
 } = await import('../coding.js')
 const { OPEN_ASK_COUNTS_SQL, OPEN_QUESTION_ROWS, validateCodingApproval } = await import('../asks.js')
 const { redis, sub } = await import('../redis.js')
@@ -142,6 +142,11 @@ test('coding approval option indices are invariant across actions and never trus
 
   assert.match(OPEN_QUESTION_ROWS, /NOT EXISTS \(SELECT 1 FROM coding_publish_requests/)
   assert.match(OPEN_ASK_COUNTS_SQL, /COUNT\(\*\) FILTER \(WHERE a\.kind IN .*coding_publish_requests/)
+  assert.match(LIST_CODING_SESSIONS_SQL, /AND standing <> 'closed'/)
+  assert.match(SWEEP_IDLE_BYOA_SESSIONS_SQL, /s\.computer_id IS NOT NULL/)
+  assert.match(SWEEP_IDLE_BYOA_SESSIONS_SQL, /s\.standing IN \('completed', 'failed'\)/)
+  assert.match(SWEEP_IDLE_BYOA_SESSIONS_SQL, /interval '24 hours'/)
+  assert.doesNotMatch(SWEEP_IDLE_BYOA_SESSIONS_SQL, /s\.repo_url IS NOT NULL/)
   assert.equal(codingSessionsChecksum(), SCHEMA_MIGRATIONS[18]?.checksum)
   assert.equal(codingEphemeralAndNetworkChecksum(), SCHEMA_MIGRATIONS[19]?.checksum)
 })

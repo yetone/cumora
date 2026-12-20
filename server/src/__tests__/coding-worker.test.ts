@@ -716,3 +716,22 @@ test('host git push failures include sanitized stderr and live computer capabili
     },
   )
 })
+
+test('cleanup removes orphaned worktrees even when a pre-registered project was unregistered', async (t) => {
+  const root = await fixture(t)
+  const worktrees = join(root, 'worktrees')
+  const id = randomUUID()
+  const wt = join(worktrees, id)
+  await mkdir(worktrees, { recursive: true, mode: 0o700 })
+  await mkdir(wt, { recursive: true })
+  await writeFile(join(wt, 'artifact.txt'), 'leftover\n')
+
+  const work: CodingWork = {
+    id: randomUUID(), sessionId: id, projectKey: 'removed-repo', projectBinding: 'a'.repeat(64),
+    engine: 'claude', branch: `cumora/${id}`, title: 'Orphaned session', resumeId: null,
+    operation: { kind: 'cleanup' },
+  }
+  const cleaned = await runCodingWork(work, null, new AbortController().signal, worktrees)
+  assert.equal(cleaned.ok, true)
+  await assert.rejects(lstat(wt), { code: 'ENOENT' })
+})

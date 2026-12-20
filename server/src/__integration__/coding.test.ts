@@ -202,6 +202,20 @@ test('[integration] BYOA launch, claim with providerProfile, atomic approval+tru
   assert.equal(cleanupClaim.body.work.operation.kind, 'cleanup')
   await devicePost(`/computers/me/coding/work/${cleanupClaim.body.work.id}/result`, { ok: true, detail: 'Cleaned' })
 
+  // 10b. Room listing immediately hides closed sessions once cleaned up,
+  //      while direct read-by-ID still succeeds.
+  const listAfterCloseRes = await fetch(`${ownerBase}/api/conversations/${ROOM_A}/coding`, {
+    headers: { 'x-company-id': COMPANY_ID },
+  })
+  assert.equal(listAfterCloseRes.status, 200)
+  const listAfterCloseBody = await listAfterCloseRes.json() as { sessions: Array<{ id: string }> }
+  assert.equal(listAfterCloseBody.sessions.some((s) => s.id === sessionId), false)
+
+  const directReadClosedRes = await fetch(`${ownerBase}/api/coding/sessions/${sessionId}`, {
+    headers: { 'x-company-id': COMPANY_ID },
+  })
+  assert.equal(directReadClosedRes.status, 200)
+
   // 11. Standing trust in Room A must NOT auto-approve in Room B.
   const roomBLaunch = await runCli(['coding', 'launch', ROOM_B, 'app', '--title', 'Room B work', '--as', AGENT_ID, '--', 'Work in B'])
   const { id: sessionB } = JSON.parse(roomBLaunch.text) as { id: string }

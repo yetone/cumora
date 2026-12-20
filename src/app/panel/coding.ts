@@ -11,7 +11,6 @@ export const STANDING_ORDER: readonly CodingStanding[] = [
   'queued',
   'completed',
   'failed',
-  'closed',
 ]
 
 export interface CodingSessionGroup {
@@ -19,10 +18,12 @@ export interface CodingSessionGroup {
   sessions: CodingSession[]
 }
 
-/** Group sessions by standing in attention-first order, newest first within each group. */
+/** Group open sessions by standing in attention-first order, newest first within
+ *  each group. Closed sessions are omitted once their worktree is cleaned up. */
 export function groupCodingSessions(sessions: readonly CodingSession[]): CodingSessionGroup[] {
   const buckets = new Map<CodingStanding, CodingSession[]>()
   for (const s of sessions) {
+    if (s.standing === 'closed') continue
     const list = buckets.get(s.standing)
     if (list) list.push(s)
     else buckets.set(s.standing, [s])
