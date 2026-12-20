@@ -140,7 +140,7 @@ function subscribeAuto(cb: () => void): () => void {
 }
 
 export function useAutoLocale(): boolean {
-  return useSyncExternalStore(subscribeAuto, readAuto)
+  return useSyncExternalStore(subscribeAuto, readAuto, readAuto)
 }
 
 export function localeLabel(code: Locale): string {

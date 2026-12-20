@@ -1,13 +1,13 @@
 /**
  * The desktop left section rail. Every available section can be hidden or
  * reordered from its right-click menu (long-press on touch, Shift+F10 / Menu
- * key on keyboard) and dragged with a mouse. Right-clicking or long-pressing
- * empty space on the rail restores hidden sections or resets the layout; if
- * every section is hidden, a quiet restore button stays in place.
+ * key on keyboard) and dragged with a mouse. When one or more sections are
+ * hidden, a chevron toggle at the bottom of the section list expands them
+ * inline for direct navigation; right-clicking or long-pressing empty space,
+ * the toggle, or a hidden section restores hidden sections or resets the layout.
  */
-import { useCallback, useMemo, useState, type DragEvent, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useId, useMemo, useState, type DragEvent, type KeyboardEvent } from 'react'
 import { useT, type MessageKey } from '@/lib/i18n'
-import { useAppearanceStore, type Appearance } from '@/lib/theme'
 import { useDevtools } from '@/stores/devtools'
 import { useHold } from './hooks'
 import {
@@ -19,15 +19,15 @@ import {
   ensureRailPrefsLoaded, updateRailLayout, useRailDrag, useRailEditable, useRailLayout,
   type DropSide,
 } from './railStore'
-import { openSettings } from './MeAvatar'
+import { openSettings, RailProfileButton } from './MeAvatar'
 import { href, isSettingsOpen, linkClick, navigate, selectedRoom, useRoute, useSelectedRoom } from './router'
 import { unreadBadge, useIsOwner, useMailUnread, useUnreadTotal } from './shellState'
 import {
-  IArrowDown, IArrowUp, IBoard, ICalendar, IChat, ICheck, IDoc, IEye, IEyeOff, IGear,
-  IMail, IMonitor, IMoon, IObserve, IRefresh, IShip, ISun, IWhisper,
+  IArrowDown, IArrowUp, IBoard, ICalendar, IChat, IChevronDown, IDoc, IEye, IEyeOff, IGear,
+  IMail, IObserve, IRefresh, IShip, IWhisper,
 } from './ui/icons'
 import {
-  anchorFrom, Menu, useCoarse, useMenu, useTooltip,
+  anchorFrom, Menu, useCoarse, useTooltip,
   type MenuAnchor, type MenuEntry,
 } from './ui/primitives'
 
@@ -84,6 +84,14 @@ export function Rail() {
     [available, layout],
   )
 
+  const [hiddenOpen, setHiddenOpen] = useState(false)
+  const hiddenListId = useId()
+  const showingHidden = hiddenOpen && hidden.length > 0
+
+  useEffect(() => {
+    if (hidden.length === 0) setHiddenOpen(false)
+  }, [hidden.length])
+
   const [menuState, setMenuState] = useState<{ target: RailMenuTarget | null; anchor: MenuAnchor | null }>({
     target: null,
     anchor: null,
@@ -134,6 +142,7 @@ export function Rail() {
   if (menuState.target?.kind === 'item') {
     const { section } = menuState.target
     const at = visible.indexOf(section)
+    const isHidden = hidden.includes(section)
     entries = [
       { label: t(NAV_META[section].label) },
       ...(at > 0
@@ -154,13 +163,21 @@ export function Rail() {
             onSelect: () => { updateRailLayout(moveRailSection(available, section, 1)) },
           }]
         : []),
-      {
-        key: 'hide',
-        label: t('nav.rail.hide'),
-        icon: <IEyeOff />,
-        disabled: !editable,
-        onSelect: () => hideSection(section),
-      },
+      isHidden
+        ? {
+            key: 'show',
+            label: t('nav.rail.show'),
+            icon: <IEye />,
+            disabled: !editable,
+            onSelect: () => { updateRailLayout(showRailSection(section)) },
+          }
+        : {
+            key: 'hide',
+            label: t('nav.rail.hide'),
+            icon: <IEyeOff />,
+            disabled: !editable,
+            onSelect: () => hideSection(section),
+          },
       'sep',
       ...(hidden.length > 0
         ? [{
@@ -197,7 +214,7 @@ export function Rail() {
     e.dataTransfer.dropEffect = 'move'
     const last = visible[visible.length - 1]
     if (!last) return
-    const links = e.currentTarget.querySelectorAll<HTMLElement>('[data-rail-section]')
+    const links = e.currentTarget.querySelectorAll<HTMLElement>('[data-rail-section]:not([data-rail-hidden])')
     const lastEl = links[links.length - 1]
     if (!lastEl || e.clientY < lastEl.getBoundingClientRect().bottom) return
     const nextSide = railDropSide(visible, useRailDrag.getState().dragging, last, 'after')
@@ -216,7 +233,7 @@ export function Rail() {
     const moved = e.dataTransfer.getData(RAIL_MIME) as RailSection
     const { target, side } = useRailDrag.getState()
     const last = visible[visible.length - 1]
-    const links = e.currentTarget.querySelectorAll<HTMLElement>('[data-rail-section]')
+    const links = e.currentTarget.querySelectorAll<HTMLElement>('[data-rail-section]:not([data-rail-hidden])')
     const lastEl = links[links.length - 1]
     const belowLast = lastEl !== undefined && e.clientY >= lastEl.getBoundingClientRect().bottom
     cancelAnimationFrame(dragFrame)
@@ -249,22 +266,20 @@ export function Rail() {
         onDragLeave={onListDragLeave}
         onDrop={onListDrop}
       >
-        {visible.map((section) => (
-          <RailLink
-            key={section}
-            section={section}
-            active={!settingsOpen && route.section === section}
-            visible={visible}
-            editable={editable}
-            onOpenMenu={openItemMenu}
-          />
-        ))}
-        {visible.length === 0 && hidden.length > 0 && (
-          <RestoreHiddenButton onOpen={(anchor) => openEmptyMenu(anchor)} />
-        )}
+        <RailSectionList
+          visible={visible}
+          hidden={hidden}
+          hiddenOpen={showingHidden}
+          hiddenListId={hiddenListId}
+          activeSection={settingsOpen ? null : route.section}
+          editable={editable}
+          onToggleHidden={() => setHiddenOpen((v) => !v)}
+          onOpenItemMenu={openItemMenu}
+          onOpenEmptyMenu={openEmptyMenu}
+        />
       </div>
       <div className="nx-rail__foot">
-        <AppearanceButton />
+        <RailProfileButton />
         <SettingsButton active={settingsOpen} />
       </div>
       <Menu
@@ -277,28 +292,116 @@ export function Rail() {
   )
 }
 
-function RestoreHiddenButton({ onOpen }: { onOpen: (anchor: MenuAnchor) => void }) {
+/** Top section group inside `.nx-rail__items`: visible section links, followed
+ *  by the inline hidden-sections chevron toggle and expandable hidden links
+ *  whenever at least one section is hidden. */
+export function RailSectionList({
+  visible,
+  hidden,
+  hiddenOpen,
+  hiddenListId,
+  activeSection,
+  editable,
+  onToggleHidden,
+  onOpenItemMenu,
+  onOpenEmptyMenu,
+}: {
+  visible: readonly RailSection[]
+  hidden: readonly RailSection[]
+  hiddenOpen: boolean
+  hiddenListId: string
+  activeSection: string | null
+  editable: boolean
+  onToggleHidden: () => void
+  onOpenItemMenu: (section: RailSection, anchor: MenuAnchor) => void
+  onOpenEmptyMenu?: (anchor: MenuAnchor) => void
+}) {
+  const showingHidden = hiddenOpen && hidden.length > 0
+  return (
+    <>
+      {visible.map((section) => (
+        <RailLink
+          key={section}
+          section={section}
+          active={activeSection === section}
+          visible={visible}
+          editable={editable}
+          onOpenMenu={onOpenItemMenu}
+        />
+      ))}
+      {hidden.length > 0 && (
+        <HiddenRailToggle
+          open={showingHidden}
+          controlsId={hiddenListId}
+          onToggle={onToggleHidden}
+          onOpenMenu={onOpenEmptyMenu}
+        />
+      )}
+      {showingHidden && (
+        <div id={hiddenListId} className="nx-rail__hidden">
+          {hidden.map((section) => (
+            <RailLink
+              key={section}
+              section={section}
+              active={activeSection === section}
+              visible={visible}
+              editable={editable}
+              hidden
+              onOpenMenu={onOpenItemMenu}
+            />
+          ))}
+        </div>
+      )}
+    </>
+  )
+}
+
+/** Expand/collapse toggle pinned directly below the visible rail icons when
+ *  at least one available section is hidden. */
+export function HiddenRailToggle({ open, controlsId, onToggle, onOpenMenu }: {
+  open: boolean
+  controlsId: string
+  onToggle: () => void
+  onOpenMenu?: (anchor: MenuAnchor) => void
+}) {
   const t = useT()
-  const tip = useTooltip(t('nav.rail.showHidden'))
+  const label = t(open ? 'nav.rail.collapseHidden' : 'nav.rail.expandHidden')
+  const tip = useTooltip(label)
+  const hold = useHold((x, y) => onOpenMenu?.({ x, y }))
+
+  const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
+    if (!onOpenMenu) return
+    if (e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return
+    e.preventDefault()
+    onOpenMenu(anchorFrom(e.currentTarget))
+  }
+
   return (
     <button
       type="button"
-      className="nx-rail__item"
-      aria-label={t('nav.rail.showHidden')}
-      aria-haspopup="menu"
-      onClick={(e) => onOpen(anchorFrom(e.currentTarget))}
+      className="nx-rail__item nx-rail__toggle"
+      data-haptic
+      aria-label={label}
+      aria-expanded={open}
+      aria-controls={open ? controlsId : undefined}
+      onClick={onToggle}
+      onKeyDown={onKeyDown}
       {...tip}
+      {...(onOpenMenu ? hold : {})}
+      onTouchStart={onOpenMenu ? (e) => { e.stopPropagation(); hold.onTouchStart(e) } : undefined}
+      onContextMenu={onOpenMenu ? (e) => { e.stopPropagation(); hold.onContextMenu(e) } : undefined}
     >
-      <IEye />
+      <IChevronDown className="nx-rail__chev" />
     </button>
   )
 }
 
-function RailLink({ section, active, visible, editable, onOpenMenu }: {
+function RailLink({ section, active, visible, editable, hidden = false, onOpenMenu }: {
   section: RailSection
   active: boolean
   visible: readonly RailSection[]
   editable: boolean
+  hidden?: boolean
   onOpenMenu: (section: RailSection, anchor: MenuAnchor) => void
 }) {
   const t = useT()
@@ -311,9 +414,9 @@ function RailLink({ section, active, visible, editable, onOpenMenu }: {
   // Coming back to chats reopens the room that was open.
   const room = useSelectedRoom()
   const hold = useHold((x, y) => onOpenMenu(section, { x, y }))
-  const dragging = useRailDrag((s) => s.dragging === section)
-  const dropSide = useRailDrag((s) => (s.target === section ? s.side : null))
-  const canDrag = !coarse && editable
+  const dragging = useRailDrag((s) => !hidden && s.dragging === section)
+  const dropSide = useRailDrag((s) => (!hidden && s.target === section ? s.side : null))
+  const canDrag = !coarse && editable && !hidden
 
   const onKeyDown = (e: KeyboardEvent<HTMLAnchorElement>) => {
     if (e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return
@@ -376,6 +479,7 @@ function RailLink({ section, active, visible, editable, onOpenMenu }: {
       className="nx-rail__item"
       data-haptic
       data-rail-section={section}
+      data-rail-hidden={hidden || undefined}
       aria-current={active ? 'page' : undefined}
       aria-label={t(meta.label)}
       {...tip}
@@ -387,47 +491,6 @@ function RailLink({ section, active, visible, editable, onOpenMenu }: {
       {meta.icon}
       {unread > 0 && <span className="nx-badge nx-rail__badge">{unreadBadge(unread)}</span>}
     </a>
-  )
-}
-
-/** System / Light / Dark, one click from anywhere on a desktop. */
-function AppearanceButton() {
-  const t = useT()
-  const appearance = useAppearanceStore((s) => s.appearance)
-  const setAppearance = useAppearanceStore((s) => s.setAppearance)
-  const menu = useMenu()
-  const tip = useTooltip(t('common.appearance'))
-  const icon = appearance === 'dark' ? <IMoon /> : appearance === 'light' ? <ISun /> : <IMonitor />
-  const option = (key: Appearance, label: MessageKey, glyph: JSX.Element) => ({
-    key,
-    label: t(label),
-    icon: appearance === key ? <ICheck /> : glyph,
-    onSelect: () => setAppearance(key),
-  })
-  return (
-    <>
-      <button
-        type="button"
-        className="nx-rail__item"
-        aria-label={t('common.appearance')}
-        aria-haspopup="menu"
-        onClick={(e) => menu.toggleFrom(e.currentTarget)}
-        {...tip}
-      >
-        {icon}
-      </button>
-      <Menu
-        open={menu.open}
-        anchor={menu.anchor}
-        onClose={menu.close}
-        entries={[
-          { label: t('common.appearance') },
-          option('system', 'common.appearance.system', <IMonitor />),
-          option('light', 'common.appearance.light', <ISun />),
-          option('dark', 'common.appearance.dark', <IMoon />),
-        ]}
-      />
-    </>
   )
 }
 

@@ -10,7 +10,6 @@ import { isMac } from '@/lib/runtime'
 import type { BoardCard, BoardColumn } from '@/types'
 import { ConfirmDialog } from '../../chat/RoomDialogs'
 import { useHold } from '../../hooks'
-import { MeAvatar } from '../../MeAvatar'
 import { getRoute, goBack, href, navigate } from '../../router'
 import { closeCard, openCard } from './cardRoute'
 import { IconButton, Menu, Portal, Spinner, anchorFrom, useCoarse, type MenuAnchor, type MenuEntry } from '../../ui/primitives'
@@ -310,10 +309,7 @@ function BoardHeader({ boardId, stack, refreshing, onShowList, onAddColumn, onDe
     <header className="nx-boards-head" data-stack={stack || undefined}>
       {stack && <IconButton label={t('boards.back')} onClick={() => goBack(LIBRARY)}><IChevronLeft /></IconButton>}
       {onShowList && (
-        <>
-          <MeAvatar phone={false} />
-          <IconButton label={t('boards.showList')} tipPlace="below" onClick={onShowList}><IPanelLeft /></IconButton>
-        </>
+        <IconButton label={t('boards.showList')} tipPlace="below" onClick={onShowList}><IPanelLeft /></IconButton>
       )}
       <div className="nx-boards-head__text">
         {editing === 'title' ? (

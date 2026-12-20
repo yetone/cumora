@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react'
 import { api } from '@/api/client'
 import { fastModeAvailable } from '@/lib/agent-fast-mode'
-import { catalogTrust, engineModelChoices } from '@/lib/engine-model-choices'
+import { catalogTrust, engineModelChoices, resolveModelLabel, resolveUnlistedModelOption } from '@/lib/engine-model-choices'
 import { engineLabel } from '@/lib/engines'
 import { useT } from '@/lib/i18n'
 import { isNativePlatform } from '@/lib/native'
@@ -171,7 +171,8 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
       localDefault: (m) => t('agent.modelLocalDefault', { model: m }),
     })
     const pinned = tier === 'big' ? engineDefaults?.model : engineDefaults?.fastModel
-    return pinned ? [{ ...options[0], hint: pinned }, ...options.slice(1)] : options
+    const pinnedLabel = pinned ? resolveModelLabel(catalog, pinned) : null
+    return pinnedLabel ? [{ ...options[0], hint: pinnedLabel }, ...options.slice(1)] : options
   }
   const catalogNotice = !isByoa ? null
     : catalog?.stale ? t('agent.modelCatalogStale')
@@ -530,6 +531,7 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
               searchPlaceholder={t('agent.searchModels')}
               allowCustom={custom}
               customLabel={(m) => t('agent.useCustomModel', { model: m })}
+              unlistedOption={(m) => resolveUnlistedModelOption(catalog, m)}
             />
           ) : (
             <input className="nx-input nx-mono" aria-label={t('agent.modelLabel')} value={model} placeholder={t('agent.defaultPh')} spellCheck={false} onChange={(e) => edit(setModel)(e.target.value)} />
@@ -563,6 +565,7 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
               searchPlaceholder={t('agent.searchModels')}
               allowCustom={custom}
               customLabel={(m) => t('agent.useCustomModel', { model: m })}
+              unlistedOption={(m) => resolveUnlistedModelOption(catalog, m)}
             />
           </Field>
         )}

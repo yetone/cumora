@@ -1,10 +1,12 @@
 /**
  * The desktop status bar along the bottom of the window. It starts with the
- * workspace chip, which opens the account menu (MeAvatar.tsx), and shows what
- * the person would otherwise open Settings to check: their computers, their
- * agents and the fullest usage window. Each chip opens its Settings group;
- * Computers first lists the machines. A chip with nothing to show stays out.
- * Owners and admins also get Invite.
+ * workspace chip, which opens the workspace menu (workspace switching,
+ * workspace settings/info, Invite and New workspace — personal Settings and
+ * Sign out live in the rail profile menu), and shows what the person would
+ * otherwise open Settings to check: their computers, their agents and the
+ * fullest usage window. Each chip opens its Settings group; Computers first
+ * lists the machines. A chip with nothing to show stays out. Owners and admins
+ * also get Invite.
  */
 import { useShallow } from 'zustand/react/shallow'
 import { useT } from '@/lib/i18n'
@@ -19,7 +21,7 @@ import { Menu, useMenu, useTooltip } from './ui/primitives'
 
 export function StatusBar() {
   const t = useT()
-  const account = useAccountMenu('desktop')
+  const account = useAccountMenu('workspace')
   const tip = useTooltip(account.active?.name ?? t('nav.workspace'))
   return (
     <section className="nx-status" aria-label={t('nav.status')}>

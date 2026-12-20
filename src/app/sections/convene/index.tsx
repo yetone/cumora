@@ -8,7 +8,6 @@ import type { Participant } from '@/types'
 import { clock } from '../../format'
 import { haptic } from '../../haptics'
 import { claimHardwareBack } from '../../hardwareBack'
-import { MeAvatar } from '../../MeAvatar'
 import { RichBody } from '../../rich/RichBody'
 import { PanelStack } from '../../panel/PanelStack'
 import { CONVENE_ROOM, getRoute, goBack, href, navigate, useRoute, useSelectedRoom, type Route } from '../../router'
@@ -408,9 +407,7 @@ function Room({ room, phone }: { room: string; phone: boolean }) {
   return (
     <section className="nx-convene" data-phone={phone || undefined} aria-label={t('nav.convene')}>
       <header className="nx-convene__head">
-        {phone
-          ? <IconButton label={t('convene.backToRoom')} onClick={() => goBack(roomHref)}><IChevronLeft /></IconButton>
-          : <MeAvatar phone={false} />}
+        {phone && <IconButton label={t('convene.backToRoom')} onClick={() => goBack(roomHref)}><IChevronLeft /></IconButton>}
         {title}
         {!phone && (
           <button type="button" className="nx-btn nx-btn--outline nx-btn--sm" onClick={() => (peek ? navigate(roomHref) : goBack(roomHref))}>
@@ -430,9 +427,11 @@ function NoRoom({ phone }: { phone: boolean }) {
   useBack(chats, phone)
   return (
     <section className="nx-convene" data-phone={phone || undefined} aria-label={t('nav.convene')}>
-      <header className="nx-convene__head">
-        {phone ? <IconButton label={t('convene.backToChats')} onClick={() => goBack(chats)}><IChevronLeft /></IconButton> : <MeAvatar phone={false} />}
-      </header>
+      {phone && (
+        <header className="nx-convene__head">
+          <IconButton label={t('convene.backToChats')} onClick={() => goBack(chats)}><IChevronLeft /></IconButton>
+        </header>
+      )}
       {loaded ? (
         <div className="nx-empty nx-convene__fill">
           <b>{t('convene.pickConvo')}</b>

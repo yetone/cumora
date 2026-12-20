@@ -1,7 +1,6 @@
 /* The document list (sections/docs) and the editor that /docs, the room panel and the phone sheet share. */
 .nx-docs { display: flex; height: 100%; min-height: 0; overflow: hidden; background: var(--background); }
 .nx-docs-list { flex: none; }
-.nx-docs-list .nx-sidebar__head > :first-child { margin-right: auto; }
 .nx-docs-list__tools { flex: none; display: flex; align-items: center; gap: 8px; padding: 0 16px 8px; }
 .nx-docs-search { position: relative; flex: 1; min-width: 0; }
 .nx-docs-search svg { position: absolute; top: 8px; left: 10px; width: 16px; height: 16px; color: var(--muted-foreground); pointer-events: none; }

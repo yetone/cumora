@@ -76,7 +76,7 @@ function Head({ tab, stack }: { tab: Tab | null; stack: boolean }) {
   )
   return (
     <header className="nx-calendar__top" data-stack={stack || undefined}>
-      <MeAvatar phone={stack} />
+      {stack && <MeAvatar />}
       {!stack && tabs}
       <span className="nx-calendar__grow" />
       {stack

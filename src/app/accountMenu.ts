@@ -1,13 +1,13 @@
 /**
- * The rows of the account menu that the avatar and the status bar's
- * workspace chip open (MeAvatar.tsx), and of first-run onboarding's workspace
- * menu. Free of React, so the role rules can be tested.
+ * The rows of the workspace menu opened from the desktop status bar and
+ * first-run onboarding, and of the phone's account sheet (MeAvatar.tsx). Free
+ * of React, so the role rules can be tested.
  */
 import type { AuthCompany } from '@/stores/auth'
 
-/** Onboarding's workspace button, the desktop account menu, or the phone's,
- *  whose sheet opens Settings from its own header. */
-export type AccountMenuKind = 'workspace' | 'desktop' | 'phone'
+/** Desktop status bar / onboarding workspace menu, or the phone's account
+ *  sheet (whose header holds Settings and appearance, leaving Sign out below). */
+export type AccountMenuKind = 'workspace' | 'phone'
 
 export type AccountRow =
   | 'sep'
@@ -18,7 +18,6 @@ export type AccountRow =
   | { kind: 'workspaceSettings'; admin: boolean }
   | { kind: 'invite'; company: AuthCompany }
   | { kind: 'create' }
-  | { kind: 'settings' }
   | { kind: 'signOut' }
 
 export function isWorkspaceAdmin(company: AuthCompany | null): boolean {
@@ -37,8 +36,6 @@ export function accountRows(companies: AuthCompany[], activeId: string | null, k
   if (active && admin) rows.push({ kind: 'invite', company: active })
   rows.push({ kind: 'create' })
   if (kind === 'workspace') return rows
-  rows.push('sep')
-  if (kind === 'desktop') rows.push({ kind: 'settings' })
-  rows.push({ kind: 'signOut' })
+  rows.push('sep', { kind: 'signOut' })
   return rows
 }

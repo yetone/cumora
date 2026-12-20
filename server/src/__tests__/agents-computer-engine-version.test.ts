@@ -455,3 +455,25 @@ test('a catalog that does not vouch for its models keeps no flag, so the app wit
   assert.equal(row?.modelCatalog?.trustedModels, undefined)
   assert.equal('trustedModels' in (row?.modelCatalog ?? {}), false)
 })
+
+test('sanitizeDetectedEngines preserves validated resolvedModel and defaultModelLabel fields', () => {
+  const [row] = sanitizeDetectedEngines([{
+    id: 'claude', bin: 'claude', path: '/usr/local/bin/claude',
+    modelCatalog: {
+      source: 'protocol', supportsCustom: true, fastModelScope: 'agent', trustedModels: true,
+      defaultModel: null, defaultModelLabel: 'Opus 4.6\n(1M context)', defaultFastModel: 'haiku',
+      models: [
+        { id: 'opus', label: 'Opus 5.5', description: 'For complex work', resolvedModel: 'claude-opus-5-5', recommendedFor: ['big'] },
+        { id: 'haiku', label: 'Haiku 5.5', resolvedModel: 'bad model id with spaces', recommendedFor: ['small'] },
+      ],
+    },
+  }], ['claude'])
+  assert.deepEqual(row?.modelCatalog, {
+    source: 'protocol', supportsCustom: true, fastModelScope: 'agent', trustedModels: true,
+    defaultModel: null, defaultModelLabel: 'Opus 4.6 (1M context)', defaultFastModel: 'haiku',
+    models: [
+      { id: 'opus', label: 'Opus 5.5', description: 'For complex work', resolvedModel: 'claude-opus-5-5', recommendedFor: ['big'] },
+      { id: 'haiku', label: 'Haiku 5.5', description: null, recommendedFor: ['small'] },
+    ],
+  })
+})

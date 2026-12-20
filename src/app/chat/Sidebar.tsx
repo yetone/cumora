@@ -1385,7 +1385,7 @@ function Header({ phone, filter, setFilter, projects, add }: {
   return (
     <>
       <header className="nx-sidebar__head">
-        <MeAvatar phone={phone} />
+        {phone && <MeAvatar />}
         <IconButton label={t('chats.view')} tipPlace="below" ring active={filter !== 'all'} aria-haspopup="menu" onClick={(e) => view.toggleFrom(e.currentTarget, 'end')}>
           <IListFilter />
         </IconButton>

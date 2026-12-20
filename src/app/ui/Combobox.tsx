@@ -8,12 +8,21 @@ interface ComboOption {
   label: string
   /** A second value that stays visible at the end of the row (a model id). */
   hint?: string
+  /** Optional caption shown under the option label in the dropdown list. */
+  description?: string
+  /** Extra searchable text (e.g. a resolved model id) not displayed directly. */
+  keywords?: string
 }
 
 function matching(options: ComboOption[], query: string): ComboOption[] {
   const needle = query.trim().toLowerCase()
   if (!needle) return options
-  return options.filter((o) => o.label.toLowerCase().includes(needle) || (o.hint?.toLowerCase().includes(needle) ?? false))
+  return options.filter((o) =>
+    o.label.toLowerCase().includes(needle)
+    || o.value.toLowerCase().includes(needle)
+    || (o.hint?.toLowerCase().includes(needle) ?? false)
+    || (o.description?.toLowerCase().includes(needle) ?? false)
+    || (o.keywords?.toLowerCase().includes(needle) ?? false))
 }
 
 /**
@@ -22,7 +31,7 @@ function matching(options: ComboOption[], query: string): ComboOption[] {
  * never covers the field. With `allowCustom`, a typed value that matches no
  * choice can be kept as it is.
  */
-export function Combobox({ value, options, onChange, label, searchPlaceholder, allowCustom, customLabel, disabled }: {
+export function Combobox({ value, options, onChange, label, searchPlaceholder, allowCustom, customLabel, unlistedOption, disabled }: {
   value: string
   options: ComboOption[]
   onChange: (value: string) => void
@@ -30,6 +39,7 @@ export function Combobox({ value, options, onChange, label, searchPlaceholder, a
   searchPlaceholder: string
   allowCustom?: boolean
   customLabel?: (value: string) => string
+  unlistedOption?: (value: string) => { label: string; hint?: string } | null
   disabled?: boolean
 }) {
   const t = useT()
@@ -39,6 +49,9 @@ export function Combobox({ value, options, onChange, label, searchPlaceholder, a
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
   const selected = options.find((o) => o.value === value) ?? null
+  const unlisted = !selected && value ? unlistedOption?.(value) ?? null : null
+  const shownLabel = selected?.label ?? unlisted?.label ?? value
+  const shownHint = selected?.hint ?? unlisted?.hint
   const filtered = useMemo(() => matching(options, query), [options, query])
   const typed = query.trim()
   const custom = allowCustom && typed && !options.some((o) => o.value.toLowerCase() === typed.toLowerCase()) ? typed : ''
@@ -58,11 +71,21 @@ export function Combobox({ value, options, onChange, label, searchPlaceholder, a
 
   return (
     <div className="nx-combo" data-open={open || undefined}>
-      <div className="nx-combo__field">
+      <div
+        className="nx-input nx-combo__field"
+        data-disabled={disabled || undefined}
+        onMouseDown={(e) => {
+          if (e.target === e.currentTarget && !disabled) {
+            e.preventDefault()
+            input.current?.focus({ preventScroll: true })
+            if (!open) show('')
+          }
+        }}
+      >
         <input
           ref={input}
           role="combobox"
-          className="nx-input nx-combo__input"
+          className="nx-combo__input"
           aria-label={label}
           aria-expanded={open}
           aria-controls={`${id}-list`}
@@ -71,7 +94,7 @@ export function Combobox({ value, options, onChange, label, searchPlaceholder, a
           autoComplete="off"
           spellCheck={false}
           disabled={disabled}
-          value={open ? query : selected?.label ?? value}
+          value={open ? query : shownLabel}
           placeholder={open ? searchPlaceholder : undefined}
           onFocus={() => { if (!open) show('') }}
           onClick={() => { if (!open) show('') }}
@@ -85,7 +108,7 @@ export function Combobox({ value, options, onChange, label, searchPlaceholder, a
             else if (e.key === 'Escape' && open) { e.preventDefault(); e.stopPropagation(); close() }
           }}
         />
-        {!open && selected?.hint && <span className="nx-combo__hint nx-mono">{selected.hint}</span>}
+        {!open && shownHint && <span className="nx-combo__hint nx-mono">{shownHint}</span>}
         <button
           type="button"
           className="nx-combo__toggle"
@@ -114,8 +137,11 @@ export function Combobox({ value, options, onChange, label, searchPlaceholder, a
               onMouseEnter={() => setActive(i)}
               onClick={() => commit(o.value)}
             >
-              <span className="nx-combo__label">{o.label}</span>
-              {o.hint && <span className="nx-combo__hint nx-mono">{o.hint}</span>}
+              <span className="nx-combo__row">
+                <span className="nx-combo__label">{o.label}</span>
+                {o.hint && <span className="nx-combo__hint nx-mono">{o.hint}</span>}
+              </span>
+              {o.description && <span className="nx-combo__desc">{o.description}</span>}
             </button>
           ))}
           {custom && (
@@ -131,7 +157,9 @@ export function Combobox({ value, options, onChange, label, searchPlaceholder, a
               onMouseEnter={() => setActive(filtered.length)}
               onClick={() => commit(custom)}
             >
-              <span className="nx-combo__label">{customLabel ? customLabel(custom) : custom}</span>
+              <span className="nx-combo__row">
+                <span className="nx-combo__label">{customLabel ? customLabel(custom) : custom}</span>
+              </span>
             </button>
           )}
           {total === 0 && <p className="nx-combo__empty">{t('combobox.noMatches')}</p>}

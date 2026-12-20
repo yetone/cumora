@@ -35,9 +35,11 @@ export function ObservabilitySection({ stack }: { stack: boolean }) {
   if (!enabled) {
     return (
       <section className={stack ? 'nx-obs__phone' : 'nx-obs__page'} aria-label={t('nav.observe')}>
-        <header className={stack ? 'nx-obs__phead' : 'nx-obs__head'}>
-          {stack ? <div className="nx-obs__prow"><MeAvatar phone /></div> : <MeAvatar phone={false} />}
-        </header>
+        {stack && (
+          <header className="nx-obs__phead">
+            <div className="nx-obs__prow"><MeAvatar /></div>
+          </header>
+        )}
         <Waiting />
       </section>
     )
