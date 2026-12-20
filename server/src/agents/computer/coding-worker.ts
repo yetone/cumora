@@ -1008,43 +1008,62 @@ export async function runCodingWork(
     })
   }
 
-  if (!project || !sessionIdFormat.test(work.sessionId) || work.branch !== `cumora/${work.sessionId}` ||
-      !codingEngine(work.engine) || work.projectKey !== project.key || work.projectBinding !== codingProjectBinding(project) ||
-      !remoteName.test(project.remote)) {
+  if (!sessionIdFormat.test(work.sessionId) || work.branch !== `cumora/${work.sessionId}` || !codingEngine(work.engine)) {
+    throw new Error('invalid or changed coding worktree identity')
+  }
+  const projectMatches = Boolean(
+    project && work.projectKey === project.key && work.projectBinding === codingProjectBinding(project) && remoteName.test(project.remote),
+  )
+
+  // Handle cleanup BEFORE strict `.git` verification and even when the
+  // registered repo was removed or moved, so a failed launch, corrupted
+  // worktree, or 24h idle session can always be torn down cleanly.
+  if (op.kind === 'cleanup') {
+    emitStep({ command: `git worktree remove ${work.branch}` }, project?.path ?? '')
+    const ownedRoot = await ensureOwnedDir(root, true)
+    const wt = join(ownedRoot, work.sessionId)
+    const stat = await lstat(wt).catch((e: NodeJS.ErrnoException) => {
+      if (e.code === 'ENOENT') return null
+      throw e
+    })
+    if (stat?.isSymbolicLink()) throw new Error('refusing to remove symlinked worktree path')
+    const common = project && projectMatches ? await repoGit(project.path).catch(() => null) : null
+    if (common && project) {
+      if (stat) {
+        await git(common, project.path, ['worktree', 'remove', '--force', wt], signal).catch(async () => {
+          await rm(wt, { recursive: true, force: true })
+          await git(common, project.path, ['worktree', 'prune'], signal)
+        })
+      } else {
+        await git(common, project.path, ['worktree', 'prune'], signal)
+      }
+      // Reclaim the session's local branch so repeated sessions do not leak refs.
+      await git(common, project.path, ['branch', '-D', '--', work.branch], signal).catch(() => {})
+      return {
+        ok: true,
+        detail: 'Worktree and local session branch removed',
+        command: telemetry.command,
+        exitReason: 'Cleaned up',
+        lastActivityAt: new Date().toISOString(),
+      }
+    }
+    if (stat) await rm(wt, { recursive: true, force: true })
+    return {
+      ok: true,
+      detail: 'Worktree removed (coding project no longer available)',
+      command: telemetry.command,
+      exitReason: 'Cleaned up',
+      lastActivityAt: new Date().toISOString(),
+    }
+  }
+
+  if (!project || !projectMatches) {
     throw new Error('invalid or changed coding worktree identity')
   }
   const common = await repoGit(project.path)
   const ownedRoot = await ensureOwnedDir(root, true)
   const wt = join(ownedRoot, work.sessionId)
   const admin = join(common, 'worktrees', basename(wt))
-
-  // Handle cleanup BEFORE strict `.git` verification so a failed launch, corrupted
-  // worktree, or dirty crashed turn can always be torn down cleanly.
-  if (op.kind === 'cleanup') {
-    emitStep({ command: `git worktree remove ${work.branch}` }, project.path)
-    const stat = await lstat(wt).catch((e: NodeJS.ErrnoException) => {
-      if (e.code === 'ENOENT') return null
-      throw e
-    })
-    if (stat) {
-      if (stat.isSymbolicLink()) throw new Error('refusing to remove symlinked worktree path')
-      await git(common, project.path, ['worktree', 'remove', '--force', wt], signal).catch(async () => {
-        await rm(wt, { recursive: true, force: true })
-        await git(common, project.path, ['worktree', 'prune'], signal)
-      })
-    } else {
-      await git(common, project.path, ['worktree', 'prune'], signal)
-    }
-    // Reclaim the session's local branch so repeated sessions do not leak refs.
-    await git(common, project.path, ['branch', '-D', '--', work.branch], signal).catch(() => {})
-    return {
-      ok: true,
-      detail: 'Worktree and local session branch removed',
-      command: telemetry.command,
-      exitReason: 'Cleaned up',
-      lastActivityAt: new Date().toISOString(),
-    }
-  }
 
   if (op.kind === 'launch') {
     emitStep({ command: `git worktree add ${work.branch}` }, project.path)
@@ -1434,7 +1453,7 @@ export function createCodingWorker(
       }
       let result: CodingWorkResult
       try {
-        if (!work.repoUrl && !project) throw new Error('coding project is no longer registered')
+        if (!work.repoUrl && !project && work.operation.kind !== 'cleanup') throw new Error('coding project is no longer registered')
         result = await runCodingWork(
           work, project, signal, worktreesDir, turn, providersPath, reposDir,
           (url) => url, githubAuthPath, (update) => progress.push(update),

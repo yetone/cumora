@@ -947,11 +947,12 @@ downloaded. Each session runs in its own linked worktree under
 Running `cumora coding cleanup <session>` or cancelling the session immediately
 removes the session worktree (including build outputs and dependencies) and its
 local `cumora/<sessionId>` branch while retaining the bare cache for fast
-re-runs; completed or failed URL sessions left idle for 24 hours are also
-cleaned up automatically by the server sweeper. The daemon's periodic garbage
-collector automatically removes unused bare caches (those with no active
-worktrees) once they are idle for 7 days or oldest-first (LRU) whenever total
-cache size exceeds 2 GiB, and prunes empty parent directories.
+re-runs, and hides the closed session from the room list; completed or failed
+BYOA sessions (both URL-cloned and pre-registered projects) left idle for 24
+hours are also cleaned up automatically by the server sweeper. The daemon's
+periodic garbage collector automatically removes unused bare caches (those with
+no active worktrees) once they are idle for 7 days or oldest-first (LRU)
+whenever total cache size exceeds 2 GiB, and prunes empty parent directories.
 
 Operators can also pre-register existing local primary clones (defaults: base
 `main`, remote `origin`):

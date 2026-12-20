@@ -656,10 +656,25 @@ async function roomMember(companyId: string, participantId: string, room: string
   return row
 }
 
+export const LIST_CODING_SESSIONS_SQL = `SELECT * FROM coding_sessions
+   WHERE company_id = $1 AND conversation_id = $2
+     AND standing <> 'closed'
+   ORDER BY updated_at DESC
+   LIMIT 100`
+
+export const SWEEP_IDLE_BYOA_SESSIONS_SQL = `SELECT s.* FROM coding_sessions s
+   JOIN computers c ON c.id = s.computer_id AND c.company_id = s.company_id AND c.revoked_at IS NULL
+  WHERE s.computer_id IS NOT NULL
+    AND s.standing IN ('completed', 'failed')
+    AND s.updated_at < now() - interval '24 hours'
+    AND NOT EXISTS (SELECT 1 FROM coding_work w WHERE w.session_id = s.id AND w.state IN ('queued', 'running'))
+    AND NOT EXISTS (SELECT 1 FROM coding_publish_requests r WHERE r.session_id = s.id AND r.state IN ('pending', 'queued', 'running'))
+  ORDER BY s.updated_at LIMIT 10 FOR UPDATE OF s SKIP LOCKED`
+
 async function listCoding(companyId: string, participantId: string, conversationId: string) {
   await roomMember(companyId, participantId, conversationId)
   const { rows } = await pool.query<Session>(
-    'SELECT * FROM coding_sessions WHERE company_id = $1 AND conversation_id = $2 ORDER BY updated_at DESC LIMIT 100',
+    LIST_CODING_SESSIONS_SQL,
     [companyId, conversationId],
   )
   return rows.map(view)
@@ -1557,21 +1572,12 @@ async function sweepCodingWork() {
       await finishWork(client, s, work, { ok: false, detail, exitReason })
     }
   })
-  // Automatically reclaim worktree disk space for URL-cloned coding sessions
-  // left idle in completed/failed state for 24 hours without active publish approvals.
-  // The daemon retains the shared bare repository cache for incremental reuse.
+  // Automatically reclaim worktree disk space for BYOA coding sessions (both
+  // URL-cloned and pre-registered projects) left idle in completed/failed state
+  // for 24 hours without active publish approvals. The daemon retains any shared
+  // bare repository cache for incremental reuse.
   const reclaimed = await withOutboxTransaction(async (client) => {
-    const { rows } = await client.query<Session>(
-      `SELECT s.* FROM coding_sessions s
-         JOIN computers c ON c.id = s.computer_id AND c.company_id = s.company_id AND c.revoked_at IS NULL
-        WHERE s.repo_url IS NOT NULL
-          AND s.computer_id IS NOT NULL
-          AND s.standing IN ('completed', 'failed')
-          AND s.updated_at < now() - interval '24 hours'
-          AND NOT EXISTS (SELECT 1 FROM coding_work w WHERE w.session_id = s.id AND w.state IN ('queued', 'running'))
-          AND NOT EXISTS (SELECT 1 FROM coding_publish_requests r WHERE r.session_id = s.id AND r.state IN ('pending', 'queued', 'running'))
-        ORDER BY s.updated_at LIMIT 10 FOR UPDATE OF s SKIP LOCKED`,
-    )
+    const { rows } = await client.query<Session>(SWEEP_IDLE_BYOA_SESSIONS_SQL)
     const nudges: Array<{ computerId: string | null; id: string }> = []
     for (const s of rows) {
       nudges.push(await queue(client, s, { kind: 'cleanup' }))

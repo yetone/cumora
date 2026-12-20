@@ -31,7 +31,7 @@ const mk = (over: Partial<CodingSession>): CodingSession => ({
   ...over,
 })
 
-test('groupCodingSessions orders waiting first, closed last, and newest first inside each group', () => {
+test('groupCodingSessions orders open standings attention-first, newest first, and hides closed sessions', () => {
   const groups = groupCodingSessions([
     mk({ id: 'closed-1', standing: 'closed', updatedAt: '2026-12-20T03:00:00Z' }),
     mk({ id: 'run-old', standing: 'running', updatedAt: '2026-12-20T01:00:00Z' }),
@@ -39,8 +39,9 @@ test('groupCodingSessions orders waiting first, closed last, and newest first in
     mk({ id: 'run-new', standing: 'running', updatedAt: '2026-12-20T02:00:00Z' }),
     mk({ id: 'fail-1', standing: 'failed', updatedAt: '2026-12-20T01:30:00Z' }),
   ])
-  assert.deepEqual(groups.map((g) => g.standing), ['waiting', 'running', 'failed', 'closed'])
+  assert.deepEqual(groups.map((g) => g.standing), ['waiting', 'running', 'failed'])
   assert.deepEqual(groups[1].sessions.map((s) => s.id), ['run-new', 'run-old'])
+  assert.deepEqual(groupCodingSessions([mk({ id: 'closed-only', standing: 'closed' })]), [])
 })
 
 test('quoteSessionText mentions the managing agent only in non-DM rooms and refuses non-members', () => {
