@@ -1,13 +1,15 @@
 /**
- * The room panel's tabs. A channel (`group`, `email`, `whisper`) keeps every
+ * The room panel's tabs. Every room puts Details first so room settings live in
+ * one predictable place. A channel (`group`, `email`, `whisper`) keeps every
  * tab with Members last, so shared tabs stay in place across rooms. A DM
  * (`direct`) drops Members, and a human-to-human DM also drops agent-only tabs
  * (Coding and Computer) and shows Routines only when that DM has a routine
- * posting into it, leaving Files alone otherwise.
+ * posting into it, leaving Details and Files otherwise.
  */
 import type { Conversation, ConversationKind, Participant } from '@/types'
+import type { Peek } from '../router'
 
-export const TABS = ['routines', 'coding', 'computer', 'files', 'members'] as const
+export const TABS = ['details', 'routines', 'coding', 'computer', 'files', 'members'] as const
 export type Tab = (typeof TABS)[number]
 
 const DM_TABS = TABS.filter((t) => t !== 'members')
@@ -50,4 +52,14 @@ export function tabsOf(room: PanelRoom, byId: ParticipantKinds, opts?: RoomTabOp
 export function shownTab(room: PanelRoom, byId: ParticipantKinds, stored: Tab, opts?: RoomTabOptions): Tab {
   const tabs = tabsOf(room, byId, opts)
   return tabs.includes(stored) ? stored : tabs[0]
+}
+
+/** Where the 1:1 peer gear next to the name opens: inline Edit for an owner or
+ *  admin on an active agent, Profile otherwise (non-admins, departed agents,
+ *  and human teammates). */
+export function peerSettingsPeek(peer: Pick<Participant, 'id' | 'kind' | 'departedAt'>, admin: boolean): Peek {
+  if (admin && peer.kind === 'agent' && !peer.departedAt) {
+    return { kind: 'agent', id: peer.id, tab: 'edit' }
+  }
+  return { kind: 'agent', id: peer.id }
 }

@@ -27,7 +27,6 @@ import { IChevronDown, IChevronLeft, IHash, IMail, IPanelRight, ISearch, IX } fr
 import { Composer } from './Composer'
 import { MessageList, type Find } from './MessageList'
 import { hiddenFromTranscript, TALK_KINDS } from './model'
-import { EditDialog } from '../panel/EditDialog'
 import { RoomSheet, openRoomSheet, toggleRoomPanel, useRoomPanelShown } from '../panel/RightPanel'
 
 /** Agents of a room, live ones first. "Live" = typing in this room, or the
@@ -92,7 +91,7 @@ function ChatHeader({ c, phone, onSearch, searching }: {
         onClick={phone ? openRoomSheet : toggleRoomPanel}
         aria-haspopup={phone ? 'dialog' : undefined}
         aria-expanded={phone ? undefined : panelShown}
-        aria-label={t('room.title', { room: c.title })}
+        aria-label={t('panel.roomDetails', { room: c.title })}
       >
         {glyph}
         <span className="nx-pill__text">
@@ -113,11 +112,9 @@ function ChatHeader({ c, phone, onSearch, searching }: {
           </IconButton>
         )}
       </div>
-      {/* Sheets are portals, so they open over everything; the settings come
-          after the phone's panel so they open on top of it. A desktop's panel
+      {/* Sheets are portals, so they open over everything. A desktop's panel
           is a column of the layout (chat/ChatsLayout.tsx). */}
       {phone && <RoomSheet c={c} />}
-      <EditDialog c={c} />
     </header>
   )
 }
