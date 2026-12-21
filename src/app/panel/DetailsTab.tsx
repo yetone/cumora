@@ -1,9 +1,9 @@
 /**
- * The room's settings (`?settings=1`), opened from the gear on the room's
- * panel (RightPanel.tsx): name (groups) and topic, pinned and muted, its
- * project, a live session and leaving. A full-height sheet on every screen.
+ * The room panel's Details tab: conversation-scoped settings (group name,
+ * topic, pinned, muted, project), Start a live session (hidden for email and
+ * human-only 1:1 DMs), and Leave room (groups and email).
  */
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { api } from '@/api/client'
 import { isMuted } from '@/lib/conversationRow'
 import { useLocale, useT } from '@/lib/i18n'
@@ -12,19 +12,14 @@ import { useParticipants } from '@/stores/participants'
 import type { Conversation } from '@/types'
 import { dateTime } from '../format'
 import { haptic } from '../haptics'
-import { CONVENE_ROOM, SETTINGS_SHEET, getRoute, goBack, href, navigate, useRoute, withRoute } from '../router'
-import { Dialog, Spinner, Switch } from '../ui/primitives'
-import { ICheck, IConvene, IExit, IHash } from '../ui/icons'
+import { CONVENE_ROOM, ROOM_SHEET, getRoute, href, navigate } from '../router'
+import { Spinner, Switch } from '../ui/primitives'
+import { ICheck, IConvene, IExit } from '../ui/icons'
 import { ConfirmDialog } from '../chat/RoomDialogs'
 import { MAX_GROUP_TITLE } from '../chat/Sidebar'
 import { isHumanDirect } from './tabs'
 
 const MAX_TOPIC = 200
-
-/** A push, so Back closes it. */
-export function openEdit(): void {
-  navigate(withRoute(getRoute(), { params: { [SETTINGS_SHEET]: '1' } }))
-}
 
 /** Writes `patch` into the room at once and puts it back if the server says no. */
 async function optimistic(id: string, patch: Partial<Conversation>, call: () => Promise<unknown>): Promise<void> {
@@ -40,13 +35,15 @@ async function optimistic(id: string, patch: Partial<Conversation>, call: () => 
 }
 
 /** A field that saves on blur or Enter and shows its own pending state, so an
- *  edit never blocks the rest of the dialog. Esc puts the saved value back. */
-function EditableField({ label, value, multiline, placeholder, maxLength, onSave }: {
+ *  edit never blocks the rest of the panel. Esc puts the saved value back
+ *  without closing a floating popup or phone sheet. */
+function EditableField({ label, value, multiline, placeholder, maxLength, inputRef, onSave }: {
   label: string
   value: string
   multiline?: boolean
   placeholder?: string
   maxLength: number
+  inputRef?: RefObject<HTMLTextAreaElement>
   onSave: (v: string) => Promise<unknown>
 }) {
   const t = useT()
@@ -87,7 +84,8 @@ function EditableField({ label, value, multiline, placeholder, maxLength, onSave
     onBlur: () => void commit(),
     onKeyDown: (e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       if (e.key === 'Escape') {
-        // Leaves the dialog open: Esc here only drops the edit.
+        // Leaves the floating panel or phone sheet open: Esc here only drops the edit.
+        e.preventDefault()
         e.stopPropagation()
         setDraft(value)
         requestAnimationFrame(() => (e.target as HTMLElement).blur())
@@ -106,7 +104,7 @@ function EditableField({ label, value, multiline, placeholder, maxLength, onSave
         {saved && <span className="nx-field__saved" role="status"><ICheck aria-hidden />{t('room.saved')}</span>}
       </span>
       {multiline
-        ? <textarea {...common} rows={2} onChange={(e) => setDraft(e.target.value)} />
+        ? <textarea ref={inputRef} {...common} rows={2} onChange={(e) => setDraft(e.target.value)} />
         : <input {...common} onChange={(e) => setDraft(e.target.value)} />}
       {error && <span className="nx-field__error" role="alert">{error}</span>}
     </label>
@@ -139,19 +137,24 @@ function ToggleRow({ label, hint, checked, onChange }: { label: string; hint?: s
   )
 }
 
-export function RoomSettings({ c }: { c: Conversation }) {
+export function DetailsTab({ c, focusTopic = 0 }: { c: Conversation; focusTopic?: number }) {
   const t = useT()
   const locale = useLocale()
   const [convening, setConvening] = useState(false)
   const [leaving, setLeaving] = useState(false)
+  const topicRef = useRef<HTMLTextAreaElement>(null)
   const muted = isMuted(c)
   const humanDirect = useParticipants((s) => isHumanDirect(c, s.byId))
   const canConvene = c.kind !== 'email' && !humanDirect
   const canLeave = c.kind === 'group' || c.kind === 'email'
+
+  useEffect(() => {
+    if (focusTopic > 0) topicRef.current?.focus()
+  }, [focusTopic])
+
   return (
-    <div className="nx-edit">
-      <section className="nx-edit__group" aria-label={t('room.thisRoom')}>
-        <h3 className="nx-edit__head"><IHash aria-hidden />{t('room.thisRoom')}</h3>
+    <div className="nx-details">
+      <section className="nx-details__group" aria-label={t('room.thisRoom')}>
         {c.kind === 'group' && (
           <EditableField
             label={t('room.name')}
@@ -166,6 +169,7 @@ export function RoomSettings({ c }: { c: Conversation }) {
           placeholder={t('chat.topicPlaceholder')}
           multiline
           maxLength={MAX_TOPIC}
+          inputRef={topicRef}
           onSave={(v) => optimistic(c.id, { topic: v || null }, () => api.setTopic(c.id, v || null))}
         />
         <div className="nx-rows">
@@ -196,7 +200,7 @@ export function RoomSettings({ c }: { c: Conversation }) {
         </div>
       </section>
       {(canConvene || canLeave) && (
-        <div className="nx-edit__actions">
+        <div className="nx-details__actions">
           {canConvene && (
             <button
               type="button"
@@ -208,9 +212,11 @@ export function RoomSettings({ c }: { c: Conversation }) {
                 try {
                   await api.startConvene(c.id, c.title || t('convene.sessionTitleFallback'))
                   haptic('success')
-                  // In place of the settings, so Back returns to the room.
+                  // Replace the phone's ?room sheet entry so Back returns to the room.
                   const r = getRoute()
-                  if (r.id === c.id && r.search.has(SETTINGS_SHEET)) navigate(href({ section: 'convene', params: { [CONVENE_ROOM]: c.id } }), { replace: true })
+                  if (r.section === 'chats' && r.id === c.id) {
+                    navigate(href({ section: 'convene', params: { [CONVENE_ROOM]: c.id } }), { replace: r.search.has(ROOM_SHEET) })
+                  }
                 } catch (e) {
                   haptic('error')
                   console.warn('[room] convene failed', e)
@@ -245,26 +251,5 @@ export function RoomSettings({ c }: { c: Conversation }) {
         }}
       />
     </div>
-  )
-}
-
-
-export function EditDialog({ c }: { c: Conversation }) {
-  const t = useT()
-  const open = useRoute().search.has(SETTINGS_SHEET)
-  // A second goBack before the first lands (a double click on the scrim)
-  // would also leave the room.
-  const closing = useRef(false)
-  useEffect(() => { closing.current = false }, [open])
-  const close = useCallback(() => {
-    const r = getRoute()
-    if (closing.current || !r.search.has(SETTINGS_SHEET)) return
-    closing.current = true
-    goBack(withRoute(r, { params: { [SETTINGS_SHEET]: null } }))
-  }, [])
-  return (
-    <Dialog open={open} onClose={close} title={t('room.title', { room: c.title })} full>
-      <RoomSettings c={c} />
-    </Dialog>
   )
 }

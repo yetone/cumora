@@ -13,10 +13,8 @@ export type Section =
   | 'chats' | 'mail' | 'whispers' | 'boards' | 'calendar' | 'docs'
   | 'shipping' | 'library' | 'observability' | 'convene' | 'me'
 
-/** Query params of the sheets a room opens over its chat: the phone's room
- *  panel (panel/RightPanel.tsx) and the room's settings (panel/EditDialog.tsx). */
+/** Query param of the phone's room panel sheet (panel/RightPanel.tsx). */
 export const ROOM_SHEET = 'room'
-export const SETTINGS_SHEET = 'settings'
 /** Query param of the desktop's Settings, a dialog over the screen it opened
  *  from (sections/me); it names the open group. A phone keeps `/me/<group>`. */
 export const ME_SHEET = 'me'
@@ -350,13 +348,13 @@ export function closePanel(): void {
 /* ── The selected room ──────────────────────────────────────────────── */
 
 /** What a room's chat has on top of it. A phone (`stacked`) shows the chat as
- *  its own screen while the URL names a room, under the room's sheet, its
- *  settings or the panel when one is open. A desktop shows the chat beside the
- *  list and the panel, so only the Settings dialog covers it. */
+ *  its own screen while the URL names a room, under the room's sheet or the
+ *  panel when one is open. A desktop shows the chat beside the list and the
+ *  panel, so only the Settings dialog covers it. */
 export function chatLayer(route: Route, stacked: boolean): 'list' | 'chat' | 'sheet' {
   if (!stacked) return route.search.has(ME_SHEET) ? 'sheet' : 'chat'
   if (route.section !== 'chats' || route.id === null) return 'list'
-  return route.search.has(ROOM_SHEET) || route.search.has(SETTINGS_SHEET) || route.stack.length > 0 ? 'sheet' : 'chat'
+  return route.search.has(ROOM_SHEET) || route.stack.length > 0 ? 'sheet' : 'chat'
 }
 
 /**

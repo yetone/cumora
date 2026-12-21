@@ -1,35 +1,36 @@
 /**
  * A room's panel, opened from the header pill and button: the room's glyph,
- * or a DM peer's avatar that opens their profile, its name, a channel's
- * member count and a group's topic, a gear for its settings (EditDialog.tsx),
- * and the tabs its kind gets (tabs.ts). At 1280px and wider a desktop docks it
- * in the right column beside the chat and keeps it open across rooms
- * (layout.ts); below 1280px it stays hidden until opened, when it floats over
- * the chat (RoomPopup). A thread or peek takes its place while it is open. A
- * phone shows it as a full-height sheet over one room (`?room`), which Back
- * closes.
+ * or a DM peer's avatar that opens their profile, its name (with a gear for
+ * person settings in a 1:1 DM), a channel's member count and a group's topic,
+ * and the tabs its kind gets (tabs.ts) with Details first. At 1280px and wider
+ * a desktop docks it in the right column beside the chat and keeps it open
+ * across rooms (layout.ts); below 1280px it stays hidden until opened, when it
+ * floats over the chat (RoomPopup). A thread or peek takes its place while it
+ * is open. A phone shows it as a full-height sheet over one room (`?room`),
+ * which Back closes.
  */
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useT } from '@/lib/i18n'
 import { useMe } from '@/stores/auth'
 import { useCalendar } from '@/stores/calendar'
 import { useConversations } from '@/stores/conversations'
 import { useParticipants } from '@/stores/participants'
 import type { Conversation } from '@/types'
+import { useAdmin } from '../hooks'
 import { ROOM_SHEET, closePanel, getRoute, goBack, navigate, openPeek, useRoute, withRoute, type Route } from '../router'
 import { Avatar } from '../ui/Avatar'
 import { Dialog, IconButton, Segmented, dialogOpen } from '../ui/primitives'
 import { IHash, IMail, ISettings, IX } from '../ui/icons'
 import { CodingTab } from './CodingTab'
 import { ComputerTab } from './ComputerTab'
-import { openEdit } from './EditDialog'
+import { DetailsTab } from './DetailsTab'
 import { FilesTab } from './FilesTab'
 import { isPanelDocked, roomPanelOpen, setRoomPanel, setRoomPopup, usePanelDocked, useRoomPanel } from './layout'
 import { MembersTab } from './MembersTab'
 import { hasRoomRoutines } from './routines'
 import { RoutinesTab } from './RoutinesTab'
 import { InPanel } from './state'
-import { isHumanDirect, shownTab, tabsOf, type Tab } from './tabs'
+import { isHumanDirect, peerSettingsPeek, shownTab, tabsOf, type Tab } from './tabs'
 
 function panelShown(r: Route, open: boolean): boolean {
   return open && r.section === 'chats' && r.id !== null && r.stack.length === 0
@@ -68,9 +69,10 @@ export function openRoomSheet(): void {
   navigate(withRoute(getRoute(), { params: { [ROOM_SHEET]: '1' }, stack: [] }))
 }
 
-function Identity({ c }: { c: Conversation }) {
+function Identity({ c, onEditTopic }: { c: Conversation; onEditTopic: () => void }) {
   const t = useT()
   const me = useMe()
+  const admin = useAdmin()
   const peer = useParticipants((s) => (c.kind === 'direct' ? s.byId[c.members.find((m) => m !== me) ?? ''] : undefined))
   const agents = useParticipants((s) => c.members.filter((m) => s.byId[m]?.kind === 'agent').length)
   const people = useParticipants((s) => c.members.filter((m) => s.byId[m]?.kind === 'human').length)
@@ -83,15 +85,19 @@ function Identity({ c }: { c: Conversation }) {
           </button>
         )
         : <span className="nx-panel__room">{c.kind === 'email' ? <IMail /> : <IHash />}</span>}
-      <div className="nx-panel__name">
+      <div className="nx-panel__name" data-gear={peer ? '' : undefined}>
         <b>{c.title}</b>
-        <IconButton small label={t('room.title', { room: c.title })} onClick={openEdit}><ISettings /></IconButton>
+        {peer && (
+          <IconButton small label={t('panel.personSettings', { name: peer.name })} onClick={() => openPeek(peerSettingsPeek(peer, admin))}>
+            <ISettings />
+          </IconButton>
+        )}
       </div>
       {c.kind !== 'direct' && (
         <span className="nx-panel__count">{t('panel.memberKinds', { n: c.members.length, agents, people })}</span>
       )}
       {c.kind === 'group' && (
-        <button type="button" className="nx-panel__topic" data-empty={c.topic ? undefined : ''} onClick={openEdit}>
+        <button type="button" className="nx-panel__topic" data-empty={c.topic ? undefined : ''} onClick={onEditTopic}>
           {c.topic || t('panel.addTopic')}
         </button>
       )}
@@ -99,8 +105,9 @@ function Identity({ c }: { c: Conversation }) {
   )
 }
 
-function TabBody({ tab, c, phone }: { tab: Tab; c: Conversation; phone: boolean }) {
+function TabBody({ tab, c, phone, topicFocus }: { tab: Tab; c: Conversation; phone: boolean; topicFocus: number }) {
   switch (tab) {
+    case 'details': return <DetailsTab key={c.id} c={c} focusTopic={topicFocus} />
     case 'routines': return <RoutinesTab c={c} phone={phone} />
     case 'members': return <MembersTab c={c} />
     case 'files': return <FilesTab key={c.id} c={c} phone={phone} />
@@ -115,6 +122,7 @@ function TabBody({ tab, c, phone }: { tab: Tab; c: Conversation; phone: boolean 
 
 function PanelContent({ c, phone }: { c: Conversation; phone: boolean }) {
   const t = useT()
+  const [topicFocus, setTopicFocus] = useState(0)
   const stored = useRoomPanel((s) => s.tab)
   const humanDirect = useParticipants((s) => isHumanDirect(c, s.byId))
   useEffect(() => {
@@ -125,10 +133,14 @@ function PanelContent({ c, phone }: { c: Conversation; phone: boolean }) {
   const hasRoutines = useCalendar((s) => (humanDirect && s.loaded ? hasRoomRoutines(s.events, c) : false))
   const tabs = useParticipants((s) => tabsOf(c, s.byId, { hasRoutines }))
   const tab = useParticipants((s) => shownTab(c, s.byId, stored, { hasRoutines }))
+  const editTopic = useCallback(() => {
+    setRoomPanel({ tab: 'details' })
+    setTopicFocus((n) => n + 1)
+  }, [])
   return (
     <InPanel.Provider value>
     <div className="nx-room-panel">
-      <Identity c={c} />
+      <Identity c={c} onEditTopic={editTopic} />
       {tabs.length > 1 && (
         <Segmented
           label={t('chat.details')}
@@ -137,7 +149,7 @@ function PanelContent({ c, phone }: { c: Conversation; phone: boolean }) {
           items={tabs.map((k) => ({ key: k, label: t(`panel.${k}`) }))}
         />
       )}
-      <TabBody tab={tab} c={c} phone={phone} />
+      <TabBody tab={tab} c={c} phone={phone} topicFocus={topicFocus} />
     </div>
     </InPanel.Provider>
   )

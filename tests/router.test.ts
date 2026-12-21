@@ -362,7 +362,6 @@ describe('the selected room', () => {
       ['/', '', 'list', null],
       ['/c/r1', '', 'chat', 'r1'],
       ['/c/r1', '?room=1', 'sheet', null],
-      ['/c/r1', '?settings=1', 'sheet', null],
       ['/c/r1', '?peek=thread:m1', 'sheet', null],
       ['/boards', '', 'list', null],
     ]
