@@ -334,7 +334,7 @@ test('[integration] BYOA launch, claim with providerProfile, atomic approval+tru
       diskTotalBytes: 100_000_000_000,
       githubAuth: {
         state: 'connected',
-        login: 'opgg-ai-devops',
+        login: 'acme-bot',
         source: 'device',
         error: null,
         checkedAt: '2026-12-20T11:00:00.000Z',
@@ -357,19 +357,19 @@ test('[integration] BYOA launch, claim with providerProfile, atomic approval+tru
   assert.equal(projJson.computer?.internetActive, true)
   assert.equal(projJson.computer?.compatibilityModeActive, false)
   assert.equal(projJson.computer?.githubAuth.state, 'connected')
-  assert.equal(projJson.computer?.githubAuth.login, 'opgg-ai-devops')
+  assert.equal(projJson.computer?.githubAuth.login, 'acme-bot')
 
   const readOut = await runCli(['coding', 'read', urlSessionId, '--as', AGENT_ID])
   assert.equal(readOut.ok, true, readOut.text)
   const readJson = JSON.parse(readOut.text) as { computer?: { internetActive: boolean; githubAuth: { login: string } } }
   assert.equal(readJson.computer?.internetActive, true)
-  assert.equal(readJson.computer?.githubAuth.login, 'opgg-ai-devops')
+  assert.equal(readJson.computer?.githubAuth.login, 'acme-bot')
 
   const whoamiOut = await runCli(['whoami', '--json', '--as', AGENT_ID])
   assert.equal(whoamiOut.ok, true, whoamiOut.text)
   const whoamiJson = JSON.parse(whoamiOut.text) as { computer?: { internetActive: boolean; githubAuth: { login: string } } }
   assert.equal(whoamiJson.computer?.internetActive, true)
-  assert.equal(whoamiJson.computer?.githubAuth.login, 'opgg-ai-devops')
+  assert.equal(whoamiJson.computer?.githubAuth.login, 'acme-bot')
 
   // Non-admin member cannot initiate computer GitHub login; offline computer returns 409 cleanly.
   const memberGhRes = await fetch(`${memberBase}/api/computers/${COMPUTER_ID}/github-auth/device`, {
