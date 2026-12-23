@@ -17,6 +17,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { AgentRunner } from '../agents/computer/daemon.js'
 import { STREAM_STABLE_MS, wakeStreamWasStable } from '../agents/runtime/sse-parse.js'
 
 test('a connection that never opened does not reset the ladder', () => {
@@ -57,4 +58,44 @@ test('a healthy connection returns the ladder to its base', () => {
   let backoff = 30_000
   if (wakeStreamWasStable(STREAM_STABLE_MS + 1)) backoff = 1000
   assert.equal(backoff, 1000, 'a stream that stayed up must reconnect promptly')
+})
+
+test('the daemon catches up on `ready`, not on the response headers', async (t) => {
+  let push!: (chunk: string) => void
+  let close!: () => void
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      push = (chunk) => controller.enqueue(new TextEncoder().encode(chunk))
+      close = () => controller.close()
+    },
+  })
+  t.mock.method(globalThis, 'fetch', async () => new Response(body))
+  t.mock.method(console, 'log', () => {})
+  const runner = new AgentRunner(
+    { serverUrl: 'https://server.example.test', computerId: 'fixture', deviceToken: 'fixture' },
+    { id: 'fixture', name: 'Fixture', role: null, systemPrompt: null, engine: 'codex', model: null, fastModel: null },
+    'codex',
+  ) as unknown as {
+    stopped: boolean
+    streamLastSeenAt: number | null
+    ensureToken(): Promise<string>
+    kickTurn(reason: string): void
+    streamLoop(): Promise<void>
+  }
+  t.mock.method(runner, 'ensureToken', async () => 'token')
+  const kicks = t.mock.method(runner, 'kickTurn', () => {})
+  const tick = () => new Promise((resolve) => setImmediate(resolve))
+
+  const loop = runner.streamLoop()
+  while (runner.streamLastSeenAt === null) await tick()
+  await tick()
+  assert.equal(kicks.mock.callCount(), 0)
+
+  push('event: ready\ndata: {}\n\n')
+  for (let i = 0; i < 100 && kicks.mock.callCount() === 0; i++) await tick()
+  assert.deepEqual(kicks.mock.calls.map((call) => call.arguments), [['reconnect-catchup']])
+
+  runner.stopped = true
+  close()
+  await loop
 })

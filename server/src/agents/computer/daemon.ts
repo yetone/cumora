@@ -3762,7 +3762,6 @@ export class AgentRunner {
         console.log(`[computer] ${this.agent.id} wake-stream connected (engine: ${this.adapter.id})`)
         connectedAt = Date.now()
         this.streamLastSeenAt = connectedAt
-        this.kickTurn('reconnect-catchup') // cold-start / reconnect catch-up
         // Every event AND every `: ping` comment is proof the stream is alive;
         // the fallback poll (fallbackPollDue) keys off this timestamp.
         const alive = (): void => { this.streamLastSeenAt = Date.now() }
@@ -3792,7 +3791,11 @@ export class AgentRunner {
             console.log(`[computer] ${this.agent.id} SSE ${evt.event}${trigger} received${convo ? ` convo=${convo}` : ''}${backgroundBrief ? ` brief=${backgroundBrief.source ?? 'manual'}` : ''}${deliveryMs != null ? ` deliveryLatency=${deliveryMs}ms` : ''}`)
             this.scheduleWake(`sse-${evt.event}${trigger}`, convo, backgroundBrief)
           }
-          // 'ready' is a no-op keepalive.
+          // Cold-start / reconnect catch-up. The server sends the response headers
+          // before its Redis subscription is live and `ready` after it, so an
+          // inbox read on the headers could miss a message whose wake was
+          // published in between.
+          if (evt.event === 'ready') this.kickTurn('reconnect-catchup')
         }
         // The stream ended WITHOUT throwing — a clean server-side close. This
         // used to fall straight back to the loop head and re-fetch with ZERO
