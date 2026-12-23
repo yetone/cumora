@@ -492,3 +492,5 @@ function RailLink({ section, active, visible, editable, hidden = false, onOpenMe
     </a>
   )
 }
+
+export { NAV_META, useAvailableSections }
