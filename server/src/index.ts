@@ -2,12 +2,13 @@ import express from 'express'
 import compression from 'compression'
 import http from 'node:http'
 import { mkdir } from 'node:fs/promises'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { env } from './env.js'
 import { verifySchemaWithBootRetry } from './db/schema-version.js'
 import { seedIfEmpty } from './seed.js'
-import { api } from './api/router.js'
+import { api, INVITE_BASE_URL, loadInvitation } from './api/router.js'
+import { invitePage } from './invite-page.js'
 import { storage, UPLOAD_DIR } from './storage.js'
 import { attachWebSocket, resetHumanPresenceOnBoot } from './ws.js'
 import { bootDocumentBus } from './documents/rooms.js'
@@ -194,6 +195,7 @@ async function main() {
         }
       },
     }))
+    app.get('/invite/:token', invitePage(readFileSync(INDEX_HTML, 'utf8'), INVITE_BASE_URL, (token) => loadInvitation({ token })))
     // SPA fallback — any GET that isn't an API / runtime / uploads / ws path
     // returns index.html so client-side routes like /invite/<token> work on
     // first load + on refresh. POST/PUT/DELETE never fall through to here.

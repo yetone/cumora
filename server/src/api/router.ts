@@ -1765,7 +1765,7 @@ interface InvitationPreview {
  *  the accept page can show the company name + inviter to logged-out users.
  *  Pass `viewerUserId` and `viewerEmailLower` for richer status (wrong_email,
  *  already_member). */
-async function loadInvitation(args: {
+export async function loadInvitation(args: {
   token: string
   viewerUserId?: string | null
   viewerEmailLower?: string | null
@@ -2242,6 +2242,8 @@ api.delete('/companies/:id', safe(async (req, res) => {
   res.json({ ok: true, nextCompanyId })
 }))
 
+export const INVITE_BASE_URL = (env.INVITE_BASE_URL || env.AUTH_DONE_URL).replace(/\/+$/, '')
+
 /** Build the public-facing accept URL for an invite — always an https web
  *  origin (e.g. https://app.cumora.ai/invite/<token>). The web bundle hosted
  *  there has its API origin baked in at build time (VITE_CUMORA_API_BASE), so
@@ -2251,8 +2253,7 @@ api.delete('/companies/:id', safe(async (req, res) => {
  *  API server is tied to exactly one web origin, so an `?api=` query param
  *  would be redundant. */
 function buildInviteUrl(token: string): string {
-  const base = (env.INVITE_BASE_URL || env.AUTH_DONE_URL).replace(/\/+$/, '')
-  return `${base}/invite/${encodeURIComponent(token)}`
+  return `${INVITE_BASE_URL}/invite/${encodeURIComponent(token)}`
 }
 
 /** List invitations for a company. Owners / admins only. Returns the
