@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <defs>
+    <clipPath id="body">
+      <circle cx="11" cy="16.5" r="6.5"/>
+      <circle cx="19" cy="13" r="8.5"/>
+      <rect x="3.5" y="15" width="25" height="11" rx="5.5"/>
+    </clipPath>
+  </defs>
+  <g fill="#A6B2C6" stroke="#A6B2C6" stroke-width="2.6" stroke-linejoin="round">
+    <circle cx="11" cy="16.5" r="6.5"/>
+    <circle cx="19" cy="13" r="8.5"/>
+    <rect x="3.5" y="15" width="25" height="11" rx="5.5"/>
+  </g>
+  <g fill="#F8F9F7">
+    <circle cx="11" cy="16.5" r="6.5"/>
+    <circle cx="19" cy="13" r="8.5"/>
+    <rect x="3.5" y="15" width="25" height="11" rx="5.5"/>
+  </g>
+  <ellipse clip-path="url(#body)" cx="16" cy="30" rx="15" ry="6.5" fill="#D6E7EA"/>
+  <g fill="#F7C6A8" fill-opacity="0.85">
+    <ellipse cx="9.4" cy="22" rx="1.9" ry="1.2"/>
+    <ellipse cx="22.6" cy="22" rx="1.9" ry="1.2"/>
+  </g>
+  <g fill="#061123">
+    <ellipse cx="12.6" cy="19" rx="1.8" ry="2.4"/>
+    <ellipse cx="19.4" cy="19" rx="1.8" ry="2.4"/>
+  </g>
+</svg>

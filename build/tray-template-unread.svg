@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <defs>
+    <mask id="cut">
+      <rect width="32" height="32" fill="#fff"/>
+      <ellipse cx="12.6" cy="18.8" rx="2.2" ry="3" fill="#000"/>
+      <ellipse cx="19.4" cy="18.8" rx="2.2" ry="3" fill="#000"/>
+      <circle cx="26.5" cy="6" r="7" fill="#000"/>
+    </mask>
+  </defs>
+  <g mask="url(#cut)" fill="#000">
+    <circle cx="11" cy="16.5" r="6.5"/>
+    <circle cx="19" cy="13" r="8.5"/>
+    <rect x="3.5" y="15" width="25" height="11" rx="5.5"/>
+  </g>
+  <circle cx="26.5" cy="6" r="4.5" fill="#000"/>
+</svg>

@@ -935,25 +935,24 @@ function makeTrayImageFromBitmap(buffer) {
   return img
 }
 
-/** Load a pre-rendered tray template PNG. The cloud silhouette + the
- *  unread-badge variant are baked from `public/logo.png` (the real
- *  brand cloud — alpha-transparent background, cloud body as the
- *  largest connected component) by `scripts-gen-tray-icons.py` and
- *  committed under `build/`:
+/** Load a pre-rendered tray template PNG. The mascot's small-mark
+ *  silhouette (eyes cut out) and its unread-badge variant are drawn as
+ *  SVG in `build/tray-template.svg` and `build/tray-template-unread.svg`,
+ *  rendered by `scripts-gen-small-icons.mjs` and committed under `build/`:
  *
  *    build/tray-template.png         (22×22 — 1×)
  *    build/tray-template@2x.png      (44×44 — Retina)
  *    build/tray-template@3x.png      (66×66 — XDR)
  *    build/tray-template-unread.png  (+ @2x / @3x variants)
  *
- *  Re-run that script after touching `public/logo.png` and the menu
- *  bar icon tracks. Why baked-on-disk rather than runtime composition:
+ *  Re-run that script after touching either SVG and the menu bar icon
+ *  tracks. Why baked-on-disk rather than runtime composition:
  *    • `nativeImage.createFromDataURL('data:image/svg+xml,…')` returns
  *      an empty image — Electron decodes only PNG/JPEG/WebP/GIF from
  *      data URLs, so SVG silently fails (which is why the tray icon
  *      disappeared in earlier attempts).
- *    • Largest-connected-component extraction is O(width·height) —
- *      fine once at build time, wasteful on every Electron boot.
+ *    • Rendering the SVG needs librsvg (through `sharp`), which the app
+ *      does not ship.
  *    • Electron auto-picks the right `@2x`/`@3x` sibling for the
  *      screen's scale factor when you call createFromPath on the 1×
  *      base, so we get pixel-perfect rendering on every display with
