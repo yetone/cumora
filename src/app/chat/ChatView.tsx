@@ -4,7 +4,7 @@
  * bottom. Desktop hosts it beside the chat list (chat/ChatsLayout.tsx), the
  * phone as a pushed screen (PhoneShell.tsx).
  */
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useShallow } from 'zustand/react/shallow'
 import { ws } from '@/api/client'
@@ -22,6 +22,7 @@ import { goBack, href } from '../router'
 import { useUnreadTotal } from '../shellState'
 import { useListedRooms } from './Sidebar'
 import { Avatar, AvatarStack } from '../ui/Avatar'
+import { Mascot, type MascotMood } from '../ui/Mascot'
 import { IconButton, T_QUICK, dialogOpen } from '../ui/primitives'
 import { IChevronDown, IChevronLeft, IHash, IMail, IPanelRight, ISearch, IX } from '../ui/icons'
 import { Composer } from './Composer'
@@ -241,48 +242,53 @@ export function ChatView({ convoId, phone = false }: { convoId: string; phone?: 
   )
 }
 
-/** No room open (a desktop): the cloud, which blinks every few seconds and
- *  jumps when poked, and how many rooms wait and how many messages are unread. */
+/** No room open (a desktop): the mascot, which follows the pointer and jumps
+ *  when poked, and how many rooms wait and how many messages are unread. */
 export function ChatEmpty() {
   const t = useT()
   // The same rooms and count as the chat list and the Chats badge.
   const total = useListedRooms().length
   const unread = useUnreadTotal()
-  const [pop, setPop] = useState(false)
-  const [blink, setBlink] = useState(0)
-  useEffect(() => {
-    // Every 4 to 7 s, irregular like a real blink, and now and then twice.
-    let timer = 0
-    const schedule = () => {
-      timer = window.setTimeout(() => {
-        setBlink((n) => n + 1)
-        if (Math.random() < 0.18) timer = window.setTimeout(() => { setBlink((n) => n + 1); schedule() }, 290)
-        else schedule()
-      }, 4000 + Math.random() * 3000)
-    }
-    schedule()
-    return () => window.clearTimeout(timer)
-  }, [])
+  const [jump, setJump] = useState(false)
+  const [cheer, setCheer] = useState(false)
+  const poke = useRef<HTMLButtonElement>(null)
+  const face = useRef<SVGGElement>(null)
+  const box = useRef<DOMRect | null>(null)
+  const mood: MascotMood = cheer ? 'happy' : 'idle'
+  const look = (e: ReactPointerEvent) => {
+    const b = box.current
+    if (!b || !face.current || e.pointerType === 'touch' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const x = Math.max(-8, Math.min(8, (e.clientX - (b.left + b.width / 2)) / 12))
+    const y = Math.max(-5, Math.min(5, (e.clientY - (b.top + b.height / 2)) / 16))
+    face.current.style.transform = `translate(${x}px, ${y}px)`
+  }
   return (
-    <section className="nx-chat nx-chat--empty">
+    <section
+      className="nx-chat nx-chat--empty"
+      onPointerEnter={() => { box.current = poke.current?.getBoundingClientRect() ?? null }}
+      onPointerMove={look}
+      onPointerLeave={() => { box.current = null; if (face.current) face.current.style.transform = '' }}
+    >
       <div className="nx-hello">
-        <div className="nx-hello__cloud">
-          <button
-            type="button"
-            className="nx-hello__poke"
-            data-pop={pop || undefined}
-            aria-label={t('chat.helloCloud')}
-            onClick={() => {
-              if (pop) return
-              setPop(true)
-              setBlink((n) => n + 1)
-              window.setTimeout(() => setPop(false), 760)
-            }}
-          >
-            <img className="nx-hello__base" src="/cloud.png" alt="" width={240} height={176} draggable={false} />
-            {/* Keyed by blink, so each one replays the keyframes. */}
-            <img key={blink} className="nx-hello__blink" data-blink={blink > 0 || undefined} src="/cloud-blink.png" alt="" width={240} height={176} draggable={false} />
-          </button>
+        <div className="nx-hello__stage" data-jump={jump || undefined}>
+          <div className="nx-hello__ground"><span /></div>
+          <div className="nx-hello__bob">
+            <button
+              ref={poke}
+              type="button"
+              className="nx-hello__poke"
+              aria-label={t('chat.helloCloud')}
+              onClick={() => {
+                if (jump) return
+                setJump(true)
+                setCheer(true)
+                window.setTimeout(() => setJump(false), 760)
+                window.setTimeout(() => setCheer(false), 1100)
+              }}
+            >
+              <Mascot mood={mood} height={184} faceRef={face} />
+            </button>
+          </div>
         </div>
         <h2>{t('chat.emptyTitle')}</h2>
         <p>{t('chat.emptySub')}</p>

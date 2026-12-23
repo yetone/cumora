@@ -1,0 +1,57 @@
+/* The mascot (ui/Mascot.tsx): one body whose parts switch with data-mood. */
+
+.nx-mascot { display: block; flex: none; overflow: visible; transition: filter var(--duration-fast); }
+.nx-mascot__sky { fill: var(--mascot-sky); }
+.nx-mascot__peach { fill: var(--mascot-peach-deep); }
+.nx-mascot__white { fill: var(--mascot-white); }
+.nx-mascot__line { fill: var(--mascot-line); stroke: var(--mascot-line); stroke-linejoin: round; }
+.nx-mascot__shade { fill: color-mix(in oklch, var(--mascot-shade) 70%, var(--mascot-white)); }
+.nx-mascot__cheeks { fill: var(--mascot-peach); opacity: 0.85; }
+.nx-mascot__eyes,
+.nx-mascot__o { fill: var(--mascot-eye); }
+.nx-mascot__ink { fill: none; stroke: var(--mascot-eye); stroke-linecap: round; stroke-linejoin: round; }
+
+.nx-mascot__face { transition: transform var(--duration-medium) var(--ease-smooth-out); }
+.nx-mascot__eyes { transform-box: fill-box; transform-origin: center; transition: opacity var(--duration-quick); }
+.nx-mascot__smile { transition: opacity var(--duration-quick); }
+.nx-mascot__happy,
+.nx-mascot__sleep,
+.nx-mascot__o { opacity: 0; transition: opacity var(--duration-quick); }
+.nx-mascot__arm {
+  opacity: 0;
+  transform-box: view-box;
+  transform-origin: 186px 104px;
+  transform: rotate(40deg);
+  transition: opacity var(--duration-fast), transform var(--duration-fast) var(--ease-bounce);
+}
+.nx-mascot__star {
+  opacity: 0;
+  transform: scale(0);
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: opacity var(--duration-fast), transform var(--duration-medium) var(--ease-bounce);
+}
+
+.nx-mascot[data-mood="happy"] .nx-mascot__eyes { opacity: 0; }
+.nx-mascot[data-mood="happy"] .nx-mascot__happy { opacity: 1; }
+.nx-mascot[data-mood="happy"] .nx-mascot__star { opacity: 1; transform: scale(1); animation: nx-mascot-twinkle 1.8s ease-in-out infinite; }
+.nx-mascot[data-mood="sleep"] { filter: saturate(0.35); }
+.nx-mascot[data-mood="sleep"] .nx-mascot__eyes,
+.nx-mascot[data-mood="sleep"] .nx-mascot__smile { opacity: 0; }
+.nx-mascot[data-mood="sleep"] .nx-mascot__sleep,
+.nx-mascot[data-mood="sleep"] .nx-mascot__o { opacity: 1; }
+.nx-mascot[data-mood="wave"] .nx-mascot__arm { opacity: 1; transform: rotate(0deg); animation: nx-mascot-wave 1.4s ease-in-out infinite; }
+
+@keyframes nx-mascot-twinkle {
+  0%, 100% { transform: scale(1) rotate(0deg); }
+  50% { transform: scale(0.7) rotate(20deg); }
+}
+@keyframes nx-mascot-wave {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(-22deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nx-mascot__face { transition: none; }
+  .nx-mascot[data-mood] .nx-mascot__arm,
+  .nx-mascot[data-mood] .nx-mascot__star { animation: none; }
+}
