@@ -16,7 +16,7 @@ import assert from 'node:assert/strict'
 process.env.CUMORA_RUNTIME_CLIENT = 'http'
 process.env.OPENAI_API_KEY ??= 'test-key'
 
-const { attachmentNote, attachmentNotes } = await import('../agents/computer/daemon.js')
+const { AgentRunner, attachmentNote, attachmentNotes } = await import('../agents/computer/daemon.js')
 
 test('the reported zip is now visible to the agent', () => {
   const note = attachmentNote({
@@ -69,4 +69,37 @@ test('the inbox digest does not expose signed attachment URLs', () => {
   assert.match(notes, /data\.csv/)
   assert.equal(notes.includes('cdn.cumora.ai'), false)
   assert.equal(notes.includes('sig=secret'), false)
+})
+
+// Sixteen 50 KiB files in one message made an 800 KiB prompt, and every unread
+// message could add as much again.
+const textFiles = (count: number) => Array.from({ length: count }, (_, i) => ({
+  name: `log-${i}.txt`, kind: 'file' as const, mime: 'text/plain', key: `attachments/log-${i}.txt`, size: 50 * 1024,
+}))
+
+test('the text files of one wake share one excerpt allowance, newest message first', async (t) => {
+  const inbox = ['old', 'new'].map((id) => ({
+    id, conversation_id: 'dm-1', conversation_kind: 'direct', author_kind: 'human', kind: 'text', body: id, attachments: textFiles(16),
+  }))
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ rows: inbox }))
+  const runner = new AgentRunner(
+    { serverUrl: 'https://server.example.test', computerId: 'fixture', deviceToken: 'fixture' },
+    { id: 'fixture', name: 'Fixture', role: null, systemPrompt: null, engine: 'claude', model: null, fastModel: null },
+    'claude',
+  ) as unknown as {
+    attachmentCache: { materialize(id: string, files: ReturnType<typeof textFiles>): Promise<unknown> }
+    snapshotUnread(token: () => Promise<string>): Promise<{ digest: string }>
+  }
+  t.mock.method(runner.attachmentCache, 'materialize', async (id: string, files: ReturnType<typeof textFiles>) => ({
+    files: files.map((attachment) => ({ attachment, path: `/home/${id}/${attachment.name}`, text: `${id} `.repeat(5_000), textTruncated: true })),
+    failures: [],
+  }))
+
+  const { digest } = await runner.snapshotUnread(async () => 'token')
+  assert.ok(Buffer.byteLength(digest) < 120 * 1024, `the digest is ${Buffer.byteLength(digest)} bytes`)
+  assert.match(digest, /new new new/)
+  assert.doesNotMatch(digest, /old old old/)
+  // Every file still gives its path, in message order.
+  for (const id of ['old', 'new']) for (const { name } of textFiles(16)) assert.ok(digest.includes(`/home/${id}/${name}`))
+  assert.ok(digest.indexOf('/home/old/') < digest.indexOf('/home/new/'))
 })

@@ -66,7 +66,7 @@ import { CODEX_LOGIN_COMMAND, CODEX_MIGRATE_COMMAND, CODEX_SESSION_SCOPE, codexR
 import { cachedCodexProvider } from './codex-provider.js'
 import { migrateCodexSession, migrateCodexSessions } from './codex-session-migration.js'
 import { runWithSessionRecovery } from './session-recovery.js'
-import { normalizeAttachments, type AttachmentDescriptor } from '../../../../shared/attachments.js'
+import { ATTACHMENT_TEXT_EXCERPT_BYTES, normalizeAttachments, type AttachmentDescriptor } from '../../../../shared/attachments.js'
 import { AgentAttachmentCache, attachmentImageGuidance, isImageAttachment, renderCachedAttachments, type AttachmentCacheResult } from './attachment-cache.js'
 
 export { conversationHeader }
@@ -2912,16 +2912,24 @@ export class AgentRunner {
     const attachmentBlocks: string[] = []
     const imagePaths: string[] = []
     const visibleMessageIds = visibleInboxMessageIds(byConvo)
-    for (const row of inbox.rows ?? []) {
+    // A message holds up to 16 files and a digest up to 40 messages, so one
+    // file's excerpt is the allowance of the whole wake, newest message first.
+    // Past it a file keeps its path, where the engine can read all of it.
+    let excerptBytes = ATTACHMENT_TEXT_EXCERPT_BYTES
+    for (const row of [...(inbox.rows ?? [])].reverse()) {
       if (!row.id || !visibleMessageIds.has(row.id)) continue
       const descriptors = normalizeAttachments(row.attachments ?? row.attachment)
       if (descriptors.length === 0) continue
       const cached = await this.attachmentCache.materialize(row.id, descriptors)
-      for (const file of cached.files) {
-        if (isImageAttachment(file.attachment)) imagePaths.push(file.path)
-      }
-      const block = renderCachedAttachments(cached, this.visionCapability())
-      if (block) attachmentBlocks.push(`Message ${row.id}:\n${block}`)
+      const files = cached.files.map((file) => {
+        if (file.text === undefined) return file
+        const quoted = excerptBytes > 0
+        excerptBytes -= Buffer.byteLength(file.text)
+        return quoted ? file : { attachment: file.attachment, path: file.path }
+      })
+      imagePaths.unshift(...files.filter((file) => isImageAttachment(file.attachment)).map((file) => file.path))
+      const block = renderCachedAttachments({ files, failures: cached.failures }, this.visionCapability())
+      if (block) attachmentBlocks.unshift(`Message ${row.id}:\n${block}`)
     }
     const projectIds = uniqueProjectIds(
       (inbox?.rows ?? []).map((r) => (typeof r.project_id === 'string' ? r.project_id : null)),
