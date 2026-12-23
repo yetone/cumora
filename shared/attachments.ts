@@ -115,9 +115,10 @@ export function validateAttachmentInput(value: unknown): AttachmentValidationRes
 }
 
 /** Normalize a persisted single attachment to a list, and pass through a
- * canonical list. Invalid legacy data becomes empty rather than crashing a
- * historical-message read. */
+ * canonical list. This reads what is stored, so the limits on sending do not
+ * apply (an agent's CLI stores files up to 32 MiB), and a malformed legacy
+ * entry is dropped without taking the message's other files with it. */
 export function normalizeAttachments(value: unknown): readonly AttachmentDescriptor[] {
-  const parsed = validateAttachmentInput(value)
-  return parsed.ok ? parsed.attachments : []
+  if (value === null || value === undefined) return []
+  return (Array.isArray(value) ? value : [value]).flatMap((entry) => parseOne(entry) ?? [])
 }
