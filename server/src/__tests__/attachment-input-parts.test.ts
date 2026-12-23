@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import type { AttachmentDescriptor } from '../../../shared/attachments.js'
 import {
   attachmentInputParts,
+  excerptedFiles,
   textExcerptPart,
   type VisionCapability,
 } from '../attachments/input-parts.js'
@@ -75,4 +76,17 @@ test('text excerpts are capped at 50 KiB and replace invalid UTF-8', () => {
   assert.match(part.text, /^File excerpt \("notes.txt"\):\n/)
   assert.ok(part.text.endsWith('a'))
   assert.ok(new TextEncoder().encode(part.text).length < 50 * 1024 + 100)
+})
+
+// An inbox of 200 messages with 16 files each must neither start 3,200 reads
+// nor fill the prompt with them.
+test('the text files of one cloud wake share one excerpt allowance, newest message first', () => {
+  const KIB = 1024
+  const file = (size: number, mime = 'text/plain'): AttachmentDescriptor => ({ name: 'f', kind: 'file', key: 'attachments/f', mime, size })
+  const picked = (...items: Array<[string, AttachmentDescriptor[]]>) =>
+    excerptedFiles(items.map(([id, attachments]) => ({ id, attachments }))).map(({ messageId, index }) => `${messageId}#${index}`)
+  const big = Array.from({ length: 16 }, () => file(KIB * KIB))
+  assert.deepEqual(picked(['old', big], ['new', big]), ['new#0'])
+  assert.deepEqual(picked(['old', big], ['mid', [file(KIB), file(KIB)]], ['new', [file(KIB)]]), ['new#0', 'mid#0', 'mid#1', 'old#0'])
+  assert.deepEqual(picked(['zip', [file(KIB * KIB, 'application/zip'), file(KIB, 'application/json')]]), ['zip#1'])
 })
