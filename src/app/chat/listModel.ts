@@ -59,6 +59,33 @@ export function asksOf(rooms: Conversation[]): string[] {
   return rooms.flatMap((c) => c.openAskTimes ?? [])
 }
 
+/** What Mark as read does to some rooms. */
+export interface ReadPlan {
+  /** The rooms with unread messages, muted ones too. */
+  unread: string[]
+  /** The rooms with open cards, each with the time its newest one was asked:
+   *  a card asked later is not in the counts, so it stays open. */
+  asked: { id: string; through: string }[]
+  /** Their questions and secret requests, which it dismisses. */
+  dismiss: number
+  /** Their requests that only a decision closes, which it rejects. */
+  reject: number
+}
+
+export function readPlan(rooms: Conversation[]): ReadPlan {
+  const asked = rooms.flatMap((c) => {
+    const through = c.openAskTimes?.at(-1)
+    return through === undefined ? [] : [{ room: c, through }]
+  })
+  const reject = asked.reduce((n, { room }) => n + (room.openRequests ?? 0), 0)
+  return {
+    unread: rooms.filter((c) => (c.unread ?? 0) > 0).map((c) => c.id),
+    asked: asked.map(({ room, through }) => ({ id: room.id, through })),
+    dismiss: asked.reduce((n, { room }) => n + (room.openAsks ?? 0), 0) - reject,
+    reject,
+  }
+}
+
 export interface RoomGroup {
   key: string
   /** Null for Other when no category exists: the list then needs no header. */

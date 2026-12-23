@@ -36,8 +36,8 @@ import {
 import { anchorFrom, IconButton, Menu, MOD, Spinner, useCoarse, useMenu, useTooltip, Dialog, type MenuAnchor, type MenuEntry } from '../ui/primitives'
 import { MAX_CATEGORY_NAME, OTHER_GROUP, byTileOrder, positionAt } from './layoutModel'
 import {
-  alertsIn, alertsOf, asksOf, buildSections, inChatList, matchesFilter, pickRoom, prunePicks, STATIC_FILTERS, unreadOf,
-  type ListFilter, type Picks, type RoomGroup, type StaticFilter,
+  alertsIn, alertsOf, asksOf, buildSections, inChatList, matchesFilter, pickRoom, prunePicks, readPlan, STATIC_FILTERS, unreadOf,
+  type ListFilter, type Picks, type ReadPlan, type RoomGroup, type StaticFilter,
 } from './listModel'
 import { AgentEditor } from '../sections/agents/Editor'
 import { directRoomWith, type LeaveGuard } from '../sections/agents/model'
@@ -139,6 +139,34 @@ function markRead(ids: string[]): void {
   }
 }
 
+/** Mark as read, in a room's menu and a group's (`all`). It keeps its place
+ *  when nothing waits there and is off then, so the menu never changes shape.
+ *  Over open cards it says that it closes them, counts them, and asks first:
+ *  a closed card does not open again. */
+export function readEntry(t: Translate, plan: ReadPlan, all: boolean) {
+  const cards = plan.dismiss + plan.reject
+  return {
+    key: 'read',
+    label: t(cards > 0 ? (all ? 'chats.markAllReadClose' : 'chats.markReadClose') : all ? 'chats.markAllRead' : 'chats.markRead'),
+    icon: <IChecks />,
+    detail: cards > 0 ? <span className="nx-mono">{unreadBadge(cards)}</span> : undefined,
+    disabled: plan.unread.length === 0 && cards === 0,
+    onSelect: () => (cards > 0 ? useListMenu.setState({ dialog: 'closeAsks', reading: plan }) : markRead(plan.unread)),
+  }
+}
+
+/** Mark the plan's rooms read and close the open cards it counted, each room
+ *  through one request. Rejects with `failed` when one of them stayed open. */
+export async function closeCards(plan: ReadPlan, failed: string): Promise<void> {
+  markRead(plan.unread)
+  const rooms = await Promise.allSettled(plan.asked.map(async ({ id, through }) => {
+    const closed = await api.closeAsks(id, through)
+    useConversations.getState().setOpenAsks(id, closed.open)
+    if (closed.failed > 0) throw new Error(failed)
+  }))
+  if (rooms.some((r) => r.status === 'rejected')) throw new Error(failed)
+}
+
 /** Start loading a room's messages when a pointer heads for it, so the click
  *  lands on a warm cache. Loading is not reading: App.tsx marks a room read
  *  only once it is shown. */
@@ -205,20 +233,22 @@ function moveCategoryTo(id: string, index: number): void {
 
 /* ── The list's one menu and the dialogs it opens ───────────────────── */
 
-type DialogKind = 'newGroup' | 'newCategory' | 'renameCategory' | 'deleteCategory' | 'renameGroup' | 'addMembers' | 'leave' | 'offboard' | 'hireAgent' | 'invite'
+type DialogKind = 'newGroup' | 'newCategory' | 'renameCategory' | 'deleteCategory' | 'renameGroup' | 'addMembers' | 'leave' | 'offboard' | 'hireAgent' | 'invite' | 'closeAsks'
 
 /** One host for room and category menus, rendered once in the list rather
  *  than per row, so an action that moves or removes its row (Move to, Pin,
  *  Leave) leaves the menu and its dialog to close on their own. */
 interface ListMenuState {
   /** What the menu and its dialogs act on; it outlives the menu. A group
-   *  carries its rooms and their unread total from when it was opened, and
-   *  picked DMs the people in them. */
-  target: { room: string; pickable?: boolean } | { group: string; rooms: string[]; unread: number } | { peers: string[] } | null
+   *  carries what Mark all as read would do to its rooms when it was opened,
+   *  and picked DMs the people in them. */
+  target: { room: string; pickable?: boolean } | { group: string; reading: ReadPlan } | { peers: string[] } | null
   anchor: MenuAnchor | null
   dialog: DialogKind | null
+  /** What the closeAsks dialog asks about, as it stood when the entry was picked. */
+  reading: ReadPlan | null
 }
-export const useListMenu = create<ListMenuState>(() => ({ target: null, anchor: null, dialog: null }))
+export const useListMenu = create<ListMenuState>(() => ({ target: null, anchor: null, dialog: null, reading: null }))
 const openListMenu = (target: NonNullable<ListMenuState['target']>, x: number, y: number) => useListMenu.setState({ target, anchor: { x, y }, dialog: null })
 const openDialog = (dialog: DialogKind, target: ListMenuState['target'] = useListMenu.getState().target) => useListMenu.setState({ dialog, target })
 
@@ -340,7 +370,7 @@ function tileMoves(id: string, t: Translate): MenuEntry[] {
   ]
 }
 
-function roomEntries(c: Conversation, ctx: {
+export function roomEntries(c: Conversation, ctx: {
   t: Translate
   locale: Locale
   phone: boolean
@@ -416,7 +446,7 @@ function roomEntries(c: Conversation, ctx: {
     // Touch has no tile drag, so a tile moves from its menu.
     ...(c.pinned && ctx.editable ? tileMoves(c.id, t) : []),
     mute,
-    ...((c.unread ?? 0) > 0 ? [{ key: 'read', label: t('chats.markRead'), icon: <IChecks />, onSelect: () => markRead([c.id]) }] : []),
+    readEntry(t, readPlan([c]), false),
     ...moveTo,
     ...(c.kind === 'group'
       ? ['sep' as const,
@@ -451,7 +481,7 @@ function ListMenu({ phone }: { phone: boolean }) {
   const t = useT()
   const locale = useLocale()
   const coarse = useCoarse()
-  const { target, anchor, dialog } = useListMenu()
+  const { target, anchor, dialog, reading } = useListMenu()
   const roomId = target && 'room' in target ? target.room : null
   const pick = coarse && target !== null && 'room' in target && target.pickable === true
   const group = target && 'group' in target ? target : null
@@ -485,9 +515,7 @@ function ListMenu({ phone }: { phone: boolean }) {
   } else if (group) {
     const visible = categories.filter((x) => !x.hidden)
     const at = category ? visible.findIndex((x) => x.id === category.id) : -1
-    const read: MenuEntry[] = group.unread > 0
-      ? [{ key: 'read', label: t('chats.markAllRead'), icon: <IChecks />, onSelect: () => markRead(group.rooms) }]
-      : []
+    const read: MenuEntry[] = [readEntry(t, group.reading, true)]
     // The new group lands under this header (see the CreateGroupDialog below).
     const newGroup: MenuEntry = { key: 'group', label: t('chats.newGroup'), icon: <IUsers />, onSelect: () => openDialog('newGroup') }
     // Other has no name to change and always sits last.
@@ -567,6 +595,17 @@ function ListMenu({ phone }: { phone: boolean }) {
         action={t('common.delete')}
         onClose={closeDialog}
         onConfirm={() => { if (category) useRoomLayout.getState().deleteCategory(category.id) }}
+      />
+      <ConfirmDialog
+        open={dialog === 'closeAsks' && reading !== null}
+        title={t('chats.closeAsksTitle')}
+        body={[
+          reading && reading.dismiss > 0 ? t('chats.closeAsksDismiss', { n: reading.dismiss }) : '',
+          reading && reading.reject > 0 ? t('chats.closeAsksReject', { n: reading.reject }) : '',
+        ].filter(Boolean).join(' ')}
+        action={t('chats.closeAsksAction')}
+        onClose={closeDialog}
+        onConfirm={async () => { if (reading) await closeCards(reading, t('chats.closeAsksFailed')) }}
       />
       <ConfirmDialog
         open={dialog === 'leave' && room !== undefined}
@@ -1040,10 +1079,7 @@ function useCategoryTarget(g: RoomGroup) {
 
 function GroupHead({ g, collapsed, unread, alerts }: { g: RoomGroup; collapsed: boolean; unread: number; alerts: number }) {
   const t = useT()
-  const hold = useHold((x, y) => {
-    const total = g.rooms.reduce((n, c) => n + (c.unread ?? 0), 0)
-    openListMenu({ group: g.key, rooms: g.rooms.map((c) => c.id), unread: total }, x, y)
-  })
+  const hold = useHold((x, y) => openListMenu({ group: g.key, reading: readPlan(g.rooms) }, x, y))
   const drag = useCategoryDragSource(g.category && !g.category.hidden ? g.category.id : null)
   const target = useCategoryTarget(g)
   return (

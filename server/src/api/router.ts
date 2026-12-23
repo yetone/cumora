@@ -25,7 +25,7 @@ import { enqueueWorkspaceCleanup, nudgeWorkspaceCleanupWorker } from '../workspa
 import { collectDocumentStorageKeys, evictDocumentRoom } from '../documents/rooms.js'
 import { createPoll, castVote, closePoll, PollError } from '../polls.js'
 import {
-  ASK_ROW_COLUMNS, ASK_ROW_JOINS, AskConflict, OPEN_ASK_COUNTS_SQL, answerAsk, dismissAsk, type OpenAskCounts,
+  ASK_ROW_COLUMNS, ASK_ROW_JOINS, AskConflict, OPEN_ASK_COUNTS_SQL, answerAsk, dismissAsk, openCards, openCounts, type OpenAskCounts,
 } from '../asks.js'
 import { SecretError, sendSecret } from '../askSecrets.js'
 import {
@@ -79,7 +79,7 @@ import {
   publicGithubAuthJob, reportGithubAuthJob, startGithubAuthJob,
 } from '../agents/computer/github-auth-jobs.js'
 import { companyTier } from '../tier.js'
-import { registerCodingRoutes } from '../coding.js'
+import { CODING_APPROVAL_REJECT, registerCodingRoutes } from '../coding.js'
 import { createShippingRouter } from './shipping-router.js'
 import { grantAttachment, hasAttachmentGrant, isGrantableAttachmentKey } from '../attachments/grants.js'
 import { refreshMessageAttachments } from '../attachments/refresh.js'
@@ -3868,9 +3868,9 @@ api.get('/conversations', async (req, res) => {
     [rows.map((r) => r.id), [...PRIVILEGED_ROLES], tenant, me],
   )
   const openAsks = new Map(open.map((o) => [o.conversationId, o.decides
-    ? { openAsks: o.deciders, firstOpenAsk: o.firstDecider, openAskTimes: o.deciderTimes }
-    : { openAsks: o.members, firstOpenAsk: o.firstMember, openAskTimes: o.memberTimes }]))
-  res.json(rows.map((r) => ({ ...r, ...(openAsks.get(r.id) ?? { openAsks: 0, firstOpenAsk: null, openAskTimes: [] }) })))
+    ? { openAsks: o.deciders, openRequests: o.deciders - o.members, firstOpenAsk: o.firstDecider, openAskTimes: o.deciderTimes }
+    : { openAsks: o.members, openRequests: 0, firstOpenAsk: o.firstMember, openAskTimes: o.memberTimes }]))
+  res.json(rows.map((r) => ({ ...r, ...(openAsks.get(r.id) ?? { openAsks: 0, openRequests: 0, firstOpenAsk: null, openAskTimes: [] }) })))
 })
 
 /**
@@ -4830,6 +4830,33 @@ api.post('/asks/:messageId/answer', async (req, res) => {
 api.post('/asks/:messageId/dismiss', async (req, res) => {
   const { userId, companyId } = await requireCompany(req)
   await sendAskResult(res, dismissAsk({ messageId: req.params.messageId, companyId, personId: userId }))
+})
+
+// Closes the open cards of a room that the person has seen, those asked no
+// later than `through`, each through the path its own card offers, so the
+// room and the agent see what one card's close shows: a question or a secret
+// request is dismissed, and a request is rejected, which only an owner or
+// admin may do. A card asked after `through` stays open: the person confirmed
+// without it.
+api.post('/conversations/:id/asks/close', async (req, res) => {
+  const { id } = req.params
+  const { userId, companyId } = await requireConversationMember(req, id)
+  const through = new Date(typeof req.body?.through === 'string' ? req.body.through : NaN)
+  if (Number.isNaN(through.getTime())) throw new HttpError(400, 'through must be the time the newest card to close was asked')
+  const decides = PRIVILEGED_ROLES.has(await companyRole(companyId, userId))
+  const mine = async () => (await openCards(pool, companyId, id, through)).filter((card) => decides || !card.request)
+  for (const card of await mine()) {
+    const action = { messageId: card.messageId, companyId, personId: userId }
+    try {
+      if (!card.request) await dismissAsk(action)
+      else if (card.coding) await answerAsk({ ...action, input: { option: CODING_APPROVAL_REJECT } })
+      else await rejectAgentChange({ userId, companyId }, card.messageId, {})
+    } catch (e) {
+      // One card's refusal must not keep the others open; `failed` reports what stayed.
+      console.warn(`[asks] closing card ${card.messageId} failed`, e instanceof Error ? e.message : e)
+    }
+  }
+  res.json({ open: await openCounts(pool, id), failed: (await mine()).length })
 })
 
 api.post('/asks/:messageId/secret', async (req, res) => {

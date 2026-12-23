@@ -178,6 +178,8 @@ export interface Conversation {
    *  as a red count in place of the unread dot. */
   unreadMentions?: number
   openAsks?: number
+  /** How many of them only an approval or a rejection closes. */
+  openRequests?: number
   firstOpenAsk?: string
   /** When each card `openAsks` counts was asked, oldest first. */
   openAskTimes?: readonly string[]
@@ -237,6 +239,9 @@ export interface PublicAsk {
   conversationId: string
   agentId: string
   kind: AskKind
+  /** A coding publication approval: a choice card that takes only its options,
+   *  from an owner or admin, and that nobody dismisses. Absent from older servers. */
+  coding?: boolean
   question: string
   options: string[]
   createdAt: string
