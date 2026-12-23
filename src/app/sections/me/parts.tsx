@@ -160,11 +160,11 @@ export function chooseLocale(choice: Locale | 'auto'): void {
 }
 
 /* ── Server preferences ─────────────────────────────────────────────── */
-/** Flip a server preference at once. A failed save puts the server's copy
+/** Change a server preference at once. A failed save puts the server's copy
  *  back (stores/preferences.ts) and rejects, so the row can say so. */
-async function savePref(key: string, value: boolean): Promise<void> {
-  usePrefs.setState((s) => ({ prefs: { ...s.prefs, [key]: value } }))
-  await usePrefs.getState().updatePref(key, () => value)
+export async function savePref(key: string, change: (current: unknown) => unknown): Promise<void> {
+  usePrefs.setState((s) => ({ prefs: { ...s.prefs, [key]: change(s.prefs[key]) } }))
+  await usePrefs.getState().updatePref(key, change)
 }
 
 /** Restore the previous threshold if saving fails. */
@@ -339,7 +339,7 @@ export function PrefRow({ k, def, label, hint }: { k: string; def: boolean; labe
         setBusy(true)
         setError(null)
         try {
-          await savePref(k, v)
+          await savePref(k, () => v)
         } catch (e) {
           setError(t('me.saveFailed', { error: errorText(e) }))
         } finally {

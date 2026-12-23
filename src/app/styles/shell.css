@@ -478,6 +478,7 @@ html.nx {
 .nx-tile__face { position: relative; display: grid; place-items: center; }
 .nx-tile__badge { position: absolute; top: -4px; right: -8px; box-shadow: 0 0 0 2px var(--sidebar); }
 .nx-tile__badge.nx-badge--dot { top: 0; right: 0; width: 10px; height: 10px; }
+.nx-tile__badge.nx-badge--old { right: auto; left: -8px; background: linear-gradient(var(--muted), var(--muted)), var(--sidebar); }
 .nx-tile__name {
   max-width: 100%;
   overflow: hidden;

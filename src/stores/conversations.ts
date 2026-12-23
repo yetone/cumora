@@ -164,6 +164,7 @@ function fromApi(c: ApiConversation): Conversation {
     unreadMentions: c.unreadMentions > 0 ? c.unreadMentions : undefined,
     openAsks: c.openAsks > 0 ? c.openAsks : undefined,
     firstOpenAsk: c.firstOpenAsk ?? undefined,
+    openAskTimes: c.openAskTimes,
     lastMessageId: last?.id ?? null,
     lastAtIso: last?.createdAt ?? c.updatedAt,
     preview: previewOf(last),
@@ -287,9 +288,10 @@ export const useConversations = create<ConversationsState>((set, get) => ({
     const decides = role === 'owner' || role === 'admin'
     const n = (decides ? open.deciders : open.members) || undefined
     const first = (decides ? open.firstDecider : open.firstMember) ?? undefined
+    const times = decides ? open.deciderTimes : open.memberTimes
     const room = get().list.find((c) => c.id === conversationId)
-    if (!room || (room.openAsks === n && room.firstOpenAsk === first)) return
-    set((s) => ({ list: s.list.map((c) => (c.id === conversationId ? { ...c, openAsks: n, firstOpenAsk: first } : c)) }))
+    if (!room || (room.openAsks === n && room.firstOpenAsk === first && String(room.openAskTimes) === String(times))) return
+    set((s) => ({ list: s.list.map((c) => (c.id === conversationId ? { ...c, openAsks: n, firstOpenAsk: first, openAskTimes: times } : c)) }))
   },
 }))
 

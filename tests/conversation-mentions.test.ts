@@ -4,7 +4,8 @@
  * refetch would, so it applies the server's rule (`shared/mentions.ts`): not
  * the viewer's own message, not a system row, an exact `@<id>` token. The
  * same red count adds the room's open question cards, which `ask.updated`
- * sets by the viewer's role and reading the room leaves. An ask-again wake and
+ * sets by the viewer's role and reading the room leaves, with the times they
+ * were asked at, which decide when a card is old. An ask-again wake and
  * the reply that sent a secret, which the list query leaves out, change
  * nothing in the row.
  */
@@ -138,6 +139,7 @@ test('reading the room clears it, whether the message lands in view or the room 
 })
 
 const open = () => [room()?.openAsks, room()?.firstOpenAsk]
+const askTimes = () => room()?.openAskTimes
 const setOpen = (members: number, deciders: number, firstMember: string | null = null, firstDecider: string | null = null, id = 'g-1') =>
   conversations.getState().setOpenAsks(id, { members, deciders, firstMember, firstDecider })
 
@@ -169,6 +171,24 @@ test('ask.updated sets the open cards and the oldest of them by the viewer\'s ro
   assert.deepEqual(open(), [2, 'm-q2'], 'a new oldest card under the same count')
   setOpen(0, 1, null, 'm-r')
   assert.deepEqual(open(), [undefined, undefined])
+})
+
+test('the times of the open cards come with the list and follow ask.updated, by the viewer\'s role', async () => {
+  const [t1, t2, t3] = ['2026-03-01T08:00:00.000Z', '2026-03-01T08:30:00.000Z', '2026-03-01T09:00:00.000Z']
+  listed = [apiRow({ openAsks: 1, firstOpenAsk: 'm-q', openAskTimes: [t1] })]
+  await conversations.getState().load()
+  assert.deepEqual(askTimes(), [t1])
+  const event = (memberTimes: string[], deciderTimes: string[]) =>
+    conversations.getState().setOpenAsks('g-1', { members: 1, deciders: 2, firstMember: 'm-q', firstDecider: 'm-q', memberTimes, deciderTimes })
+  asMember('member')
+  event([t2], [t2, t3])
+  assert.deepEqual(askTimes(), [t2], 'new times under the same count and oldest card')
+  asMember('owner')
+  event([t2], [t2, t3])
+  assert.deepEqual(askTimes(), [t2, t3])
+  const held = conversations.getState().list
+  event([t2], [t2, t3])
+  assert.equal(conversations.getState().list, held, 'the same event again keeps the list as it is')
 })
 
 test('reading the room clears mentions and keeps the open cards', () => {

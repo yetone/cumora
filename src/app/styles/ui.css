@@ -126,6 +126,8 @@
 .nx-badge--muted { color: var(--muted-foreground); background: var(--muted); }
 .nx-badge--dot { min-width: 0; width: 8px; height: 8px; padding: 0; }
 .nx-badge--alert { color: var(--destructive-foreground); background: var(--destructive); }
+.nx-badge--old { padding: 0; color: var(--muted-foreground); background: var(--muted); }
+.nx-badge.nx-badge--old svg { width: 12px; height: 12px; }
 
 .nx-chip {
   display: inline-flex;
