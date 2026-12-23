@@ -99,6 +99,21 @@ export function createEngineRescanQueue(
   }
 }
 
+/** Hosts `runner` under `id`. One that fails to start leaves the map: its
+ *  config would match on every later sync, which would then never start it. It
+ *  is registered first so that a shutdown meanwhile still stops it. Exported
+ *  for tests. */
+export async function hostRunner<R extends Pick<AgentRunner, 'start' | 'stop'>>(runners: Map<string, R>, id: string, runner: R): Promise<void> {
+  runners.set(id, runner)
+  try {
+    await runner.start()
+  } catch (err) {
+    runners.delete(id)
+    console.error(`[computer] ${id} failed to start; the next sync tries again:`, err instanceof Error ? err.message : err)
+    await runner.stop({ forceEngine: true }).catch(() => { /* nothing of it may have started */ })
+  }
+}
+
 const CONFIG_DIR = join(homedir(), '.cumora')
 const CONFIG_PATH = join(CONFIG_DIR, 'computer.json')
 const AGENTS_ROOT = join(CONFIG_DIR, 'agents')
@@ -3981,10 +3996,8 @@ async function doRun(serverOverride?: string): Promise<void> {
           continue
         }
       }
-      const runner = new AgentRunner(cfg, agent, engine, provider)
-      runners.set(agent.id, runner)
       console.log(`[computer] hosting agent ${agent.name} (${agent.id}) on ${engine}`)
-      await runner.start()
+      await hostRunner(runners, agent.id, new AgentRunner(cfg, agent, engine, provider))
     }
     // Agents removed from this computer: stop their runners.
     const live = new Set(agents.map((a) => a.id))
