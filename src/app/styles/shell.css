@@ -371,7 +371,7 @@ html.nx {
   -webkit-touch-callout: none;
 }
 .nx-tabbar > * { pointer-events: auto; }
-.nx-tabbar .lg-tab-bar[data-icons] { --lg-tab-width: min(96px, calc((100vw - 32px - 60px - 12px - 8px) / 2)); }
+.nx-tabbar .lg-tab-bar[data-icons] { --lg-tab-width: min(96px, calc((100vw - 32px - 60px - 12px - 8px) / var(--nx-tabs))); }
 .nx-tabbar .lg-tab-icon svg,
 .nx-tabbar__more svg { width: 22px; height: 22px; }
 /* The lifted lens shows the labels' plain copy, which a transform moves, not
@@ -383,6 +383,134 @@ html.nx {
 .nx-tabbar__icon { position: relative; display: grid; place-items: center; }
 .nx-tabbar__badge { position: absolute; top: -4px; left: 14px; }
 .nx-sidebar__dock { height: var(--nx-dock); }
+
+/* The More sheet (TabBarSheet.tsx): the sections that are not tabs over a copy
+   of the bar, which lies where the bar itself does. The copy is no glass: it
+   rises with the sheet, and a backdrop filter would be redrawn at every frame. */
+.nx-dialog.nx-tabsheet {
+  padding-bottom: 16px;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.nx-tabsheet__box { display: flex; flex-direction: column; min-height: 0; }
+.nx-tabsheet .nx-dialog__head h2 { flex: 1; min-width: 0; }
+/* The small buttons of the head still take a finger over the row's full height. */
+.nx-tabsheet .nx-dialog__head .nx-btn { position: relative; }
+.nx-tabsheet .nx-dialog__head .nx-btn::after { content: ""; position: absolute; inset: -4px 0; }
+.nx-tabsheet__count { font-size: var(--text-caption); color: var(--muted-foreground); }
+.nx-tabsheet__tiles { position: relative; min-height: 96px; padding: 16px; overflow-y: auto; }
+/* The rows keep their height when the grid is held taller than they need (TabBarSheet.tsx). */
+.nx-tabsheet__grid { align-content: start; }
+.nx-tabsheet__box[data-drop="remove"] .nx-tabsheet__tiles::after {
+  content: "";
+  position: absolute;
+  inset: 8px;
+  border: 2px dashed var(--primary);
+  border-radius: var(--radius);
+  pointer-events: none;
+}
+.nx-tabsheet__item { position: relative; }
+/* A finger that moves on a section scrolls the tiles, and one that rests on it
+   first carries it (tabBarDrag.ts). While the bar is edited, any move carries
+   it. `html.nx` outranks the reset's touch-action on buttons. */
+html.nx .nx-tabsheet__item { touch-action: pan-y; }
+html.nx .nx-tabsheet__box[data-editing] .nx-tabsheet__item { touch-action: none; }
+@media (hover: hover) {
+  .nx-tabsheet__item:hover { background: var(--accent); }
+}
+.nx-tabsheet__item[data-lifted] { opacity: 0.4; }
+.nx-tabsheet__item[aria-current="page"] { color: var(--primary); }
+.nx-tabsheet__item[aria-current="page"] .nx-mesheet__icon { background: var(--selected); }
+.nx-tabsheet__badge { position: absolute; top: -4px; right: -8px; }
+/* What a tap does to a section while the bar is edited, on the corner of its icon. */
+.nx-tabsheet__mark {
+  position: absolute;
+  top: 2px;
+  left: calc(50% - 26px);
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--popover);
+  color: var(--muted-foreground);
+  box-shadow: 0 0 0 1px var(--input);
+}
+.nx-tabsheet__mark svg { width: 10px; height: 10px; stroke-width: 2.5; }
+.nx-tabsheet__mark--add { background: var(--primary); color: var(--primary-foreground); box-shadow: none; }
+.nx-tabsheet__mark--wide { top: 34px; }
+.nx-tabsheet__dock { flex: none; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 0 16px; }
+.nx-tabsheet__bar {
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 4px;
+  border-radius: 30px;
+  background: var(--card);
+  box-shadow: 0 0 0 1px var(--border), var(--shadow-card);
+}
+/* Where a carried section would land. The bar's ring shows past the finger and the copy it carries. */
+.nx-tabsheet__box:is([data-drop="place"], [data-drop="replace"]) .nx-tabsheet__bar { box-shadow: 0 0 0 2px var(--primary); }
+.nx-tabsheet__box[data-drop="place"] .nx-tabsheet__bar::after {
+  content: "";
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  left: var(--nx-drop);
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 2px;
+  background: var(--primary);
+  pointer-events: none;
+}
+.nx-tabsheet__tab {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  width: 96px;
+  min-width: 0;
+  height: 52px;
+  padding: 0;
+  border: 0;
+  border-radius: 26px;
+  background: none;
+  color: var(--foreground);
+  font: 500 var(--text-micro) / 1.25 var(--font-sans);
+}
+.nx-tabsheet__tab[aria-current="page"] { background: var(--selected); }
+.nx-tabsheet__tab[data-drop-on] { outline: 2px dashed var(--primary); outline-offset: -2px; background: var(--selected); }
+.nx-tabsheet__tab .nx-tabsheet__mark { top: 4px; left: calc(50% - 28px); }
+.nx-tabsheet__tab .nx-tabbar__icon svg,
+.nx-tabsheet__carry svg,
+.nx-tabsheet__dock .nx-tabsheet__close svg { width: 22px; height: 22px; }
+.nx-tabsheet__label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-tabsheet__dock .nx-tabsheet__close { width: 60px; height: 60px; color: var(--primary); }
+.nx-tabsheet__carry {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 85;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border-radius: var(--radius);
+  /* What lies under the copy shows through it: the drop line, the tab it would replace. */
+  background: color-mix(in oklch, var(--popover) 70%, transparent);
+  box-shadow: 0 0 0 1px var(--input), var(--shadow-float);
+  color: var(--foreground);
+  font: 500 var(--text-micro) / 1.25 var(--font-sans);
+  pointer-events: none;
+}
+@media (pointer: coarse) {
+  .nx-dialog.nx-tabsheet { padding-bottom: var(--nx-dock-gap); }
+}
 
 /* ── Short forms in dialogs ────────────────────────────────────────── */
 .nx-form { display: flex; flex-direction: column; gap: 12px; }

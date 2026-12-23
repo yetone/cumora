@@ -326,7 +326,8 @@ export function Menu({ open, anchor, entries, onClose, header }: {
       }
       if (e.key === 'ArrowDown' && items.length > 0) { e.preventDefault(); setHi((i) => (i + 1) % items.length) }
       if (e.key === 'ArrowUp' && items.length > 0) { e.preventDefault(); setHi((i) => (i - 1 + items.length) % items.length) }
-      const focusedHeaderButton = document.activeElement instanceof HTMLButtonElement && document.activeElement.getAttribute('role') !== 'menuitem'
+      const at = document.activeElement
+      const focusedHeaderButton = at instanceof HTMLButtonElement && at.getAttribute('role') !== 'menuitem' && at.closest('.nx-menu, .nx-sheet') !== null
       if (e.key === 'Enter' && !focusedHeaderButton && hi >= 0 && items[hi]) { e.preventDefault(); activate(items[hi]) }
       const hit = shortcutItem(items, e)
       if (hit) { e.preventDefault(); activate(hit) }
