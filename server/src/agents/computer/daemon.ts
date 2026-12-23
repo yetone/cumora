@@ -2037,6 +2037,9 @@ export class AgentRunner {
   private engineBackoffWhy = 'rate limit'
   private stopped = false
   private lastWakeConvo: string | null = null
+  /** The room of the turn running now, for its model calls in the ledger.
+   *  lastWakeConvo is the next turn's: a turn consumes it when it begins. */
+  private turnConvo: string | null = null
   /** Synthetic work delivered with a wake has no durable chat row. Preserve it
    *  across debounce/coalescing so a brief-only Kanban assignment can drive the
    *  next turn instead of falling into the empty-inbox cost gate. */
@@ -2170,7 +2173,7 @@ export class AgentRunner {
         source: byoaSourceOf(this.adapter.id),
         purpose,
         runId: this.currentRunId,
-        conversationId: this.lastWakeConvo,
+        conversationId: this.turnConvo,
         model: report.model,
         usage: report.usage ? this.hopUsageOf(report.usage) : undefined,
         latencyMs: report.latencyMs ?? 0,
@@ -3168,6 +3171,7 @@ export class AgentRunner {
       this.cfg.serverUrl, '/agenda', token,
     )
     if (!ag?.actionable || !ag.brief) return
+    this.turnConvo = null // board work belongs to no room
     console.log(`[computer] ${this.agent.id} agenda turn START — proactive board work${ag.focus ? `: ${ag.focus.slice(0, 80)}` : ''}`)
     await this.postStatus(token, 'thinking')
     const run = (await runtimeBest(this.cfg.serverUrl, '/runs', token, {
@@ -3445,6 +3449,7 @@ export class AgentRunner {
         // the agent reads as dead: it can work for minutes — engine spawned, turn
         // running — while the room shows nothing at all.
         const convo = typingConversation(wakeConvo, seen)
+        this.turnConvo = convo
         // HARD COST GATE (content-blind, fail-closed): system-only inbox noise
         // is not a task. A validated manual backgroundBrief IS a task, though:
         // Kanban assignment/mention wakes deliberately have no chat row, and
