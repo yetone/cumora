@@ -2189,6 +2189,15 @@ function codexSecureExecArgs(args: { home: string; env: NodeJS.ProcessEnv }, rea
   return [...codexSecureConfigOverrides(args, readOnly), '-a', 'never', 'exec', '--ignore-user-config', '--ignore-rules']
 }
 
+/** One `TokenUsageBreakdown` of the app-server. `inputTokens` includes the
+ *  cached ones and `outputTokens` the reasoning ones. */
+function codexTokens(value: unknown): { input: number; cached: number; output: number } | null {
+  if (!value || typeof value !== 'object') return null
+  const t = value as Record<string, unknown>
+  const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
+  return { input: num(t.inputTokens), cached: num(t.cachedInputTokens), output: num(t.outputTokens) }
+}
+
 /** A persistent Codex session over the app-server JSON-RPC protocol
  *  (`codex app-server --listen stdio://`) — the transport with Codex's NATIVE
  *  context management + auto-compaction (unlike one-shot
@@ -2233,6 +2242,9 @@ class CodexSession implements EngineSession {
   // Codex reports a RUNNING thread token total; per-turn usage is the delta.
   private cum = { input: 0, cached: 0, output: 0 }
   private turnStart = { input: 0, cached: 0, output: 0 }
+  /** A resumed thread's total covers its whole life. True until this process
+   *  has learned from the first update how much of it is not its own. */
+  private historyUnknown = false
 
   constructor(bin: string, spawnArgs: string[], private readonly home: string, env: NodeJS.ProcessEnv, opts: EngineSessionArgs, providerChanged: () => boolean) {
     this.providerChanged = providerChanged
@@ -2389,7 +2401,7 @@ class CodexSession implements EngineSession {
     const turnId = msg.result?.turn?.id ?? msg.result?.turnId ?? (msg.method === 'turn/started' ? (msg.params?.turn as { id?: unknown } | undefined)?.id : undefined)
     if (typeof turnId === 'string') { this.activeTurnId = turnId; this.steerGate = false }
     // running thread token total.
-    if (msg.method === 'thread/tokenUsage/updated') { this.updateUsage((msg.params?.tokenUsage as { total?: unknown } | undefined)?.total); return }
+    if (msg.method === 'thread/tokenUsage/updated') { this.updateUsage(msg.params ?? {}); return }
     // surface the account rate limit ONLY when it's getting tight (would have flagged
     // a usage-limit before it hit). Quiet otherwise.
     if (msg.method === 'account/rateLimits/updated') {
@@ -2448,6 +2460,7 @@ class CodexSession implements EngineSession {
 
   private onThreadReady(threadId: string): void {
     this.threadId = threadId
+    this.historyUnknown = this.threadWasResume
     this.threadWasResume = false
     this.ready = true
     if (this.queuedInput && this.pending) {
@@ -2457,14 +2470,20 @@ class CodexSession implements EngineSession {
     }
   }
 
-  private updateUsage(total: unknown): void {
-    if (!total || typeof total !== 'object') return
-    const t = total as Record<string, unknown>
-    const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
-    const input = num(t.inputTokens), cached = num(t.cachedInputTokens)
-    const output = num(t.outputTokens) + num(t.reasoningOutputTokens)
+  private updateUsage(params: Record<string, unknown>): void {
+    const usage = params.tokenUsage as { total?: unknown; last?: unknown } | undefined
+    const total = codexTokens(usage?.total)
+    if (!total) return
+    if (this.historyUnknown) {
+      this.historyUnknown = false
+      // `last` is the call this update reports: ours if it names our turn.
+      const call = params.turnId === this.activeTurnId ? codexTokens(usage?.last) : null
+      this.turnStart = call
+        ? { input: total.input - call.input, cached: total.cached - call.cached, output: total.output - call.output }
+        : total
+    }
     // Keep the max so a late/partial update can't regress the running total.
-    this.cum = { input: Math.max(this.cum.input, input), cached: Math.max(this.cum.cached, cached), output: Math.max(this.cum.output, output) }
+    this.cum = { input: Math.max(this.cum.input, total.input), cached: Math.max(this.cum.cached, total.cached), output: Math.max(this.cum.output, total.output) }
   }
 
   private turnUsage(): EngineUsage {
