@@ -1659,7 +1659,7 @@ html.nx .nx-find input:focus-visible { outline: none; }
 .nx-person__tag { flex: none; padding: 0 6px; border-radius: 999px; background: var(--muted); font-size: var(--text-micro); color: var(--muted-foreground); }
 .nx-person__tag[data-tone="live"] { color: var(--live); }
 
-/* ── No room open: the cloud (ChatView ChatEmpty) ──────────────────── */
+/* ── No room open: the mascot (ChatView ChatEmpty) ──────────────────── */
 .nx-hello {
   display: flex;
   flex-direction: column;
@@ -1676,59 +1676,63 @@ html.nx .nx-find input:focus-visible { outline: none; }
 .nx-hello__counts { margin-top: 8px; font-size: var(--text-caption); }
 .nx-hello__counts b { font-weight: 600; color: var(--foreground); }
 .nx-hello__counts b[data-tone="unread"] { color: var(--primary); }
-/* Two layers: the outer one bobs in place, the button scales on hover and
-   jumps when poked, so neither motion resets the other. */
-.nx-hello__cloud { width: 240px; height: 176px; margin-bottom: 16px; animation: nx-cloud-bob 9.5s ease-in-out infinite; transform-origin: center 68%; }
+/* The stage bobs the mascot and its ground shadow together; the button
+   inside scales on hover, squashes on press and jumps when poked, so no
+   motion resets another. The shadow shrinks as the mascot rises. */
+.nx-hello__stage { position: relative; width: 230px; height: 192px; margin-bottom: 8px; }
+.nx-hello__ground { position: absolute; left: 50%; top: 167px; width: 112px; height: 12px; margin-left: -56px; animation: nx-mascot-ground 9.5s ease-in-out infinite; }
+.nx-hello__ground span { display: block; height: 100%; border-radius: 50%; background: color-mix(in oklch, var(--mascot-glow) 22%, transparent); }
+html.nx.dark .nx-hello__ground span { background: color-mix(in oklch, var(--mascot-glow) 34%, transparent); }
+.nx-hello__bob { position: absolute; inset: 0; animation: nx-mascot-bob 9.5s ease-in-out infinite; }
 .nx-hello__poke {
-  position: relative;
   display: block;
-  width: 100%;
-  height: 100%;
+  width: 230px;
+  height: 184px;
   padding: 0;
   border: 0;
   background: none;
-  transform-origin: center 65%;
-  transition: transform 540ms cubic-bezier(0.34, 1.5, 0.4, 1);
+  transform-origin: 50% 92%;
+  transition: transform 540ms var(--ease-bounce);
 }
 @media (hover: hover) {
   .nx-hello__poke:hover { transform: scale(1.03); }
 }
-.nx-hello__poke:active { transform: scale(0.985); }
-.nx-hello__poke[data-pop] { animation: nx-cloud-pop 760ms cubic-bezier(0.34, 1.5, 0.4, 1) both; }
-.nx-hello__poke img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-.nx-hello__base { filter: drop-shadow(0 18px 28px rgb(94 168 215 / 0.18)); }
-/* The closed-eye frame shows only over the eyes, so the body always comes
-   from one image and never shimmers during a blink. */
-.nx-hello__blink {
-  opacity: 0;
-  -webkit-mask-image: radial-gradient(ellipse 45% 20% at 50% 52%, #000 0%, #000 35%, transparent 92%);
-  mask-image: radial-gradient(ellipse 45% 20% at 50% 52%, #000 0%, #000 35%, transparent 92%);
-}
-/* Fast shut, a brief hold, a slower open, like an eyelid. */
-.nx-hello__blink[data-blink] { animation: nx-eye-blink 220ms ease-in-out both; }
-@keyframes nx-cloud-bob {
+.nx-hello__poke:active { transform: scale(1.03, 0.95); transition-duration: var(--duration-quick); }
+.nx-hello__stage[data-jump] .nx-hello__poke { animation: nx-mascot-jump 760ms both; }
+.nx-hello__stage[data-jump] .nx-hello__ground span { animation: nx-mascot-ground-jump 760ms both; }
+@keyframes nx-mascot-bob {
   0%, 100% { transform: translate(0, 0) rotate(0deg); }
   25% { transform: translate(2px, -4px) rotate(0.6deg); }
-  50% { transform: translate(0, -6px) rotate(0deg); }
+  50% { transform: translate(0, -7px) rotate(0deg); }
   75% { transform: translate(-2px, -3px) rotate(-0.6deg); }
 }
-@keyframes nx-eye-blink {
-  0% { opacity: 0; }
-  28% { opacity: 1; }
-  52% { opacity: 1; }
-  100% { opacity: 0; }
+@keyframes nx-mascot-ground {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(0.86); opacity: 0.7; }
 }
-@keyframes nx-cloud-pop {
-  0% { transform: translateY(0) scale(1) rotate(0deg); }
-  18% { transform: translateY(-7px) scale(1.04) rotate(-2deg); }
-  40% { transform: translateY(-2px) scale(1.02) rotate(1deg); }
-  62% { transform: translateY(2px) scale(0.985) rotate(-0.5deg); }
-  82% { transform: translateY(-1px) scale(1.005) rotate(0.2deg); }
-  100% { transform: translateY(0) scale(1) rotate(0deg); }
+@keyframes nx-mascot-jump {
+  0% { transform: translateY(0) scale(1, 1); }
+  14% { transform: translateY(0) scale(1.06, 0.9); }
+  38% { transform: translateY(-18px) scale(0.95, 1.07); }
+  62% { transform: translateY(0) scale(1.05, 0.93); }
+  80% { transform: translateY(0) scale(0.99, 1.02); }
+  100% { transform: translateY(0) scale(1, 1); }
+}
+@keyframes nx-mascot-ground-jump {
+  0% { transform: scale(1); opacity: 1; }
+  14% { transform: scale(1.08); opacity: 1; }
+  38% { transform: scale(0.6); opacity: 0.4; }
+  62% { transform: scale(1.1); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .nx-hello__cloud,
-  .nx-hello__poke { animation: none; transition: none; }
+  .nx-hello__bob,
+  .nx-hello__ground,
+  .nx-hello__stage[data-jump] .nx-hello__poke,
+  .nx-hello__stage[data-jump] .nx-hello__ground span { animation: none; }
+  .nx-hello__poke { transition: none; }
+  .nx-hello__poke:hover,
+  .nx-hello__poke:active { transform: none; }
 }
 
 /* Read by screen readers, never drawn. */

@@ -252,7 +252,7 @@ const AUTH_DONE_HTML = `<!doctype html>
     box-shadow: 0 30px 60px -30px rgba(10, 30, 60, 0.20), 0 0 0 1px rgba(0, 80, 140, 0.06);
     text-align: center;
   }
-  .cloud { font-size: 56px; line-height: 1; margin-bottom: 24px; }
+  .cloud { display: block; margin: 0 auto 24px; overflow: visible; }
   h1 { font-size: 22px; font-weight: 500; margin: 0 0 6px; letter-spacing: -0.01em; }
   .sub { font-style: italic; font-size: 13.5px; color: #65778A; margin: 0 0 28px; }
   /* Same shape + color story as the website's Download CTA: flat sky-
@@ -301,7 +301,17 @@ const AUTH_DONE_HTML = `<!doctype html>
 </head>
 <body>
   <div class="card">
-    <div class="cloud">☁️</div>
+    <svg class="cloud" width="70" height="56" viewBox="20 14 200 160" aria-hidden="true">
+      <defs><clipPath id="cloud-body"><circle cx="76" cy="90" r="30"/><circle cx="119" cy="66" r="40"/><circle cx="164" cy="86" r="31"/><rect x="30" y="84" width="180" height="64" rx="32"/></clipPath></defs>
+      <g fill="#72B6E3"><ellipse cx="94" cy="155" rx="15" ry="10"/><ellipse cx="146" cy="155" rx="15" ry="10"/></g>
+      <g fill="#A6B2C6" stroke="#A6B2C6" stroke-width="11" stroke-linejoin="round"><circle cx="76" cy="90" r="30"/><circle cx="119" cy="66" r="40"/><circle cx="164" cy="86" r="31"/><rect x="30" y="84" width="180" height="64" rx="32"/></g>
+      <g fill="#F8F9F7"><circle cx="76" cy="90" r="30"/><circle cx="119" cy="66" r="40"/><circle cx="164" cy="86" r="31"/><rect x="30" y="84" width="180" height="64" rx="32"/></g>
+      <ellipse clip-path="url(#cloud-body)" cx="120" cy="178" rx="124" ry="42" fill="#D6E7EA"/>
+      <g fill="#F7C6A8" fill-opacity="0.85"><ellipse cx="84" cy="114" rx="9" ry="5.5"/><ellipse cx="156" cy="114" rx="9" ry="5.5"/></g>
+      <g fill="#061123"><ellipse cx="100" cy="100" rx="8.4" ry="11.2"/><ellipse cx="140" cy="100" rx="8.4" ry="11.2"/></g>
+      <g fill="#F8F9F7"><circle cx="102.9" cy="95.7" r="3.1"/><circle cx="142.9" cy="95.7" r="3.1"/></g>
+      <path d="M112 113Q120 120 128 113" fill="none" stroke="#061123" stroke-width="3.8" stroke-linecap="round"/>
+    </svg>
     <h1 id="h1">You're signed in</h1>
     <p class="sub" id="sub">Ready when you are.</p>
     <button id="open" class="btn">
@@ -935,25 +945,24 @@ function makeTrayImageFromBitmap(buffer) {
   return img
 }
 
-/** Load a pre-rendered tray template PNG. The cloud silhouette + the
- *  unread-badge variant are baked from `public/logo.png` (the real
- *  brand cloud — alpha-transparent background, cloud body as the
- *  largest connected component) by `scripts-gen-tray-icons.py` and
- *  committed under `build/`:
+/** Load a pre-rendered tray template PNG. The mascot's small-mark
+ *  silhouette (eyes cut out) and its unread-badge variant are drawn as
+ *  SVG in `build/tray-template.svg` and `build/tray-template-unread.svg`,
+ *  rendered by `scripts-gen-small-icons.mjs` and committed under `build/`:
  *
  *    build/tray-template.png         (22×22 — 1×)
  *    build/tray-template@2x.png      (44×44 — Retina)
  *    build/tray-template@3x.png      (66×66 — XDR)
  *    build/tray-template-unread.png  (+ @2x / @3x variants)
  *
- *  Re-run that script after touching `public/logo.png` and the menu
- *  bar icon tracks. Why baked-on-disk rather than runtime composition:
+ *  Re-run that script after touching either SVG and the menu bar icon
+ *  tracks. Why baked-on-disk rather than runtime composition:
  *    • `nativeImage.createFromDataURL('data:image/svg+xml,…')` returns
  *      an empty image — Electron decodes only PNG/JPEG/WebP/GIF from
  *      data URLs, so SVG silently fails (which is why the tray icon
  *      disappeared in earlier attempts).
- *    • Largest-connected-component extraction is O(width·height) —
- *      fine once at build time, wasteful on every Electron boot.
+ *    • Rendering the SVG needs librsvg (through `sharp`), which the app
+ *      does not ship.
  *    • Electron auto-picks the right `@2x`/`@3x` sibling for the
  *      screen's scale factor when you call createFromPath on the 1×
  *      base, so we get pixel-perfect rendering on every display with

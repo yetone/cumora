@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="public/cloud.png" alt="Cumora's mascot, a fluffy white pom-pom cloud with an indigo swoosh" width="160" />
+  <img src="public/logo.png" alt="Cumora's mascot, a white cloud with sky-blue feet, rosy cheeks and a small smile" width="160" />
 </p>
 
 # Cumora

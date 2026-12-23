@@ -1,9 +1,9 @@
 """
 Sync desktop icons (build/icons/*.png, icon.ico, icon.icns) and web/PWA icons
 from the full-bleed 1024×1024 app icon master (`build/icon.png`), and the
-standalone transparent logos (public/logo.png, website/assets/logo.png) and
-browser-tab favicon (public/favicon-32.png) from the transparent mascot master
-(`build/icon.src.png`).
+standalone transparent logos (public/logo.png, website/assets/logo.png) from
+the transparent mascot master (`build/icon.src.png`). The favicons and the
+menu-bar templates are drawn as SVG; scripts-gen-small-icons.mjs renders them.
 """
 from pathlib import Path
 import os
@@ -15,7 +15,6 @@ from PIL import Image
 SIZE = 1024
 LOGO_SIZE = 512
 LOGO_PADDING = 24
-FAVICON_SIZE = 32
 
 if not os.path.exists('build/icon.src.png'):
     raise SystemExit('[mac-icon] missing transparent mascot master: build/icon.src.png')
@@ -32,16 +31,14 @@ def fit_centered(img, size, padding=0):
     return canvas
 
 
-# 1. Standalone transparent logo for in-app and website branding, and the
-#    transparent browser-tab favicon.
+# 1. Standalone transparent logo for in-app and website branding.
 cloud = Image.open('build/icon.src.png').convert('RGBA')
 mascot = cloud.crop(cloud.getchannel('A').getbbox())
 logo_canvas = fit_centered(mascot, LOGO_SIZE, LOGO_PADDING)
 logo_canvas.save('public/logo.png', optimize=True)
 if os.path.isdir('website/assets'):
     logo_canvas.save('website/assets/logo.png', optimize=True)
-fit_centered(mascot, FAVICON_SIZE).save('public/favicon-32.png', optimize=True)
-print('[mac-icon] wrote public/logo.png + website/assets/logo.png + public/favicon-32.png (transparent)')
+print('[mac-icon] wrote public/logo.png + website/assets/logo.png (transparent)')
 
 # 2. Keep build/icon.png as a 1024×1024 opaque full-bleed square master.
 master = Image.open('build/icon.png').convert('RGB')

@@ -22,6 +22,7 @@ import { useDocuments } from '@/stores/documents'
 import { useParticipants } from '@/stores/participants'
 import type { Participant } from '@/types'
 import { haptic } from '../../haptics'
+import { useSocketOpen } from '../../hooks'
 import { Waiting } from '../../panel/parts'
 import { Avatar } from '../../ui/Avatar'
 import { Dialog, IconButton, Menu, Spinner, useCoarse, useMenu } from '../../ui/primitives'
@@ -127,15 +128,6 @@ function updateImageNodeAttrs(editor: Editor, oldSrc: string, storageKey: string
     return false
   })
   return updated
-}
-
-function useSocketOpen(): boolean {
-  const [open, setOpen] = useState(() => ws.isOpen())
-  useEffect(() => {
-    const id = window.setInterval(() => setOpen(ws.isOpen()), 1000)
-    return () => window.clearInterval(id)
-  }, [])
-  return open
 }
 
 /** True once the first sync has waited past SLOW_MS on an open socket. */

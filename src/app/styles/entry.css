@@ -32,11 +32,9 @@
   border-radius: var(--radius-lg);
   background: var(--card);
   box-shadow: 0 0 0 1px var(--border);
-  color: var(--primary);
+  color: var(--muted-foreground);
 }
-.nx-entry__mark svg { width: 32px; height: 32px; }
-.nx-entry__mark--state { color: var(--muted-foreground); }
-.nx-entry__mark--state svg { width: 24px; height: 24px; }
+.nx-entry__mark svg { width: 24px; height: 24px; }
 .nx-entry__mark[data-tone="bad"] { color: var(--destructive); }
 
 .nx-entry__title { margin: 16px 0 4px; font-size: var(--text-title); font-weight: 600; text-wrap: balance; overflow-wrap: anywhere; }
@@ -163,18 +161,6 @@ html.nx.dark .nx-signin__provider[data-provider="apple"] { box-shadow: inset 0 0
   background: var(--muted);
   color: var(--foreground);
   font-size: var(--text-caption);
-  font-weight: 600;
-}
-.nx-invite__tile {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 56px;
-  height: 56px;
-  border-radius: var(--radius-lg);
-  background: var(--primary);
-  color: var(--primary-foreground);
-  font-size: var(--text-kpi);
   font-weight: 600;
 }
 

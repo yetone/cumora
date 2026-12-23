@@ -11,7 +11,7 @@ import { useAuth } from '@/stores/auth'
 import { relative } from '../format'
 import { IAlert, IBan, ICheck, IClock, ILinkOff, IRefresh, IUser } from '../ui/icons'
 import { Spinner } from '../ui/primitives'
-import { EntryPage, StateCard } from './Card'
+import { AppMark, EntryPage, StateCard } from './Card'
 import { clearPendingInvite } from './invites'
 import { ProviderButtons, SignInError, useSignIn } from './providers'
 import { ServerSwitch } from './ServerSwitch'
@@ -153,7 +153,7 @@ export function InvitePage({ token, onDone }: { token: string; onDone: () => voi
   } else {
     body = (
       <>
-        <span className="nx-invite__tile" aria-hidden>{tileLetter(company)}</span>
+        <AppMark mood="wave" />
         <h1 className="nx-entry__title nx-entry__title--hero">{company}</h1>
         <p className="nx-entry__status" aria-busy="true"><Spinner />{t('inviteAccept.joinBusy', { name: company })}</p>
       </>
@@ -177,7 +177,7 @@ function InviteSignIn({ token, invitation }: { token: string; invitation: NonNul
           <span>{t('inviteAccept.invitedBy', { name: inviter })}</span>
         </p>
       )}
-      <span className="nx-invite__tile" aria-hidden>{tileLetter(company)}</span>
+      <AppMark mood="wave" />
       <h1 className="nx-entry__title nx-entry__title--hero">{company}</h1>
       <p className="nx-entry__sub">
         {t('inviteAccept.roleLine', { role: roleName(t, invitation.role), when: relative(new Date(invitation.expiresAt), locale) })}

@@ -120,6 +120,16 @@ html.nx {
   --ease-bounce: cubic-bezier(0.34, 1.36, 0.64, 1);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
 
+  /* The mascot's art (ui/Mascot.tsx), the same in light and dark. */
+  --mascot-white: #F8F9F7;
+  --mascot-shade: #CCDDEA;
+  --mascot-line: #A6B2C6;
+  --mascot-sky: #72B6E3;
+  --mascot-glow: rgb(94 168 215);
+  --mascot-peach: #F7C6A8;
+  --mascot-peach-deep: #E7AC8E;
+  --mascot-eye: #061123;
+
   /* Safe areas + how far the soft keyboard covers the layout. */
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);

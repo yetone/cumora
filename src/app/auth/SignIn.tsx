@@ -1,5 +1,5 @@
 /**
- * The sign-in screen: the app mark,
+ * The sign-in screen: the waving mascot,
  * the welcome, a button per provider and the API server switch. The admin
  * console signs in here too. A server that does not answer shows the wait
  * card in its place, with the switch to pick another.
@@ -30,7 +30,7 @@ export function SignIn() {
   }
   return (
     <EntryPage>
-      <AppMark />
+      <AppMark mood="wave" />
       <h1 className="nx-entry__title nx-entry__title--hero">{t('auth.title')}</h1>
       <p className="nx-entry__sub">{t('auth.subtitle')}</p>
       <ProviderButtons signIn={signIn} gitlab={gitlab} />
