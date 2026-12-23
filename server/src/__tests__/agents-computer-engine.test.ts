@@ -1230,6 +1230,70 @@ test('a stream-json event split across pipe chunks is still parsed', { skip: IS_
   assert.equal(hops.length, 1, 'the assistant hop must reach the trajectory ledger exactly once')
 })
 
+/** A fake `claude` that answers every turn with what Claude Code 2.1 writes for
+ *  one: a response of four content blocks, a subagent's call on another model,
+ *  a last response, and the turn's own usage. */
+async function fakeClaudeTurns(root: string): Promise<string> {
+  const binDir = join(root, 'bin')
+  await mkdir(binDir)
+  await writeFile(join(binDir, 'claude'), `#!/usr/bin/env node
+const usage = (input, output, read, write) => ({ input_tokens: input, output_tokens: output, cache_read_input_tokens: read, cache_creation_input_tokens: write })
+const say = (id, block, u, over = {}) => console.log(JSON.stringify({ type: 'assistant', session_id: 's', message: { id, model: 'claude-opus-5-5', usage: u, content: [block] }, ...over }))
+let turn = 0
+const run = () => {
+  const t = ++turn, first = usage(2, 4, 0, 27475)
+  say('a' + t, { type: 'thinking', thinking: '…' }, first)
+  say('a' + t, { type: 'text', text: 'Clouds.' }, first)
+  say('a' + t, { type: 'tool_use', name: 'Bash' }, first)
+  say('a' + t, { type: 'tool_use', name: 'Agent' }, first)
+  console.log(JSON.stringify({ type: 'assistant', session_id: 's', parent_tool_use_id: 'agent-1', message: { id: 'sub' + t, model: 'claude-haiku-5-5', usage: usage(3, 30, 0, 20295), content: [{ type: 'tool_use', name: 'Bash' }] } }))
+  console.log(JSON.stringify({ type: 'user', session_id: 's' }))
+  say('b' + t, { type: 'text', text: 'Done.' }, usage(2, 2, 27475, 394))
+  console.log(JSON.stringify({ type: 'result', session_id: 's', usage: usage(4, 490, 27475, 27869) }))
+}
+if (process.argv.includes('--input-format')) process.stdin.on('data', (d) => { for (const _ of String(d).trim().split('\\n')) run() })
+else { process.stdin.resume(); process.stdin.on('end', run) }
+`, 'utf8')
+  await chmod(join(binDir, 'claude'), 0o755)
+  return binDir
+}
+
+/** The turn above as the ledger should see it. */
+const CLAUDE_TURN = [
+  { model: 'claude-haiku-5-5', hopIndex: 2, toolUses: 1, textChars: 0, usage: { input_tokens: 3, output_tokens: 30, cache_read_input_tokens: 0, cache_creation_input_tokens: 20295 } },
+  { model: 'claude-opus-5-5', hopIndex: 1, toolUses: 2, textChars: 7, usage: { input_tokens: 2, output_tokens: 4, cache_read_input_tokens: 0, cache_creation_input_tokens: 27475 } },
+  // What the turn's own usage counts beyond its hops: 490 − 4 − 2.
+  { model: 'claude-opus-5-5', hopIndex: 3, toolUses: 0, textChars: 5, usage: { input_tokens: 2, output_tokens: 486, cache_read_input_tokens: 27475, cache_creation_input_tokens: 394 } },
+]
+const ledgered = (hops: EngineHopReport[]) => hops
+  .map(({ latencyMs: _, ...hop }) => hop)
+  .sort((a, b) => a.model.localeCompare(b.model) || (a.hopIndex ?? 0) - (b.hopIndex ?? 0))
+
+test('a Claude response written as several events is ledgered once, with the output of its turn', { skip: IS_WIN }, async () => {
+  const root = await mkdtemp(join(tmpdir(), 'cumora-claude-hops-'))
+  tempDirs.push(root)
+  const binDir = await fakeClaudeTurns(root)
+  const home = join(root, 'home')
+  await mkdir(home)
+  const env = secureClaudeEnv(root, { PATH: `${binDir}:${process.env.PATH ?? ''}` })
+
+  const oneShot: EngineHopReport[] = []
+  const run = await getAdapter('claude').run({ home, prompt: 'go', env, onLog: () => {}, onHopUsage: (h) => oneShot.push(h), signal: new AbortController().signal })
+  assert.deepEqual(ledgered(oneShot), CLAUDE_TURN)
+  assert.equal(run.model, 'claude-opus-5-5', 'the turn is priced on the main model, not a subagent\'s')
+
+  const hops: EngineHopReport[] = []
+  const session = getAdapter('claude').startSession!({ home, env, onLog: () => {}, onHopUsage: (h) => hops.push(h) })
+  assert.ok(session)
+  liveSessions.push(session)
+  for (let turn = 0; turn < 2; turn++) {
+    hops.length = 0
+    const result: EngineRunResult = await session.send('go')
+    assert.deepEqual(ledgered(hops), CLAUDE_TURN)
+    assert.equal(result.model, 'claude-opus-5-5')
+  }
+})
+
 test('a multi-byte character split across pipe chunks is not corrupted', { skip: IS_WIN }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'cumora-utf8-'))
   tempDirs.push(root)

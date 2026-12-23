@@ -1066,6 +1066,82 @@ function countAssistantContent(content: unknown): { toolUses: number; textChars:
   return { toolUses, textChars }
 }
 
+interface ClaudeStreamEvent {
+  type?: unknown
+  usage?: EngineUsage
+  parent_tool_use_id?: unknown
+  message?: { id?: unknown; usage?: EngineUsage; content?: unknown }
+}
+
+/** Turns Claude Code's stream-json events into one hop per model response.
+ *
+ *  Claude Code writes every content block of a response as an `assistant`
+ *  event of its own, each with the response's id and the same usage: thinking,
+ *  text and two tool calls are four events for one billed call. So a hop stays
+ *  open until its conversation's next response, or the turn's end.
+ *
+ *  That usage counts the output as of the response's first token. Only the
+ *  turn's `result` has the real output, for the main conversation (subagents
+ *  excluded), so what its hops lack goes to the last of them. */
+class ClaudeHopTracker {
+  /** The response still arriving, per conversation: '' for the main one, a
+   *  subagent's by the tool call that started it. */
+  private readonly open = new Map<string, { id: unknown; hop: EngineHopReport & { usage: EngineUsage; toolUses: number; textChars: number } }>()
+  /** Wall-clock when the current hop started, for its latency_ms. */
+  private startedAt: number | null = null
+  private hopIndex = 0
+  private mainOutput = 0
+
+  constructor(private readonly report?: (hop: EngineHopReport) => void) {}
+
+  onEvent(ev: ClaudeStreamEvent, model: string | null): void {
+    if (ev.type === 'result') { this.endTurn(ev.usage); return }
+    if (ev.type !== 'assistant' || !ev.message?.usage || !model) {
+      if (ev.type === 'assistant' || ev.type === 'user' || ev.type === 'system') this.startedAt ??= Date.now()
+      return
+    }
+    const { id, usage, content } = ev.message
+    const conversation = typeof ev.parent_tool_use_id === 'string' ? ev.parent_tool_use_id : ''
+    const latencyMs = this.startedAt === null ? undefined : Date.now() - this.startedAt
+    this.startedAt = null
+    // Tool calls and text length explain a lot of why a hop is expensive: a
+    // 5000-char prose reply is a different optimization target from a single
+    // tool_use that triggered 6 follow-up hops.
+    const { toolUses, textChars } = countAssistantContent(content)
+    const current = this.open.get(conversation)
+    if (current && typeof id === 'string' && current.id === id) {
+      current.hop.toolUses += toolUses
+      current.hop.textChars += textChars
+      return
+    }
+    this.close(conversation)
+    this.hopIndex += 1
+    this.open.set(conversation, { id, hop: { model, usage, latencyMs, hopIndex: this.hopIndex, toolUses, textChars } })
+  }
+
+  /** Reports what is still open. `usage` is the turn's own, when it has one. */
+  endTurn(usage?: EngineUsage): void {
+    const last = this.open.get('')?.hop
+    if (last) {
+      const output = last.usage.output_tokens ?? 0
+      const missing = (usage?.output_tokens ?? 0) - this.mainOutput - output
+      if (missing > 0) last.usage = { ...last.usage, output_tokens: output + missing }
+    }
+    for (const conversation of [...this.open.keys()]) this.close(conversation)
+    this.startedAt = null
+    this.hopIndex = 0
+    this.mainOutput = 0
+  }
+
+  private close(conversation: string): void {
+    const hop = this.open.get(conversation)?.hop
+    if (!hop) return
+    this.open.delete(conversation)
+    if (conversation === '') this.mainOutput += hop.usage.output_tokens ?? 0
+    try { this.report?.(hop) } catch { /* ledger best-effort, never break the stream */ }
+  }
+}
+
 /** Exported for tests: pure, and the only way to pin what an operator actually
  *  reads after every cap downstream has taken its bite. */
 export function failurePreview(args: {
@@ -1155,11 +1231,7 @@ function spawnEngine(
     let sessionId: string | null = null
     let usage: EngineUsage | undefined
     let model: string | null = null
-    // Per-hop timing for the one-shot path. Mirrors ClaudeSession's
-    // hopStartedAt — set on the first event of a hop, cleared once we've
-    // emitted the hop, so latency_ms reflects actual time-on-the-wire.
-    let hopStartedAt: number | null = null
-    let hopIndex = 0
+    const hops = new ClaudeHopTracker(onHopUsage)
     // A pipe read chops stdout at an arbitrary byte offset (~8KB on macOS, up to
     // 64KB on Linux), so a long stream-json event — a Write/Edit tool_use carrying
     // file content, or a big final `result` — arrives split across two 'data'
@@ -1188,29 +1260,18 @@ function spawnEngine(
         // (real pricing). Cheap: only parse stdout JSON objects carrying one.
         if (stream === 'stdout' && cleaned.startsWith('{') && (cleaned.includes('"session_id"') || cleaned.includes('"sessionID"') || cleaned.includes('"usage"') || cleaned.includes('"model"'))) {
           try {
-            const obj = JSON.parse(cleaned) as { session_id?: unknown; sessionID?: unknown; type?: unknown; usage?: EngineUsage; model?: unknown; message?: { model?: unknown; usage?: EngineUsage; content?: unknown } }
+            const obj = JSON.parse(cleaned) as { session_id?: unknown; sessionID?: unknown; type?: unknown; usage?: EngineUsage; model?: unknown; parent_tool_use_id?: unknown; message?: { id?: unknown; model?: unknown; usage?: EngineUsage; content?: unknown } }
             const sniffedSessionId = typeof obj.session_id === 'string' ? obj.session_id : obj.sessionID
             if (typeof sniffedSessionId === 'string' && sniffedSessionId) sessionId = sniffedSessionId
             // The terminal `result` event carries the authoritative turn total.
             if (obj.type === 'result' && obj.usage && typeof obj.usage === 'object') usage = obj.usage
             // assistant events carry message.model; some events carry top-level model.
             const m = typeof obj.message?.model === 'string' ? obj.message.model : (typeof obj.model === 'string' ? obj.model : null)
-            if (m) model = m
-            // Per-hop trajectory mirror of ClaudeSession.onStdout. Same shape,
-            // same purpose: one row per outbound model call so even the
-            // one-shot path (no persistent session) lands in the universal
-            // ledger at the right granularity.
-            if (obj.type === 'assistant' && obj.message?.usage && m && onHopUsage) {
-              const startedAt = hopStartedAt
-              hopStartedAt = null
-              hopIndex += 1
-              const { toolUses, textChars } = countAssistantContent(obj.message.content)
-              try { onHopUsage({ model: m, usage: obj.message.usage, latencyMs: startedAt != null ? Date.now() - startedAt : undefined, hopIndex, toolUses, textChars }) }
-              catch { /* never break the run on a ledger error */ }
-            } else if (hopStartedAt == null && (obj.type === 'assistant' || obj.type === 'user' || obj.type === 'system')) {
-              hopStartedAt = Date.now()
-            }
-            if (obj.type === 'result') { hopStartedAt = null; hopIndex = 0 }
+            if (m && typeof obj.parent_tool_use_id !== 'string') model = m
+            // One row per outbound model call, so that the one-shot path (no
+            // persistent session) lands in the universal ledger at the same
+            // granularity as ClaudeSession.
+            hops.onEvent(obj, m)
           } catch { /* partial / non-json line — ignore */ }
         }
         if (stream === 'stdout') spawnOpts.onStdoutLine?.(cleaned)
@@ -1230,6 +1291,7 @@ function spawnEngine(
       if (settled) return
       settled = true
       abort.dispose()
+      hops.endTurn() // a run that died has no `result` to close its last hop
       await abort.wait()
       const exitCode = code ?? (signalName ? 128 : 1)
       resolve({
@@ -1383,7 +1445,7 @@ const PERSONA_HEADER = (
 class ClaudeSession implements EngineSession {
   private readonly child: ChildProcess
   private readonly onLog: (line: string) => void
-  private readonly onHopUsage?: (r: EngineHopReport) => void
+  private readonly hops: ClaudeHopTracker
   /** True only until the first result from a process started with --resume.
    * Later turns are ordinary continuation and must not treat session wording in
    * model/tool output as a failed resume handshake. */
@@ -1391,15 +1453,6 @@ class ClaudeSession implements EngineSession {
   private outBuf = ''
   private sid: string | null
   private curModel: string | null = null
-  /** Wall-clock when the CURRENT hop started receiving its first event.
-   *  Reset to null after a hop is reported; set the moment the next assistant
-   *  event arrives. The wake's pending Promise drives turn-level latency. */
-  private hopStartedAt: number | null = null
-  /** 1-based hop counter for the current turn — incremented each time we emit
-   *  an onHopUsage report, reset to 0 at the `result` event. The ledger uses
-   *  this to answer "of the N hops in turn X, which one burned the tokens?"
-   *  without having to JOIN siblings by created_at. */
-  private hopIndex = 0
   private exited = false
   private exitCode = 0
   private pending: { resolve: (r: EngineRunResult) => void; stderr: string[]; stdout: string[] } | null = null
@@ -1413,7 +1466,7 @@ class ClaudeSession implements EngineSession {
 
   constructor(bin: string, args: string[], opts: EngineSessionArgs, carriesStandingPrompt: boolean, private readonly providerChanged: () => boolean) {
     this.onLog = opts.onLog
-    this.onHopUsage = opts.onHopUsage
+    this.hops = new ClaudeHopTracker(opts.onHopUsage)
     this.resumePending = !!opts.resumeSessionId
     this.sid = opts.resumeSessionId ?? null
     this.carriesStandingPrompt = carriesStandingPrompt
@@ -1500,47 +1553,22 @@ class ClaudeSession implements EngineSession {
       if (this.pending) pushTail(this.pending.stdout, line)
       this.onLog(line)
       if (!line.startsWith('{')) continue
-      let ev: { type?: unknown; session_id?: unknown; is_error?: unknown; subtype?: unknown; status?: unknown; result?: unknown; error?: unknown; usage?: EngineUsage; model?: unknown; message?: { model?: unknown; usage?: EngineUsage; content?: unknown } }
+      let ev: { type?: unknown; session_id?: unknown; is_error?: unknown; subtype?: unknown; status?: unknown; result?: unknown; error?: unknown; usage?: EngineUsage; model?: unknown; parent_tool_use_id?: unknown; message?: { id?: unknown; model?: unknown; usage?: EngineUsage; content?: unknown } }
       try { ev = JSON.parse(line) } catch { continue }
       if (typeof ev.session_id === 'string' && ev.session_id) this.sid = ev.session_id
-      // Capture the real model id (assistant events carry message.model) for pricing.
+      // Capture the real model id (assistant events carry message.model) for
+      // pricing. A subagent may run another one, and the turn's usage excludes it.
       const evModel = typeof ev.message?.model === 'string' ? ev.message.model : (typeof ev.model === 'string' ? ev.model : null)
-      if (evModel) this.curModel = evModel
-      // Per-hop trajectory: every `{type:'assistant', message:{model, usage}}` is
-      // ONE outbound model call this turn. Fire onHopUsage so the daemon can
-      // ledger it (see EngineHopReport). The terminating `type:'result'` event
-      // carries the SUM across hops (already used for the turn's final cost), so
-      // we deliberately do NOT also emit it as a hop — that'd double-count.
-      if (ev.type === 'assistant' && ev.message?.usage && evModel) {
-        const startedAt = this.hopStartedAt
-        this.hopStartedAt = null
-        this.hopIndex += 1
-        // Inspect the assistant's content array to count tool calls + total
-        // text length. These two numbers explain a lot of why a hop is
-        // expensive — a 5000-char prose reply is a different optimization
-        // target from a single tool_use that triggered 6 follow-up hops.
-        const { toolUses, textChars } = countAssistantContent(ev.message.content)
-        try {
-          this.onHopUsage?.({
-            model: evModel,
-            usage: ev.message.usage,
-            latencyMs: startedAt != null ? Date.now() - startedAt : undefined,
-            hopIndex: this.hopIndex,
-            toolUses,
-            textChars,
-          })
-        } catch { /* ledger best-effort, never break the stream */ }
-      } else if (this.hopStartedAt == null && (ev.type === 'assistant' || ev.type === 'user' || ev.type === 'system')) {
-        // First event of a new hop (post-`result` or fresh turn). Start the timer.
-        this.hopStartedAt = Date.now()
-      }
+      if (evModel && typeof ev.parent_tool_use_id !== 'string') this.curModel = evModel
+      // Per-hop trajectory: one ledger row per outbound model call. The
+      // terminating `result` event carries the SUM across hops (already used
+      // for the turn's final cost), so it closes the hops and is not one.
+      this.hops.onEvent(ev, evModel)
       // Observe Claude's NATIVE auto-compaction (telemetry only) — confirms it
       // ran without our intervention; the small per-turn delta keeps it able to.
       if (ev.subtype === 'status' && ev.status === 'compacting') this.onLog('[claude] native context compaction started')
       else if (ev.subtype === 'compact_boundary') this.onLog('[claude] native context compaction finished')
       if (ev.type === 'result') {
-        this.hopStartedAt = null // turn boundary — drop any half-set hop timer
-        this.hopIndex = 0        // reset the per-turn hop counter
         this.steerQueue = [] // turn ending — any unflushed steer falls to the daemon's coalesced rerun
         const isErr = ev.is_error === true
         const diagnostic = isErr
@@ -1585,6 +1613,7 @@ class ClaudeSession implements EngineSession {
   }
 
   private settle(r: EngineRunResult): void {
+    this.hops.endTurn() // a turn that died has no `result` to close its last hop
     if (this.pendingTimer) { clearTimeout(this.pendingTimer); this.pendingTimer = null }
     const p = this.pending
     this.pending = null
