@@ -34,6 +34,16 @@ function byStart(a: CalendarEvent, b: CalendarEvent): number {
   return a.startAt < b.startAt ? -1 : a.startAt > b.startAt ? 1 : 0
 }
 
+/** Puts the event a request answers with into the list, unless the viewer has
+ *  switched workspace since: the list is the other workspace's by then. */
+async function commitEvent(request: Promise<{ event: CalendarEvent }>): Promise<CalendarEvent> {
+  await commitIfContextCurrent(
+    () => request,
+    ({ event }) => useCalendar.setState((s) => ({ events: replaceOrInsert(s.events, event) })),
+  )
+  return (await request).event
+}
+
 export const useCalendar = create<CalendarState>((set, get) => ({
   events: [],
   loaded: false,
@@ -52,14 +62,13 @@ export const useCalendar = create<CalendarState>((set, get) => ({
     set({ loadingEventId: id, error: null })
     try {
       try {
-        const { event } = await api.getCalendarEvent(id)
-        set((s) => ({ events: replaceOrInsert(s.events, event) }))
-        return event
+        return await commitEvent(api.getCalendarEvent(id))
       } catch (directErr) {
-        const { events } = await api.listCalendarEvents()
-        const sorted = events.sort(byStart)
-        const event = sorted.find((e) => e.id === id)
-        set({ events: sorted, loaded: true })
+        let event: CalendarEvent | undefined
+        await commitIfContextCurrent(() => api.listCalendarEvents(), ({ events }) => {
+          event = events.find((e) => e.id === id)
+          set({ events: events.sort(byStart), loaded: true })
+        })
         if (event) return event
         throw directErr
       }
@@ -93,9 +102,8 @@ export const useCalendar = create<CalendarState>((set, get) => ({
   async create(input) {
     const retry = pendingCreateRequestId('calendar-event', input)
     try {
-      const { event } = await api.createCalendarEvent({ ...input, requestId: retry.requestId })
+      const event = await commitEvent(api.createCalendarEvent({ ...input, requestId: retry.requestId }))
       retry.complete()
-      set((s) => ({ events: replaceOrInsert(s.events, event) }))
       return event
     } catch (err) {
       retry.fail(err)
@@ -104,9 +112,7 @@ export const useCalendar = create<CalendarState>((set, get) => ({
   },
 
   async update(id, patch) {
-    const { event } = await api.updateCalendarEvent(id, patch)
-    set((s) => ({ events: replaceOrInsert(s.events, event) }))
-    return event
+    return commitEvent(api.updateCalendarEvent(id, patch))
   },
 
   async remove(id) {
@@ -118,8 +124,7 @@ export const useCalendar = create<CalendarState>((set, get) => ({
     const r = await api.runCalendarEventNow(id)
     // The dispatch updates last_fired_at server-side; refresh that one row.
     try {
-      const { events } = await api.listCalendarEvents()
-      set({ events: events.sort(byStart) })
+      await commitIfContextCurrent(() => api.listCalendarEvents(), ({ events }) => set({ events: events.sort(byStart) }))
     } catch { /* keep current list */ }
     return r
   },
@@ -132,9 +137,14 @@ export const useCalendar = create<CalendarState>((set, get) => ({
  *  been hydrated — agents creating events while the user has never opened
  *  the calendar will be picked up by the normal load() on first view. */
 ws.on((ev) => {
-  if (ev.type !== 'calendar.changed') return
+  if (ev.type !== 'calendar.changed' && ev.type !== 'hello') return
   const state = useCalendar.getState()
   if (!state.loaded) return
+  if (ev.type === 'hello') {
+    // Reconnect: Redis pubsub does not replay the changes missed meanwhile.
+    void state.reload()
+    return
+  }
   if (ev.kind === 'event.deleted') {
     useCalendar.setState((s) => ({ events: s.events.filter((e) => e.id !== ev.eventId) }))
     return
@@ -142,10 +152,5 @@ ws.on((ev) => {
   // created / updated / dispatched → fetch the single row and merge.
   // We swallow any error: a 404 (e.g. raced against an immediate delete)
   // just means we drop the local copy on the next list reload.
-  void (async () => {
-    try {
-      const { event } = await api.getCalendarEvent(ev.eventId)
-      useCalendar.setState((s) => ({ events: replaceOrInsert(s.events, event) }))
-    } catch { /* swallow — next load() reconciles */ }
-  })()
+  void commitEvent(api.getCalendarEvent(ev.eventId)).catch(() => { /* swallow — next load() reconciles */ })
 })
