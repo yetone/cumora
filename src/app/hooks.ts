@@ -68,7 +68,7 @@ export function useCopy(): { done: 'copied' | 'failed' | null; label: string; co
 /** How long a finger rests before a press becomes a hold. */
 export const HOLD_MS = 420
 /** A finger that travels further than this is scrolling or swiping, not tapping. */
-const SLOP = 10
+export const SLOP = 10
 
 // The hold the last finger to land started; one finger holds one thing.
 let waitingHold: (() => void) | null = null

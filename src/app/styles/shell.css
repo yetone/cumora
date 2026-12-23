@@ -386,9 +386,15 @@ html.nx {
 
 /* The More sheet (TabBarSheet.tsx): the sections that are not tabs over a copy
    of the bar, which lies where the bar itself does. The copy is no glass: it
-   rises with the sheet, and a backdrop filter would be redrawn at every frame. */
+   rises with the sheet, and a backdrop filter would be redrawn at every frame.
+   Under a mouse the sheet lies on the bottom edge too, or the copy would float
+   in the middle of the window with the bar itself under the scrim. */
+.nx-dialog-layer:has(> .nx-tabsheet) { place-items: end stretch; padding: 0; }
 .nx-dialog.nx-tabsheet {
-  padding-bottom: 16px;
+  width: 100%;
+  max-height: 90dvh;
+  padding-bottom: var(--nx-dock-gap);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
@@ -507,9 +513,6 @@ html.nx .nx-tabsheet__box[data-editing] .nx-tabsheet__item { touch-action: none;
   color: var(--foreground);
   font: 500 var(--text-micro) / 1.25 var(--font-sans);
   pointer-events: none;
-}
-@media (pointer: coarse) {
-  .nx-dialog.nx-tabsheet { padding-bottom: var(--nx-dock-gap); }
 }
 
 /* ── Short forms in dialogs ────────────────────────────────────────── */

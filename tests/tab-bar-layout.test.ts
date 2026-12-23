@@ -1,9 +1,12 @@
 /**
  * The phone tab bar's layout: what one screen shows of the account's one list,
- * and how each change treats the entries that screen does not show.
+ * and how each change treats the entries that screen does not show. The store
+ * runs with the real preferences writer against a stubbed api.
  */
 import assert from 'node:assert/strict'
-import { describe, it } from 'node:test'
+import { after, before, describe, it, mock } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { createServer, type ViteDevServer } from 'vite'
 import type { RailSection } from '../src/app/railLayout'
 import {
   barDrop, DEFAULT_TAB_BAR_LAYOUT, moveTab, normalizeTabBarLayout, placeTab, removeTab, replaceTab,
@@ -143,5 +146,93 @@ describe('a drop on the tab bar', () => {
     const layout = { tabs: ['mail', 'boards', 'calendar', 'docs'] }
     assert.deepEqual(dropOn(phone(), layout, 'docs', 130), { kind: 'replace', target: 'boards' })
     assert.deepEqual(replaceTab(phone(), 'docs', 'boards')(layout).tabs, ['mail', 'docs', 'calendar', 'boards'])
+  })
+})
+
+describe('tabBarStore via /me/preferences', () => {
+  let server: ViteDevServer
+  let prefs: typeof import('../src/stores/preferences')['usePrefs']
+  let store: typeof import('../src/app/tabBarStore')
+  const storageDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+
+  /** What the server holds, and whether its GET answers. */
+  let stored: Record<string, unknown> = {}
+  let online = true
+  const puts: Array<Record<string, unknown>> = []
+  const onScreen = () => normalizeTabBarLayout(prefs.getState().prefs.tabBarLayout).tabs
+
+  const settle = async () => { for (let i = 0; i < 30; i++) await new Promise((r) => setTimeout(r, 0)) }
+
+  before(async () => {
+    const storage = new Map<string, string>()
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+      removeItem: (key: string) => storage.delete(key),
+    } })
+    server = await createServer({
+      configFile: false,
+      root: fileURLToPath(new URL('..', import.meta.url)),
+      resolve: { alias: { '@': fileURLToPath(new URL('../src', import.meta.url)) } },
+      server: { middlewareMode: true, watch: null },
+      appType: 'custom',
+    })
+    const client = await server.ssrLoadModule('/src/api/client.ts')
+    mock.method(client.ws, 'reconnect', () => {})
+    mock.method(client.api, 'getPreferences', async () => {
+      if (!online) throw new Error('offline')
+      return structuredClone(stored)
+    })
+    mock.method(client.api, 'putPreferences', async (p: Record<string, unknown>) => {
+      puts.push(structuredClone(p))
+      stored = structuredClone(p)
+      return { ok: true }
+    })
+    prefs = (await server.ssrLoadModule('/src/stores/preferences.ts')).usePrefs
+    store = await server.ssrLoadModule('/src/app/tabBarStore.ts')
+  })
+
+  after(async () => {
+    mock.restoreAll()
+    await server?.close()
+    if (storageDescriptor) Object.defineProperty(globalThis, 'localStorage', storageDescriptor)
+    else Reflect.deleteProperty(globalThis, 'localStorage')
+  })
+
+  it('writes nothing before the account\'s preferences are read, then only its own list', async () => {
+    online = false
+    await assert.rejects(prefs.getState().reload())
+    assert.equal(store.updateTabBarLayout(placeTab(phone(), 'mail', null)), false)
+    await settle()
+    assert.equal(puts.length, 0)
+
+    online = true
+    stored = { 'notify.push': true, tabBarLayout: { v: 1, tabs: ['boards', 'holograms'], labels: 'hidden' } }
+    await prefs.getState().reload()
+    assert.equal(store.updateTabBarLayout(placeTab(phone(), 'mail', null)), true)
+    assert.deepEqual(onScreen(), ['boards', 'mail', 'holograms'], 'on screen at once')
+    await settle()
+    assert.equal(puts.length, 1)
+    assert.deepEqual(stored, { 'notify.push': true, tabBarLayout: { v: 1, tabs: ['boards', 'mail', 'holograms'], labels: 'hidden' } })
+  })
+
+  it('applies a change to the list the server holds by then, not to the one on screen', async () => {
+    stored = { tabBarLayout: { v: 1, tabs: ['boards'] } }
+    await prefs.getState().reload()
+    // Another device made Docs a tab meanwhile.
+    stored = { tabBarLayout: { v: 1, tabs: ['boards', 'docs'] } }
+    assert.equal(store.updateTabBarLayout(placeTab(phone(), 'mail', null)), true)
+    assert.deepEqual(onScreen(), ['boards', 'mail'])
+    await settle()
+    assert.deepEqual(stored.tabBarLayout, { v: 1, tabs: ['boards', 'docs', 'mail'] })
+    assert.deepEqual(onScreen(), ['boards', 'docs', 'mail'])
+  })
+
+  it('shows what this device showed last until the account\'s preferences arrive', () => {
+    store.keepShownTabBar('ann', { v: 1, tabs: ['boards', 'mail'] })
+    assert.deepEqual(store.shownTabBarLayout('ann', false, undefined).tabs, ['boards', 'mail'])
+    assert.deepEqual(store.shownTabBarLayout('ben', false, undefined), DEFAULT_TAB_BAR_LAYOUT, 'another account on this device')
+    assert.deepEqual(store.shownTabBarLayout('ann', true, { v: 1, tabs: ['docs'] }).tabs, ['docs'], 'the account\'s list once it is read')
+    assert.deepEqual(store.shownTabBarLayout('ann', true, undefined), DEFAULT_TAB_BAR_LAYOUT, 'an account without a list')
   })
 })

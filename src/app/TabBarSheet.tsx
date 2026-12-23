@@ -66,15 +66,21 @@ function Sheet({ view, layout, current, unreadOf, onOpen, onClose }: SheetProps)
     const el = grid.current
     if (editing && el) el.style.minHeight = getComputedStyle(el).height
   })
-  // A section a tap or a menu moved keeps the focus where it lands.
+  // A section a tap or a menu moved keeps the focus where it lands. The first
+  // section takes it when the button that had it leaves or is disabled.
   useLayoutEffect(() => {
     const section = moved.current
     moved.current = null
     if (section) box.current?.querySelector<HTMLElement>(`[data-section="${section}"]`)?.focus({ preventScroll: true })
-  }, [layout])
+  }, [layout, editing])
 
   const act = (section: RailSection, change: TabBarChange) => {
     if (updateTabBarLayout(change)) moved.current = section
+  }
+  /** The first section a layout shows here: a tile, or the last tab when every section is one. */
+  const first = (of: TabBarLayout): RailSection => {
+    const shown = splitTabBar(view, of)
+    return shown.more[0] ?? shown.tabs[shown.tabs.length - 1]
   }
   const pick = (el: Element, section: RailSection) => {
     setPicked(section)
@@ -115,7 +121,7 @@ function Sheet({ view, layout, current, unreadOf, onOpen, onClose }: SheetProps)
             <IconButton
               label={t('nav.rail.reset')}
               disabled={layout.tabs.join() === DEFAULT_TAB_BAR_LAYOUT.tabs.join()}
-              onClick={() => updateTabBarLayout(resetTabBar())}
+              onClick={() => act(first(DEFAULT_TAB_BAR_LAYOUT), resetTabBar())}
             >
               <IRefresh />
             </IconButton>
@@ -124,7 +130,15 @@ function Sheet({ view, layout, current, unreadOf, onOpen, onClose }: SheetProps)
         ) : (
           <>
             <h2>{t('nav.more')}</h2>
-            <button type="button" className="nx-btn nx-btn--outline nx-btn--sm" disabled={!loaded} onClick={() => setEditing(true)}>
+            <button
+              type="button"
+              className="nx-btn nx-btn--outline nx-btn--sm"
+              disabled={!loaded}
+              onClick={() => {
+                moved.current = first(layout)
+                setEditing(true)
+              }}
+            >
               <IPencil />{t('nav.tabBar.edit')}
             </button>
           </>

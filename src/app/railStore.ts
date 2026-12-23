@@ -32,22 +32,20 @@ export function ensureRailPrefsLoaded(): void {
   }
 }
 
-/** Apply `change` locally at once and persist it through the serialized
- *  preferences writer. Returns false while preferences have not loaded yet. */
-export function updateRailLayout(change: RailLayoutChange): boolean {
+/** Apply `write` to the value stored under `key` locally at once and persist it
+ *  through the serialized preferences writer, which applies it again to a fresh
+ *  server copy. Returns false while preferences have not loaded yet. */
+export function updateLayoutPref(key: string, write: (stored: unknown) => unknown): boolean {
   const state = usePrefs.getState()
   if (!state.loaded) return false
-  usePrefs.setState((s) => ({
-    prefs: {
-      ...s.prefs,
-      [RAIL_PREF_KEY]: serializeRailLayout(change(normalizeRailLayout(s.prefs[RAIL_PREF_KEY]))),
-    },
-  }))
+  usePrefs.setState((s) => ({ prefs: { ...s.prefs, [key]: write(s.prefs[key]) } }))
   // updatePref logs failures and reloads the server's copy to roll back.
-  void state.updatePref(RAIL_PREF_KEY, (stored) =>
-    serializeRailLayout(change(normalizeRailLayout(stored))),
-  ).catch(() => {})
+  void state.updatePref(key, write).catch(() => {})
   return true
+}
+
+export function updateRailLayout(change: RailLayoutChange): boolean {
+  return updateLayoutPref(RAIL_PREF_KEY, (stored) => serializeRailLayout(change(normalizeRailLayout(stored))))
 }
 
 export type DropSide = 'before' | 'after'

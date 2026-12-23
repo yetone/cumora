@@ -9,6 +9,7 @@
 import { useEffect, useMemo } from 'react'
 import { useMe } from '@/stores/auth'
 import { usePrefs } from '@/stores/preferences'
+import { updateLayoutPref } from './railStore'
 import {
   normalizeTabBarLayout, serializeTabBarLayout, TAB_BAR_PREF_KEY,
   type TabBarChange, type TabBarLayout,
@@ -26,7 +27,8 @@ function lastShown(me: string | null): unknown {
   }
 }
 
-function keepShown(me: string | null, stored: unknown): void {
+/** Keep what this device shows for `me`, for its next launch. */
+export function keepShownTabBar(me: string | null, stored: unknown): void {
   if (!me) return
   try {
     localStorage.setItem(`${SHOWN_KEY}:${me}`, JSON.stringify(stored ?? null))
@@ -35,24 +37,23 @@ function keepShown(me: string | null, stored: unknown): void {
   }
 }
 
+/** The layout a screen shows: the account's once its preferences arrived, and
+ *  until then the one this device showed last. */
+export function shownTabBarLayout(me: string | null, loaded: boolean, stored: unknown): TabBarLayout {
+  return normalizeTabBarLayout(loaded ? stored : lastShown(me))
+}
+
 export function useTabBarLayout(): TabBarLayout {
   const me = useMe()
   const loaded = usePrefs((s) => s.loaded)
   const stored = usePrefs((s) => s.prefs[TAB_BAR_PREF_KEY])
   useEffect(() => {
-    if (loaded) keepShown(me, stored)
+    if (loaded) keepShownTabBar(me, stored)
   }, [me, loaded, stored])
-  return useMemo(() => normalizeTabBarLayout(loaded ? stored : lastShown(me)), [me, loaded, stored])
+  return useMemo(() => shownTabBarLayout(me, loaded, stored), [me, loaded, stored])
 }
 
-/** Apply `change` locally at once and persist it through the serialized
- *  preferences writer. Returns false while preferences have not loaded yet. */
+/** Returns false while preferences have not loaded yet. */
 export function updateTabBarLayout(change: TabBarChange): boolean {
-  const state = usePrefs.getState()
-  if (!state.loaded) return false
-  const write = (stored: unknown) => serializeTabBarLayout(change(normalizeTabBarLayout(stored)), stored)
-  usePrefs.setState((s) => ({ prefs: { ...s.prefs, [TAB_BAR_PREF_KEY]: write(s.prefs[TAB_BAR_PREF_KEY]) } }))
-  // updatePref logs failures and reloads the server's copy to roll back.
-  void state.updatePref(TAB_BAR_PREF_KEY, write).catch(() => {})
-  return true
+  return updateLayoutPref(TAB_BAR_PREF_KEY, (stored) => serializeTabBarLayout(change(normalizeTabBarLayout(stored)), stored))
 }

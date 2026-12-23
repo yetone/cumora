@@ -8,13 +8,12 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
 import { useMotionValue, type MotionValue } from 'framer-motion'
 import { haptic } from './haptics'
-import { HOLD_MS } from './hooks'
+import { HOLD_MS, SLOP } from './hooks'
 import type { RailSection } from './railLayout'
 import { barDrop, splitTabBar, type TabBarLayout, type TabBarView, type TabDrop, type TabSpan } from './tabBarLayout'
 
-const SLOP = 4
-/** A finger moves this far before it stops being a tap or a hold. */
-const TOUCH_SLOP = 10
+/** A mouse carries a section once it has moved this far. */
+const MOUSE_SLOP = 4
 /** How far above the bar a drop still lands on it. */
 const BAR_REACH = 24
 
@@ -159,7 +158,7 @@ export function useTabBarDrag(sheet: RefObject<HTMLElement>, view: TabBarView, l
       const move = (ev: PointerEvent) => {
         if (!own(ev)) return
         if (!gs.lifted) {
-          const moved = Math.hypot(ev.clientX - gs.sx, ev.clientY - gs.sy) > (touch ? TOUCH_SLOP : SLOP)
+          const moved = Math.hypot(ev.clientX - gs.sx, ev.clientY - gs.sy) > (touch ? SLOP : MOUSE_SLOP)
           if (moved && holding) end(false)
           else if (moved) lift(gs, el)
           if (!gs.lifted) return
@@ -169,9 +168,6 @@ export function useTabBarDrag(sheet: RefObject<HTMLElement>, view: TabBarView, l
         const next = target(gs, ev.clientX, ev.clientY)
         if (!sameDrop(next, gs.drop)) paint(gs, next)
       }
-      // A section's touch-action leaves a moving finger to the browser until
-      // the section lifts. From then on the moves are the carry's.
-      const keep = (ev: TouchEvent) => { if (gs.lifted && ev.cancelable) ev.preventDefault() }
       const up = (ev: PointerEvent) => { if (own(ev)) end(true) }
       const cancel = (ev: PointerEvent) => { if (own(ev)) end(false) }
       const blur = () => end(false)
@@ -182,14 +178,12 @@ export function useTabBarDrag(sheet: RefObject<HTMLElement>, view: TabBarView, l
         end(false)
       }
       window.addEventListener('pointermove', move)
-      window.addEventListener('touchmove', keep, { passive: false })
       window.addEventListener('pointerup', up)
       window.addEventListener('pointercancel', cancel)
       window.addEventListener('blur', blur)
       window.addEventListener('keydown', key, true)
       gs.off = () => {
         window.removeEventListener('pointermove', move)
-        window.removeEventListener('touchmove', keep)
         window.removeEventListener('pointerup', up)
         window.removeEventListener('pointercancel', cancel)
         window.removeEventListener('blur', blur)
@@ -197,8 +191,20 @@ export function useTabBarDrag(sheet: RefObject<HTMLElement>, view: TabBarView, l
       }
     }
 
-    return { onPointerDown, cancel: () => end(false) }
+    // A section's touch-action leaves a moving finger to the browser until
+    // the section lifts. From then on the moves are the carry's.
+    const keep = (ev: TouchEvent) => { if (g?.lifted && ev.cancelable) ev.preventDefault() }
+
+    return { onPointerDown, keep, cancel: () => end(false) }
   }, [sheet, x, y])
+
+  // WebKit starts a scroll without asking a touchmove listener that was added
+  // after the finger landed, so the sheet has this one from the start.
+  useEffect(() => {
+    const el = sheet.current
+    el?.addEventListener('touchmove', ctl.keep, { passive: false })
+    return () => el?.removeEventListener('touchmove', ctl.keep)
+  }, [sheet, ctl])
 
   // What was measured at the lift no longer holds once the bar shows other tabs:
   // a foldable changed width, or another device saved a layout.
