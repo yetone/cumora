@@ -3718,6 +3718,9 @@ export class AgentRunner {
         console.warn(`[computer] ${this.agent.id} attachment cache sweep failed`, error)
       })
       this.busy = false
+      // The loop checked pendingRerun for the last time before this sweep. A
+      // wake that came during it found the agent busy and only set the flag.
+      if (this.pendingRerun && !this.stopped) this.kickTurn('rerun (woken at turn end)')
     }
   }
 
