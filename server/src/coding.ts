@@ -109,6 +109,9 @@ type T3ReadItem = {
 
 export type CodingApprovalDecision = 'approve' | 'reject' | 'approve_and_trust'
 
+/** The option that rejects, on every coding approval card. */
+export const CODING_APPROVAL_REJECT = 1
+
 /** Fixed option index contract across all coding approval cards:
  *  0 = Approve once, 1 = Reject, 2 = Approve & trust future push/PR (never delete_branch).
  *  Keeping 0/1 identical across every card prevents index-shift accidents on delete_branch. */
@@ -118,7 +121,7 @@ export function decisionForCodingApproval(
 ): CodingApprovalDecision | null {
   if (!Number.isInteger(option)) return null
   if (option === 0) return 'approve'
-  if (option === 1) return 'reject'
+  if (option === CODING_APPROVAL_REJECT) return 'reject'
   if (option === 2 && action !== 'delete_branch') return 'approve_and_trust'
   return null
 }

@@ -127,7 +127,7 @@ test('coding approval option indices are invariant across actions and never trus
   assert.equal(decisionForCodingApproval('push', 3), null)
 
   const ask: PublicAsk = {
-    messageId: 'ask', conversationId: 'room', agentId: 'agent', kind: 'choice',
+    messageId: 'ask', conversationId: 'room', agentId: 'agent', kind: 'choice', coding: true,
     question: 'Push?', options: codingApprovalOptions('push'), createdAt: '', answer: null, dismissed: null, takenAt: null, rev: 0,
   }
   assert.throws(() => validateCodingApproval('member', ask, { option: 0 }), { status: 403 })

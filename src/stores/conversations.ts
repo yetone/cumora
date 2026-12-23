@@ -163,6 +163,7 @@ function fromApi(c: ApiConversation): Conversation {
     unread: c.unreadCount > 0 ? c.unreadCount : undefined,
     unreadMentions: c.unreadMentions > 0 ? c.unreadMentions : undefined,
     openAsks: c.openAsks > 0 ? c.openAsks : undefined,
+    openRequests: c.openRequests || undefined,
     firstOpenAsk: c.firstOpenAsk ?? undefined,
     openAskTimes: c.openAskTimes,
     lastMessageId: last?.id ?? null,
@@ -287,11 +288,12 @@ export const useConversations = create<ConversationsState>((set, get) => ({
     const role = companies.find((c) => c.id === activeCompanyId)?.role
     const decides = role === 'owner' || role === 'admin'
     const n = (decides ? open.deciders : open.members) || undefined
+    const requests = (decides ? open.deciders - open.members : 0) || undefined
     const first = (decides ? open.firstDecider : open.firstMember) ?? undefined
     const times = decides ? open.deciderTimes : open.memberTimes
     const room = get().list.find((c) => c.id === conversationId)
-    if (!room || (room.openAsks === n && room.firstOpenAsk === first && String(room.openAskTimes) === String(times))) return
-    set((s) => ({ list: s.list.map((c) => (c.id === conversationId ? { ...c, openAsks: n, firstOpenAsk: first, openAskTimes: times } : c)) }))
+    if (!room || (room.openAsks === n && room.openRequests === requests && room.firstOpenAsk === first && String(room.openAskTimes) === String(times))) return
+    set((s) => ({ list: s.list.map((c) => (c.id === conversationId ? { ...c, openAsks: n, openRequests: requests, firstOpenAsk: first, openAskTimes: times } : c)) }))
   },
 }))
 

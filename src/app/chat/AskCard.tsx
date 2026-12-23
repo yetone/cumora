@@ -51,6 +51,9 @@ function Choice({ card: row, showQuestion }: { card: PublicAsk; showQuestion: bo
   const [unfolded, setUnfolded] = useState(false)
   const wasOpen = useRef(card.answer === null)
   const wasAsking = useRef(card.dismissed === null)
+  const admin = useAdmin()
+  // A coding approval takes an option only from an owner or admin, and none once its session was cancelled.
+  const refused = card.coding === true && (!admin || card.dismissed !== null)
 
   const send = async (pick: AskPick) => {
     setLost(null)
@@ -103,7 +106,7 @@ function Choice({ card: row, showQuestion }: { card: PublicAsk; showQuestion: bo
             key={option}
             type="button"
             className="nx-ask__option"
-            disabled={busy !== null}
+            disabled={busy !== null || refused}
             aria-busy={busy === i || undefined}
             onClick={() => void send({ option: i })}
           >
@@ -112,29 +115,32 @@ function Choice({ card: row, showQuestion }: { card: PublicAsk; showQuestion: bo
           </button>
         ))}
       </div>
-      <div className="nx-ask__own">
-        <textarea
-          className="nx-input"
-          rows={1}
-          maxLength={MAX_ANSWER}
-          enterKeyHint="send"
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => { if (sendsOnEnter(e)) sendDraft() }}
-          placeholder={t('ask.ownPlaceholder')}
-          aria-label={t('ask.ownLabel')}
-          disabled={busy !== null}
-        />
-        <button
-          type="button"
-          className="nx-btn nx-btn--outline"
-          disabled={busy !== null || !draft.trim()}
-          aria-busy={busy === 'text' || undefined}
-          onClick={sendDraft}
-        >
-          {busy === 'text' ? <Spinner /> : t('ask.send')}
-        </button>
-      </div>
+      {refused && !card.dismissed && <p className="nx-ask__hint"><ILock />{t('agentChange.onlyAdmins')}</p>}
+      {!card.coding && (
+        <div className="nx-ask__own">
+          <textarea
+            className="nx-input"
+            rows={1}
+            maxLength={MAX_ANSWER}
+            enterKeyHint="send"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => { if (sendsOnEnter(e)) sendDraft() }}
+            placeholder={t('ask.ownPlaceholder')}
+            aria-label={t('ask.ownLabel')}
+            disabled={busy !== null}
+          />
+          <button
+            type="button"
+            className="nx-btn nx-btn--outline"
+            disabled={busy !== null || !draft.trim()}
+            aria-busy={busy === 'text' || undefined}
+            onClick={sendDraft}
+          >
+            {busy === 'text' ? <Spinner /> : t('ask.send')}
+          </button>
+        </div>
+      )}
       {failed && <div className="nx-ask__error" role="alert">{t(failed === 'dismiss' ? 'ask.dismissFailed' : 'ask.failed')}</div>}
     </>
   )
@@ -149,17 +155,20 @@ function Choice({ card: row, showQuestion }: { card: PublicAsk; showQuestion: bo
   return (
     <>
       <div className="nx-ask__status">
-        <AskNeeds card={card} needs={t('ask.needsAnswer')} />
-        <IconButton
-          small
-          className="nx-ask__dismiss"
-          label={t('ask.dismiss')}
-          disabled={busy !== null}
-          aria-busy={busy === 'dismiss' || undefined}
-          onClick={() => void dismiss()}
-        >
-          {busy === 'dismiss' ? <Spinner /> : <IX />}
-        </IconButton>
+        <AskNeeds card={card} needs={t(card.coding ? 'agentChange.needsApproval' : 'ask.needsAnswer')} />
+        {/* A coding approval closes only by its Approve or Reject option. */}
+        {!card.coding && (
+          <IconButton
+            small
+            className="nx-ask__dismiss"
+            label={t('ask.dismiss')}
+            disabled={busy !== null}
+            aria-busy={busy === 'dismiss' || undefined}
+            onClick={() => void dismiss()}
+          >
+            {busy === 'dismiss' ? <Spinner /> : <IX />}
+          </IconButton>
+        )}
       </div>
       {body}
     </>

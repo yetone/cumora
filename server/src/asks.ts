@@ -18,6 +18,10 @@ export interface PublicAsk {
   conversationId: string
   agentId: string
   kind: AskKind
+  /** A coding publication approval: a choice card that takes only its
+   *  options, from an owner or admin. No person dismisses it; cancelling its
+   *  coding session does, and then it takes no option either. */
+  coding: boolean
   question: string
   options: string[]
   createdAt: string
@@ -51,11 +55,20 @@ export const MAX_OPTION = 120
 export const MAX_OPTIONS = 8
 export const MAX_REASON = 200
 
+// Coding publication approvals reuse `kind = 'choice'` cards but are owner/admin-only.
+// Exclude them from member open counts, firstMember, and generic agent open-question nudges.
+const NOT_CODING_APPROVAL = 'NOT EXISTS (SELECT 1 FROM coding_publish_requests cp WHERE cp.message_id = a.message_id)'
+
+/** A card any person in the room may answer or dismiss. Every other card is a
+ *  request that only an owner's or admin's decision closes. */
+const MEMBER_CARD = `a.kind IN ('choice', 'secret') AND ${NOT_CODING_APPROVAL}`
+
 export const PUBLIC_ASK = `jsonb_build_object(
   'messageId', a.message_id,
   'conversationId', a.conversation_id,
   'agentId', a.agent_id,
   'kind', a.kind,
+  'coding', NOT (${NOT_CODING_APPROVAL}),
   'question', a.question,
   'options', a.options,
   'createdAt', a.created_at,
@@ -75,21 +88,9 @@ export const ASK_ROW_COLUMNS = `CASE WHEN a.message_id IS NULL THEN NULL ELSE ${
 export const ASK_ROW_JOINS = `LEFT JOIN message_asks a ON a.message_id = m.id
   LEFT JOIN message_asks q ON q.answer_message_id = m.id`
 
-// Coding publication approvals reuse `kind = 'choice'` cards but are owner/admin-only.
-// Exclude them from member open counts, firstMember, and generic agent open-question nudges.
-const NOT_CODING_APPROVAL = 'NOT EXISTS (SELECT 1 FROM coding_publish_requests cp WHERE cp.message_id = a.message_id)'
-
-export const OPEN_ASK_COUNTS_SQL = `
-SELECT a.conversation_id AS "conversationId",
-       (COUNT(*) FILTER (WHERE a.kind IN ('choice', 'secret') AND ${NOT_CODING_APPROVAL}))::int AS members,
-       COUNT(*)::int AS deciders,
-       (array_agg(a.message_id ORDER BY a.created_at, a.message_id)
-          FILTER (WHERE a.kind IN ('choice', 'secret') AND ${NOT_CODING_APPROVAL}))[1] AS "firstMember",
-       (array_agg(a.message_id ORDER BY a.created_at, a.message_id))[1] AS "firstDecider",
-       COALESCE(array_agg(a.created_at ORDER BY a.created_at)
-          FILTER (WHERE a.kind IN ('choice', 'secret') AND ${NOT_CODING_APPROVAL}), '{}') AS "memberTimes",
-       array_agg(a.created_at ORDER BY a.created_at) AS "deciderTimes"
-  FROM message_asks a
+/** The cards a room counts as open: not answered, not dismissed, and from an
+ *  agent that is still in the room and the workspace. */
+const OPEN_CARD_ROWS = `FROM message_asks a
   JOIN conversation_members cm
     ON cm.conversation_id = a.conversation_id
    AND cm.company_id = a.company_id
@@ -99,9 +100,21 @@ SELECT a.conversation_id AS "conversationId",
    AND p.company_id = a.company_id
    AND p.kind = 'agent'
    AND p.departed_at IS NULL
- WHERE a.conversation_id = ANY($1::text[])
-   AND a.answered_at IS NULL
-   AND a.dismissed_at IS NULL
+ WHERE a.answered_at IS NULL
+   AND a.dismissed_at IS NULL`
+
+export const OPEN_ASK_COUNTS_SQL = `
+SELECT a.conversation_id AS "conversationId",
+       (COUNT(*) FILTER (WHERE ${MEMBER_CARD}))::int AS members,
+       COUNT(*)::int AS deciders,
+       (array_agg(a.message_id ORDER BY a.created_at, a.message_id)
+          FILTER (WHERE ${MEMBER_CARD}))[1] AS "firstMember",
+       (array_agg(a.message_id ORDER BY a.created_at, a.message_id))[1] AS "firstDecider",
+       COALESCE(array_agg(a.created_at ORDER BY a.created_at)
+          FILTER (WHERE ${MEMBER_CARD}), '{}') AS "memberTimes",
+       array_agg(a.created_at ORDER BY a.created_at) AS "deciderTimes"
+  ${OPEN_CARD_ROWS}
+   AND a.conversation_id = ANY($1::text[])
  GROUP BY a.conversation_id`
 
 export async function openCounts(db: Queryable, conversationId: string): Promise<OpenAskCounts> {
@@ -114,6 +127,28 @@ export async function openCounts(db: Queryable, conversationId: string): Promise
     memberTimes: open?.memberTimes ?? [],
     deciderTimes: open?.deciderTimes ?? [],
   }
+}
+
+export interface OpenCard {
+  messageId: string
+  /** Only an owner's or admin's decision closes it: an agent request or a coding approval. */
+  request: boolean
+  /** A coding publication approval. */
+  coding: boolean
+}
+
+/** A room's open cards asked no later than `through`, oldest first. */
+export async function openCards(db: Queryable, companyId: string, conversationId: string, through: Date): Promise<OpenCard[]> {
+  const { rows } = await db.query<OpenCard>(
+    // A client knows a card's time to the millisecond (JSON), and the column keeps microseconds.
+    `SELECT a.message_id AS "messageId", NOT (${MEMBER_CARD}) AS request, NOT (${NOT_CODING_APPROVAL}) AS coding
+       ${OPEN_CARD_ROWS}
+        AND a.company_id = $1 AND a.conversation_id = $2
+        AND date_trunc('milliseconds', a.created_at) <= $3
+      ORDER BY a.created_at, a.message_id`,
+    [companyId, conversationId, through],
+  )
+  return rows
 }
 
 export const OPEN_QUESTION_COLUMNS = `a.message_id AS "messageId", a.conversation_id AS "conversationId",

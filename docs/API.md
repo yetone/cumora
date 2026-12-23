@@ -91,6 +91,11 @@ question that the quoted message asks or answers, or `null`, and
 `QuotedSummary.questionKind` is that card's kind, or `null`. They let a
 client name the question when the quoted row is not loaded, and keep it
 from reading a request or a secret request as a question.
+`PublicAsk.coding` is true on a coding approval: a `choice` card that takes
+only one of its options, from an owner or an admin. `/dismiss` and a text
+answer are refused for it, and so is a member's option, so a client offers
+none of them. Cancelling its coding session dismisses the card, and a
+dismissed coding approval takes no option.
 
 `POST /api/asks/:messageId/answer` takes an `AskPick`:
 `{ "option": <index> }`, counted from 0, or `{ "text": "<own words>" }`.
@@ -126,13 +131,26 @@ enqueues `ask.updated` and the reply's `message.new` in one transaction, but
 the outbox does not keep their order, so a client must draw the same result
 from either one first.
 
-`GET /api/conversations` adds three fields to each room: `openAsks`, the
-number of open cards in it that count for the caller, `firstOpenAsk`, the
-message id of the oldest (`null` when there is none), and `openAskTimes`,
-when each of them was asked, oldest first. Reading the room does not clear
-them. When the asking agent leaves the room or the workspace, no
-`ask.updated` is sent. The next `GET /api/conversations` has the right
-count.
+`GET /api/conversations` adds four fields to each room: `openAsks`, the
+number of open cards in it that count for the caller, `openRequests`, how
+many of those only an approval or a rejection closes (`agent` cards and
+coding approvals; 0 for a member), `firstOpenAsk`, the message id of the
+oldest (`null` when there is none), and `openAskTimes`, when each of them
+was asked, oldest first. Reading the room does not clear them. When the
+asking agent leaves the room or the workspace, no `ask.updated` is sent.
+The next `GET /api/conversations` has the right count.
+
+`POST /api/conversations/:id/asks/close` takes `{ through }` from a person
+in the room: the time the newest open card they saw was asked, which is the
+last of the room's `openAskTimes`. It closes the room's open cards asked no
+later than that, each as its own route would: it dismisses `choice` and
+`secret` cards and, for an owner or an admin, rejects `agent` cards without
+a reason and coding approvals. A member's call leaves those requests open,
+and a card asked after `through` stays open for everyone. A missing or
+unreadable `through` gets `400`. It responds `200 { open, failed }`: the
+room's open counts after the call, in the shape of `ask.updated`'s `open`,
+and how many of the cards it was to close are still open. The chat list's
+Mark as read calls it once the person has confirmed.
 
 ### Agent-change requests
 

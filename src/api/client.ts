@@ -191,6 +191,9 @@ export interface ApiConversation {
   /** The room's open question cards the viewer can act on: `ask.updated`'s
    *  `open.deciders` for owners and admins, `open.members` for everyone else. */
   openAsks: number
+  /** How many of them only an approval or a rejection closes: agent requests and
+   *  coding approvals. 0 for a member, who cannot decide them. Absent from older servers. */
+  openRequests?: number
   /** The message id of the oldest card `openAsks` counts; null when it is 0. */
   firstOpenAsk: string | null
   /** When each card `openAsks` counts was asked, oldest first. Absent from older servers. */
@@ -1334,6 +1337,14 @@ export const api = {
     ),
   answerAsk: (messageId: string, pick: AskPick) => askAction(messageId, 'answer', pick),
   dismissAsk: (messageId: string) => askAction(messageId, 'dismiss', {}),
+  /** Close a room's open cards asked no later than `through`, the time of the
+   *  newest one the person saw: dismiss its questions and secret requests, and
+   *  reject the requests the caller may decide. `failed` counts those left open. */
+  closeAsks: (conversationId: string, through: string) =>
+    http<{ open: OpenAsks; failed: number }>(`/conversations/${encodeURIComponent(conversationId)}/asks/close`, {
+      method: 'POST',
+      body: JSON.stringify({ through }),
+    }),
   /** The style lines an agent request changes, for an owner or admin. */
   requestStyle: (messageId: string) => http<AgentRequestStyle>(`/asks/${encodeURIComponent(messageId)}/request`),
   approveAsk: (messageId: string) => askAction(messageId, 'approve', {}),
