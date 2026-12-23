@@ -6,11 +6,10 @@
  * Opening a thread is reading it, so nothing opens one by itself.
  */
 import { memo, useEffect, useRef, type MouseEvent } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
 import { Virtuoso, type Components } from 'react-virtuoso'
 import { useShallow } from 'zustand/react/shallow'
 import { ResizeHandle } from '@/components/ResizeHandle'
-import { useSwipeBackProps } from '@/mobile/useSwipeBack'
+import { PushStack } from '@/mobile/PushStack'
 import { useLocale, useT } from '@/lib/i18n'
 import { useResizableWidth } from '@/lib/useResizableWidth'
 import { useApp } from '@/stores/app'
@@ -19,12 +18,12 @@ import { useConversations } from '@/stores/conversations'
 import { useParticipants } from '@/stores/participants'
 import type { Conversation } from '@/types'
 import { listStamp } from '../../format'
-import { useCopy, useParallax } from '../../hooks'
+import { useCopy } from '../../hooks'
 import { MeAvatar } from '../../MeAvatar'
 import { PanelStack } from '../../panel/PanelStack'
 import { getRoute, goBack, href, linkClick, useRoute, type Route } from '../../router'
 import { ICheck, ICompose, ICopy } from '../../ui/icons'
-import { dialogOpen, IconButton, INERT, menuOpen, SPRING_PUSH, Spinner, useMedia } from '../../ui/primitives'
+import { dialogOpen, IconButton, menuOpen, Spinner, useMedia } from '../../ui/primitives'
 import { useMailAddress, useNameOf, type MailAddress } from './address'
 import { counterpart, type NameOf } from './model'
 import { Letter, Thread, ThreadState } from './Thread'
@@ -190,29 +189,12 @@ function useEscapeBack(open: boolean): void {
 function Stack({ route }: { route: Route }) {
   const open = route.id !== null
   useEscapeBack(open)
-  const swipe = useSwipeBackProps(() => goBack(LIST))
-  const listX = useParallax(swipe.x)
   return (
-    <>
-      <motion.div className="nx-phone__base" style={{ x: open ? listX : 0 }} {...(open ? INERT : {})}>
-        <MailList route={route} phone />
-      </motion.div>
-      <AnimatePresence>
-        {open && (
-          <motion.div
-            key="mail"
-            className="nx-phone__pushed"
-            initial={{ x: '100%' }}
-            animate={{ x: 0 }}
-            exit={{ x: '100%' }}
-            transition={SPRING_PUSH}
-            {...swipe.props}
-          >
-            <Room route={route} phone />
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </>
+    <PushStack
+      base={<MailList route={route} phone />}
+      top={open && <Room route={route} phone />}
+      onBack={() => goBack(LIST)}
+    />
   )
 }
 

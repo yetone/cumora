@@ -16,16 +16,16 @@
  * current, so every view updates in place.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { AnimatePresence, motion, useTransform } from 'framer-motion'
+import { motion } from 'framer-motion'
 import { useLocale, useT } from '@/lib/i18n'
 import { resolveIdPrefix } from '@/lib/useArtifactId'
-import { useSwipeBackProps } from '@/mobile/useSwipeBack'
+import { PushStack } from '@/mobile/PushStack'
 import { useCalendar } from '@/stores/calendar'
 import type { CalendarEvent, CalendarEventKind } from '@/types'
 import { claimHardwareBack } from '../../hardwareBack'
 import { MeAvatar } from '../../MeAvatar'
 import { getRoute, goBack, navigate, useRoute, withRoute, type Route } from '../../router'
-import { dialogOpen, IconButton, INERT, menuOpen, Segmented, SPRING_SHEET, Spinner, T_FAST, useCoarse } from '../../ui/primitives'
+import { dialogOpen, IconButton, menuOpen, Segmented, Spinner, T_FAST, useCoarse } from '../../ui/primitives'
 import { IChevronLeft, IChevronRight, IPlus } from '../../ui/icons'
 import { Agenda } from './Agenda'
 import { nextQuarter, type Prefill } from './draft'
@@ -194,26 +194,9 @@ function useDetailCloses(open: boolean): void {
 /** Phone: the detail slides over the tab and follows a swipe back, like an
  *  agent's profile over the roster. */
 function Stack({ open, base, detail }: { open: boolean; base: ReactNode; detail: ReactNode }) {
-  const w = window.innerWidth
-  const swipe = useSwipeBackProps(closeDetail)
-  const baseX = useTransform(swipe.x, (v) => -w * 0.3 + (Math.min(v, w) / w) * w * 0.3)
   return (
     <div className="nx-calendar-stack">
-      <motion.div className="nx-calendar-stack__base" style={{ x: open ? baseX : 0 }} {...(open ? INERT : {})}>{base}</motion.div>
-      <AnimatePresence initial={false}>
-        {open && (
-          <motion.div
-            key="event"
-            className="nx-calendar-stack__pushed"
-            initial={{ x: w }}
-            animate={{ x: 0 }}
-            exit={{ x: w }}
-            transition={SPRING_SHEET}
-            {...swipe.props}
-            style={{ ...swipe.props.style, zIndex: 1 }}
-          >{detail}</motion.div>
-        )}
-      </AnimatePresence>
+      <PushStack look="nx-calendar-stack" initial={false} base={base} top={open && detail} onBack={closeDetail} />
     </div>
   )
 }

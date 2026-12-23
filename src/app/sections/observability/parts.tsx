@@ -1,20 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
 import { useShallow } from 'zustand/react/shallow'
 import { ResizeHandle } from '@/components/ResizeHandle'
 import { useLocale, useT, type Locale, type MessageKey } from '@/lib/i18n'
 import { useResizableWidth } from '@/lib/useResizableWidth'
-import { useSwipeBackProps } from '@/mobile/useSwipeBack'
+import { PushStack } from '@/mobile/PushStack'
 import { useParticipants } from '@/stores/participants'
 import type { Participant } from '@/types'
 import { dateFormatter, relative } from '../../format'
 import { claimHardwareBack } from '../../hardwareBack'
-import { useParallax } from '../../hooks'
 import { MeAvatar } from '../../MeAvatar'
 import { getRoute, goBack, navigate, useRoute, withRoute } from '../../router'
 import { Avatar } from '../../ui/Avatar'
 import { IChevronDown, IChevronLeft, IChevronRight, IRepeat } from '../../ui/icons'
-import { dialogOpen, IconButton, INERT, menuOpen, PopButton, Segmented, Spinner, SPRING_PUSH, useMedia } from '../../ui/primitives'
+import { dialogOpen, IconButton, menuOpen, PopButton, Segmented, Spinner, useMedia } from '../../ui/primitives'
 import type { Tone } from './model'
 import { ECONOMICS_HOURS, OBSERVABILITY_TABS, observabilityQuery, type ObservabilityParams, type ObservabilityTab } from './params'
 
@@ -268,28 +266,6 @@ function useBack(open: boolean, to: string): void {
 }
 
 export function PhoneStack({ base, detail, back }: { base: ReactNode; detail: ReactNode | null; back: string }) {
-  const open = detail !== null
-  useBack(open, back)
-  const swipe = useSwipeBackProps(() => goBack(back))
-  const listX = useParallax(swipe.x)
-  return (
-    <>
-      <motion.div className="nx-phone__base" style={{ x: open ? listX : 0 }} {...(open ? INERT : {})}>{base}</motion.div>
-      <AnimatePresence>
-        {open && (
-          <motion.div
-            key="detail"
-            className="nx-phone__pushed"
-            initial={{ x: '100%' }}
-            animate={{ x: 0 }}
-            exit={{ x: '100%' }}
-            transition={SPRING_PUSH}
-            {...swipe.props}
-          >
-            {detail}
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </>
-  )
+  useBack(detail !== null, back)
+  return <PushStack base={base} top={detail} onBack={() => goBack(back)} />
 }

@@ -381,10 +381,6 @@ html.nx:not([data-input="pointer"]) .nx-routine:has(.nx-routine__open:focus-visi
 
 .nx-sheet-layer { position: absolute; inset: 0; z-index: 40; padding-top: var(--safe-top); pointer-events: none; }
 .nx-stack--sheet {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
   border-left: 0;
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   box-shadow: var(--shadow-float);

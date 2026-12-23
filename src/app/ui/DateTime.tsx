@@ -5,7 +5,7 @@ import { formatPickerDateTime, pickerCalendarDate } from '@/lib/picker-calendar-
 import { clock, dateFormatter, fullDate } from '../format'
 import { claimHardwareBack } from '../hardwareBack'
 import { ICalendar, IChevronLeft, IChevronRight, IClock } from './icons'
-import { IconButton, Portal, SPRING_SHEET, T_FAST, T_QUICK, useCoarse } from './primitives'
+import { IconButton, Portal, SHEET_SLIDE, T_FAST, T_QUICK, useCoarse } from './primitives'
 
 const DAY: Intl.DateTimeFormatOptions = { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' }
 const MONTH: Intl.DateTimeFormatOptions = { year: 'numeric', month: 'long' }
@@ -132,25 +132,23 @@ export function PickerLayer({ id, at, label, onClose, children }: {
             {coarse ? (
               <>
                 <motion.div className="nx-scrim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={T_FAST} onClick={onClose} />
-                <motion.div
-                  ref={box}
-                  id={id}
-                  role="dialog"
-                  aria-label={label}
-                  tabIndex={-1}
-                  className="nx-sheet nx-pick-pop"
-                  onKeyDown={keys}
-                  initial={{ y: '100%' }}
-                  animate={{ y: 0 }}
-                  exit={{ y: '100%' }}
-                  transition={SPRING_SHEET}
-                  drag="y"
-                  dragConstraints={{ top: 0, bottom: 0 }}
-                  dragElastic={{ top: 0, bottom: 0.6 }}
-                  onDragEnd={(_, info) => { if (info.offset.y > 80 || info.velocity.y > 500) onClose() }}
-                >
-                  <span className="nx-sheet__grip" aria-hidden />
-                  <div className="nx-sheet__body nx-scroll">{children}</div>
+                <motion.div className="nx-sheet-slide" {...SHEET_SLIDE}>
+                  <motion.div
+                    ref={box}
+                    id={id}
+                    role="dialog"
+                    aria-label={label}
+                    tabIndex={-1}
+                    className="nx-sheet nx-pick-pop"
+                    onKeyDown={keys}
+                    drag="y"
+                    dragConstraints={{ top: 0, bottom: 0 }}
+                    dragElastic={{ top: 0, bottom: 0.6 }}
+                    onDragEnd={(_, info) => { if (info.offset.y > 80 || info.velocity.y > 500) onClose() }}
+                  >
+                    <span className="nx-sheet__grip" aria-hidden />
+                    <div className="nx-sheet__body nx-scroll">{children}</div>
+                  </motion.div>
                 </motion.div>
               </>
             ) : (

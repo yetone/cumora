@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { AnimatePresence, motion, useTransform } from 'framer-motion'
-import { useSwipeBackProps } from '@/mobile/useSwipeBack'
+import { PushStack } from '@/mobile/PushStack'
 import { useT } from '@/lib/i18n'
 import { useResizableWidth } from '@/lib/useResizableWidth'
 import { useBoards } from '@/stores/boards'
 import { useListLoad, type ListLoad } from '../../hooks'
 import { goBack, href, navigate, useRoute, type Route } from '../../router'
-import { INERT, IconButton, SPRING_SHEET, Spinner, useMedia } from '../../ui/primitives'
+import { IconButton, Spinner, useMedia } from '../../ui/primitives'
 import { IBoard, IChevronLeft, IPlus } from '../../ui/icons'
 import { BoardList } from './BoardList'
 import { BoardView, LIBRARY } from './BoardView'
@@ -48,16 +47,6 @@ function useDefaultBoard(stack: boolean, load: ListLoad): void {
     const id = useBoards.getState().list.some((b) => b.id === last) ? last : first
     navigate(href({ section: 'boards', id }), { replace: true })
   }, [here, route.id, listed, stack, first, load.status])
-}
-
-function useWidth(): number {
-  const [w, setW] = useState(() => window.innerWidth)
-  useEffect(() => {
-    const on = () => setW(window.innerWidth)
-    window.addEventListener('resize', on)
-    return () => window.removeEventListener('resize', on)
-  }, [])
-  return w
 }
 
 function NoBoard({ load, onCreate }: { load: ListLoad; onCreate: () => void }) {
@@ -156,35 +145,20 @@ function Wide({ route, load }: { route: Route; load: ListLoad }) {
 }
 
 function Stack({ route, load }: { route: Route; load: ListLoad }) {
-  const w = useWidth()
   const boardId = route.id
   const cardId = boardId ? route.search.get('card') : null
   const gone = useGone(boardId, load)
-  const swipe = useSwipeBackProps(closeCard)
-  const baseX = useTransform(swipe.x, (v) => -w * 0.3 + (Math.min(v, w) / w) * w * 0.3)
   if (!boardId) return null
   const open = cardId !== null && !gone
   return (
     <div className="nx-boards-stack">
-      <motion.div className="nx-boards-stack__base" style={{ x: open ? baseX : 0 }} {...(open ? INERT : {})}>
-        {gone ? <NotFound stack /> : <BoardView key={boardId} boardId={boardId} cardId={cardId} stack />}
-      </motion.div>
-      <AnimatePresence initial={false}>
-        {open && (
-          <motion.div
-            key="card"
-            className="nx-boards-stack__pushed"
-            initial={{ x: w }}
-            animate={{ x: 0 }}
-            exit={{ x: w }}
-            transition={SPRING_SHEET}
-            {...swipe.props}
-            style={{ ...swipe.props.style, zIndex: 1 }}
-          >
-            <CardSheet key={cardId} boardId={boardId} cardId={cardId} stack onClose={closeCard} />
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <PushStack
+        look="nx-boards-stack"
+        initial={false}
+        base={gone ? <NotFound stack /> : <BoardView key={boardId} boardId={boardId} cardId={cardId} stack />}
+        top={open && <CardSheet key={cardId} boardId={boardId} cardId={cardId} stack onClose={closeCard} />}
+        onBack={closeCard}
+      />
     </div>
   )
 }
