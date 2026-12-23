@@ -446,6 +446,10 @@ unknown flag as fatal. And Gemini's `stats.input_tokens` is the whole prompt
 INCLUDING cache reads, while `stats.input` is the fresh remainder; the ledger
 bills `input` and reports `cached` separately, so a cached prefix is not
 charged twice.
+On a resumed thread, the usage `codex exec` prints counts the thread's whole
+life. The one-shot path therefore reads the run's own tokens from the thread's
+session log under `~/.cumora/codex-runtime/sessions/`. When the log does not say,
+the turn's usage stays empty and the turn still succeeds.
 Antigravity runs through its documented bidirectional NDJSON protocol. Its
 terminal `result.usage` counters are cumulative for the live CLI process, so
 the adapter subtracts the previous result before recording each Cumora turn.

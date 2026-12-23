@@ -37,6 +37,7 @@ import { visionCapabilityForModel } from './model-capabilities.js'
 import { CODEX_RUNTIME_CONFIG_ARGS, codexAuthFingerprint, codexRuntimeEnv } from './codex-runtime.js'
 import { cachedCodexProvider, codexProviderEnv, codexProviderFingerprint, codexProviderRuntime, prepareCodexProvider } from './codex-provider.js'
 import { assertCodexProviderTransport, codexCommandInvocation } from './codex-rpc.js'
+import { type CodexTokens, codexTurnTokens } from './codex-usage.js'
 import { modelIdOrNull } from './model-id.js'
 import { supportsNativeFastMode } from '../../../../shared/native-fast-mode.js'
 import {
@@ -2191,7 +2192,7 @@ function codexSecureExecArgs(args: { home: string; env: NodeJS.ProcessEnv }, rea
 
 /** One `TokenUsageBreakdown` of the app-server. `inputTokens` includes the
  *  cached ones and `outputTokens` the reasoning ones. */
-function codexTokens(value: unknown): { input: number; cached: number; output: number } | null {
+function codexTokens(value: unknown): CodexTokens | null {
   if (!value || typeof value !== 'object') return null
   const t = value as Record<string, unknown>
   const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
@@ -2704,7 +2705,8 @@ class CodexAdapter implements EngineAdapter {
     const { command, shell, argsPrefix } = resolveCodexSpawn()
     let sessionId = args.resumeSessionId ?? null
     assertCodexProviderTransport(provider.args, shell)
-    let usage: EngineUsage | undefined
+    let turns = 0
+    let reported: CodexTokens | undefined
     let turnError: string | undefined
     const started = Date.now()
     return spawnEngine(command, [...argsPrefix, ...provider.args, ...base, ...freshImages, ...model, ...CODEX_RUNTIME_CONFIG_ARGS, ...codexServiceTierArgs(args.nativeFastMode ?? false), ...resume, '-'], args, {
@@ -2713,19 +2715,30 @@ class CodexAdapter implements EngineAdapter {
         let event
         try { event = JSON.parse(line) } catch { return }
         if (event?.type === 'thread.started' && typeof event.thread_id === 'string' && event.thread_id) sessionId = event.thread_id
+        if (event?.type === 'turn.started') turns++
         if (event?.type === 'turn.failed') turnError = String(event.error?.message || 'codex turn failed')
         if (event?.type !== 'turn.completed' || !event.usage) return
         const { input_tokens: input, cached_input_tokens: cached = 0, output_tokens: output } = event.usage
         if (![input, cached, output].every(value => typeof value === 'number' && Number.isFinite(value) && value >= 0)) return
-        usage = { input_tokens: Math.max(0, input - cached), cache_read_input_tokens: cached, output_tokens: output }
+        reported = { input, cached, output }
       },
     })
-      .then((res) => {
+      .then(async (res) => {
+        const latencyMs = Date.now() - started
+        const tokens = reported && await codexTurnTokens(env.CODEX_HOME!, sessionId, turns).catch((err: Error) => {
+          // A new thread has no past, so there Codex's own figure is this turn's.
+          if (!args.resumeSessionId) return reported
+          args.onLog(`[codex] token usage of this turn is unknown and stays empty: ${err.message}`)
+          return undefined
+        })
+        const usage: EngineUsage | undefined = tokens && {
+          input_tokens: Math.max(0, tokens.input - tokens.cached), cache_read_input_tokens: tokens.cached, output_tokens: tokens.output,
+        }
         // A rejected -c override aborts codex before it reads the prompt, so the
         // turn fails with a config error that never mentions Cumora. Say it once.
         noteCodexConfigRejection(res.error, args.onLog)
         if (usage && args.model && !turnError && res.exitCode === 0) {
-          try { args.onHopUsage?.({ model: args.model, usage, latencyMs: Date.now() - started, hopIndex: 1 }) }
+          try { args.onHopUsage?.({ model: args.model, usage, latencyMs, hopIndex: 1 }) }
           catch { /* never break the run on a ledger error */ }
         }
         return classifyEngineResult({
