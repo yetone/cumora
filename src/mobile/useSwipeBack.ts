@@ -31,9 +31,10 @@
  * Coexistence with AnimatePresence: the same motion.div still has
  * `initial / animate / exit` from AnimatePresence for entry/exit
  * animations. Those animations write to the SAME MotionValue we drag
- * (because `style.x` is the MV). When the user starts a fresh touch
- * mid-animation, we call `x.stop()` first to kill the in-flight
- * animation; our drag then has clean ownership of the value.
+ * (because `style.x` is the MV). When a touch that lands mid-animation
+ * commits to a horizontal drag, we call `x.stop()` first to kill the
+ * in-flight animation; our drag then has clean ownership of the value.
+ * A tap or a vertical scroll leaves the animation running to its end.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { animate, useMotionValue, type MotionValue } from 'framer-motion'
@@ -87,9 +88,6 @@ export function useSwipeBackProps(onBack: () => void): SwipeBackBundle {
     const onTouchStart = (e: TouchEvent) => {
       const t = e.touches[0]
       if (!t) return
-      // Kill any in-flight animation on the MV so the drag has clean
-      // ownership of the value from frame one.
-      x.stop()
       startX = t.clientX
       startY = t.clientY
       prevX = startX
@@ -121,6 +119,10 @@ export function useSwipeBackProps(onBack: () => void): SwipeBackBundle {
           active = false
           return
         }
+        // Only a committed drag stops the in-flight animation. Nothing
+        // restarts it, so stopping it on touchstart left a screen that was
+        // tapped while it slid in part-way across.
+        x.stop()
       }
 
       // Horizontal — only allow rightward motion (this is a
