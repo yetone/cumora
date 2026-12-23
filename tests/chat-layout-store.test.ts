@@ -1,6 +1,6 @@
 /**
  * The chat list's layout store writes into the per-user preferences blob,
- * which the server replaces whole on every PUT. These run the real store,
+ * whose every key a PUT carries is replaced. These run the real store,
  * preferences writer and storage module against a stubbed api.
  */
 import assert from 'node:assert/strict'
