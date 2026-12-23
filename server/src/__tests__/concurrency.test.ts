@@ -41,6 +41,20 @@ test('releases the permit even when the task throws', async () => {
   assert.equal(sem.available, 1)
 })
 
+test('a caller that arrives as a permit is released does not take it from the next waiter', async () => {
+  const sem = new Semaphore(1)
+  await sem.acquire()
+  const order: string[] = []
+  const waiting = sem.acquire().then(() => order.push('waiter'))
+  sem.release()
+  const late = sem.acquire().then(() => order.push('late'))
+  await tick()
+  assert.deepEqual(order, ['waiter'])
+  sem.release()
+  await Promise.all([waiting, late])
+  assert.deepEqual(order, ['waiter', 'late'])
+})
+
 test('processes waiters in FIFO order', async () => {
   const sem = new Semaphore(1)
   const order: number[] = []
