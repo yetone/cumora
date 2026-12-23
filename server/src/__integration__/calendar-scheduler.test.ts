@@ -133,3 +133,39 @@ test('[integration] calendar: recurring event with past until date is marked don
   )
   assert.equal(rows[0]?.status, 'done')
 })
+
+test('[integration] calendar: a routine of an off-boarded agent posts nothing until the agent is rehired', async () => {
+  await seedFixture()
+  const agentId = 'a-calendar-test', roomId = 'd-calendar-test'
+  await pool.query(
+    `INSERT INTO participants (id, company_id, kind, name, initial, avatar_bg, status, departed_at)
+     VALUES ($1, $2, 'agent', 'Atlas', 'A', '#abcdef', 'resting', NOW())`,
+    [agentId, COMPANY_ID],
+  )
+  await pool.query(
+    `INSERT INTO conversations (id, company_id, kind, title, members) VALUES ($1, $2, 'direct', 'Atlas', $3::jsonb)`,
+    [roomId, COMPANY_ID, JSON.stringify([USER_ID, agentId])],
+  )
+  for (const [ordinal, id] of [USER_ID, agentId].entries()) {
+    await pool.query(
+      `INSERT INTO conversation_members (conversation_id, participant_id, company_id, ordinal) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
+      [roomId, id, COMPANY_ID, ordinal],
+    )
+  }
+  await pool.query(
+    `INSERT INTO calendar_events (
+       id, company_id, created_by, kind, title, start_at, recurrence, status, assignee_id
+     ) VALUES ('ev-departed', $1, $2, 'agent_task', 'Daily report', $3, $4::jsonb, 'active', $5)`,
+    [COMPANY_ID, USER_ID, new Date('2026-06-14T10:00:00.000Z'), JSON.stringify({ freq: 'daily', interval: 1 }), agentId],
+  )
+  const posted = async () => (await pool.query(`SELECT 1 FROM messages WHERE conversation_id = $1`, [roomId])).rowCount
+
+  await tickCalendar(new Date('2026-06-14T10:01:00.000Z'))
+  assert.equal(await posted(), 0)
+  const { rows } = await pool.query(`SELECT status, error FROM calendar_dispatches WHERE event_id = 'ev-departed'`)
+  assert.deepEqual(rows, [{ status: 'skipped', error: 'the assignee was off-boarded' }])
+
+  await pool.query(`UPDATE participants SET departed_at = NULL WHERE id = $1`, [agentId])
+  await tickCalendar(new Date('2026-06-15T10:01:00.000Z'))
+  assert.equal(await posted(), 1)
+})
