@@ -170,7 +170,7 @@ export function useTabBarDrag(sheet: RefObject<HTMLElement>, view: TabBarView, l
       }
       const up = (ev: PointerEvent) => { if (own(ev)) end(true) }
       const cancel = (ev: PointerEvent) => { if (own(ev)) end(false) }
-      const blur = () => end(false)
+      const quit = () => end(false)
       const key = (ev: KeyboardEvent) => {
         if (ev.key !== 'Escape' || !gs.lifted) return
         ev.preventDefault()
@@ -180,13 +180,16 @@ export function useTabBarDrag(sheet: RefObject<HTMLElement>, view: TabBarView, l
       window.addEventListener('pointermove', move)
       window.addEventListener('pointerup', up)
       window.addEventListener('pointercancel', cancel)
-      window.addEventListener('blur', blur)
+      window.addEventListener('blur', quit)
+      // A window that changes size moves the bar away from where the lift measured it.
+      window.addEventListener('resize', quit)
       window.addEventListener('keydown', key, true)
       gs.off = () => {
         window.removeEventListener('pointermove', move)
         window.removeEventListener('pointerup', up)
         window.removeEventListener('pointercancel', cancel)
-        window.removeEventListener('blur', blur)
+        window.removeEventListener('blur', quit)
+        window.removeEventListener('resize', quit)
         window.removeEventListener('keydown', key, true)
       }
     }
@@ -206,8 +209,8 @@ export function useTabBarDrag(sheet: RefObject<HTMLElement>, view: TabBarView, l
     return () => el?.removeEventListener('touchmove', ctl.keep)
   }, [sheet, ctl])
 
-  // What was measured at the lift no longer holds once the bar shows other tabs:
-  // a foldable changed width, or another device saved a layout.
+  // What was measured at the lift no longer holds once the bar shows other tabs,
+  // as when another device saves a layout.
   const shown = splitTabBar(view, layout).tabs.join()
   useEffect(() => ctl.cancel, [ctl, shown])
 
