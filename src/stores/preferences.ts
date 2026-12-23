@@ -1,10 +1,26 @@
 import { create } from 'zustand'
 import { api, type ApiAutonomy } from '@/api/client'
-import { useAuth } from '@/stores/auth'
+import { getAuthToken, useAuth } from '@/stores/auth'
 import { createPrefsWriter, type Prefs } from '@/lib/prefsWriter'
 
-/** Every preferences write in the app goes through this one writer. */
-const writer = createPrefsWriter({ get: () => api.getPreferences(), put: (prefs) => api.putPreferences(prefs) })
+/** One sign-in's requests. Each carries the token of the moment and a write
+ *  sends the whole object, so they fail once the token has changed: neither a
+ *  late answer nor a waiting write of one account reaches the next. */
+function openSession() {
+  const token = getAuthToken()
+  const check = () => { if (getAuthToken() !== token) throw new Error('preferences: the session has changed') }
+  const own = async <T>(request: () => Promise<T>): Promise<T> => {
+    check()
+    const answer = await request()
+    check()
+    return answer
+  }
+  /** Every preferences write of the session goes through this one writer. */
+  const writer = createPrefsWriter({ get: () => own(() => api.getPreferences()), put: (prefs) => own(() => api.putPreferences(prefs)) })
+  return { own, writer }
+}
+
+let session = openSession()
 
 /** Writes still on their way. The server's copy replaces the local one only
  *  when none is left, so a second quick change never flickers back. */
@@ -33,7 +49,7 @@ export const usePrefs = create<PrefsState>((set, get) => ({
     // Separate requests: a failed autonomy fetch must not leave preferences read-only.
     await Promise.all([
       get().reload().catch((err) => console.warn('[prefs] load failed', err)),
-      api.getAllAutonomy().then((auto) => {
+      session.own(() => api.getAllAutonomy()).then((auto) => {
         const map: Record<string, ApiAutonomy> = {}
         for (const a of auto) map[a.agentId] = a
         set({ autonomy: map })
@@ -41,7 +57,7 @@ export const usePrefs = create<PrefsState>((set, get) => ({
     ])
   },
   async reload() {
-    const prefs = await writer.read()
+    const prefs = await session.writer.read()
     set(pending === 0 ? { prefs, loaded: true } : { loaded: true })
     return prefs
   },
@@ -53,7 +69,7 @@ export const usePrefs = create<PrefsState>((set, get) => ({
   async updatePref(key, change) {
     pending++
     try {
-      const next = await writer.write(key, change)
+      const next = await session.writer.write(key, change)
       pending--
       if (pending === 0) set({ prefs: next })
       return next
@@ -81,3 +97,9 @@ export const usePrefs = create<PrefsState>((set, get) => ({
     }
   },
 }))
+
+useAuth.subscribe((now, before) => {
+  if (now.token === before.token) return
+  session = openSession()
+  usePrefs.setState({ prefs: {}, autonomy: {}, loaded: false })
+})
