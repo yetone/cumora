@@ -126,6 +126,10 @@ const ENGINE_RESCAN_MS = 5 * 60 * 1000
 // turn (a multi-hour Bash, a deep task) as "orphaned". 60s = 10× margin under the
 // 10-min reaper; cheap (one tiny UPDATE). A long task NO LONGER hits a hidden cap.
 const RUN_HEARTBEAT_MS = 60_000
+// The server and every client read a busy status as idle once nobody has
+// renewed it for 90 s (BUSY_STATUS_LEASE_MS in server/src/status.ts, which
+// loads the database and cannot be imported here).
+const STATUS_HEARTBEAT_MS = 20_000
 // Fallback inbox drain. The wake-stream SSE can be silently severed by the
 // network edge (the server writes the wake onto a half-dead socket, counts it
 // delivered, and does nothing more), so a live wake can be lost until the daemon
@@ -3163,6 +3167,7 @@ export class AgentRunner {
     // in finally below alongside the heartbeat stop.
     this.currentRunId = run?.runId ?? null
     const stopRunBeat = this.beatRun(token, run?.runId)
+    const statusBeat = setInterval(() => { void runtimeBest(this.cfg.serverUrl, '/status/heartbeat', token, { status: 'thinking' }) }, STATUS_HEARTBEAT_MS)
     let exitCode = 0
     let engineError: string | null = null
     let turnUsage: EngineUsage | undefined
@@ -3193,6 +3198,7 @@ export class AgentRunner {
       engineError = this.visibleEngineError(1, err instanceof Error ? (err.stack || err.message) : String(err))
     } finally {
       stopRunBeat()
+      clearInterval(statusBeat)
       this.lastTurnEndedAt = Date.now()
       // Per-turn ledger drain: turn just ended, push any queued hops promptly
       // instead of waiting for the 250ms timer. Fire-and-forget — the void
@@ -3557,6 +3563,7 @@ export class AgentRunner {
         // maybeAgendaTurn for the same hook).
         this.currentRunId = run?.runId ?? null
         const stopRunBeat = this.beatRun(token, run?.runId)
+        const statusBeat = setInterval(() => { void runtimeBest(this.cfg.serverUrl, '/status/heartbeat', token, { status: 'thinking' }) }, STATUS_HEARTBEAT_MS)
         let exitCode = 0
         let engineError: string | null = null
         let turnUsage: EngineUsage | undefined
@@ -3608,6 +3615,7 @@ export class AgentRunner {
           engineError = this.visibleEngineError(exitCode, err instanceof Error ? (err.stack || err.message) : String(err))
         } finally {
           stopRunBeat()
+          clearInterval(statusBeat)
           if (typingTimer) clearInterval(typingTimer)
           // Per-turn ledger drain (mirrors the agenda finally above).
           this.currentRunId = null
