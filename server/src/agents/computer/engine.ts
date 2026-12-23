@@ -1405,6 +1405,8 @@ class ClaudeSession implements EngineSession {
   private pending: { resolve: (r: EngineRunResult) => void; stderr: string[]; stdout: string[] } | null = null
   private stderrTail: string[] = []
   private stdoutTail: string[] = []
+  /** Only the first turn inherits what the process wrote while it started. */
+  private hasSent = false
   private pendingTimer: ReturnType<typeof setTimeout> | null = null
   private steerQueue: string[] = []
   readonly carriesStandingPrompt: boolean
@@ -1446,7 +1448,8 @@ class ClaudeSession implements EngineSession {
       return Promise.resolve(classifyEngineResult({ exitCode, error: detail || 'engine session is not alive (process gone)', sessionId: this.sid }, this.resumePending))
     }
     return new Promise<EngineRunResult>((resolve) => {
-      this.pending = { resolve, stderr: [], stdout: [] }
+      this.pending = { resolve, stderr: this.hasSent ? [] : [...this.stderrTail], stdout: [] }
+      this.hasSent = true
       // Opt-in runaway backstop only (CUMORA_TURN_TIMEOUT_MS); OFF by default so a
       // legit long task (e.g. a multi-hour Bash) is never killed mid-work. When set,
       // abort + respawn past the cap.
@@ -5377,6 +5380,8 @@ class PiSession implements EngineSession {
   private pending: { id: string; resolve: (r: EngineRunResult) => void; stderr: string[]; stdout: string[] } | null = null
   private stderrTail: string[] = []
   private stdoutTail: string[] = []
+  /** Only the first turn inherits what the process wrote while it started. */
+  private hasSent = false
   private pendingTimer: ReturnType<typeof setTimeout> | null = null
   private stopPromise: Promise<void> | null = null
   readonly carriesStandingPrompt: boolean
@@ -5414,7 +5419,8 @@ class PiSession implements EngineSession {
     }
     return new Promise<EngineRunResult>((resolve) => {
       const id = `turn-${++this.reqId}`
-      this.pending = { id, resolve, stderr: [], stdout: [] }
+      this.pending = { id, resolve, stderr: this.hasSent ? [] : [...this.stderrTail], stdout: [] }
+      this.hasSent = true
       this.tracker.beginTurn()
       // Opt-in runaway backstop only (CUMORA_TURN_TIMEOUT_MS); OFF by default so a
       // legit long task is never killed mid-work. When set: abort the run, fail the
