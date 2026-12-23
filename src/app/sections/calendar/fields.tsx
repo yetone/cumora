@@ -10,7 +10,7 @@ import { useLocale, useT, type Locale } from '@/lib/i18n'
 import { useConversations } from '@/stores/conversations'
 import { useParticipants } from '@/stores/participants'
 import type { CalendarEvent, CalendarReminderChannel, RecurrenceRule } from '@/types'
-import { dateFormatter } from '../../format'
+import { dateFormatter, unitName } from '../../format'
 import { describeRepeat, utcWeekdays, weekdayName } from '../../panel/routines'
 import { Avatar } from '../../ui/Avatar'
 import { Combobox } from '../../ui/Combobox'
@@ -34,12 +34,6 @@ const DAY: Intl.DateTimeFormatOptions = { weekday: 'short', year: 'numeric', mon
 export interface GroupProps {
   d: Draft
   set: (patch: Partial<Draft>) => void
-}
-
-/** "days", "주", "个月": the unit as Intl names it after `n`, so the plural follows the language. */
-function unitName(unit: (typeof UNITS)[RecurrenceRule['freq']], n: number, locale: Locale): string {
-  return new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long' })
-    .formatToParts(n).filter((p) => p.type === 'unit').map((p) => p.value).join('')
 }
 
 /** A reminder lead time in its largest whole unit: "30m", "2h", "1d". */
