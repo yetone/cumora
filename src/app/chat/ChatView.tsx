@@ -18,6 +18,7 @@ import { useMessages } from '@/stores/messages'
 import { useParticipants } from '@/stores/participants'
 import type { Conversation, Participant } from '@/types'
 import { haptic } from '../haptics'
+import { useSocketOpen } from '../hooks'
 import { goBack, href } from '../router'
 import { useUnreadTotal } from '../shellState'
 import { useListedRooms } from './Sidebar'
@@ -243,18 +244,20 @@ export function ChatView({ convoId, phone = false }: { convoId: string; phone?: 
 }
 
 /** No room open (a desktop): the mascot, which follows the pointer and jumps
- *  when poked, and how many rooms wait and how many messages are unread. */
+ *  when poked, and how many rooms wait and how many messages are unread. It
+ *  sleeps while the socket is closed and sparkles when every room is read. */
 export function ChatEmpty() {
   const t = useT()
   // The same rooms and count as the chat list and the Chats badge.
   const total = useListedRooms().length
   const unread = useUnreadTotal()
+  const online = useSocketOpen()
   const [jump, setJump] = useState(false)
   const [cheer, setCheer] = useState(false)
   const poke = useRef<HTMLButtonElement>(null)
   const face = useRef<SVGGElement>(null)
   const box = useRef<DOMRect | null>(null)
-  const mood: MascotMood = cheer ? 'happy' : 'idle'
+  const mood: MascotMood = cheer ? 'happy' : !online ? 'sleep' : total > 0 && unread === 0 ? 'happy' : 'idle'
   const look = (e: ReactPointerEvent) => {
     const b = box.current
     if (!b || !face.current || e.pointerType === 'touch' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useTransform, type MotionValue } from 'framer-motion'
+import { ws } from '@/api/client'
 import { copyText } from '@/lib/clipboard'
 import { useT } from '@/lib/i18n'
 import { useAuth } from '@/stores/auth'
@@ -166,6 +167,16 @@ export function useLastPresent<T>(value: T | null | undefined): T | null {
   const last = useRef<T | null>(null)
   if (value !== null && value !== undefined) last.current = value
   return last.current
+}
+
+/** Whether the app's socket to the server is open, read once a second. */
+export function useSocketOpen(): boolean {
+  const [open, setOpen] = useState(() => ws.isOpen())
+  useEffect(() => {
+    const id = window.setInterval(() => setOpen(ws.isOpen()), 1000)
+    return () => window.clearInterval(id)
+  }, [])
+  return open
 }
 
 /** Whether the viewer owns or administers the active workspace. */

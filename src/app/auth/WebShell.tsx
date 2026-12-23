@@ -61,7 +61,7 @@ function WebLanding() {
   }
   return (
     <EntryPage>
-      <AppMark />
+      <AppMark mood="wave" />
       <h1 className="nx-entry__title nx-entry__title--hero">{t('web.desktopApp')}</h1>
       <p className="nx-entry__sub">{t('web.desktopAppSub')}</p>
       <ProviderButtons signIn={signIn} gitlab={gitlab} apple={false} />

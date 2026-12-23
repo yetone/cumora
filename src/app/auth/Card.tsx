@@ -10,7 +10,8 @@ import { useAuth } from '@/stores/auth'
 import { useMeParticipant } from '../shellState'
 import { ownTitleBar, TitleStrip } from '../TitleStrip'
 import { Avatar } from '../ui/Avatar'
-import { ICloud, IExit } from '../ui/icons'
+import { IExit } from '../ui/icons'
+import { Mascot, type MascotMood } from '../ui/Mascot'
 import { Menu, Spinner, useMenu, type MenuItem } from '../ui/primitives'
 import '../styles/entry.css'
 
@@ -26,8 +27,10 @@ export function EntryPage({ head, children, busy }: { head?: ReactNode; children
   )
 }
 
-export function AppMark() {
-  return <span className="nx-entry__mark"><ICloud /></span>
+/** The 56px mascot at the top of a card: waving where it greets someone
+ *  signing in or invited, idle elsewhere. */
+export function AppMark({ mood }: { mood?: MascotMood }) {
+  return <Mascot mood={mood} height={56} />
 }
 
 /** A state of a screen: its icon (or a spinner), a title, a line, more
@@ -43,7 +46,7 @@ export function StateCard({ icon, tone, title, body, detail, actions, children }
 }) {
   return (
     <>
-      <span className="nx-entry__mark nx-entry__mark--state" data-tone={tone}>{icon === 'spin' ? <Spinner large /> : icon}</span>
+      <span className="nx-entry__mark" data-tone={tone}>{icon === 'spin' ? <Spinner large /> : icon}</span>
       <h1 className="nx-entry__title">{title}</h1>
       {body && <p className="nx-entry__sub">{body}</p>}
       {detail}
