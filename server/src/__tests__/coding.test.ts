@@ -65,7 +65,7 @@ test('T3 MCP initializes, calls tools with JSON or SSE replies, and closes the s
 test('T3 SSRF filter allows Tailscale CGNAT and public IPs while blocking metadata, loopback, quad100, and IPv4-mapped IPv6', async () => {
   // Allowed: Tailscale node IP, RFC1918 (admin-gated), public IP
   assert.equal(isBlockedT3Ip('100.64.12.34'), false)
-  assert.equal(isBlockedT3Ip('10.50.1.20'), false)
+  assert.equal(isBlockedT3Ip('10.0.0.8'), false)
   assert.equal(isBlockedT3Ip('198.51.100.10'), false)
   // Blocked: loopback, unspecified, link-local / cloud metadata, Tailscale quad100, Alibaba metadata, Azure wireserver, EKS Pod Identity, IPv4-mapped loopback
   for (const blocked of [
@@ -233,7 +233,7 @@ test('HTTPS git URL validation canonicalizes clean repos and rejects unsafe inpu
   assert.equal(parsed.options.project, 'https://github.com/kargnas/skills')
 })
 
-test('coding wake and reminder prompts follow opgginc guardrails for secrets, quiet runs, and resting decisions', async () => {
+test('coding wake and reminder prompts follow guardrails for secrets, quiet runs, and resting decisions', async () => {
   const quiet = buildCodingWakeBrief('running_quiet', 'room-1', [{ id: 's1', standing: 'running', backend: 'byoa' }])
   assert.match(quiet.title, /still running/i)
   assert.match(quiet.body, /Do not cancel, restart, or report a session just because it is quiet/)
@@ -265,7 +265,7 @@ test('coding wake and reminder prompts follow opgginc guardrails for secrets, qu
   assert.match(failed.body, /internet\/compatibility mode, and GitHub auth status/)
 
   const diag = buildComputerDiagnostics({
-    name: 'mbp-opgg.local',
+    name: 'mbp-test.local',
     status: 'online',
     network_enabled: true,
     network_active: false,

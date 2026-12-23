@@ -39,10 +39,9 @@ export function groupCodingSessions(sessions: readonly CodingSession[]): CodingS
 }
 
 /** What quoting a coding session adds to the room's composer draft.
- *  Mentions the managing agent in group rooms (mirroring opgginc/cumora's
- *  `quoteText` so every room agent knows whom the follow-up is for and even a
- *  muted agent wakes); omits the mention in a 1:1 DM. Returns null when the
- *  agent is no longer a member of the room. */
+ *  Mentions the managing agent in group rooms (so every room agent knows whom
+ *  the follow-up is for and even a muted agent wakes); omits the mention in a
+ *  1:1 DM. Returns null when the agent is no longer a member of the room. */
 export function quoteSessionText(
   session: Pick<CodingSession, 'id' | 'agentId'>,
   room: { kind: string; members: string[] } | undefined,

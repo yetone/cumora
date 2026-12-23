@@ -562,7 +562,7 @@ test('GitHub Device Flow, PAT storage, host gh status parsing, and token redacti
     '  - Active account: true',
     '  - The token in default is invalid.',
     '',
-    '  ✓ Logged in to github.com account opgg-ai-devops (/Users/kargnas/.config/gh/hosts.yml)',
+    '  ✓ Logged in to github.com account acme-bot (/Users/kargnas/.config/gh/hosts.yml)',
     '  - Active account: false',
   ].join('\n')
   const parsedInvalid = parseHostGhAuthStatus(invalidHostOut)
@@ -573,12 +573,12 @@ test('GitHub Device Flow, PAT storage, host gh status parsing, and token redacti
 
   const validHostOut = [
     'github.com',
-    '  ✓ Logged in to github.com account opgg-ai-devops (/Users/kargnas/.config/gh/hosts.yml)',
+    '  ✓ Logged in to github.com account acme-bot (/Users/kargnas/.config/gh/hosts.yml)',
     '  - Active account: true',
   ].join('\n')
   const parsedValid = parseHostGhAuthStatus(validHostOut)
   assert.equal(parsedValid.state, 'connected')
-  assert.equal(parsedValid.login, 'opgg-ai-devops')
+  assert.equal(parsedValid.login, 'acme-bot')
   assert.equal(parsedValid.source, 'host_gh')
 
   // 2. Device Flow handles authorization_pending -> slow_down -> access_token -> verify -> 0600 file.
@@ -605,7 +605,7 @@ test('GitHub Device Flow, PAT storage, host gh status parsing, and token redacti
     if (u === 'https://api.github.com/user') {
       const auth = new Headers(init?.headers).get('authorization')
       if (auth === 'Bearer gho_testDeviceTokenSecret123456') return Response.json({ login: 'octocat' })
-      if (auth === 'Bearer github_pat_validTestPat987654') return Response.json({ login: 'opgg-ai-devops' })
+      if (auth === 'Bearer github_pat_validTestPat987654') return Response.json({ login: 'acme-bot' })
       return new Response('Unauthorized', { status: 401 })
     }
     throw new Error(`unexpected fetch URL: ${u}`)
@@ -641,7 +641,7 @@ test('GitHub Device Flow, PAT storage, host gh status parsing, and token redacti
   assert.equal((await readStoredGithubAuth(authFile))?.login, 'octocat', 'rejected PAT must not clobber existing auth')
 
   const patRes = await saveGithubPatLogin('github_pat_validTestPat987654', { filePath: authFile, fetchFn: mockFetch })
-  assert.equal(patRes.login, 'opgg-ai-devops')
+  assert.equal(patRes.login, 'acme-bot')
   assert.equal((await readStoredGithubAuth(authFile))?.method, 'pat')
 
   // 4. Rejects insecure permissions or symlinks, and cleans up on delete.
