@@ -482,6 +482,25 @@ else { process.stdin.resume(); process.stdin.on('end', reply) }
   }
 })
 
+test('a first send keeps the startup error of a Claude process that is still exiting', { skip: IS_WIN }, async () => {
+  const root = await mkdtemp(join(tmpdir(), 'cumora-engine-session-'))
+  tempDirs.push(root)
+  const binDir = join(root, 'bin')
+  const home = join(root, 'home')
+  await mkdir(binDir)
+  await mkdir(home)
+  // The error is out, and the process takes a moment longer to go.
+  await writeFakeCli(binDir, 'claude', "process.stderr.write('Claude Code error: subscription expired\\n')\nsetTimeout(() => process.exit(1), 300)\n")
+  useFakeCliPath(binDir)
+  const logs: string[] = []
+  const session = getAdapter('claude').startSession!({ home, env: secureClaudeEnv(root), onLog: (line) => logs.push(line) })
+  assert.ok(session)
+  liveSessions.push(session)
+  while (!logs.some((line) => line.includes('subscription expired'))) await delay(5)
+  assert.equal(session.alive, true)
+  assert.match((await session.send('wake')).error ?? '', /subscription expired/)
+})
+
 test('persistent Claude startup failure keeps stderr for first send', async () => {
   const root = await mkdtemp(join(tmpdir(), 'cumora-engine-session-'))
   tempDirs.push(root)
