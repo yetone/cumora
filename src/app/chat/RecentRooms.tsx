@@ -9,12 +9,11 @@
  * live in chat/recent.ts.
  */
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { animate, motion, useMotionValue, useTransform } from 'framer-motion'
 import { useT } from '@/lib/i18n'
 import { useConversations } from '@/stores/conversations'
 import { claimHardwareBack } from '../hardwareBack'
-import { cancelHold, HOLD_MS } from '../hooks'
-import { IconButton, INERT, SPRING_SHEET, Spinner, useCoarse } from '../ui/primitives'
+import { afterFrame, cancelHold, HOLD_MS } from '../hooks'
+import { IconButton, INERT, Spinner, useCoarse } from '../ui/primitives'
 import { IX } from '../ui/icons'
 import { RoomRow, useListedRooms, useListMenu } from './Sidebar'
 import { bindRecentSwipe, clamp, recentOrder } from './recent'
@@ -33,8 +32,8 @@ const RecentList = memo(function RecentList({ activeId }: { activeId: string | n
 })
 
 /** closed: hidden at the list's right edge. moving: shown while a finger
- *  drags it. closing: springing shut, and letting taps through to the list.
- *  open: open, or springing open. */
+ *  drags it. closing: sliding shut, and letting taps through to the list.
+ *  open: open, or sliding open. */
 type Phase = 'closed' | 'moving' | 'closing' | 'open'
 
 /** Wraps the chat list and, on a touch screen, holds the panel over it. */
@@ -42,34 +41,38 @@ export function RecentRooms({ activeId, children }: { activeId: string | null; c
   const t = useT()
   const coarse = useCoarse()
   const host = useRef<HTMLDivElement>(null)
+  const layer = useRef<HTMLDivElement>(null)
+  const scrim = useRef<HTMLDivElement>(null)
   const panel = useRef<HTMLElement>(null)
   // Kept by a ResizeObserver, never read from layout in a frame.
   const width = useRef(0)
-  // How far the panel sits right of its open place: 0 open, its width
-  // closed. The ResizeObserver below moves it to its width before it shows.
-  const x = useMotionValue(0)
-  const scrim = useTransform(x, (v) => (width.current > 0 ? 1 - v / width.current : 0))
   const [phase, setPhase] = useState<Phase>('closed')
   // Where the panel is heading, and whether it shows, for the touch listeners.
   const open = useRef(false)
   const shown = useRef(false)
-  // The spring in flight. A finger or a newer spring supersedes it, so an old
+  // The slide in flight. A finger or a newer slide supersedes it, so an old
   // one that ends does not hide the panel.
-  const spring = useRef(0)
+  const slide = useRef(0)
 
-  // The spring starts at rest. Without `velocity: 0`, framer-motion 11 starts
-  // it at the speed the finger last moved `x`, which carries the panel past
-  // its open place, and a spring that starts there already stops off it.
+  // The stylesheet slides the panel from the finger's hold to its place. The
+  // phase follows: it makes the whole list inert or live, which takes longer
+  // than a frame.
   const settle = useCallback((to: boolean) => {
     open.current = to
-    const id = ++spring.current
-    setPhase(to ? 'open' : 'closing')
-    void animate(x, to ? 0 : width.current, { ...SPRING_SHEET, velocity: 0 }).then(() => {
-      if (to || spring.current !== id) return
+    const id = ++slide.current
+    panel.current?.removeAttribute('style')
+    scrim.current?.removeAttribute('style')
+    layer.current?.toggleAttribute('data-open', to)
+    afterFrame(async () => {
+      if (slide.current !== id) return
+      setPhase(to ? 'open' : 'closing')
+      if (to) return
+      await Promise.allSettled((panel.current?.getAnimations() ?? []).map((a) => a.finished))
+      if (slide.current !== id) return
       shown.current = false
       setPhase('closed')
     })
-  }, [x])
+  }, [])
   // Also a panel that shows without being open, so its X and scrim still
   // close one a lost lift left part-way across.
   const close = useCallback(() => {
@@ -79,33 +82,37 @@ export function RecentRooms({ activeId, children }: { activeId: string | null; c
   useEffect(() => {
     const el = panel.current
     if (!coarse || !el) return
-    const ro = new ResizeObserver(([entry]) => {
-      width.current = entry.borderBoxSize[0].inlineSize
-      if (!shown.current) x.set(width.current)
-      else if (open.current) x.set(0)
-    })
+    const ro = new ResizeObserver(([entry]) => { width.current = entry.borderBoxSize[0].inlineSize })
     ro.observe(el)
     return () => ro.disconnect()
-  }, [coarse, x])
+  }, [coarse])
 
   useEffect(() => {
     const el = host.current
     if (!coarse || !el) return
     return bindRecentSwipe(el, {
       isOpen: () => open.current,
-      progress: () => (shown.current && width.current > 0 ? clamp(1 - x.get() / width.current, 0, 1) : 0),
+      progress: () => (shown.current && panel.current && width.current > 0
+        ? clamp(1 - new DOMMatrix(getComputedStyle(panel.current).transform).e / width.current, 0, 1)
+        : 0),
       width: () => width.current,
       take: () => {
         cancelHold()
-        x.stop()
-        spring.current++
+        slide.current++
         shown.current = true
         setPhase((p) => (p === 'open' ? p : 'moving'))
       },
-      follow: (p) => x.set(width.current * (1 - p)),
+      follow: (p) => {
+        const box = panel.current
+        const shade = scrim.current
+        if (!box || !shade) return
+        box.style.transition = shade.style.transition = 'none'
+        box.style.transform = `translateX(${(1 - p) * 100}%)`
+        shade.style.opacity = `${p}`
+      },
       settle,
     }, HOLD_MS)
-  }, [coarse, x, settle])
+  }, [coarse, settle])
 
   // Opening a room, from the panel or anywhere else, closes it.
   useEffect(() => {
@@ -145,9 +152,9 @@ export function RecentRooms({ activeId, children }: { activeId: string | null; c
           while a finger drags the panel: the touch began on the list. */}
       <div className="nx-recent-host__list" {...(coarse && phase === 'open' ? INERT : {})}>{children}</div>
       {coarse && (
-        <div className="nx-recent" data-phase={phase} {...(phase === 'closed' ? INERT : {})}>
-          <motion.div className="nx-scrim" style={{ opacity: scrim }} onClick={close} />
-          <motion.aside ref={panel} className="nx-recent__panel" style={{ x }} aria-label={t('chats.recent')}>
+        <div ref={layer} className="nx-recent" data-phase={phase} {...(phase === 'closed' ? INERT : {})}>
+          <div ref={scrim} className="nx-scrim" onClick={close} />
+          <aside ref={panel} className="nx-recent__panel" aria-label={t('chats.recent')}>
             <header className="nx-recent__head">
               <h2>{t('chats.recent')}</h2>
               <IconButton label={t('common.close')} onClick={close}><IX /></IconButton>
@@ -155,7 +162,7 @@ export function RecentRooms({ activeId, children }: { activeId: string | null; c
             <div className="nx-recent__list nx-scroll">
               <RecentList activeId={activeId} />
             </div>
-          </motion.aside>
+          </aside>
         </div>
       )}
     </div>

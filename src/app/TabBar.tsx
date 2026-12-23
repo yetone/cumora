@@ -2,6 +2,9 @@
  * The phone tab bar: two destinations on a bar of liquid glass (glisse's
  * TabBar), and a round glass button beside it with a sheet of the rest, as
  * iOS 26 sets a tab bar's search apart. It floats over the screen it switches.
+ * Its glass bends nothing, not even the labels under the lens that lifts with
+ * a finger (styles/shell.css): a phone needs longer than a frame to draw the
+ * filters that do.
  */
 import { forwardRef, type AnchorHTMLAttributes } from 'react'
 import { Button, TabBar as GlassTabBar } from 'glisse'
@@ -54,7 +57,7 @@ export function TabBar() {
   ]
   const moreActive = selected === null
   return (
-    <div className="nx-tabbar">
+    <div className="nx-tabbar" data-glisse-refraction="off">
       <GlassTabBar
         className="nx-tabbar__tabs"
         aria-label={t('nav.sections')}

@@ -1,17 +1,15 @@
 import { memo, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
 import { Virtuoso, type Components } from 'react-virtuoso'
 import { useShallow } from 'zustand/react/shallow'
 import type { ApiWhisper, ApiWhisperMessage } from '@/api/client'
 import { ResizeHandle } from '@/components/ResizeHandle'
-import { useSwipeBackProps } from '@/mobile/useSwipeBack'
+import { PushStack } from '@/mobile/PushStack'
 import { useLocale, useT } from '@/lib/i18n'
 import { useResizableWidth } from '@/lib/useResizableWidth'
 import { useParticipants } from '@/stores/participants'
 import { useWhispers } from '@/stores/whispers'
 import type { Participant } from '@/types'
 import { clock, listStamp } from '../../format'
-import { useParallax } from '../../hooks'
 import { MeAvatar } from '../../MeAvatar'
 import { PanelStack } from '../../panel/PanelStack'
 import { RichBody, SystemRow } from '../../rich/RichBody'
@@ -19,7 +17,7 @@ import { getRoute, goBack, href, linkClick, navigate, useRoute, type Route } fro
 import { useIsOwner } from '../../shellState'
 import { Avatar, AvatarStack } from '../../ui/Avatar'
 import { IChevronLeft, IEye, IX } from '../../ui/icons'
-import { dialogOpen, INERT, IconButton, menuOpen, SPRING_PUSH, Spinner, useMedia } from '../../ui/primitives'
+import { dialogOpen, IconButton, menuOpen, Spinner, useMedia } from '../../ui/primitives'
 import { WHISPER_AGENTS } from './link'
 import './whispers.css'
 
@@ -364,29 +362,12 @@ function useEscapeBack(open: boolean, to: string): void {
 function Stack({ route }: { route: Route }) {
   const open = route.id !== null
   useEscapeBack(open, listHref(route))
-  const swipe = useSwipeBackProps(() => goBack(listHref(route)))
-  const listX = useParallax(swipe.x)
   return (
-    <>
-      <motion.div className="nx-phone__base" style={{ x: open ? listX : 0 }} {...(open ? INERT : {})}>
-        <WhisperList route={route} phone />
-      </motion.div>
-      <AnimatePresence>
-        {open && (
-          <motion.div
-            key="whisper"
-            className="nx-phone__pushed"
-            initial={{ x: '100%' }}
-            animate={{ x: 0 }}
-            exit={{ x: '100%' }}
-            transition={SPRING_PUSH}
-            {...swipe.props}
-          >
-            <Room route={route} phone />
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </>
+    <PushStack
+      base={<WhisperList route={route} phone />}
+      top={open && <Room route={route} phone />}
+      onBack={() => goBack(listHref(route))}
+    />
   )
 }
 

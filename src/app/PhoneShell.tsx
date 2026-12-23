@@ -1,11 +1,10 @@
 import { lazy, Suspense } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useT, type MessageKey } from '@/lib/i18n'
-import { useSwipeBackProps } from '@/mobile/useSwipeBack'
+import { PushStack } from '@/mobile/PushStack'
 import { ViewBoundary } from '@/mobile/ViewBoundary'
 import { goBack, href, SHIP_NEW, useRoute, type Route, type Section } from './router'
-import { useParallax } from './hooks'
-import { Spinner, SPRING_PUSH } from './ui/primitives'
+import { Spinner } from './ui/primitives'
 import { TabBar } from './TabBar'
 import { PanelSheet } from './panel/PanelSheet'
 import { ChatView } from './chat/ChatView'
@@ -63,29 +62,12 @@ function tabBarShown(route: Route): boolean {
 function PhoneChats() {
   const route = useRoute()
   const roomId = route.section === 'chats' ? route.id : null
-  const swipe = useSwipeBackProps(() => goBack(href({ section: 'chats' })))
-  const listX = useParallax(swipe.x)
   return (
-    <>
-      <motion.div className="nx-phone__base" style={{ x: roomId ? listX : 0 }}>
-        <RecentRooms activeId={roomId}><Sidebar phone /></RecentRooms>
-      </motion.div>
-      <AnimatePresence>
-        {roomId && (
-          <motion.div
-            key="chat"
-            className="nx-phone__pushed"
-            initial={{ x: '100%' }}
-            animate={{ x: 0 }}
-            exit={{ x: '100%' }}
-            transition={SPRING_PUSH}
-            {...swipe.props}
-          >
-            <ChatView convoId={roomId} phone />
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </>
+    <PushStack
+      base={<RecentRooms activeId={roomId}><Sidebar phone /></RecentRooms>}
+      top={roomId && <ChatView convoId={roomId} phone />}
+      onBack={() => goBack(href({ section: 'chats' }))}
+    />
   )
 }
 

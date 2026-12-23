@@ -14,9 +14,17 @@ import { shortcutItem } from './menuKeys'
 export const EASE_OUT = [0.22, 1, 0.36, 1] as const
 export const T_QUICK = { duration: 0.15, ease: EASE_OUT }
 export const T_FAST = { duration: 0.25, ease: EASE_OUT }
-/** Springs for things a finger can throw: sheets, pushed screens. */
+/** Spring for the sheets a finger can throw. */
 export const SPRING_SHEET = { type: 'spring', stiffness: 420, damping: 40, mass: 0.9 } as const
-export const SPRING_PUSH = { type: 'spring', stiffness: 320, damping: 38, mass: 1 } as const
+/** How a sheet comes up from the bottom edge and goes. Written as `transform`,
+ *  not as `y`, so the compositor moves it and it does not stop while what is
+ *  in it renders. A sheet that a finger drags has this on a box around it. */
+export const SHEET_SLIDE = {
+  initial: { transform: 'translateY(100%)' },
+  animate: { transform: 'translateY(0%)', transitionEnd: { transform: 'none' } },
+  exit: { transform: 'translateY(100%)' },
+  transition: SPRING_SHEET,
+} as const
 
 export const MOD = isMac ? '⌘' : 'Ctrl'
 /** A dialog on screen keeps the keyboard: a global shortcut would take its
@@ -366,27 +374,25 @@ export function Menu({ open, anchor, entries, onClose, header }: {
             {coarse ? (
               <>
                 <motion.div className="nx-scrim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={T_FAST} onClick={onClose} />
-                <motion.div
-                  className="nx-sheet"
-                  role="menu"
-                  initial={{ y: '100%' }}
-                  animate={{ y: 0 }}
-                  exit={{ y: '100%' }}
-                  transition={SPRING_SHEET}
-                  drag="y"
-                  dragConstraints={{ top: 0, bottom: 0 }}
-                  dragElastic={{ top: 0, bottom: 0.6 }}
-                  onDragEnd={(_, info) => { if (info.offset.y > 80 || info.velocity.y > 500) onClose() }}
-                >
-                  <span className="nx-sheet__grip" aria-hidden />
-                  {header}
-                  <div
-                    className="nx-sheet__body nx-scroll"
-                    // A list taller than the sheet scrolls; the sheet's own drag would take the finger.
-                    onPointerDown={(ev) => { if (ev.currentTarget.scrollHeight > ev.currentTarget.clientHeight) ev.stopPropagation() }}
+                <motion.div className="nx-sheet-slide" {...SHEET_SLIDE}>
+                  <motion.div
+                    className="nx-sheet"
+                    role="menu"
+                    drag="y"
+                    dragConstraints={{ top: 0, bottom: 0 }}
+                    dragElastic={{ top: 0, bottom: 0.6 }}
+                    onDragEnd={(_, info) => { if (info.offset.y > 80 || info.velocity.y > 500) onClose() }}
                   >
-                    {body}
-                  </div>
+                    <span className="nx-sheet__grip" aria-hidden />
+                    {header}
+                    <div
+                      className="nx-sheet__body nx-scroll"
+                      // A list taller than the sheet scrolls; the sheet's own drag would take the finger.
+                      onPointerDown={(ev) => { if (ev.currentTarget.scrollHeight > ev.currentTarget.clientHeight) ev.stopPropagation() }}
+                    >
+                      {body}
+                    </div>
+                  </motion.div>
                 </motion.div>
               </>
             ) : (
@@ -471,6 +477,12 @@ export function PopButton<K extends string>({ value, items, onChange, label, dis
 // dialog opened over another (the cookie field over the large Computer
 // screen) closes alone, and one that refuses to close keeps the one under it.
 const openDialogs: object[] = []
+const DIALOG_POP = {
+  initial: { opacity: 0, scale: 0.97, y: 8 },
+  animate: { opacity: 1, scale: 1, y: 0 },
+  exit: { opacity: 0, scale: 0.97, y: 8 },
+  transition: T_FAST,
+} as const
 
 export function Dialog({ open, onClose, title, children, wide = false, full = false, bare = false, className }: {
   open: boolean
@@ -550,10 +562,7 @@ export function Dialog({ open, onClose, title, children, wide = false, full = fa
               aria-modal="true"
               aria-label={title}
               className={['nx-dialog', wide && 'nx-dialog--wide', full && 'nx-dialog--full', className].filter(Boolean).join(' ')}
-              initial={sheet ? { y: '100%' } : { opacity: 0, scale: 0.97, y: 8 }}
-              animate={sheet ? { y: 0 } : { opacity: 1, scale: 1, y: 0 }}
-              exit={sheet ? { y: '100%' } : { opacity: 0, scale: 0.97, y: 8 }}
-              transition={sheet ? SPRING_SHEET : T_FAST}
+              {...(sheet ? SHEET_SLIDE : DIALOG_POP)}
             >
               {bare ? children : (
                 <>

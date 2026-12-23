@@ -10,7 +10,7 @@ import { useCallback, useLayoutEffect, useRef, useState, type PointerEvent } fro
 import { useT } from '@/lib/i18n'
 import { markPanelClick, peekBodyKey, popPeek, useRoute, type Route } from '../router'
 import type { LeaveGuard } from '../sections/agents/model'
-import { SPRING_SHEET } from '../ui/primitives'
+import { SHEET_SLIDE, SPRING_SHEET } from '../ui/primitives'
 import { PeekBody, StackHead, usePanelLife, useStepDirection } from './stack'
 import { InPanel } from './state'
 
@@ -98,33 +98,31 @@ function Sheet({ route }: { route: Route }) {
     <div ref={layer} className="nx-sheet-layer">
       {area > 0 && (
         <InPanel.Provider value>
-          <motion.section
-            ref={box}
-            className="nx-stack nx-stack--sheet"
-            tabIndex={-1}
-            aria-label={t('panel.label')}
-            style={{ height: full ? whole : half, y }}
-            initial={{ y: '100%' }}
-            animate={{ y: 0 }}
-            exit={{ y: '100%' }}
-            transition={SPRING_SHEET}
-            drag="y"
-            dragListener={false}
-            dragControls={drag}
-            dragConstraints={{ top: 0, bottom: 0 }}
-            dragElastic={{ top: 0.2, bottom: 0.7 }}
-            onDragEnd={onDragEnd}
-            onClickCapture={markPanelClick}
-            onFocusCapture={(e) => { if ((e.target as HTMLElement).closest('.nx-thread__composer, .nx-agents-editor')) grow() }}
-          >
-            <button type="button" className="nx-stack__grip" aria-label={t('panel.sheetHeight')} onPointerDown={startDrag} onClick={() => (full ? shrink() : grow())} />
-            <div className="nx-stack__drag" onPointerDown={startDrag}>
-              <StackHead route={route} phone leave={leave} />
-            </div>
-            <div key={peekBodyKey(top)} className="nx-stack__body" data-dir={dir}>
-              <PeekBody p={top} convoId={beside ? route.id : null} phone guard={leaveGuard} />
-            </div>
-          </motion.section>
+          <motion.div className="nx-sheet-slide" {...SHEET_SLIDE}>
+            <motion.section
+              ref={box}
+              className="nx-stack nx-stack--sheet"
+              tabIndex={-1}
+              aria-label={t('panel.label')}
+              style={{ height: full ? whole : half, y }}
+              drag="y"
+              dragListener={false}
+              dragControls={drag}
+              dragConstraints={{ top: 0, bottom: 0 }}
+              dragElastic={{ top: 0.2, bottom: 0.7 }}
+              onDragEnd={onDragEnd}
+              onClickCapture={markPanelClick}
+              onFocusCapture={(e) => { if ((e.target as HTMLElement).closest('.nx-thread__composer, .nx-agents-editor')) grow() }}
+            >
+              <button type="button" className="nx-stack__grip" aria-label={t('panel.sheetHeight')} onPointerDown={startDrag} onClick={() => (full ? shrink() : grow())} />
+              <div className="nx-stack__drag" onPointerDown={startDrag}>
+                <StackHead route={route} phone leave={leave} />
+              </div>
+              <div key={peekBodyKey(top)} className="nx-stack__body" data-dir={dir}>
+                <PeekBody p={top} convoId={beside ? route.id : null} phone guard={leaveGuard} />
+              </div>
+            </motion.section>
+          </motion.div>
         </InPanel.Provider>
       )}
     </div>

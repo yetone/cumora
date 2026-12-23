@@ -1,18 +1,16 @@
 import { memo, useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
 import { useShallow } from 'zustand/react/shallow'
 import type { ShippingFeatureSummary, ShippingOverview } from '@/api/client'
 import { useLocale, useT } from '@/lib/i18n'
-import { useSwipeBackProps } from '@/mobile/useSwipeBack'
+import { PushStack } from '@/mobile/PushStack'
 import { useParticipants } from '@/stores/participants'
 import { useShipping } from '@/stores/shipping'
 import { dateTime } from '../../format'
 import { haptic } from '../../haptics'
-import { useParallax } from '../../hooks'
 import { MeAvatar } from '../../MeAvatar'
 import { getRoute, goBack, href, linkClick, navigate, SHIP_NEW, useRoute, withRoute, type Route } from '../../router'
 import { IChevronLeft, IEye, IPlus } from '../../ui/icons'
-import { Dialog, dialogOpen, IconButton, INERT, menuOpen, Spinner, SPRING_PUSH } from '../../ui/primitives'
+import { Dialog, dialogOpen, IconButton, menuOpen, Spinner } from '../../ui/primitives'
 import { Feature, Picks, Progress, Status, toggle, track, type Focus } from './Feature'
 import { detailState, FEATURE_STATUS, featureTone, LEVEL, READBACK, READBACK_TONE } from './model'
 import './shipping.css'
@@ -217,29 +215,12 @@ function useEscapeBack(open: boolean): void {
 function Stack({ route, overview, focus, onOpen }: { route: Route; overview: ShippingOverview; focus: Focus | null; onOpen: Open }) {
   const open = route.id !== null
   useEscapeBack(open)
-  const swipe = useSwipeBackProps(() => goBack(LIST))
-  const listX = useParallax(swipe.x)
   return (
-    <>
-      <motion.div className="nx-phone__base" style={{ x: open ? listX : 0 }} {...(open ? INERT : {})}>
-        <List route={route} overview={overview} phone onOpen={onOpen} />
-      </motion.div>
-      <AnimatePresence>
-        {open && (
-          <motion.div
-            key="feature"
-            className="nx-phone__pushed"
-            initial={{ x: '100%' }}
-            animate={{ x: 0 }}
-            exit={{ x: '100%' }}
-            transition={SPRING_PUSH}
-            {...swipe.props}
-          >
-            <Detail route={route} phone focus={focus} />
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </>
+    <PushStack
+      base={<List route={route} overview={overview} phone onOpen={onOpen} />}
+      top={open && <Detail route={route} phone focus={focus} />}
+      onBack={() => goBack(LIST)}
+    />
   )
 }
 

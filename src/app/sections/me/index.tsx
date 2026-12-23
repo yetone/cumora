@@ -14,8 +14,7 @@
  * (parts.tsx), so Back closes them.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode, type RefObject } from 'react'
-import { AnimatePresence, motion, useTransform } from 'framer-motion'
-import { useSwipeBackProps } from '@/mobile/useSwipeBack'
+import { PushStack } from '@/mobile/PushStack'
 import { isMac } from '@/lib/runtime'
 import { useT } from '@/lib/i18n'
 import { useAuth } from '@/stores/auth'
@@ -23,7 +22,7 @@ import { useComputers } from '@/stores/computers'
 import { getRoute, goBack, href, linkClick, ME_SHEET, navigate, useRoute, withRoute, type Route } from '../../router'
 import { useMeParticipant } from '../../shellState'
 import { Avatar } from '../../ui/Avatar'
-import { Dialog, dialogOpen, IconButton, menuOpen, SPRING_SHEET } from '../../ui/primitives'
+import { Dialog, dialogOpen, IconButton, menuOpen } from '../../ui/primitives'
 import { IChevronLeft, IChevronRight, IX } from '../../ui/icons'
 import { CLUSTERS, Finding, GROUP_ICON, GROUP_TITLE, GROUPS, isGroup, roleKey, ScrollParentProvider, type GroupKey } from './parts'
 import { AboutPage, AccountPage, Identity, ProfilePage, useAppVersion } from './you'
@@ -348,62 +347,41 @@ function Screen({ back, label, onBack, children }: { back: string; label: string
   )
 }
 
-function useWidth(): number {
-  const [w, setW] = useState(() => window.innerWidth)
-  useEffect(() => {
-    const on = () => setW(window.innerWidth)
-    window.addEventListener('resize', on)
-    return () => window.removeEventListener('resize', on)
-  }, [])
-  return w
-}
-
 function Stack({ route, group }: { route: Route; group: GroupKey | null }) {
   const t = useT()
-  const w = useWidth()
   const [q, setQ] = useState('')
   const find = useRef<HTMLInputElement>(null)
   useFindKey(find)
   const toList = () => goBack(href({ section: 'me' }))
   const toChats = () => goBack(href({ section: 'chats' }))
   useBackKeys(group ? toList : toChats)
-  const swipe = useSwipeBackProps(toList)
-  const baseX = useTransform(swipe.x, (v) => -w * 0.3 + (Math.min(v, w) / w) * w * 0.3)
   const query = q.trim().toLowerCase()
   const Page = group ? PAGES[group] : null
   return (
     <div className="nx-me" data-layout="stack">
-      <motion.div className="nx-me-stack__base" style={{ x: group ? baseX : 0 }} {...(group ? { inert: '' } : {})}>
-        <Screen back={t('nav.chats')} label={t('me.title')} onBack={toChats}>
-          <div className="nx-me-col">
-            <FindField value={q} onChange={setQ} inputRef={find} />
-            {query ? <Results q={query} route={route} stack /> : (
-              <>
-                <Identity />
-                <GroupNav />
-              </>
-            )}
-          </div>
-        </Screen>
-      </motion.div>
-      <AnimatePresence initial={false}>
-        {group && Page && (
-          <motion.div
-            key="group"
-            className="nx-me-stack__pushed"
-            initial={{ x: w }}
-            animate={{ x: 0 }}
-            exit={{ x: w }}
-            transition={SPRING_SHEET}
-            {...swipe.props}
-            style={{ ...swipe.props.style, zIndex: 1 }}
-          >
-            <Screen back={t('me.title')} label={t(GROUP_TITLE[group])} onBack={toList}>
-              <div className="nx-me-col"><Page route={route} stack /></div>
-            </Screen>
-          </motion.div>
+      <PushStack
+        look="nx-me-stack"
+        initial={false}
+        base={(
+          <Screen back={t('nav.chats')} label={t('me.title')} onBack={toChats}>
+            <div className="nx-me-col">
+              <FindField value={q} onChange={setQ} inputRef={find} />
+              {query ? <Results q={query} route={route} stack /> : (
+                <>
+                  <Identity />
+                  <GroupNav />
+                </>
+              )}
+            </div>
+          </Screen>
         )}
-      </AnimatePresence>
+        top={group && Page && (
+          <Screen back={t('me.title')} label={t(GROUP_TITLE[group])} onBack={toList}>
+            <div className="nx-me-col"><Page route={route} stack /></div>
+          </Screen>
+        )}
+        onBack={toList}
+      />
     </div>
   )
 }

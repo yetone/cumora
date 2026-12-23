@@ -434,13 +434,10 @@ html.nx .nx-combo__input:focus-visible { outline: none; }
 .nx-menu__detail + .nx-menu__more { margin-left: 4px; }
 
 
+/* What brings a sheet up from the bottom edge of its layer (SHEET_SLIDE). */
+.nx-sheet-slide { position: absolute; right: 0; bottom: 0; left: 0; }
 /* Touch: menus become bottom sheets with 44px rows. */
 .nx-sheet {
-  position: fixed;
-  z-index: 81;
-  left: 0;
-  right: 0;
-  bottom: 0;
   max-height: 85dvh;
   display: flex;
   flex-direction: column;
