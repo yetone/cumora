@@ -1,5 +1,5 @@
 /**
- * The mascot: one flat cloud whose eyes, mouth and puff arm switch with its
+ * The mascot: one flat cloud whose eyes, mouth and waving arm switch with its
  * mood, so a new expression is a new part, never a new picture. It blinks
  * every 4 to 7 s, now and then twice, unless the reader asked for less motion.
  */
@@ -14,6 +14,15 @@ const BODY = (
     <circle cx="119" cy="66" r="40" />
     <circle cx="164" cy="86" r="31" />
     <rect x="30" y="84" width="180" height="64" rx="32" />
+  </>
+)
+const ARM = (
+  <>
+    <rect x="176.5" y="90" width="62" height="20" rx="10" transform="rotate(-50 207.5 100)" />
+    <circle cx="226" cy="72" r="15" />
+    <circle cx="216.5" cy="55.5" r="8" />
+    <circle cx="231" cy="53.5" r="8" />
+    <circle cx="242.5" cy="62.5" r="8" />
   </>
 )
 const STAR = 'M0-8C1-1 1-1 8 0C1 1 1 1 0 8C-1 1-1 1-8 0C-1-1-1-1 0-8Z'
@@ -52,13 +61,11 @@ export function Mascot({ mood = 'idle', height, faceRef }: { mood?: MascotMood; 
         <ellipse cx="94" cy="155" rx="15" ry="10" />
         <ellipse cx="146" cy="155" rx="15" ry="10" />
       </g>
+      <g className="nx-mascot__arm nx-mascot__line" strokeWidth={line * 2}>{ARM}</g>
       <g className="nx-mascot__line" strokeWidth={line * 2}>{BODY}</g>
       <g className="nx-mascot__white">{BODY}</g>
       <ellipse className="nx-mascot__shade" clipPath={`url(#${clip})`} cx="120" cy="178" rx="124" ry="42" />
-      <g className="nx-mascot__arm">
-        <circle className="nx-mascot__line" cx="198" cy="88" r="12" strokeWidth={line * 2} />
-        <circle className="nx-mascot__white" cx="198" cy="88" r="12" />
-      </g>
+      <g className="nx-mascot__arm nx-mascot__white">{ARM}</g>
       <g ref={faceRef} className="nx-mascot__face">
         <g className="nx-mascot__cheeks">
           <ellipse cx="84" cy="114" rx="9" ry="5.5" />

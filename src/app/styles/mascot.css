@@ -19,8 +19,8 @@
 .nx-mascot__o { opacity: 0; transition: opacity var(--duration-quick); }
 .nx-mascot__arm {
   opacity: 0;
-  transform-box: view-box;
-  transform-origin: 186px 104px;
+  transform-box: fill-box;
+  transform-origin: 15% 88%;
   transform: rotate(40deg);
   transition: opacity var(--duration-fast), transform var(--duration-fast) var(--ease-bounce);
 }
@@ -47,8 +47,8 @@
   50% { transform: scale(0.7) rotate(20deg); }
 }
 @keyframes nx-mascot-wave {
-  0%, 100% { transform: rotate(0deg); }
-  50% { transform: rotate(-22deg); }
+  0%, 100% { transform: rotate(-8deg); }
+  50% { transform: rotate(9deg); }
 }
 @media (prefers-reduced-motion: reduce) {
   .nx-mascot__face { transition: none; }
