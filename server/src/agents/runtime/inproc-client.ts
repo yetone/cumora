@@ -21,24 +21,7 @@ import { clearHold, clearHeldAttempts } from '../seen-boundary.js'
 import { CH_MESSAGE_NEW, CH_TYPING, publish, redis } from '../../redis.js'
 import { enqueueBroadcast, nudgeRealtimeOutbox } from '../../realtime-outbox.js'
 import { notifyAlert } from '../../alerting.js'
-import { freshenMessageAttachments } from '../../storage.js'
-
-/** Re-sign attachment download URLs just-in-time when loading messages for an
- *  agent turn. The url stored in `messages.attachment` is signed with a TTL
- *  (R2_URL_TTL_SECONDS, default 1h) and goes stale; by the time an agent uses
- *  it — cloud vision fetch, the text-context link, or a BYOA engine opening the
- *  link — the HMAC has expired → 403 → "can't see the image". Re-sign each row's
- *  attachment so every consumer gets a URL valid for a fresh TTL. Best-effort:
- *  freshenAttachmentUrl keeps the stored url on any failure. */
-async function refreshAttachmentUrls(rows: ReadonlyArray<{ attachment?: unknown; attachments?: unknown }>): Promise<void> {
-  await Promise.all(rows.map(async (r) => {
-    const stored = r.attachments ?? r.attachment
-    if (!stored) return
-    try {
-      Object.assign(r, await freshenMessageAttachments(stored))
-    } catch { /* keep the stored (possibly stale) url */ }
-  }))
-}
+import { refreshMessageAttachments } from '../../attachments/refresh.js'
 
 /** Per-agent consecutive failure tracker for the busy heartbeat in
  *  this process. Capped at INPROC_BUSY_HEARTBEAT_ALERT_THRESHOLD;
@@ -237,7 +220,7 @@ export class InProcRuntimeClient implements AgentRuntimeClient {
         LIMIT 200`,
       values: [agentId],
     })
-    await refreshAttachmentUrls(rows)
+    await refreshMessageAttachments(pool, rows)
     // NOTE: This used to call recordSeen() here to advance the freshness-
     // preflight boundary, but that fired for EVERY caller of loadInbox —
     // including `maybeSteer`'s "probe to decide whether to steer" path
@@ -480,7 +463,7 @@ export class InProcRuntimeClient implements AgentRuntimeClient {
         ORDER BY conversation_id, created_at ASC`,
       [agentId, companyId, conversationIds],
     )
-    await refreshAttachmentUrls(rows)
+    await refreshMessageAttachments(pool, rows)
     return rows
   }
 

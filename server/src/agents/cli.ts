@@ -11,7 +11,7 @@
 
 import { pool } from '../db/pool.js'
 import type { PoolClient } from 'pg'
-import { storage, freshenMessageAttachments, type StoredAttachment } from '../storage.js'
+import { storage, storageKeyFromPublicUrl, type StoredAttachment } from '../storage.js'
 import { normalizeAttachments } from '../../../shared/attachments.js'
 import { CAPPED_LIST_ORDER } from '../calendar.js'
 import { env } from '../env.js'
@@ -43,7 +43,8 @@ import {
 import { memoryMetaForWrite, resolveMemoryWriteSource } from './memory-write.js'
 import { wakeKanbanAgents } from './kanban-wake.js'
 import { isBoardDueOn } from './board-due-date.js'
-import { grantAttachment } from '../attachments/grants.js'
+import { grantAttachment, hasAttachmentGrant, isGrantableAttachmentKey } from '../attachments/grants.js'
+import { refreshMessageAttachments } from '../attachments/refresh.js'
 import {
   enqueueBroadcast,
   nudgeRealtimeOutbox,
@@ -253,20 +254,6 @@ async function releaseTenantWork(
     taskType,
     subject,
   })
-}
-
-/** Re-sign one row's attachment from its stored key. Matches the
- *  pattern in api/router.ts so a storage hiccup on one row never
- *  fails the whole list — falls back to the stored (possibly stale)
- *  URL with a warning. */
-async function freshenRowAttachment(row: { id: string; attachment?: StoredAttachment | null; attachments?: readonly StoredAttachment[] | null }): Promise<void> {
-  const stored = row.attachments?.length ? row.attachments : row.attachment
-  if (!stored) return
-  try {
-    Object.assign(row, await freshenMessageAttachments(stored))
-  } catch (e) {
-    console.warn(`[cli] freshenMessageAttachments failed for message ${row.id}; falling back to stored URL`, e)
-  }
 }
 
 /** One-line, agent-readable summary of an attachment. */
@@ -842,7 +829,7 @@ async function cmdMessages(parsed: ParsedArgs): Promise<CliResult> {
        ORDER BY m.sequence DESC LIMIT ${limitParam}`,
     params,
   )
-  for (const row of rows) await freshenRowAttachment(row)
+  await refreshMessageAttachments(pool, rows)
   const inOrder = rows.reverse()
   const attachmentReads = attachmentReadsFor(inOrder)
   // Advance the Redis "seen" boundary — `cumora messages` just showed
@@ -992,7 +979,7 @@ async function cmdSearch(parsed: ParsedArgs): Promise<CliResult> {
       ORDER BY m.created_at DESC LIMIT ${limitParam}`,
     params,
   )
-  for (const row of rows) await freshenRowAttachment(row)
+  await refreshMessageAttachments(pool, rows)
   const attachmentReads = attachmentReadsFor(rows)
   if (parsed.flags.json) return ok(JSON.stringify(rows, null, 2), undefined, attachmentReads)
   if (rows.length === 0) return ok(`(no matches for "${query}"${inConvo ? ` in ${inConvo}` : ''})`)
@@ -1200,7 +1187,7 @@ async function loadInbox(agentId: string): Promise<InboxItem[]> {
       LIMIT 200`,
     [agentId],
   )
-  for (const row of rows) await freshenRowAttachment(row)
+  await refreshMessageAttachments(pool, rows)
   return rows
 }
 
@@ -1307,7 +1294,7 @@ async function cmdGlance(parsed: ParsedArgs): Promise<CliResult> {
       LIMIT 12`,
     [convoId, me, companyId],
   )
-  for (const row of rows) await freshenRowAttachment(row)
+  await refreshMessageAttachments(pool, rows)
   const recent = rows.reverse()
   const attachmentReads = attachmentReadsFor(recent)
 
@@ -2339,7 +2326,8 @@ async function cmdReply(
   }
 
   // Optional attachment in three flavors:
-  //   --attach <url>                    — share an existing URL (no key, won't re-sign)
+  //   --attach <url>                    — share an existing URL; a Cumora file must
+  //                                       belong to this workspace
   //   --generate-image "<prompt>"       — call the image model, upload to storage,
   //                                       attach with signed URL + key
   //   --attach-text "<filename>" "..."  — save the content as a real file and attach it
@@ -2391,6 +2379,10 @@ async function cmdReply(
     }
   } else if (parsed.flags.attach) {
     const url = String(parsed.flags.attach)
+    const key = storageKeyFromPublicUrl(url)
+    if (key && isGrantableAttachmentKey(key) && !(await hasAttachmentGrant(pool, companyId, key))) {
+      return err('--attach: that file was not uploaded in this workspace; send the file itself with --attach-bytes')
+    }
     const name = parsed.flags['attach-name'] ? String(parsed.flags['attach-name']) : url.split('/').pop() ?? 'attachment'
     attachment = { url, name, kind: 'img' }
   }

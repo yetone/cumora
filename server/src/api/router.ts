@@ -15,7 +15,7 @@ import type { PoolClient } from 'pg'
 import {
   storage, UPLOAD_DIR, normalizeStorageKey,
   storageKeyFromPublicUrl, messageAttachmentStorageKey,
-  CHAT_ATTACHMENT_MIME_POLICY, freshenMessageAttachments,
+  CHAT_ATTACHMENT_MIME_POLICY,
   resolveMessageAttachments, validateChatUpload,
 } from '../storage.js'
 import { healthPool, pool } from '../db/pool.js'
@@ -82,6 +82,7 @@ import { companyTier } from '../tier.js'
 import { registerCodingRoutes } from '../coding.js'
 import { createShippingRouter } from './shipping-router.js'
 import { grantAttachment, hasAttachmentGrant, isGrantableAttachmentKey } from '../attachments/grants.js'
+import { refreshMessageAttachments } from '../attachments/refresh.js'
 import {
   findIdempotentCreate, IdempotencyConflictError,
   parseRequestId, requestHash,
@@ -4283,6 +4284,13 @@ api.post('/conversations/:id/read', async (req, res) => {
   res.json({ ok: true })
 })
 
+/** SQL for the storage key of a mail attachment `ea`: NULL when its workspace
+ *  does not hold the file, which the client shows as a file without a link. */
+const MAIL_FILE_KEY = `(
+  SELECT g.storage_key FROM attachment_grants g
+   WHERE g.storage_key = ea.storage_key AND g.company_id = ea.company_id AND g.status = 'active'
+)`
+
 api.get('/conversations/:id/messages', async (req, res) => {
   const { id } = req.params
   try {
@@ -4363,7 +4371,7 @@ api.get('/conversations/:id/messages', async (req, res) => {
                     'filename', ea.filename,
                     'mimeType', ea.mime_type,
                     'sizeBytes', ea.size_bytes,
-                    'storageKey', ea.storage_key,
+                    'storageKey', ${MAIL_FILE_KEY},
                     'truncated', ea.truncated
                   ) ORDER BY ea.created_at)
                    FROM email_attachments ea
@@ -4438,25 +4446,7 @@ api.get('/conversations/:id/messages', async (req, res) => {
     // Pulled DESC for the LIMIT to land on the *newest* `limit` rows; flip
     // back to ASC so the renderer's append-only assumptions still hold.
     rows.reverse()
-    // Re-sign every persisted attachment URL with a fresh expiry so
-    // historical messages don't break after the original signature's TTL.
-    // No-op for attachments without a stored `key` (legacy local mode).
-    //
-    // A storage-backend hiccup on ONE row used to 500 the whole list —
-    // wrap each refresh so a single bad attachment falls back to its
-    // stored (possibly stale) URL instead of bringing down the response.
-    for (const row of rows) {
-      const stored = row.attachments ?? row.attachment
-      if (!stored) continue
-      try {
-        Object.assign(row, await freshenMessageAttachments(stored))
-      } catch (e) {
-        console.warn(
-          `[messages] freshenMessageAttachments failed for message ${row.id} in ${id}; ` +
-          `falling back to stored URL`, e,
-        )
-      }
-    }
+    await refreshMessageAttachments(pool, rows)
     // Email attachments: same idea, different shape. The SQL JOIN returns
     // each attachment with its storage_key; resolve a fresh public URL so
     // the client can <a href=…> straight away. Truncated entries (worker
@@ -4545,10 +4535,10 @@ api.get('/conversations/:id/files', safe(async (req, res) => {
              UNION ALL
              SELECT jsonb_build_object(
                       'name', ea.filename, 'mime', ea.mime_type, 'size', ea.size_bytes,
-                      'key', CASE WHEN ea.truncated THEN NULL ELSE ea.storage_key END
+                      'key', CASE WHEN ea.truncated THEN NULL ELSE ${MAIL_FILE_KEY} END
                     ),
                     true, 100 + row_number() OVER (ORDER BY ea.created_at, ea.id),
-                    (ea.mime_type LIKE 'image/%' AND ea.storage_key IS NOT NULL AND NOT ea.truncated)
+                    (ea.mime_type LIKE 'image/%' AND ${MAIL_FILE_KEY} IS NOT NULL AND NOT ea.truncated)
                FROM email_attachments ea
               WHERE ea.message_id = m.id
            ) x
@@ -4562,16 +4552,12 @@ api.get('/conversations/:id/files', safe(async (req, res) => {
       LIMIT $4`,
     [id, kind, before, limit],
   )
-  const out = await Promise.all(rows.map(async ({ files, ...row }) => {
-    const chat = files.filter((f) => !f.email).map((f) => f.a)
-    let chatFiles: readonly AttachmentDescriptor[] = []
-    if (chat.length > 0) {
-      try { chatFiles = (await freshenMessageAttachments(chat)).attachments }
-      catch (e) {
-        console.warn(`[files] freshenMessageAttachments failed for message ${row.messageId}; falling back to stored URL`, e)
-        chatFiles = normalizeAttachments(chat)
-      }
-    }
+  const chat = rows.map(({ messageId, files }) => ({
+    id: messageId, attachments: files.filter((f) => !f.email).map((f) => f.a) as unknown,
+  }))
+  await refreshMessageAttachments(pool, chat)
+  const out = await Promise.all(rows.map(async ({ files, ...row }, i) => {
+    const chatFiles = normalizeAttachments(chat[i].attachments)
     const mailFiles = await Promise.all(files.filter((f) => f.email).map((f) => emailRoomFile(f.a, f.photo)))
     return { ...row, files: [...chatFiles, ...mailFiles] }
   }))
@@ -5428,17 +5414,7 @@ api.get('/conversations/:id/messages/:rootId/replies', async (req, res) => {
         ORDER BY m.sequence ASC`,
       [id, rootId, tenant],
     )
-    for (const row of rows) {
-      const stored = row.attachments ?? row.attachment
-      if (!stored) continue
-      try { Object.assign(row, await freshenMessageAttachments(stored)) }
-      catch (e) {
-        console.warn(
-          `[replies] freshenMessageAttachments failed for message ${row.id}; ` +
-          `falling back to stored URL`, e,
-        )
-      }
-    }
+    await refreshMessageAttachments(pool, rows)
     res.json(rows)
   } catch (e) {
     // Don't bury HttpError under 500 — those carry real status codes

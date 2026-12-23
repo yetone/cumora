@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { createServer, type Server } from 'node:http'
 import { after, before, beforeEach, test } from 'node:test'
 import * as Y from 'yjs'
+import { grantAttachment } from '../attachments/grants.js'
 import { pool } from '../db/pool.js'
 import { drainWorkspaceCleanupJobs, findReferencedStorageKeys } from '../workspace-cleanup.js'
 import { markdownToYXml } from '../documents/markdown.js'
@@ -90,6 +91,7 @@ async function createDocWithImage(
      VALUES ($1, $2, 'Test Doc', $3)`,
     [docId, companyId, creatorId],
   )
+  await grantAttachment(pool, companyId, imageKey)
   const doc = new Y.Doc()
   const fragment = doc.getXmlFragment('default')
   const nodes = markdownToYXml(`Here is an image:\n\n![embedded](/${imageKey})`)

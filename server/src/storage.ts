@@ -471,8 +471,7 @@ function buildStorage(): Storage {
 
 export const storage: Storage = buildStorage()
 
-/** Stored attachment shape — mirror of AttachmentPayload in the router.
- *  Defined here so the freshening helper has no circular import. */
+/** Stored attachment shape — mirror of AttachmentPayload in the router. */
 export interface StoredAttachment {
   url: string
   name: string
@@ -483,23 +482,11 @@ export interface StoredAttachment {
   [extra: string]: unknown
 }
 
-/** Re-sign an attachment's `url` from its stored `key` so each response
- *  carries a fresh signature. Without this, persisted message URLs would
- *  expire and break historical bubbles after the TTL window. Returns the
- *  input unchanged when no key is stored (legacy local-mode attachments)
- *  or storage doesn't need signing. */
-export async function freshenAttachmentUrl<T extends StoredAttachment | null | undefined>(
-  att: T,
-): Promise<T> {
-  if (!att) return att
-  // Re-sign from the stored key, or derive it from the (possibly already-signed)
-  // url — older attachments persisted no `key`, and without this they'd be stuck
-  // with a stale signed url that 403s once its TTL lapses.
-  const key = att.key ?? (att.url ? storageKeyFromPublicUrl(att.url) : null)
-  if (!key) return att
-  const url = await storage.publicUrl(key)
-  if (url === att.url && att.key === key) return att
-  return { ...att, url, key } as T
+/** The stored object behind a saved attachment: its key, or the key inside its
+ *  URL for a row saved without one. Null for a file outside Cumora storage. */
+export function storedAttachmentKey(attachment: { key?: string; url?: string }): string | null {
+  if (attachment.key) return normalizeStorageKey(attachment.key)
+  return attachment.url ? storageKeyFromPublicUrl(attachment.url) : null
 }
 
 export type ResolveMessageAttachmentsResult =
@@ -591,19 +578,25 @@ export async function resolveMessageAttachments(
 }
 
 /** Add the canonical ordered list plus the first-entry legacy projection to a
- *  message response without changing any surrounding fields. */
+ *  message response without changing any surrounding fields. Each file that
+ *  `maySign` accepts gets a fresh URL and its `key`. A refused file keeps its
+ *  stored URL and loses `key`, so a reader can trust every `key` it sees. */
 export async function freshenMessageAttachments(
   value: unknown,
+  maySign: (key: string) => boolean,
 ): Promise<{ attachment?: AttachmentDescriptor; attachments: readonly AttachmentDescriptor[] }> {
   const attachments = await Promise.all(normalizeAttachments(value).map(async (attachment) => {
-    const freshened = await freshenAttachmentUrl({
-      ...attachment,
-      url: attachment.url ?? '',
-    })
-    return {
-      ...attachment,
-      ...(freshened.url ? { url: freshened.url } : {}),
-      ...(freshened.key ? { key: freshened.key } : {}),
+    const key = storedAttachmentKey(attachment)
+    if (!key) return attachment
+    if (!maySign(key)) {
+      const { key: _refused, ...rest } = attachment
+      return rest
+    }
+    try {
+      return { ...attachment, key, url: await storage.publicUrl(key) }
+    } catch (e) {
+      console.warn(`[storage] could not sign ${key}; keeping the stored URL`, e)
+      return attachment
     }
   }))
   return {

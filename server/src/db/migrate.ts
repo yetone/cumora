@@ -75,6 +75,7 @@ import {
   CODING_SESSION_CONTROL_SQL,
   codingSessionControlChecksum,
 } from './migrations/0022-coding-session-control.js'
+import { ATTACHMENT_OWNERSHIP_SQL, attachmentOwnershipChecksum } from './migrations/0023-attachment-ownership.js'
 
 /** Frozen data backfill embedded in migration 0001. Exported so its behavior
  * can be exercised against PostgreSQL without replaying the whole migration. */
@@ -2732,6 +2733,12 @@ const VERSIONED_MIGRATIONS: readonly VersionedMigration[] = [
     sourceChecksum: codingSessionControlChecksum(),
     transactional: true,
     up: async (client) => { await client.query(CODING_SESSION_CONTROL_SQL) },
+  },
+  {
+    ...SCHEMA_MIGRATIONS[22],
+    sourceChecksum: attachmentOwnershipChecksum(),
+    transactional: true,
+    up: async (client) => { await client.query(ATTACHMENT_OWNERSHIP_SQL) },
   },
 ]
 

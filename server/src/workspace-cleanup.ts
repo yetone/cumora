@@ -14,6 +14,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
+import { grantedAttachmentKeys, isGrantableAttachmentKey } from './attachments/grants.js'
 import { pool } from './db/pool.js'
 import { collectDocumentStorageKeys } from './documents/rooms.js'
 import { env } from './env.js'
@@ -51,12 +52,15 @@ const workerId = `workspace-cleanup-${process.pid}-${randomUUID().slice(0, 8)}`
 let workerTimer: NodeJS.Timeout | null = null
 let workerRunning = false
 
+/** Queue the deletion of the files and runtimes that a workspace holds. */
 export async function enqueueWorkspaceCleanup(
   client: PoolClient,
   input: { companyId: string; agentIds: string[]; storageKeys: string[] },
 ): Promise<string | null> {
   const agentIds = [...new Set(input.agentIds)]
-  const storageKeys = [...new Set(input.storageKeys.map(normalizeStorageKey).filter((key): key is string => !!key))]
+  const named = [...new Set(input.storageKeys.map(normalizeStorageKey).filter((key): key is string => !!key))]
+  const granted = await grantedAttachmentKeys(client, input.companyId, named)
+  const storageKeys = named.filter((key) => !isGrantableAttachmentKey(key) || granted.has(key))
   if (agentIds.length === 0 && storageKeys.length === 0) return null
   const id = randomUUID()
   await client.query(

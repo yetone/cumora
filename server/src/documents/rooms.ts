@@ -16,6 +16,7 @@
  */
 import * as Y from 'yjs'
 import type { PoolClient } from 'pg'
+import { grantedAttachmentKeys, isGrantableAttachmentKey } from '../attachments/grants.js'
 import { pool } from '../db/pool.js'
 import { compactDocument, readDocumentState } from './persistence.js'
 import {
@@ -215,7 +216,7 @@ async function getOrCreateRoom(
       }
     })
     normalizeMarkdownImageParagraphs(doc, pmFragment(doc), { originId: 'system:doc-image-normalize', authorId: 'system' })
-    await refreshDocumentImageUrls(doc, pmFragment(doc), { originId: 'system:doc-image-refresh', authorId: 'system' })
+    await refreshDocumentImageUrls(room, dbClient)
   })().catch((error) => {
     // Never cache a rejected hydration promise. A transient DB timeout or a
     // corrupt row must fail the current waiters, but a later request should be
@@ -237,7 +238,7 @@ export async function subscribe(
   sub: DocSubscriber,
 ): Promise<{ initialState: Uint8Array }> {
   const room = await getOrCreateRoom(documentId, companyId)
-  await refreshDocumentImageUrls(room.doc, pmFragment(room.doc), { originId: 'system:doc-image-refresh', authorId: 'system' })
+  await refreshDocumentImageUrls(room)
   room.subs.add(sub)
   return { initialState: Y.encodeStateAsUpdate(room.doc) }
 }
@@ -437,31 +438,34 @@ function collectImageElements(parent: Y.XmlFragment | Y.XmlElement, out: Y.XmlEl
   }
 }
 
-async function refreshDocumentImageUrls(
-  doc: Y.Doc,
-  fragment: Y.XmlFragment,
-  origin: ImageNormalizeOrigin,
-): Promise<number> {
+/** Give each stored image that this workspace holds a working `src`. */
+async function refreshDocumentImageUrls(room: Room, dbClient?: PoolClient): Promise<void> {
   const images: Y.XmlElement[] = []
-  collectImageElements(fragment, images)
-  const updates: Array<{ el: Y.XmlElement; key: string; url: string | null }> = []
+  collectImageElements(pmFragment(room.doc), images)
+  const stale: Array<{ el: Y.XmlElement; key: string; src: string; hasKey: boolean; shouldRefresh: boolean }> = []
   for (const el of images) {
-    const src = xmlAttrString(el, 'src')
-    const currentKey = normalizeStorageKey(xmlAttrString(el, 'storageKey'))
-    const key = currentKey ?? imageStorageKey(el)
+    const key = imageStorageKey(el)
     if (!key) continue
+    const src = xmlAttrString(el, 'src')
+    const hasKey = normalizeStorageKey(xmlAttrString(el, 'storageKey')) !== null
     const shouldRefresh = shouldRefreshDocumentImageUrl(src, key)
-    const url = shouldRefresh ? await storage.publicUrl(key) : null
-    if (!currentKey || (url && url !== src)) updates.push({ el, key, url })
+    if (shouldRefresh || !hasKey) stale.push({ el, key, src, hasKey, shouldRefresh })
   }
-  if (updates.length === 0) return 0
-  doc.transact(() => {
+  if (stale.length === 0) return
+  const granted = await grantedAttachmentKeys(dbClient ?? pool, room.companyId, stale.map((image) => image.key))
+  const updates: Array<{ el: Y.XmlElement; key: string; url: string | null }> = []
+  for (const { el, key, src, hasKey, shouldRefresh } of stale) {
+    if (isGrantableAttachmentKey(key) && !granted.has(key)) continue
+    const url = shouldRefresh ? await storage.publicUrl(key) : null
+    if (!hasKey || (url && url !== src)) updates.push({ el, key, url })
+  }
+  if (updates.length === 0) return
+  room.doc.transact(() => {
     for (const update of updates) {
       update.el.setAttribute('storageKey', update.key)
       if (update.url) update.el.setAttribute('src', update.url)
     }
-  }, origin as never)
-  return updates.length
+  }, { originId: 'system:doc-image-refresh', authorId: 'system' } as never)
 }
 
 /** Walk a ProseMirror Y.XmlFragment depth-first, yielding every Y.XmlText
@@ -709,7 +713,7 @@ export async function readDocumentText(
   dbClient?: PoolClient,
 ): Promise<string> {
   const room = await getOrCreateRoom(documentId, companyId, dbClient)
-  await refreshDocumentImageUrls(room.doc, pmFragment(room.doc), { originId: 'system:doc-image-refresh', authorId: 'system' })
+  await refreshDocumentImageUrls(room, dbClient)
   return fragmentToPlainText(pmFragment(room.doc))
 }
 

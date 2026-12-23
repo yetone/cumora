@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict'
 import { createServer, type Server } from 'node:http'
 import { after, before, beforeEach, test } from 'node:test'
+import { grantAttachment } from '../attachments/grants.js'
 import { pool } from '../db/pool.js'
 import {
   buildApiTestApp, ensureSchemaOnce, resetAllTables, seedUserMembership, teardownAll,
@@ -74,6 +75,7 @@ beforeEach(async () => {
        ('ea2', 'm3', $1, $2, 'big.zip', 'application/zip', 99999999, NULL, true, NOW())`,
     [ROOM_ID, COMPANY_ID],
   )
+  await grantAttachment(pool, COMPANY_ID, 'email-attachments/photo.jpg')
   await message('m4', 4, 'text', [{ name: 'c.png', kind: 'img', url: '/uploads/c.png', mime: 'image/png' }])
 })
 

@@ -53,6 +53,20 @@ export async function hasAttachmentGrant(
   return result.rows.length === 1
 }
 
+/** The keys among `storageKeys` that a tenant may read, in one query. */
+export async function grantedAttachmentKeys(
+  db: AttachmentGrantQueryable,
+  companyId: string,
+  storageKeys: readonly string[],
+): Promise<Set<string>> {
+  const { rows } = await db.query<{ storage_key: string }>(
+    `SELECT storage_key FROM attachment_grants
+      WHERE company_id = $1 AND storage_key = ANY($2::text[]) AND status = 'active'`,
+    [companyId, storageKeys],
+  )
+  return new Set(rows.map((row) => row.storage_key))
+}
+
 export function isGrantableAttachmentKey(storageKey: string): boolean {
   return grantableStorageKey(storageKey)
 }

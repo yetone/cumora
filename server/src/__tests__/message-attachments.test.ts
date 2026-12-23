@@ -207,7 +207,7 @@ test('response freshening retains all entries and sets the legacy first entry', 
   const result = await freshenMessageAttachments([
     attachment('one.txt', { url: '/uploads/attachments/one.txt' }),
     attachment('two.txt', { url: '/uploads/attachments/two.txt' }),
-  ])
+  ], () => true)
   assert.deepEqual(result.attachments.map((item) => item.name), ['one.txt', 'two.txt'])
   assert.deepEqual(result.attachment, result.attachments[0])
 })

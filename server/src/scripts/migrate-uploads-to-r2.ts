@@ -110,7 +110,7 @@ async function migrateMessageAttachments(): Promise<void> {
     const up = await uploadLegacyFile(filename)
     if (!up) continue
     // Stamp both `url` and `key` onto the JSONB — `key` is what
-    // `freshenAttachmentUrl` uses to re-sign on every read, so this
+    // `refreshMessageAttachments` signs on every read, so this
     // ensures historical bubbles stay live past the initial TTL.
     const next = { ...r.attachment, url: up.url, key: up.key }
     await pool.query(

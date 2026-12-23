@@ -408,11 +408,13 @@ interface TrustedAttachmentSource {
 
 /** Resolve message content exclusively from Cumora storage. The persisted URL
  *  is presentation data and must never select a server-side fetch target;
- *  regenerate it from the validated key and fail closed for legacy/external
- *  references. External image links remain visible in text context, but are
- *  deliberately not downloaded by this process. */
+ *  regenerate it from the validated key and fail closed without one. The
+ *  runtime loader leaves `key` only on a file this workspace holds, so a key
+ *  that could be read out of the URL is not used. External image links remain
+ *  visible in text context, but are deliberately not downloaded by this
+ *  process. */
 async function trustedAttachmentSource(att: InboxAttachment): Promise<TrustedAttachmentSource | null> {
-  const key = messageAttachmentStorageKey(att, env.R2_PUBLIC_BASE)
+  const key = att.key ? messageAttachmentStorageKey(att, env.R2_PUBLIC_BASE) : null
   if (!key) return null
   try {
     const { storage } = await import('../storage.js')
