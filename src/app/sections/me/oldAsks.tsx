@@ -28,22 +28,24 @@ export function OldAsksBlock() {
       <List>
         <OffOnRow label={t('me.oldAsks.gray')} hint={t('me.oldAsks.grayHint')} on={on} onChange={(v) => save({ on: v })} disabled={!loaded} />
         <Row label={label}>
-          <input
-            className="nx-input nx-mono nx-me-num"
-            inputMode="numeric"
-            aria-label={label}
-            aria-invalid={invalid || undefined}
-            disabled={!loaded || !on}
-            value={edit?.text ?? n}
-            onChange={(e) => {
-              const text = e.target.value
-              const from = edit?.from ?? n
-              const next = countOf(text) ?? from
-              setEdit({ text, from })
-              if (next !== n) save({ n: next })
-            }}
-            onBlur={() => setEdit(null)}
-          />
+          <label className="nx-me-num">
+            <input
+              className="nx-input nx-mono"
+              inputMode="numeric"
+              aria-label={label}
+              aria-invalid={invalid || undefined}
+              disabled={!loaded || !on}
+              value={edit?.text ?? n}
+              onChange={(e) => {
+                const text = e.target.value
+                const from = edit?.from ?? n
+                const next = countOf(text) ?? from
+                setEdit({ text, from })
+                if (next !== n) save({ n: next })
+              }}
+              onBlur={() => setEdit(null)}
+            />
+          </label>
           <Seg
             label={label}
             value={unit}

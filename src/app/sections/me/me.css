@@ -243,9 +243,10 @@ html.nx.dark {
 .nx-me-seg__label { position: relative; }
 
 /* A number before its unit, as tall as the segmented control beside it. */
-.nx-me-row .nx-me-num { flex: none; width: 56px; height: 26px; padding: 0 8px; border-radius: 7px; font-size: var(--text-caption); text-align: right; }
-.nx-me-row .nx-me-num:disabled { opacity: 0.5; }
-.nx-me-row .nx-me-num[aria-invalid="true"] { box-shadow: inset 0 0 0 1px var(--destructive); }
+.nx-me-num { flex: none; display: flex; }
+.nx-me-num .nx-input { width: 56px; height: 26px; padding: 0 8px; border-radius: 7px; font-size: var(--text-caption); text-align: right; }
+.nx-me-num .nx-input:disabled { opacity: 0.5; }
+.nx-me-num .nx-input[aria-invalid="true"] { box-shadow: inset 0 0 0 1px var(--destructive); }
 
 /* Pop-up button: the current value and a chevron, opening a menu. */
 .nx-me-pop {
@@ -450,7 +451,8 @@ html.nx.dark {
   .nx-me-seg { border-radius: 8px; }
   .nx-me-seg__opt { height: 34px; padding: 0 14px; border-radius: 6px; font-size: var(--text-body); }
   .nx-me-seg__thumb { border-radius: 6px; }
-  .nx-me-row .nx-me-num { width: 64px; height: 38px; border-radius: 8px; font-size: 16px; }
+  .nx-me-num { padding: 3px 0; margin: -3px 0; }
+  .nx-me-num .nx-input { width: 64px; height: 38px; border-radius: 8px; font-size: 16px; }
   .nx-me-pop { height: 34px; padding: 0 8px 0 12px; border-radius: 8px; font-size: var(--text-body); }
   .nx-me-btn { height: 36px; padding: 0 14px; border-radius: 9px; font-size: var(--me-title-3); }
   .nx-me-btn--text { height: auto; padding: 8px 10px; font-size: var(--text-body); }

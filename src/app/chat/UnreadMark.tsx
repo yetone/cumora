@@ -4,7 +4,9 @@
  * a gray hourglass while the screen stays open: the marks follow the clock.
  */
 import { useLocale, useT } from '@/lib/i18n'
+import { useConversations } from '@/stores/conversations'
 import { usePrefs } from '@/stores/preferences'
+import type { PublicAsk } from '@/types'
 import { useAtNow } from '../hooks'
 import { unreadBadge } from '../shellState'
 import { IHourglass } from '../ui/icons'
@@ -15,14 +17,20 @@ const cls = (...c: (string | false | undefined)[]) => ['nx-badge', ...c].filter(
 
 function useOldCount(times: readonly string[]): number {
   const limit = usePrefs((s) => redFor(oldAsksOf(s.prefs[OLD_ASKS])))
-  return useAtNow((now) => countOld(times, limit, now), limit !== Infinity && times.length > 0)
+  const old = (now: number) => countOld(times, limit, now)
+  // The clock runs only while one of them can still turn old.
+  return useAtNow(old, limit !== Infinity && old(Date.now()) < times.length)
 }
 
-function OldMark({ label, n, className }: { label: 'ask.old' | 'chats.oldAsks'; n: number; className?: string }) {
-  const t = useT()
+function useAge(): string {
   const locale = useLocale()
-  const age = usePrefs((s) => ageText(oldAsksOf(s.prefs[OLD_ASKS]), locale))
-  const text = t(label, { age, n })
+  const stored = usePrefs((s) => s.prefs[OLD_ASKS])
+  return ageText(oldAsksOf(stored), locale)
+}
+
+function OldMark({ n, className }: { n: number; className?: string }) {
+  const t = useT()
+  const text = t('chats.oldAsks', { age: useAge(), n })
   const tip = useTooltip(text)
   // The empty title keeps a tile's own title from covering the tooltip.
   return <span role="img" aria-label={text} title="" className={cls('nx-badge--old', className)} {...tip}><IHourglass /></span>
@@ -46,7 +54,7 @@ export function UnreadMark({ unread, alerts, asks, tone, className }: {
   const red = alerts - old
   return (
     <>
-      {old > 0 && <OldMark label="chats.oldAsks" n={old} className={className} />}
+      {old > 0 && <OldMark n={old} className={className} />}
       {red > 0
         ? <span role="img" className={cls('nx-badge--alert', className)} aria-label={t('chats.alertCount', { n: red })}>{unreadBadge(red)}</span>
         : unread > 0 && <span role="img" aria-label={t('chat.unreadCount', { n: unread })} className={cls('nx-badge--dot', tone && `nx-badge--${tone}`, className)} />}
@@ -54,7 +62,15 @@ export function UnreadMark({ unread, alerts, asks, tone, className }: {
   )
 }
 
-/** What the status line of an open question card starts with. */
-export function AskMark({ askedAt }: { askedAt: string }) {
-  return useOldCount([askedAt]) > 0 ? <OldMark label="ask.old" n={1} /> : <span className="nx-ask__dot" aria-hidden />
+/** What an open question card needs, on its status line. Of an old question the
+ *  line also says why it is gray, because touch shows no tooltip. */
+export function AskNeeds({ card, needs }: { card: PublicAsk; needs: string }) {
+  const t = useT()
+  const age = useAge()
+  // An older server sends no times, so its chat list keeps the question red.
+  const dated = useConversations((s) => !!s.list.find((c) => c.id === card.conversationId)?.openAskTimes)
+  const old = useOldCount(dated ? [card.createdAt] : []) > 0
+  return old
+    ? <><span className="nx-badge nx-badge--old" aria-hidden><IHourglass /></span>{needs} · {t('ask.old', { age })}</>
+    : <><span className="nx-ask__dot" aria-hidden />{needs}</>
 }

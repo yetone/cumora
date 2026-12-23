@@ -23,6 +23,7 @@ let server: ViteDevServer
 let UnreadMark: typeof import('../src/app/chat/UnreadMark')['UnreadMark']
 let AskCard: typeof import('../src/app/chat/AskCard')['AskCard']
 let prefs: { getInitialState: () => object }
+let conversations: { getInitialState: () => object }
 
 const storageDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
 
@@ -42,8 +43,9 @@ before(async () => {
   })
   UnreadMark = (await server.ssrLoadModule('/src/app/chat/UnreadMark.tsx')).UnreadMark
   AskCard = (await server.ssrLoadModule('/src/app/chat/AskCard.tsx')).AskCard
-  // zustand serves a server render its store's initial state object, so the test writes into that object.
+  // zustand serves a server render its store's initial state object, so the tests write into that object.
   prefs = (await server.ssrLoadModule('/src/stores/preferences.ts')).usePrefs
+  conversations = (await server.ssrLoadModule('/src/stores/conversations.ts')).useConversations
 })
 
 after(async () => {
@@ -108,21 +110,25 @@ test('on, red counts mentions and the questions not old yet, and the old ones ke
   assert.deepEqual(marks(draw([mixed])), ['old', 'red 1'], 'only the mention')
 })
 
-test('a server that sends no times leaves every question red', () => {
-  setting({ on: true, n: 1, unit: 'hour' })
-  assert.deepEqual(marks(draw([room({ openAsks: 2 })])), ['red 2'])
+/** An open question of `room`: its mark, whether it gives the limit as a reason, and how many answers it offers. */
+const card = (hours: number, openAskTimes?: string[]) => {
+  Object.assign(conversations.getInitialState(), { list: [room({ openAsks: 1, openAskTimes })] })
+  const ask: PublicAsk = {
+    messageId: 'm-q', conversationId: 'r', agentId: 'iris', kind: 'choice', question: 'Ship it?', options: ['Ship', 'Wait'],
+    createdAt: hoursAgo(hours), answer: null, dismissed: null, takenAt: null, rev: 0,
+  }
+  const html = renderToStaticMarkup(createElement(AskCard, { card: ask, showQuestion: false, rise: false }))
+  return [/nx-ask__dot/.test(html) ? 'needs' : marks(html)[0], /2 days/.test(html), html.match(/class="nx-ask__option"/g)?.length]
+}
+
+test('the card of an old question shows the hourglass, says why and still takes an answer', () => {
+  setting({ on: true, n: 2, unit: 'day' })
+  assert.deepEqual(card(47, [hoursAgo(47)]), ['needs', false, 2])
+  assert.deepEqual(card(49, [hoursAgo(49)]), ['old', true, 2])
 })
 
-test('the card of an old question shows the hourglass and still takes an answer', () => {
+test('with a server that sends no times, the list keeps a question red and its card says nothing else', () => {
   setting({ on: true, n: 2, unit: 'day' })
-  const card = (hours: number) => {
-    const ask: PublicAsk = {
-      messageId: 'm-q', conversationId: 'r', agentId: 'iris', kind: 'choice', question: 'Ship it?', options: ['Ship', 'Wait'],
-      createdAt: hoursAgo(hours), answer: null, dismissed: null, takenAt: null, rev: 0,
-    }
-    return renderToStaticMarkup(createElement(AskCard, { card: ask, showQuestion: false, rise: false }))
-  }
-  const seen = (html: string) => [/nx-ask__dot/.test(html), ...marks(html), html.match(/class="nx-ask__option"/g)?.length]
-  assert.deepEqual(seen(card(47)), [true, 2])
-  assert.deepEqual(seen(card(49)), [false, 'old', 2])
+  assert.deepEqual(marks(draw([room({ openAsks: 2 })])), ['red 2'])
+  assert.deepEqual(card(49), ['needs', false, 2])
 })

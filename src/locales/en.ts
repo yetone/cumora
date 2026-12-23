@@ -199,7 +199,7 @@ export const en = {
   'ask.waiting': '{agent} is waiting for an answer',
   'ask.openOne': '{n} open question',
   'ask.openOther': '{n} open questions',
-  'ask.old': 'Open for more than {age}, so no longer red',
+  'ask.old': 'turned gray after {age}',
   'agentChange.needsApproval': 'Needs approval',
   'agentChange.approve': 'Approve',
   'agentChange.reject': 'Reject',

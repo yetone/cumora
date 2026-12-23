@@ -41,10 +41,10 @@ export function useNow(enabled = true): number {
   return useSyncExternalStore(enabled ? subscribeNow : noopSubscribe, () => (enabled ? now : 0))
 }
 
-/** A number worked out from that clock. The component renders again when the
- *  number changes, not every second. */
+/** A number worked out from the time. With `enabled`, that clock renders the
+ *  component again when the number changes, not every second. */
 export function useAtNow(read: (now: number) => number, enabled: boolean): number {
-  const value = () => read(now)
+  const value = () => read(Date.now())
   return useSyncExternalStore(enabled ? subscribeNow : noopSubscribe, value, value)
 }
 
