@@ -284,6 +284,21 @@ function trimBody(body: string): string {
   return `${trimmed.slice(0, 237)}…`
 }
 
+/** A mention is stored as `@<participant id>`. The app draws the name; a
+ *  notification is plain text, so it gets the name here. */
+const MENTION = /(?<![A-Za-z0-9_@])@([A-Za-z][\w-]*)/g
+
+async function nameMentions(companyId: string, body: string): Promise<string> {
+  const ids = [...body.matchAll(MENTION)].map((m) => m[1])
+  if (ids.length === 0) return body
+  const { rows } = await pool.query<{ id: string; name: string }>(
+    `SELECT id, name FROM participants WHERE company_id = $1 AND id = ANY($2::text[])`,
+    [companyId, ids],
+  )
+  const names = new Map(rows.map((r) => [r.id, r.name]))
+  return body.replace(MENTION, (token, id: string) => (names.has(id) ? `@${names.get(id)}` : token))
+}
+
 /** Observe what notifyMessage was asked to send. Tests only — APNs
  *  soft-disables without credentials, so the send itself is unobservable and
  *  the interesting assertion is the payload the caller built. */
@@ -343,10 +358,12 @@ export async function dispatchMessagePush(args: {
   companyId: string
 }): Promise<void> {
   try {
-    const [recipients, convoRow, authorRow] = await Promise.all([
+    const [recipients, convoRow, authorRow, body] = await Promise.all([
       computeMessageRecipients({ conversationId: args.conversationId, authorId: args.authorId }),
-      pool.query<{ title: string }>(
-        `SELECT title FROM conversations WHERE id = $1`, [args.conversationId],
+      // A 1:1 room is stored under one member's name, which would follow the
+      // author's as "Atlas · Atlas", or name the person who reads it.
+      pool.query<{ title: string | null }>(
+        `SELECT CASE WHEN kind = 'direct' THEN NULL ELSE title END AS title FROM conversations WHERE id = $1`, [args.conversationId],
       ).then((r) => r.rows[0]),
       pool.query<{ name: string | null }>(
         `SELECT COALESCE(
@@ -355,6 +372,7 @@ export async function dispatchMessagePush(args: {
                 ) AS name`,
         [args.authorId, args.companyId],
       ).then((r) => r.rows[0]),
+      nameMentions(args.companyId, args.body),
     ])
     if (recipients.length === 0) return
     await notifyMessage({
@@ -363,7 +381,7 @@ export async function dispatchMessagePush(args: {
       authorId: args.authorId,
       authorName: authorRow?.name ?? args.authorId,
       messageId: args.messageId,
-      body: args.body,
+      body,
       companyId: args.companyId,
       recipientUserIds: recipients,
     })
