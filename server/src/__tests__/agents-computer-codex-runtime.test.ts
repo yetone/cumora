@@ -75,6 +75,7 @@ if (process.argv.includes('--version')) {
         send({ id: m.id, result: { config: JSON.parse(process.env.CODEX_TEST_PROVIDER_CONFIG || '{}') } })
       }
     }
+    if (m.method === 'turn/start' && process.env.CODEX_TEST_TURN_ERROR) send({ method: 'error', params: JSON.parse(process.env.CODEX_TEST_TURN_ERROR) })
     if (m.method === 'model/list') send({ id: m.id, result: { data: [{ id: 'fixture', model: 'fixture', isDefault: true }] } })
     if (m.method === 'thread/start' || m.method === 'thread/resume') send({ id: m.id, result: { thread: { id: m.params.threadId || 'fixture-thread' } } })
     if (m.method === 'turn/start') {
@@ -418,6 +419,26 @@ test('one-shot resume failures use the existing fresh-session recovery instead o
   assert.equal(resets, 1)
   assert.equal(result.exitCode, 0, result.error)
   assert.equal(result.sessionId, 'fixture-thread')
+})
+
+test('a turn survives an error that Codex retries, and fails on one it does not', async () => {
+  for (const [willRetry, message, error] of [
+    [true, 'Reconnecting... 1/5', undefined],
+    [false, 'stream disconnected before completion', 'stream disconnected before completion'],
+  ] as const) {
+    const log: string[] = []
+    const session = getAdapter('codex').startSession!({
+      home: root, model: 'fixture-model', onLog: (line) => log.push(line),
+      env: { ...process.env, CODEX_TEST_TURN_ERROR: JSON.stringify({ error: { message }, willRetry }), CUMORA_AGENT_IPC_DIR: join(root, 'ipc'), CUMORA_AGENT_MCP_SHIM: join(root, 'shim') },
+    })
+    assert.ok(session)
+    try {
+      assert.equal((await session.send('hello')).error, error)
+      if (willRetry) assert.ok(log.some((line) => line.includes(message)))
+    } finally {
+      await session.stop({ force: true })
+    }
+  }
 })
 
 test('custom Codex arguments cannot re-enable native memory', async () => {
