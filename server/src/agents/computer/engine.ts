@@ -2409,8 +2409,11 @@ class CodexSession implements EngineSession {
       return
     }
     if (msg.method === 'error') {
-      const p = msg.params as { message?: unknown; error?: { message?: unknown } } | undefined
-      this.failPending(String(p?.message || p?.error?.message || 'codex app-server error'))
+      const p = msg.params as { message?: unknown; error?: { message?: unknown }; willRetry?: unknown } | undefined
+      const message = String(p?.message || p?.error?.message || 'codex app-server error')
+      // "Reconnecting... 1/5": the turn goes on, and turn/completed says how it ended.
+      if (p?.willRetry === true) this.onLog(`[codex] ${message}`)
+      else this.failPending(message)
     }
   }
 
