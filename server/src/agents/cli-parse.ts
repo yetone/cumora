@@ -36,12 +36,13 @@ export interface ParsedArgs {
  * flag, not a value. This matches POSIX-ish flag conventions and is
  * what the bash tool / CLI shim assumes.
  *
- * Anything not starting with `--` lands in `positional`.
+ * Anything else lands in `positional`, a token that starts with `---` too: no
+ * flag name starts with a dash, but a body often does (a markdown rule, a YAML
+ * front-matter fence, a `--- a/file.ts` diff header).
  *
  * A bare `--` is the POSIX end-of-flags marker: every remaining token is a
  * positional even if it starts with `--`. The BYOA shim uses it to hand over
- * `--file` / `--stdin` content, which routinely begins with `---` (a markdown
- * rule, a YAML front-matter fence, a `--- a/file.ts` diff header).
+ * `--file` / `--stdin` content.
  */
 export function parseArgs(args: string[]): ParsedArgs {
   const positional: string[] = []
@@ -54,14 +55,14 @@ export function parseArgs(args: string[]): ParsedArgs {
       for (let j = i + 1; j < args.length; j++) positional.push(args[j])
       break
     }
-    if (a.startsWith('--')) {
+    if (isFlag(a)) {
       const key = a.slice(2)
       const eq = key.indexOf('=')
       if (eq >= 0) {
         flags[key.slice(0, eq)] = key.slice(eq + 1)
       } else {
         const next = args[i + 1]
-        if (next !== undefined && !next.startsWith('--')) {
+        if (next !== undefined && !isFlag(next)) {
           flags[key] = next
           i++
         } else {
@@ -75,6 +76,10 @@ export function parseArgs(args: string[]): ParsedArgs {
   // Only carry `literalFrom` when a `--` was actually seen, so the parsed shape
   // is byte-for-byte what it always was for every existing call.
   return literalFrom === undefined ? { positional, flags } : { positional, flags, literalFrom }
+}
+
+function isFlag(token: string): boolean {
+  return token.startsWith('--') && !token.startsWith('---')
 }
 
 /**
