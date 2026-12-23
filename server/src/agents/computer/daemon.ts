@@ -38,6 +38,7 @@ import {
   uniqueProjectIds,
 } from '../memory-scope.js'
 import { parseSseStream, wakeStreamWasStable } from '../runtime/sse-parse.js'
+import { Semaphore } from '../../concurrency.js'
 import { type ProviderProfile, providerProfileEnv, providerProfileFingerprint, providerProfileMetadata, readProviderProfiles, redactProviderSecret } from './provider-profiles.js'
 import { modelIdOrNull } from './model-id.js'
 import { createCodingWorker, runCodingProjectCli } from './coding-worker.js'
@@ -373,32 +374,10 @@ export function backoffUntilFor(outcome: TurnOutcome, now: number): number | nul
 const TRIAGE_DIR = join(CONFIG_DIR, 'triage')
 const TRIAGE_TIMEOUT_MS = 30_000
 
-/** Per-computer concurrency gate for big-brain spawns. acquire() resolves
- *  immediately if a slot is free; otherwise it queues FIFO and resolves
- *  when an earlier holder releases. Pure in-process — bounded queue size
- *  follows the agent count (~7 typical), no memory concern. */
-class BigBrainSemaphore {
-  private inFlight = 0
-  private readonly waiters: Array<() => void> = []
-  constructor(private readonly max: number) {}
-  async acquire(): Promise<void> {
-    if (this.inFlight < this.max) {
-      this.inFlight += 1
-      return
-    }
-    await new Promise<void>((resolve) => this.waiters.push(resolve))
-    this.inFlight += 1
-  }
-  release(): void {
-    this.inFlight -= 1
-    const next = this.waiters.shift()
-    if (next) next()
-  }
-  /** Diagnostic only — number of waiters currently queued. */
-  get queueDepth(): number { return this.waiters.length }
-}
-const bigBrainSem = new BigBrainSemaphore(BIG_BRAIN_CONCURRENCY)
-const triageSem = new BigBrainSemaphore(TRIAGE_CONCURRENCY)
+/** Per-computer concurrency gates for big-brain spawns and triage. Pure
+ *  in-process; the queue is bounded by the agent count (~7 typical). */
+const bigBrainSem = new Semaphore(BIG_BRAIN_CONCURRENCY)
+const triageSem = new Semaphore(TRIAGE_CONCURRENCY)
 
 /** Per-computer ADAPTIVE minimum interval between local-CLI spawns.
  *  Deterministic spacing (see MIN_SPAWN_INTERVAL_MS above) that
@@ -3571,7 +3550,7 @@ export class AgentRunner {
         // concurrent waiter count.
         await bigBrainSem.acquire()
         await spawnPacer.gate()
-        const semQueueDepth = bigBrainSem.queueDepth
+        const semQueueDepth = bigBrainSem.queued
         if (semQueueDepth > 0) {
           console.log(`[computer] ${this.agent.id} big-brain sem acquired (queue depth was ${semQueueDepth + 1} including self)`)
         }
