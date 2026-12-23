@@ -6,6 +6,7 @@ import { createServer, type ViteDevServer } from 'vite'
 let server: ViteDevServer
 let auth: typeof import('../src/stores/auth')
 let api: typeof import('../src/api/client')['api']
+let emit: (event: Record<string, unknown>) => void
 let documents: typeof import('../src/stores/documents')['useDocuments']
 let boards: typeof import('../src/stores/boards')['useBoards']
 let calendar: typeof import('../src/stores/calendar')['useCalendar']
@@ -30,6 +31,7 @@ before(async () => {
   const client = await server.ssrLoadModule('/src/api/client.ts')
   api = client.api
   mock.method(client.ws, 'reconnect', () => {})
+  emit = (event) => { for (const listener of client.ws.listeners) listener(event) }
   documents = (await server.ssrLoadModule('/src/stores/documents.ts')).useDocuments
   boards = (await server.ssrLoadModule('/src/stores/boards.ts')).useBoards
   calendar = (await server.ssrLoadModule('/src/stores/calendar.ts')).useCalendar
@@ -108,3 +110,45 @@ for (const path of ['documents.load', 'documents.reload', 'boards.loadList', 'ca
     })
   }
 }
+
+const row = (id: string) => ({ id, title: id, startAt: '2026-09-16T00:00:00Z' })
+
+for (const [name, apiMethod, ask] of [
+  ['loadEvent', 'getCalendarEvent', () => calendar.getState().loadEvent('old')],
+  ['update', 'updateCalendarEvent', () => calendar.getState().update('old', { title: 'old' })],
+  ['create', 'createCalendarEvent', () => calendar.getState().create({ title: 'old', startAt: '2026-09-16T00:00:00Z' })],
+  ['a change notice', 'getCalendarEvent', async () => emit({ type: 'calendar.changed', kind: 'event.updated', eventId: 'old' })],
+] as const) {
+  test(`calendar: ${name} answered after a workspace switch stays out of the new list`, async () => {
+    await switchWorkspace(`event-${name}-A`)
+    calendar.setState({ events: [], loaded: true })
+    const answer = deferred()
+    const stub = mock.method(api, apiMethod, () => answer.promise)
+    try {
+      const asked = ask()
+      await switchWorkspace(`event-${name}-B`)
+      calendar.setState({ events: [row('current')] as any, loaded: true })
+      answer.resolve({ event: row('old') })
+      await asked
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      assert.deepEqual(calendar.getState().events.map((e) => e.id), ['current'])
+    } finally {
+      stub.mock.restore()
+    }
+  })
+}
+
+test('calendar: a reconnect reads the list again for the changes it missed', async () => {
+  await switchWorkspace('event-reconnect')
+  const stub = mock.method(api, 'listCalendarEvents', async () => ({ events: [row('missed')] }) as any)
+  try {
+    emit({ type: 'hello' })
+    assert.equal(stub.mock.callCount(), 0, 'a calendar nobody has opened stays unread')
+    calendar.setState({ events: [], loaded: true })
+    emit({ type: 'hello' })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    assert.deepEqual(calendar.getState().events.map((e) => e.id), ['missed'])
+  } finally {
+    stub.mock.restore()
+  }
+})

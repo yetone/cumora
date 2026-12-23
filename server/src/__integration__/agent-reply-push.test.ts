@@ -35,6 +35,7 @@ interface Captured {
   authorId: string
   authorName: string
   conversationId: string
+  conversationTitle: string | null
   body: string
   recipientUserIds: string[]
 }
@@ -67,11 +68,11 @@ async function seedOfflineHuman(companyId: string, userId: string): Promise<void
   )
 }
 
-async function seedRoom(companyId: string, convoId: string, memberIds: string[]): Promise<void> {
+async function seedRoom(companyId: string, convoId: string, memberIds: string[], kind = 'group'): Promise<void> {
   await pool.query(
     `INSERT INTO conversations (id, company_id, kind, title, members)
-     VALUES ($1, $2, 'group', 'Launch room', $3::jsonb)`,
-    [convoId, companyId, JSON.stringify(memberIds)],
+     VALUES ($1, $2, $4, 'Launch room', $3::jsonb)`,
+    [convoId, companyId, JSON.stringify(memberIds), kind],
   )
   for (const [i, id] of memberIds.entries()) {
     await pool.query(
@@ -112,6 +113,33 @@ test('[integration] the notification is titled with the agent name, not its id',
   assert.equal(sent.length, 1)
   assert.equal(sent[0].authorName, `Agent ${agentId}`)
   assert.notEqual(sent[0].authorName, agentId)
+})
+
+test('[integration] the notification names the people a message mentions', async () => {
+  const { companyId, agentId } = await seedCompanyWithAgent()
+  const humanId = 'u-27c9522d-3b7'
+  await seedOfflineHuman(companyId, humanId)
+  await seedRoom(companyId, 'c-launch', [agentId, humanId])
+
+  await runCli(['--as', agentId, 'reply', 'c-launch', `@${humanId} done, see ops@${humanId} and @nobody`])
+  await new Promise((r) => setTimeout(r, 150))
+
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0].body, `@Human ${humanId} done, see ops@${humanId} and @nobody`)
+  assert.equal(sent[0].conversationTitle, 'Launch room')
+})
+
+test('[integration] a 1:1 notification is titled with the author alone', async () => {
+  const { companyId, agentId } = await seedCompanyWithAgent()
+  const humanId = 'u-dm'
+  await seedOfflineHuman(companyId, humanId)
+  await seedRoom(companyId, 'd-1', [agentId, humanId], 'direct')
+
+  await runCli(['--as', agentId, 'reply', 'd-1', 'done'])
+  await new Promise((r) => setTimeout(r, 150))
+
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0].conversationTitle, null)
 })
 
 test('[integration] a human already looking at the app is still skipped', async () => {

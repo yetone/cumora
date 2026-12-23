@@ -91,16 +91,10 @@ test('parseArgs: positional value that LOOKS like a flag value is consumed by th
   assert.deepEqual(r.positional, [])
 })
 
-test('parseArgs: single dash stays positional; triple dash IS parsed as a flag (-weird)', () => {
-  // The dispatcher uses `args[0].startsWith('--')`:
-  //   `-as`     → positional (starts with single `-`)
-  //   `---weird` → flag with key=`-weird` (startsWith `--` is true; key
-  //                strips the leading `--` and keeps the third `-`)
-  // Pinning this behaviour so a future refactor either preserves it
-  // or removes the test deliberately.
+test('parseArgs: only two dashes make a flag', () => {
   const r = parseArgs(['-as', 'foo', '---weird'])
-  assert.deepEqual(r.positional, ['-as', 'foo'])
-  assert.deepEqual(r.flags, { '-weird': true })
+  assert.deepEqual(r.positional, ['-as', 'foo', '---weird'])
+  assert.deepEqual(r.flags, {})
 })
 
 test('parseArgs: bare `--` ends flag parsing (POSIX end-of-flags)', () => {
@@ -277,6 +271,17 @@ test('parseArgs: a flag-looking token AFTER `--` is not a flag', () => {
 test('parseArgs: no `--` leaves literalFrom undefined', () => {
   const r = parseArgs(['convo-1', 'hello'])
   assert.equal(r.literalFrom, undefined)
+})
+
+test('parseArgs: a body that starts with `---` is a body, not a flag', () => {
+  // `cumora doc create "Plan" --body "$(cat plan.md)"` with front matter: read
+  // as a flag, the body became `true` and the whole draft was gone.
+  const draft = '---\ntitle: Plan\n---\n\n# Plan'
+  assert.deepEqual(parseArgs(['create', 'Plan', '--body', draft, '--json']), {
+    positional: ['create', 'Plan'], flags: { body: draft, json: true },
+  })
+  const diff = '--- a/file.ts\n+++ b/file.ts'
+  assert.deepEqual(parseArgs(['convo-1', diff]), { positional: ['convo-1', diff], flags: {} })
 })
 
 // ── joinBodyArgs ─────────────────────────────────────────────────────────────

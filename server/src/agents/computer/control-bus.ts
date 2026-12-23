@@ -177,7 +177,6 @@ export async function attachComputerControlStream(
 
   let set = subscribers.get(computerId)
   if (!set) { set = new Set(); subscribers.set(computerId, set) }
-  const isFirst = set.size === 0
   let ping: ReturnType<typeof setInterval> | null = null
   const subscriber: Subscriber = {
     res,
@@ -209,8 +208,9 @@ export async function attachComputerControlStream(
   res.on('close', cleanup)
   res.on('error', cleanup)
 
-  // Subscribe before announcing readiness so a request cannot fall into a gap.
-  if (isFirst) await redisSub.subscribe(CH_COMPUTER_CONTROL_PREFIX + computerId)
+  // Subscribe before announcing readiness so a request cannot fall into a gap,
+  // also when another stream's SUBSCRIBE is still on its way (see wake-bus.ts).
+  await redisSub.subscribe(CH_COMPUTER_CONTROL_PREFIX + computerId)
   if (subscriber.closed) return
   res.write(`event: ready\ndata: {"computerId":${JSON.stringify(computerId)},"at":${Date.now()}}\n\n`)
 

@@ -61,3 +61,32 @@ export function textExcerptPart(
     text: `File excerpt ("${attachment.name}"):\n${text}`,
   }
 }
+
+const TEXT_LIKE_MIMES = new Set([
+  'application/json', 'application/x-yaml', 'application/x-toml', 'application/xml',
+  'application/javascript', 'application/sql',
+])
+
+export function isTextLike(mime: string | undefined): boolean {
+  const normalized = (mime ?? '').toLowerCase()
+  return normalized.startsWith('text/') || TEXT_LIKE_MIMES.has(normalized)
+}
+
+/** The text-like files whose excerpts go into one wake's prompt. An inbox
+ *  holds up to 200 messages with 16 files each, so they share one file's
+ *  allowance, newest message first (`items` is oldest first). */
+export function excerptedFiles(
+  items: ReadonlyArray<{ id: string; attachment?: unknown; attachments?: unknown }>,
+): Array<{ messageId: string; index: number; attachment: AttachmentDescriptor }> {
+  const picked: ReturnType<typeof excerptedFiles> = []
+  let left = ATTACHMENT_TEXT_EXCERPT_BYTES
+  for (const m of [...items].reverse()) {
+    for (const [index, attachment] of normalizeAttachments(m.attachments ?? m.attachment).entries()) {
+      if (left <= 0) return picked
+      if (!isTextLike(attachment.mime)) continue
+      left -= Math.min(attachment.size ?? ATTACHMENT_TEXT_EXCERPT_BYTES, ATTACHMENT_TEXT_EXCERPT_BYTES)
+      picked.push({ messageId: m.id, index, attachment })
+    }
+  }
+  return picked
+}

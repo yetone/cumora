@@ -691,7 +691,9 @@ function createDayFloat() {
       if (p && e.rootBounds) p[flag] = e.boundingClientRect.top < e.rootBounds.top
     }
     self.update()
-  }, { root: el, rootMargin: `-${inset}px 0px 0px 0px`, threshold: [0, 1] })
+    // The root reaches far below the view: a pill that one scroll takes from under the view to above the line
+    // would otherwise be outside it both times, and an observer reports only a change.
+  }, { root: el, rootMargin: `-${inset}px 0px 100000px 0px`, threshold: [0, 1] })
   const self = {
     label: (_day: number) => '',
     update() {

@@ -37,14 +37,24 @@ test('Claude usage: input_tokens EXCLUDES cache read/write (kept separate)', () 
 test('bare tier ids resolve to their tier (not the fallback) — "haiku" ≠ sonnet rate', () => {
   // Regression: the triage model id is the bare "haiku"; it must match the
   // "claude-haiku" seed (bidirectional substring), not fall through to fallback.
-  // Prices = Anthropic list (Haiku 4.5 = $1/$5; current Opus 4.5+ = $5/$25;
+  // Prices = Anthropic list (Opus 4.5-4.8 = $5/$25;
   // legacy Opus 4.1 = $15/$75; Sonnet 4.x = $3/$15).
-  assert.equal(priceFor('haiku').inPer1M, 1)
-  assert.equal(priceFor('haiku').outPer1M, 5)
+  assert.deepEqual(priceFor('haiku'), priceFor('claude-haiku-5-5'))
   assert.notEqual(priceFor('haiku').inPer1M, priceFor('claude-sonnet').inPer1M)
-  assert.equal(priceFor('claude-opus-4-7').inPer1M, 5)   // current Opus, cheaper
+  assert.equal(priceFor('claude-opus-4-7').inPer1M, 5)   // Opus 4.5-4.8, cheaper
   assert.equal(priceFor('claude-opus-4-1').inPer1M, 15)  // legacy Opus, specific key wins
   assert.equal(priceFor('claude-sonnet-4-6').inPer1M, 3)
+})
+
+test('a current model has its own rate, not its family\'s or the fallback', () => {
+  const fallback = priceFor('no-such-model')
+  for (const [current, older] of [['claude-haiku-5-5', 'claude-haiku-4-5'], ['claude-sonnet-5-5', 'claude-sonnet-4-6'], ['claude-opus-5-5', 'claude-opus-5']]) {
+    assert.ok(priceFor(current).inPer1M < priceFor(older).inPer1M, `${current} is cheaper than ${older}`)
+  }
+  for (const id of ['gpt-6-luna', 'gpt-6.2-sol', 'claude-fable-5-2']) assert.notDeepEqual(priceFor(id), fallback, id)
+  // Context tags and routes stay with the version they name.
+  assert.deepEqual(priceFor('claude-opus-5-5[1m]'), priceFor('claude-opus-5-5'))
+  assert.deepEqual(priceFor('openai/gpt-6-luna'), priceFor('gpt-6-luna'))
 })
 
 test('addUsage sums across hops; inputEquivalentTokens is price-free scale', () => {

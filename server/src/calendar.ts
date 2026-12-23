@@ -246,6 +246,17 @@ export async function dispatchEvent(event: CalendarEventRow, scheduledFor: Date)
 
   let conversationId: string | null = null
   try {
+    // An off-boarded agent stays a member of its 1:1 rooms so that a rehire
+    // finds them, so the membership check below would let its runs through.
+    const { rows: offboarded } = await pool.query(
+      `SELECT 1 FROM participants WHERE id = $1 AND company_id = $2 AND departed_at IS NOT NULL`,
+      [event.assignee_id, event.company_id],
+    )
+    if (offboarded[0]) {
+      const error = 'the assignee was off-boarded'
+      await pool.query(`UPDATE calendar_dispatches SET status = 'skipped', error = $2 WHERE id = $1`, [dispatchId, error])
+      return { status: 'skipped', error }
+    }
     conversationId = await resolveTargetConversation(event)
     if (!conversationId) {
       await pool.query(

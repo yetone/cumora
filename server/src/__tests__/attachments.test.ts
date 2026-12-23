@@ -78,3 +78,10 @@ test('file count, per-file, and aggregate limits are enforced', () => {
   )
   assert.equal(validateAttachmentInput(Array.from({ length: 16 }, (_, index) => file(`${index}.txt`))).ok, true)
 })
+
+test('reading keeps stored files that sending refuses, and drops only the malformed one', () => {
+  const big = file('export.zip', 30 * 1024 * 1024)
+  const small = file('notes.txt', 12)
+  assert.deepEqual(normalizeAttachments([big, { name: '', kind: 'file', url: '/uploads/a' }, small]), [big, small])
+  assert.equal(validateAttachmentInput([big]).ok, false)
+})
