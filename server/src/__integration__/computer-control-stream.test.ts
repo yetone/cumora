@@ -11,6 +11,7 @@ import {
 } from '../agents/computer/control-bus.js'
 import { parseComputerControlEvent } from '../agents/computer/control-event.js'
 import { getEngineUpdate, reportEngineUpdate, startEngineUpdate } from '../agents/computer/engine-update.js'
+import { attachWakeStream } from '../agents/runtime/wake-bus.js'
 import { teardownAll } from './_helpers.js'
 
 function makeFakeSseResponse(): Response & {
@@ -120,3 +121,20 @@ test('[integration] a disconnected stream reports no immediate receiver', async 
 
   assert.equal(await deliverEngineDetect(computerId), 0)
 })
+
+for (const [name, attach] of [['computer control', attachComputerControlStream], ['agent wake', attachWakeStream]] as const) {
+  test(`[integration] the ${name} stream that joins during another stream's SUBSCRIBE says ready only after it`, async (t) => {
+    // Overlapping reconnects: the old stream still subscribes when the new one attaches.
+    const id = `stream-${randomUUID()}`
+    const older = makeFakeSseResponse()
+    const newer = makeFakeSseResponse()
+    t.after(() => { older.triggerClose(); newer.triggerClose() })
+    const ready = () => newer.written.some((part) => part.startsWith('event: ready\n'))
+    const attaching = [attach(id, older), attach(id, newer)]
+    // Microtasks only: Redis cannot answer the SUBSCRIBE until I/O runs.
+    for (let i = 0; i < 20; i++) await Promise.resolve()
+    assert.equal(ready(), false, 'an event published now would reach nobody')
+    await Promise.all(attaching)
+    assert.equal(ready(), true)
+  })
+}

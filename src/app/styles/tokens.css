@@ -442,7 +442,10 @@ html.nx .nx-mono {
   html.nx *::after {
     animation-duration: 1ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 1ms !important;
+    /* Zero, not a short time: an element without a transition of its own has
+       `transition-property: all`, so any duration would animate each change of
+       its layout, and a virtualized list would read its padding a frame late. */
+    transition-duration: 0s !important;
   }
 }
 

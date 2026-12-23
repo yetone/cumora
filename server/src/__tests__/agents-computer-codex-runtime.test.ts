@@ -75,10 +75,14 @@ if (process.argv.includes('--version')) {
         send({ id: m.id, result: { config: JSON.parse(process.env.CODEX_TEST_PROVIDER_CONFIG || '{}') } })
       }
     }
+    if (m.method === 'turn/start' && process.env.CODEX_TEST_TURN_ERROR) send({ method: 'error', params: JSON.parse(process.env.CODEX_TEST_TURN_ERROR) })
     if (m.method === 'model/list') send({ id: m.id, result: { data: [{ id: 'fixture', model: 'fixture', isDefault: true }] } })
     if (m.method === 'thread/start' || m.method === 'thread/resume') send({ id: m.id, result: { thread: { id: m.params.threadId || 'fixture-thread' } } })
     if (m.method === 'turn/start') {
       send({ id: m.id, result: { turn: { id: 'turn-1' } } })
+      for (const tokenUsage of JSON.parse(process.env.CODEX_TEST_TOKEN_USAGE || '[]')) {
+        send({ method: 'thread/tokenUsage/updated', params: { threadId: 'fixture-thread', turnId: 'turn-1', tokenUsage } })
+      }
       send({ method: 'turn/completed', params: { turn: { id: 'turn-1', status: 'completed' } } })
     }
   })
@@ -375,6 +379,31 @@ test('one-shot turns save and resume the same thread, including after a session 
   }
 })
 
+test('a persistent turn is charged its own calls, not a resumed thread\'s earlier ones', async () => {
+  const tokens = (inputTokens: number, cachedInputTokens: number, outputTokens: number, reasoningOutputTokens: number) =>
+    ({ inputTokens, cachedInputTokens, outputTokens, reasoningOutputTokens })
+  // Two calls. Codex counts the reasoning in outputTokens already.
+  const usage = (before: number) => JSON.stringify([
+    { total: tokens(before + 100, before, 20, 15), last: tokens(100, 0, 20, 15) },
+    { total: tokens(before + 210, before + 90, 25, 15), last: tokens(110, 90, 5, 0) },
+  ])
+  for (const [resumeSessionId, before] of [[null, 0], ['fixture-thread', 5_000_000]] as const) {
+    const hops: unknown[] = []
+    const session = getAdapter('codex').startSession!({
+      home: root, model: 'fixture-model', resumeSessionId, onLog() {}, onHopUsage: ({ usage }) => hops.push(usage),
+      env: { ...process.env, CODEX_TEST_TOKEN_USAGE: usage(before), CUMORA_AGENT_IPC_DIR: join(root, 'ipc'), CUMORA_AGENT_MCP_SHIM: join(root, 'shim') },
+    })
+    assert.ok(session)
+    try {
+      const own = { input_tokens: 120, cache_read_input_tokens: 90, output_tokens: 25 }
+      assert.deepEqual((await session.send('hello')).usage, own)
+      assert.deepEqual(hops, [own])
+    } finally {
+      await session.stop({ force: true })
+    }
+  }
+})
+
 test('one-shot resume failures use the existing fresh-session recovery instead of returning success', async () => {
   const adapter = getAdapter('codex')
   let resets = 0
@@ -390,6 +419,26 @@ test('one-shot resume failures use the existing fresh-session recovery instead o
   assert.equal(resets, 1)
   assert.equal(result.exitCode, 0, result.error)
   assert.equal(result.sessionId, 'fixture-thread')
+})
+
+test('a turn survives an error that Codex retries, and fails on one it does not', async () => {
+  for (const [willRetry, message, error] of [
+    [true, 'Reconnecting... 1/5', undefined],
+    [false, 'stream disconnected before completion', 'stream disconnected before completion'],
+  ] as const) {
+    const log: string[] = []
+    const session = getAdapter('codex').startSession!({
+      home: root, model: 'fixture-model', onLog: (line) => log.push(line),
+      env: { ...process.env, CODEX_TEST_TURN_ERROR: JSON.stringify({ error: { message }, willRetry }), CUMORA_AGENT_IPC_DIR: join(root, 'ipc'), CUMORA_AGENT_MCP_SHIM: join(root, 'shim') },
+    })
+    assert.ok(session)
+    try {
+      assert.equal((await session.send('hello')).error, error)
+      if (willRetry) assert.ok(log.some((line) => line.includes(message)))
+    } finally {
+      await session.stop({ force: true })
+    }
+  }
 })
 
 test('custom Codex arguments cannot re-enable native memory', async () => {

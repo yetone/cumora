@@ -110,15 +110,16 @@ async function connectStream(agentId: string, url: string, token: string): Promi
   }
   console.log(`[pod-agent] connected to wake-stream`)
 
-  // First connect after a cold start: catch up unconditionally. Any
-  // wake events that fired during the spin-up window were dropped
-  // server-side (no subscriber yet) — drain() reads inbox directly,
-  // so this is self-healing.
-  void drain(agentId)
-
   for await (const evt of parseSseStream(res.body as unknown as AsyncIterable<unknown>)) {
     if (state.shuttingDown) break
-    if (evt.event === 'ready') continue
+    if (evt.event === 'ready') {
+      // Catch up unconditionally. Any wake events that fired while nobody was
+      // subscribed were dropped server-side, and `ready` says that the
+      // subscription is live. drain() reads inbox directly, so this is
+      // self-healing.
+      void drain(agentId)
+      continue
+    }
     if (evt.event === 'wake') {
       // Mark "the server has told us there's work" — gates the
       // no-work-exit fast path. A bootstrap drain (line 151) does

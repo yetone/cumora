@@ -38,6 +38,7 @@ import {
   uniqueProjectIds,
 } from '../memory-scope.js'
 import { parseSseStream, wakeStreamWasStable } from '../runtime/sse-parse.js'
+import { Semaphore } from '../../concurrency.js'
 import { type ProviderProfile, providerProfileEnv, providerProfileFingerprint, providerProfileMetadata, readProviderProfiles, redactProviderSecret } from './provider-profiles.js'
 import { modelIdOrNull } from './model-id.js'
 import { createCodingWorker, runCodingProjectCli } from './coding-worker.js'
@@ -66,7 +67,7 @@ import { CODEX_LOGIN_COMMAND, CODEX_MIGRATE_COMMAND, CODEX_SESSION_SCOPE, codexR
 import { cachedCodexProvider } from './codex-provider.js'
 import { migrateCodexSession, migrateCodexSessions } from './codex-session-migration.js'
 import { runWithSessionRecovery } from './session-recovery.js'
-import { normalizeAttachments, type AttachmentDescriptor } from '../../../../shared/attachments.js'
+import { ATTACHMENT_TEXT_EXCERPT_BYTES, normalizeAttachments, type AttachmentDescriptor } from '../../../../shared/attachments.js'
 import { AgentAttachmentCache, attachmentImageGuidance, isImageAttachment, renderCachedAttachments, type AttachmentCacheResult } from './attachment-cache.js'
 
 export { conversationHeader }
@@ -98,6 +99,21 @@ export function createEngineRescanQueue(
   }
 }
 
+/** Hosts `runner` under `id`. One that fails to start leaves the map: its
+ *  config would match on every later sync, which would then never start it. It
+ *  is registered first so that a shutdown meanwhile still stops it. Exported
+ *  for tests. */
+export async function hostRunner<R extends Pick<AgentRunner, 'start' | 'stop'>>(runners: Map<string, R>, id: string, runner: R): Promise<void> {
+  runners.set(id, runner)
+  try {
+    await runner.start()
+  } catch (err) {
+    runners.delete(id)
+    console.error(`[computer] ${id} failed to start; the next sync tries again:`, err instanceof Error ? err.message : err)
+    await runner.stop({ forceEngine: true }).catch(() => { /* nothing of it may have started */ })
+  }
+}
+
 const CONFIG_DIR = join(homedir(), '.cumora')
 const CONFIG_PATH = join(CONFIG_DIR, 'computer.json')
 const AGENTS_ROOT = join(CONFIG_DIR, 'agents')
@@ -126,6 +142,10 @@ const ENGINE_RESCAN_MS = 5 * 60 * 1000
 // turn (a multi-hour Bash, a deep task) as "orphaned". 60s = 10× margin under the
 // 10-min reaper; cheap (one tiny UPDATE). A long task NO LONGER hits a hidden cap.
 const RUN_HEARTBEAT_MS = 60_000
+// The server and every client read a busy status as idle once nobody has
+// renewed it for 90 s (BUSY_STATUS_LEASE_MS in server/src/status.ts, which
+// loads the database and cannot be imported here).
+const STATUS_HEARTBEAT_MS = 20_000
 // Fallback inbox drain. The wake-stream SSE can be silently severed by the
 // network edge (the server writes the wake onto a half-dead socket, counts it
 // delivered, and does nothing more), so a live wake can be lost until the daemon
@@ -373,32 +393,10 @@ export function backoffUntilFor(outcome: TurnOutcome, now: number): number | nul
 const TRIAGE_DIR = join(CONFIG_DIR, 'triage')
 const TRIAGE_TIMEOUT_MS = 30_000
 
-/** Per-computer concurrency gate for big-brain spawns. acquire() resolves
- *  immediately if a slot is free; otherwise it queues FIFO and resolves
- *  when an earlier holder releases. Pure in-process — bounded queue size
- *  follows the agent count (~7 typical), no memory concern. */
-class BigBrainSemaphore {
-  private inFlight = 0
-  private readonly waiters: Array<() => void> = []
-  constructor(private readonly max: number) {}
-  async acquire(): Promise<void> {
-    if (this.inFlight < this.max) {
-      this.inFlight += 1
-      return
-    }
-    await new Promise<void>((resolve) => this.waiters.push(resolve))
-    this.inFlight += 1
-  }
-  release(): void {
-    this.inFlight -= 1
-    const next = this.waiters.shift()
-    if (next) next()
-  }
-  /** Diagnostic only — number of waiters currently queued. */
-  get queueDepth(): number { return this.waiters.length }
-}
-const bigBrainSem = new BigBrainSemaphore(BIG_BRAIN_CONCURRENCY)
-const triageSem = new BigBrainSemaphore(TRIAGE_CONCURRENCY)
+/** Per-computer concurrency gates for big-brain spawns and triage. Pure
+ *  in-process; the queue is bounded by the agent count (~7 typical). */
+const bigBrainSem = new Semaphore(BIG_BRAIN_CONCURRENCY)
+const triageSem = new Semaphore(TRIAGE_CONCURRENCY)
 
 /** Per-computer ADAPTIVE minimum interval between local-CLI spawns.
  *  Deterministic spacing (see MIN_SPAWN_INTERVAL_MS above) that
@@ -807,17 +805,21 @@ async function api<T>(serverUrl: string, path: string, init: RequestInit): Promi
   return res.json() as Promise<T>
 }
 
+/** Gives the agent's current run token. A turn can outlast the token it began
+ *  with, so a runtime call asks for one when it goes out and never keeps one. */
+type TokenSource = () => Promise<string>
+
 /** Fire-and-forget runtime call (status / runs). Never throws — observability
  *  must never break the agent loop. The timeout is what makes that promise hold
  *  for a server that stops answering rather than refusing (see HTTP_TIMEOUT_MS):
  *  an abort throws, so it lands in the catch and the turn proceeds. */
 async function runtimeBest(
-  serverUrl: string, path: string, token: string, body: unknown,
+  serverUrl: string, path: string, token: TokenSource, body: unknown,
 ): Promise<unknown> {
   try {
     const res = await fetch(`${serverUrl}/runtime${path}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await token()}` },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
     })
@@ -826,19 +828,19 @@ async function runtimeBest(
 }
 
 async function runtimeGet<T>(
-  serverUrl: string, path: string, token: string,
+  serverUrl: string, path: string, token: TokenSource,
 ): Promise<T | null> {
   try {
     const res = await fetch(`${serverUrl}/runtime${path}`, {
       method: 'GET',
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { Authorization: `Bearer ${await token()}` },
       signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
     })
     return res.ok ? await res.json().catch(() => null) as T | null : null
   } catch { return null }
 }
 
-async function failureConversationIds(serverUrl: string, token: string, conversationId: string | null): Promise<string[]> {
+async function failureConversationIds(serverUrl: string, token: TokenSource, conversationId: string | null): Promise<string[]> {
   if (conversationId) return [conversationId]
   // A diagnostic lookup must not advance the agent's inbox freshness baseline.
   const inbox = await runtimeGet<RuntimeInboxResponse>(serverUrl, '/inbox?probe=1', token)
@@ -1893,7 +1895,7 @@ class HopReporter {
   private readonly MAX_BUFFER = 500
   constructor(
     private readonly serverUrl: string,
-    private readonly getToken: () => Promise<string>,
+    private readonly getToken: TokenSource,
   ) {}
 
   push(hop: PendingHop): void {
@@ -1927,14 +1929,12 @@ class HopReporter {
       const arr = byHourceSource.get(h.source) ?? []
       arr.push(h); byHourceSource.set(h.source, arr)
     }
-    let token: string
-    try { token = await this.getToken() } catch { /* token unavailable — drop, daemon recovers */ return }
     await Promise.all([...byHourceSource.entries()].map(([source, hops]) =>
       // daemonVersion lets the operator correlate spend / cache patterns with
       // an agent-cli release in the Observability dashboard. One version per
       // batch — daemons never upgrade mid-batch, so every hop in this group
       // shares it on the server side.
-      runtimeBest(this.serverUrl, '/llm-calls', token, { source, hops, daemonVersion: CURRENT_VERSION }),
+      runtimeBest(this.serverUrl, '/llm-calls', this.getToken, { source, hops, daemonVersion: CURRENT_VERSION }),
     ))
   }
 
@@ -2000,6 +2000,7 @@ export class AgentRunner {
   private readonly teardown = new AbortController()
   private token = ''
   private tokenExpiresAt = 0
+  private readonly currentToken: TokenSource = () => this.ensureToken()
   private home: string
   private binDir: string
   private trustedCliDir: string
@@ -2030,6 +2031,9 @@ export class AgentRunner {
   private engineBackoffWhy = 'rate limit'
   private stopped = false
   private lastWakeConvo: string | null = null
+  /** The room of the turn running now, for its model calls in the ledger.
+   *  lastWakeConvo is the next turn's: a turn consumes it when it begins. */
+  private turnConvo: string | null = null
   /** Synthetic work delivered with a wake has no durable chat row. Preserve it
    *  across debounce/coalescing so a brief-only Kanban assignment can drive the
    *  next turn instead of falling into the empty-inbox cost gate. */
@@ -2123,7 +2127,7 @@ export class AgentRunner {
     this.attachmentCache = new AgentAttachmentCache(
       this.home,
       this.cfg.serverUrl,
-      () => this.ensureToken(),
+      this.currentToken,
     )
     // The profile is a third dimension of session identity alongside agent and
     // engine: a different endpoint/account owns a different transcript, so its
@@ -2135,7 +2139,7 @@ export class AgentRunner {
 
   private get reporter(): HopReporter {
     if (!this.hopReporter) {
-      this.hopReporter = new HopReporter(this.cfg.serverUrl, async () => this.ensureToken())
+      this.hopReporter = new HopReporter(this.cfg.serverUrl, this.currentToken)
     }
     return this.hopReporter
   }
@@ -2163,7 +2167,7 @@ export class AgentRunner {
         source: byoaSourceOf(this.adapter.id),
         purpose,
         runId: this.currentRunId,
-        conversationId: this.lastWakeConvo,
+        conversationId: this.turnConvo,
         model: report.model,
         usage: report.usage ? this.hopUsageOf(report.usage) : undefined,
         latencyMs: report.latencyMs ?? 0,
@@ -2391,7 +2395,7 @@ export class AgentRunner {
    *  posts too — only avail-after-avail is elided, and even that is re-asserted
    *  every AVAIL_REASSERT_MS. A failed post is not remembered, so the next tick
    *  retries it. */
-  private async postStatus(token: string, status: 'avail' | 'thinking'): Promise<void> {
+  private async postStatus(token: TokenSource, status: 'avail' | 'thinking'): Promise<void> {
     const now = Date.now()
     if (status === 'avail' && this.lastPostedStatus === 'avail' && now - this.lastPostedStatusAt < AVAIL_REASSERT_MS) return
     const ok = await runtimeBest(this.cfg.serverUrl, '/status', token, { status })
@@ -2618,7 +2622,7 @@ export class AgentRunner {
    *  so the server's 10-min stale-run sweeper doesn't reap a legitimately long turn
    *  as "orphaned". Fires once immediately, then on an interval. Returns a stop fn
    *  for the turn's finally block. No-op (and no timer) when there's no run id. */
-  private beatRun(token: string, runId: string | undefined): () => void {
+  private beatRun(token: TokenSource, runId: string | undefined): () => void {
     if (!runId) return () => { /* nothing to heartbeat */ }
     const beat = (): void => { void runtimeBest(this.cfg.serverUrl, `/runs/${runId}/heartbeat`, token, {}) }
     beat()
@@ -2627,7 +2631,7 @@ export class AgentRunner {
   }
 
   private async publishEngineFailure(args: {
-    token: string
+    token: TokenSource
     runId?: string
     conversationId: string | null
     error: string
@@ -2675,7 +2679,7 @@ export class AgentRunner {
    *  engine's cheap fast model (Claude Haiku), NOT a cloud call. The server only
    *  builds the prompt (it has the DB for inbox+context); inference is 100%
    *  local: no network model hop, no sub2api quota (429/503), no big brain. */
-  private async inboxTriage(token: string): Promise<RuntimeInboxTriageResponse | null> {
+  private async inboxTriage(token: TokenSource): Promise<RuntimeInboxTriageResponse | null> {
     const payload = await runtimeGet<RuntimeTriagePayload>(this.cfg.serverUrl, '/inbox-triage/payload', token)
     if (!payload) return null
     if (payload.verdict) return payload.verdict // hard rule / empty inbox — no model needed
@@ -2820,7 +2824,7 @@ export class AgentRunner {
   }
 
   /** Post one local-triage record to the cost ledger. Best-effort. */
-  private async recordTriageUsage(token: string, actionable: boolean, reason: string, usage?: EngineUsage, model?: string | null): Promise<void> {
+  private async recordTriageUsage(token: TokenSource, actionable: boolean, reason: string, usage?: EngineUsage, model?: string | null): Promise<void> {
     await runtimeBest(this.cfg.serverUrl, '/triage', token, {
       source: `byoa-${this.adapter.id}`,
       model: model || this.triageModel(),
@@ -2858,7 +2862,7 @@ export class AgentRunner {
     } catch { return null }
   }
 
-  private async snapshotUnread(token: string): Promise<{ seen: Map<string, string>; digest: string; hasReal: boolean; projectIds: string[]; imagePaths: string[] }> {
+  private async snapshotUnread(token: TokenSource): Promise<{ seen: Map<string, string>; digest: string; hasReal: boolean; projectIds: string[]; imagePaths: string[] }> {
     const inbox = await runtimeGet<RuntimeInboxResponse>(this.cfg.serverUrl, '/inbox', token)
     this.lastInboxDrainAt = inbox ? Date.now() : 0
     if (!inbox) throw new Error('inbox fetch failed')
@@ -2912,16 +2916,24 @@ export class AgentRunner {
     const attachmentBlocks: string[] = []
     const imagePaths: string[] = []
     const visibleMessageIds = visibleInboxMessageIds(byConvo)
-    for (const row of inbox.rows ?? []) {
+    // A message holds up to 16 files and a digest up to 40 messages, so one
+    // file's excerpt is the allowance of the whole wake, newest message first.
+    // Past it a file keeps its path, where the engine can read all of it.
+    let excerptBytes = ATTACHMENT_TEXT_EXCERPT_BYTES
+    for (const row of [...(inbox.rows ?? [])].reverse()) {
       if (!row.id || !visibleMessageIds.has(row.id)) continue
       const descriptors = normalizeAttachments(row.attachments ?? row.attachment)
       if (descriptors.length === 0) continue
       const cached = await this.attachmentCache.materialize(row.id, descriptors)
-      for (const file of cached.files) {
-        if (isImageAttachment(file.attachment)) imagePaths.push(file.path)
-      }
-      const block = renderCachedAttachments(cached, this.visionCapability())
-      if (block) attachmentBlocks.push(`Message ${row.id}:\n${block}`)
+      const files = cached.files.map((file) => {
+        if (file.text === undefined) return file
+        const quoted = excerptBytes > 0
+        excerptBytes -= Buffer.byteLength(file.text)
+        return quoted ? file : { attachment: file.attachment, path: file.path }
+      })
+      imagePaths.unshift(...files.filter((file) => isImageAttachment(file.attachment)).map((file) => file.path))
+      const block = renderCachedAttachments({ files, failures: cached.failures }, this.visionCapability())
+      if (block) attachmentBlocks.unshift(`Message ${row.id}:\n${block}`)
     }
     const projectIds = uniqueProjectIds(
       (inbox?.rows ?? []).map((r) => (typeof r.project_id === 'string' ? r.project_id : null)),
@@ -2953,7 +2965,7 @@ export class AgentRunner {
    *  read the room and chose silence) does not re-trigger on the same messages
    *  every INBOX_POLL_MS. markConversationRead is monotonic, so this never
    *  regresses a cursor the engine already advanced further via `cumora reply`. */
-  private async ackSeen(token: string, seen: Map<string, string>): Promise<void> {
+  private async ackSeen(token: TokenSource, seen: Map<string, string>): Promise<void> {
     if (seen.size === 0) return
     await Promise.all([...seen].map(([conversationId, upToMessageId]) =>
       runtimeBest(this.cfg.serverUrl, '/conversation/mark-read', token, { conversationId, upToMessageId }),
@@ -3134,7 +3146,7 @@ export class AgentRunner {
    *  of the cloud idle scheduler's agenda heartbeat. Gated by a quiet window (the
    *  anti-loop) + a throttle so the 20s poll doesn't hammer it. Runs through the
    *  SAME persistent engine; isolated from the chat path so it can't break it. */
-  private async maybeAgendaTurn(token: string): Promise<void> {
+  private async maybeAgendaTurn(token: TokenSource): Promise<void> {
     const now = Date.now()
     if (now - this.lastTurnEndedAt < AGENDA_QUIET_MS) return
     if (now - this.lastAgendaCheckAt < AGENDA_CHECK_MS) return
@@ -3153,6 +3165,7 @@ export class AgentRunner {
       this.cfg.serverUrl, '/agenda', token,
     )
     if (!ag?.actionable || !ag.brief) return
+    this.turnConvo = null // board work belongs to no room
     console.log(`[computer] ${this.agent.id} agenda turn START — proactive board work${ag.focus ? `: ${ag.focus.slice(0, 80)}` : ''}`)
     await this.postStatus(token, 'thinking')
     const run = (await runtimeBest(this.cfg.serverUrl, '/runs', token, {
@@ -3163,6 +3176,7 @@ export class AgentRunner {
     // in finally below alongside the heartbeat stop.
     this.currentRunId = run?.runId ?? null
     const stopRunBeat = this.beatRun(token, run?.runId)
+    const statusBeat = setInterval(() => { void runtimeBest(this.cfg.serverUrl, '/status/heartbeat', token, { status: 'thinking' }) }, STATUS_HEARTBEAT_MS)
     let exitCode = 0
     let engineError: string | null = null
     let turnUsage: EngineUsage | undefined
@@ -3193,6 +3207,7 @@ export class AgentRunner {
       engineError = this.visibleEngineError(1, err instanceof Error ? (err.stack || err.message) : String(err))
     } finally {
       stopRunBeat()
+      clearInterval(statusBeat)
       this.lastTurnEndedAt = Date.now()
       // Per-turn ledger drain: turn just ended, push any queued hops promptly
       // instead of waiting for the 250ms timer. Fire-and-forget — the void
@@ -3299,7 +3314,6 @@ export class AgentRunner {
     }
     this.sideSteering = true
     try {
-      await this.ensureToken()
       // PROBE: this is the "should I steer?" check — we filter by direct/
       // mention/human below, and only ~20% of probes actually result in a
       // steer (most wakes are group chatter, not direct). Use ?probe=1 so
@@ -3308,7 +3322,7 @@ export class AgentRunner {
       // the actual steer text, and any duplicate-collision risk remains
       // protected by cmdReply's preflight against the baseline that
       // snapshotUnread set at the start of this turn.
-      const inbox = await runtimeGet<RuntimeInboxResponse>(this.cfg.serverUrl, '/inbox?probe=1', this.token)
+      const inbox = await runtimeGet<RuntimeInboxResponse>(this.cfg.serverUrl, '/inbox?probe=1', this.currentToken)
       const rows = (inbox?.rows ?? []).filter((r) => r.conversation_id === convo)
       if (rows.length === 0) return
       const direct = rows.some((r) =>
@@ -3400,8 +3414,8 @@ export class AgentRunner {
           break
         }
         const turnStart = Date.now()
-        await this.ensureToken()
-        const token = this.token
+        const token = this.currentToken
+        await token()
         // Consume the wake's conversation, so a later turn that reuses no wake
         // can't flash phantom "typing" in whatever conversation last woke us.
         // (The fallback below is derived from CURRENTLY unread messages, so it
@@ -3429,6 +3443,7 @@ export class AgentRunner {
         // the agent reads as dead: it can work for minutes — engine spawned, turn
         // running — while the room shows nothing at all.
         const convo = typingConversation(wakeConvo, seen)
+        this.turnConvo = convo
         // HARD COST GATE (content-blind, fail-closed): system-only inbox noise
         // is not a task. A validated manual backgroundBrief IS a task, though:
         // Kanban assignment/mention wakes deliberately have no chat row, and
@@ -3557,6 +3572,7 @@ export class AgentRunner {
         // maybeAgendaTurn for the same hook).
         this.currentRunId = run?.runId ?? null
         const stopRunBeat = this.beatRun(token, run?.runId)
+        const statusBeat = setInterval(() => { void runtimeBest(this.cfg.serverUrl, '/status/heartbeat', token, { status: 'thinking' }) }, STATUS_HEARTBEAT_MS)
         let exitCode = 0
         let engineError: string | null = null
         let turnUsage: EngineUsage | undefined
@@ -3571,7 +3587,7 @@ export class AgentRunner {
         // concurrent waiter count.
         await bigBrainSem.acquire()
         await spawnPacer.gate()
-        const semQueueDepth = bigBrainSem.queueDepth
+        const semQueueDepth = bigBrainSem.queued
         if (semQueueDepth > 0) {
           console.log(`[computer] ${this.agent.id} big-brain sem acquired (queue depth was ${semQueueDepth + 1} including self)`)
         }
@@ -3608,6 +3624,7 @@ export class AgentRunner {
           engineError = this.visibleEngineError(exitCode, err instanceof Error ? (err.stack || err.message) : String(err))
         } finally {
           stopRunBeat()
+          clearInterval(statusBeat)
           if (typingTimer) clearInterval(typingTimer)
           // Per-turn ledger drain (mirrors the agenda finally above).
           this.currentRunId = null
@@ -3718,6 +3735,9 @@ export class AgentRunner {
         console.warn(`[computer] ${this.agent.id} attachment cache sweep failed`, error)
       })
       this.busy = false
+      // The loop checked pendingRerun for the last time before this sweep. A
+      // wake that came during it found the agent busy and only set the flag.
+      if (this.pendingRerun && !this.stopped) this.kickTurn('rerun (woken at turn end)')
     }
   }
 
@@ -3742,7 +3762,6 @@ export class AgentRunner {
         console.log(`[computer] ${this.agent.id} wake-stream connected (engine: ${this.adapter.id})`)
         connectedAt = Date.now()
         this.streamLastSeenAt = connectedAt
-        this.kickTurn('reconnect-catchup') // cold-start / reconnect catch-up
         // Every event AND every `: ping` comment is proof the stream is alive;
         // the fallback poll (fallbackPollDue) keys off this timestamp.
         const alive = (): void => { this.streamLastSeenAt = Date.now() }
@@ -3772,7 +3791,11 @@ export class AgentRunner {
             console.log(`[computer] ${this.agent.id} SSE ${evt.event}${trigger} received${convo ? ` convo=${convo}` : ''}${backgroundBrief ? ` brief=${backgroundBrief.source ?? 'manual'}` : ''}${deliveryMs != null ? ` deliveryLatency=${deliveryMs}ms` : ''}`)
             this.scheduleWake(`sse-${evt.event}${trigger}`, convo, backgroundBrief)
           }
-          // 'ready' is a no-op keepalive.
+          // Cold-start / reconnect catch-up. The server sends the response headers
+          // before its Redis subscription is live and `ready` after it, so an
+          // inbox read on the headers could miss a message whose wake was
+          // published in between.
+          if (evt.event === 'ready') this.kickTurn('reconnect-catchup')
         }
         // The stream ended WITHOUT throwing — a clean server-side close. This
         // used to fall straight back to the loop head and re-fetch with ZERO
@@ -3959,7 +3982,8 @@ async function doRun(serverOverride?: string): Promise<void> {
               failure.token = token
               failure.tokenExpiresAt = Date.now() + expiresInSeconds * 1000
             }
-            const { token, reported } = failure
+            const { token: minted, reported } = failure
+            const token = async () => minted
             const conversationIds = await failureConversationIds(cfg.serverUrl, token, null)
             await Promise.all(conversationIds.filter(id => !reported.has(id)).map(async conversationId => {
               const result = await runtimeBest(cfg.serverUrl, '/notices', token, {
@@ -3975,10 +3999,8 @@ async function doRun(serverOverride?: string): Promise<void> {
           continue
         }
       }
-      const runner = new AgentRunner(cfg, agent, engine, provider)
-      runners.set(agent.id, runner)
       console.log(`[computer] hosting agent ${agent.name} (${agent.id}) on ${engine}`)
-      await runner.start()
+      await hostRunner(runners, agent.id, new AgentRunner(cfg, agent, engine, provider))
     }
     // Agents removed from this computer: stop their runners.
     const live = new Set(agents.map((a) => a.id))

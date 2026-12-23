@@ -1,5 +1,5 @@
 /**
- * PUT /me/preferences replaces the whole object, so a careless write wipes
+ * PUT /me/preferences replaces every key it carries, so a careless write wipes
  * keys that another device, another feature or a newer client saved.
  */
 import assert from 'node:assert/strict'

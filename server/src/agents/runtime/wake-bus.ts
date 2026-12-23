@@ -270,10 +270,8 @@ export function closeWakeStreams(): void {
 }
 
 /**
- * Hook a long-poll SSE response onto the bus. Sends an immediate
- * `ready` event so the Pod knows the stream is alive, then keeps the
- * response open. Subscribes to the per-agent Redis channel iff this
- * is the first local sub for that agent.
+ * Hook a long-poll SSE response onto the bus. Sends a `ready` event once
+ * the agent's Redis channel is subscribed, then keeps the response open.
  */
 export async function attachWakeStream(
   agentId: string,
@@ -290,7 +288,6 @@ export async function attachWakeStream(
 
   let set = subs.get(agentId)
   if (!set) { set = new Set(); subs.set(agentId, set) }
-  const isFirst = set.size === 0
   const s: Subscriber = {
     agentId,
     res,
@@ -332,12 +329,12 @@ export async function attachWakeStream(
   // Subscribe to the Redis channel BEFORE we tell the Pod we're ready —
   // otherwise a wake that arrives during the gap is silently dropped
   // (the Pod's initial-drain catches it, but we'd rather not rely on
-  // that fallback when avoidable).
-  if (isFirst) {
-    await redisSub.subscribe(CH_WAKE_PREFIX + agentId)
-  }
+  // that fallback when avoidable). Every stream waits for a SUBSCRIBE of its
+  // own: another stream's may still be on its way, and Redis answers one
+  // connection's commands in order, so this reply covers that one too.
+  await redisSub.subscribe(CH_WAKE_PREFIX + agentId)
   if (s.closed) return
-  console.log(`[wake-bus] +sub ${agentId} (${set.size} local · redis-subscribed=${isFirst})`)
+  console.log(`[wake-bus] +sub ${agentId} (${set.size} local)`)
 
   res.write(`event: ready\ndata: {"agentId":"${agentId}","at":${Date.now()}}\n\n`)
 

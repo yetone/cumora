@@ -6173,11 +6173,15 @@ api.get('/me/preferences', async (req, res) => {
 api.put('/me/preferences', async (req, res) => {
   const me = userId(req)
   const prefs = req.body ?? {}
+  // `||` would append a list to the stored object instead of merging it.
+  if (Array.isArray(prefs)) { res.status(400).json({ error: 'preferences must be an object' }); return }
+  // A key the write leaves out stays. No client removes one, and an app older
+  // than 0.20 sends the copy it read at start-up, without what was added since.
   await pool.query(
     `INSERT INTO user_preferences (user_id, prefs, updated_at)
      VALUES ($1, $2::jsonb, NOW())
      ON CONFLICT (user_id) DO UPDATE
-        SET prefs = EXCLUDED.prefs, updated_at = NOW()`,
+        SET prefs = user_preferences.prefs || EXCLUDED.prefs, updated_at = NOW()`,
     [me, JSON.stringify(prefs)],
   )
   res.json({ ok: true })
