@@ -9,11 +9,11 @@ type Runner = {
   token: string
   busy: boolean
   pendingBackgroundBrief: { title: string; body: string } | null
-  snapshotUnread(token: string): Promise<unknown>
+  snapshotUnread(token: () => Promise<string>): Promise<unknown>
   runTurn(reason: string): Promise<void>
   ensureToken(): Promise<string>
-  postStatus(token: string, status: 'avail' | 'thinking'): Promise<void>
-  maybeAgendaTurn(token: string): Promise<void>
+  postStatus(token: () => Promise<string>, status: 'avail' | 'thinking'): Promise<void>
+  maybeAgendaTurn(token: () => Promise<string>): Promise<void>
 }
 
 function createRunner(): Runner {
@@ -43,13 +43,13 @@ for (const [name, fail] of failures) {
       now: at, streamLastSeenAt: at - 1_000, lastInboxDrainAt: runner.lastInboxDrainAt,
     })
 
-    await assert.rejects(runner.snapshotUnread('fixture-token'), /inbox fetch failed/)
+    await assert.rejects(runner.snapshotUnread(async () => 'fixture-token'), /inbox fetch failed/)
     assert.equal(runner.lastInboxDrainAt, 0)
     assert.equal(due(now + 20_000), true)
 
     now += 20_000
     respond = async () => Response.json({ rows: [] })
-    await runner.snapshotUnread('fixture-token')
+    await runner.snapshotUnread(async () => 'fixture-token')
     assert.equal(runner.lastInboxDrainAt, now)
     assert.equal(due(now + 20_000), false)
   })
