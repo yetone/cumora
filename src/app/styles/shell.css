@@ -26,8 +26,8 @@
 
 /* One screen pushed over another (mobile/PushStack.tsx). */
 .nx-push__under,
-.nx-push__over { --nx-push-aside: -30%; will-change: transform; transition: transform 460ms cubic-bezier(0.25, 0.3, 0.1, 1); }
-.nx-push__under:has(+ .nx-push__over:not([data-away])) { transform: translateX(var(--nx-push-aside)); }
+.nx-push__over { --nx-push-aside: 0.3; will-change: transform; transition: transform 460ms cubic-bezier(0.25, 0.3, 0.1, 1); }
+.nx-push__under:has(+ .nx-push__over:not([data-away])) { transform: translateX(calc(var(--nx-push-aside) * -100%)); }
 .nx-push__over { z-index: 1; touch-action: pan-y; }
 .nx-push__over[data-away] { transform: translateX(100%); pointer-events: none; }
 

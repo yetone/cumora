@@ -35,7 +35,7 @@ function Pushed({ className, still, onBack, children }: PushedProps) {
       follow: (dx) => {
         over.style.transition = under.style.transition = 'none'
         over.style.transform = `translateX(${dx}px)`
-        under.style.transform = `translateX(calc(var(--nx-push-aside) + ${dx * 0.3}px))`
+        under.style.transform = `translateX(calc((${dx}px - 100%) * var(--nx-push-aside)))`
       },
       letGo: (leaves) => {
         rest(over, under)
