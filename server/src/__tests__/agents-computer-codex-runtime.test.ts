@@ -95,8 +95,33 @@ if (process.argv.includes('--version')) {
       return
     }
     const resume = process.argv.indexOf('resume')
-    send({ type: 'thread.started', thread_id: resume < 0 ? 'fixture-thread' : process.argv[resume + 1] })
-    send({ type: 'turn.completed', usage: { input_tokens: 12, cached_input_tokens: 5, output_tokens: 3 } })
+    const thread = resume < 0 ? '${id}' : process.argv[resume + 1]
+    send({ type: 'thread.started', thread_id: thread })
+    // Like Codex: a session log with a running total, which a resume restores.
+    const path = require('node:path')
+    const log = path.join(process.env.CODEX_HOME, 'sessions', 'rollout-2026-01-02T03-04-05-' + thread + '.jsonl')
+    const saved = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\\n').map(line => JSON.parse(line).payload) : []
+    const total = saved.findLast(payload => payload.info)?.info.total_token_usage
+      ?? { input_tokens: 0, cached_input_tokens: 0, output_tokens: 0 }
+    const save = payload => {
+      if (process.env.CODEX_TEST_UNSAVED) return
+      fs.mkdirSync(path.dirname(log), { recursive: true })
+      fs.appendFileSync(log, JSON.stringify({ type: 'event_msg', payload }) + '\\n')
+    }
+    // Each turn lists its calls; null is Codex restarting the total.
+    for (const calls of JSON.parse(process.env.CODEX_TEST_EXEC_TURNS || '[[[12, 5, 3]]]')) {
+      send({ type: 'turn.started' })
+      save({ type: 'task_started' })
+      const own = { input_tokens: 0, cached_input_tokens: 0, output_tokens: 0 }
+      for (const call of calls) {
+        Object.keys(total).forEach((key, i) => {
+          total[key] = call ? total[key] + call[i] : 0
+          own[key] += call ? call[i] : 0
+        })
+        save({ type: 'token_count', info: { total_token_usage: total } })
+      }
+      send({ type: 'turn.completed', usage: process.env.CODEX_TEST_EXEC_OWN_USAGE ? own : total })
+    }
   })
 }
 `
@@ -364,7 +389,7 @@ test('one-shot turns save and resume the same thread, including after a session 
         signal: AbortSignal.timeout(10_000),
       })
       assert.equal(result.exitCode, 0, result.error)
-      assert.equal(result.sessionId, 'fixture-thread')
+      assert.equal(result.sessionId, id)
       assert.deepEqual(result.usage, { input_tokens: 7, cache_read_input_tokens: 5, output_tokens: 3 })
       assert.equal(hops.length, 1)
       await store.save(result.sessionId!)
@@ -418,7 +443,53 @@ test('one-shot resume failures use the existing fresh-session recovery instead o
   })
   assert.equal(resets, 1)
   assert.equal(result.exitCode, 0, result.error)
-  assert.equal(result.sessionId, 'fixture-thread')
+  assert.equal(result.sessionId, id)
+})
+
+test('a one-shot turn is charged its own calls, whatever Codex reports for a resumed thread', async () => {
+  const log = join(destination, 'sessions', `rollout-2026-01-02T03-04-05-${id}.jsonl`)
+  const history = [
+    { type: 'task_started' },
+    { type: 'token_count', info: { total_token_usage: { input_tokens: 5_000_000, cached_input_tokens: 4_000_000, output_tokens: 90_000 } } },
+  ].map(payload => `${JSON.stringify({ type: 'event_msg', payload })}\n`).join('')
+  const run = async (resumeSessionId: string | null, extra: NodeJS.ProcessEnv) => {
+    const hops: unknown[] = []
+    const result = await getAdapter('codex').run({
+      home: root, prompt: 'hello', model: 'fixture-model', resumeSessionId, onLog() {}, onHopUsage: ({ usage }) => hops.push(usage),
+      env: { ...process.env, ...extra, CUMORA_AGENT_IPC_DIR: join(root, 'ipc'), CUMORA_AGENT_MCP_SHIM: join(root, 'shim') },
+      signal: AbortSignal.timeout(10_000),
+    })
+    assert.equal(result.exitCode, 0, result.error)
+    return { usage: result.usage, hops }
+  }
+  const own = { input_tokens: 120, cache_read_input_tokens: 90, output_tokens: 25 }
+  for (const [name, turns, extra] of [
+    ['two calls', [[[100, 0, 20], [110, 90, 5]]], {}],
+    ['a total saved again without a call', [[[0, 0, 0], [100, 0, 20], [0, 0, 0], [110, 90, 5]]], {}],
+    ['a total that restarts during the turn', [[[100, 0, 20], null, [110, 90, 5]]], {}],
+    ['a run that goes on for a second turn', [[[100, 0, 20]], [[110, 90, 5]]], {}],
+    ['a Codex that reports only the turn', [[[100, 0, 20], [110, 90, 5]]], { CODEX_TEST_EXEC_OWN_USAGE: '1' }],
+  ] as const) {
+    for (const resumed of [false, true]) {
+      await rm(log, { force: true })
+      if (resumed) {
+        await mkdir(dirname(log), { recursive: true })
+        await writeFile(log, history)
+      }
+      const { usage, hops } = await run(resumed ? id : null, { ...extra, CODEX_TEST_EXEC_TURNS: JSON.stringify(turns) })
+      assert.deepEqual(usage, own, `${name}, resumed: ${resumed}`)
+      assert.deepEqual(hops, [own], `${name}, resumed: ${resumed}`)
+    }
+  }
+
+  // Without a log, only a new thread's report is known to be this turn's.
+  await rm(log)
+  const unsaved = { CODEX_TEST_UNSAVED: '1' }
+  assert.deepEqual((await run(null, unsaved)).usage, { input_tokens: 7, cache_read_input_tokens: 5, output_tokens: 3 })
+  assert.deepEqual(await run(id, unsaved), { usage: undefined, hops: [] })
+  // A provider that reports no tokens leaves the thread's total where it was.
+  await writeFile(log, history)
+  assert.deepEqual(await run(id, { CODEX_TEST_EXEC_TURNS: '[[[0, 0, 0]]]' }), { usage: undefined, hops: [] })
 })
 
 test('a turn survives an error that Codex retries, and fails on one it does not', async () => {
