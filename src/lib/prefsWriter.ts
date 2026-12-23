@@ -1,8 +1,8 @@
 /**
  * Read-modify-write for the per-user preferences blob (`GET/PUT /me/preferences`).
  *
- * The server replaces the whole object on PUT, so a write built from an old
- * copy would wipe what another device or another key saved since. Every write
+ * A PUT replaces every key it carries, so a write built from an old copy would
+ * put back what another device has changed since. Every write
  * therefore fetches a fresh copy, changes only its own key, keeps every other
  * key (including keys this client does not know) and sends the whole object
  * back. Reads and writes run one at a time, in the order they were asked for.
