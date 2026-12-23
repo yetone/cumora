@@ -1,11 +1,13 @@
 /**
  * Notifications and sounds: push on this phone (with its diagnostics), the
- * events that notify the person, and the Skype sounds of this device.
+ * events that notify the person, the Skype sounds of this device, and when a
+ * question from an agent stops being red.
  */
 import { useEffect, useState } from 'react'
 import { getPushStatus, initPushNotifications, type PushStatus } from '@/lib/push'
 import { useT, type MessageKey } from '@/lib/i18n'
 import { useSoundStore } from '@/stores/sound'
+import { OldAsksBlock } from './oldAsks'
 import { Spinner } from '../../ui/primitives'
 import { Advanced, Block, List, OffOnRow, PrefRow, PrefsGate, Row, Status, type Tone } from './parts'
 
@@ -111,6 +113,7 @@ export function NotificationsPage() {
           <OffOnRow label={t('me.sounds.skype')} hint={t('me.sounds.skypeHint')} on={!muted} onChange={(on) => setMuted(!on)} />
         </List>
       </Block>
+      <OldAsksBlock />
     </>
   )
 }

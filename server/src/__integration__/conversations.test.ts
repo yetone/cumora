@@ -103,6 +103,7 @@ interface ConversationRow {
   unreadMentions: number
   openAsks: number
   firstOpenAsk: string | null
+  openAskTimes: string[]
   lastMessage: { id: string; kind: string; body: string; email: { subject: string } | null } | null
 }
 
@@ -276,7 +277,7 @@ async function setMyRole(companyId: string, role: 'owner' | 'admin' | 'member'):
   await pool.query(`UPDATE company_members SET role = $3 WHERE company_id = $1 AND user_id = $2`, [companyId, ME_USER_ID, role])
 }
 
-test('[integration] openAsks counts a room\'s open cards for the viewer and firstOpenAsk names the oldest: agent requests only for owners and admins', async () => {
+test('[integration] openAsks counts a room\'s open cards for the viewer, firstOpenAsk names the oldest and openAskTimes dates each: agent requests only for owners and admins', async () => {
   const companyId = 'c-list-asks'
   const room = 'g-asks-open'
   const [asker, left, gone] = ['ag-asker', 'ag-left', 'ag-gone']
@@ -285,23 +286,25 @@ test('[integration] openAsks counts a room\'s open cards for the viewer and firs
   await insertAsk(companyId, room, asker, { state: 'dismissed', ago: 65 })
   await insertAsk(companyId, room, asker, { kind: 'agent', state: 'answered', ago: 60 })
   const leftQuestion = await insertAsk(companyId, room, left, { ago: 50 })
-  await insertAsk(companyId, room, gone, { kind: 'agent', ago: 45 })
+  const goneRequest = await insertAsk(companyId, room, gone, { kind: 'agent', ago: 45 })
   const request = await insertAsk(companyId, room, asker, { kind: 'agent', ago: 40 })
   const question = await insertAsk(companyId, room, asker, { ago: 30 })
   const open = async () => {
     const row = (await listConversations(companyId)).find((r) => r.id === room)
-    return [row?.openAsks, row?.firstOpenAsk]
+    return [row?.openAsks, row?.firstOpenAsk, row?.openAskTimes]
   }
+  const askedAt = async (...ids: string[]) =>
+    (await pool.query<{ at: Date }>(`SELECT created_at AS at FROM message_asks WHERE message_id = ANY($1) ORDER BY created_at`, [ids])).rows.map((r) => r.at.toISOString())
 
-  assert.deepEqual(await open(), [4, leftQuestion], 'precondition: the leaving and departing agents still count while they are here')
+  assert.deepEqual(await open(), [4, leftQuestion, await askedAt(leftQuestion, goneRequest, request, question)], 'precondition: the leaving and departing agents still count while they are here')
   await pool.query(`DELETE FROM conversation_members WHERE conversation_id = $1 AND participant_id = $2`, [room, left])
   await pool.query(`UPDATE participants SET departed_at = NOW() WHERE id = $1`, [gone])
 
-  assert.deepEqual(await open(), [2, request], 'owner: the open question and the older open agent request')
+  assert.deepEqual(await open(), [2, request, await askedAt(request, question)], 'owner: the open question and the older open agent request')
   await setMyRole(companyId, 'admin')
-  assert.deepEqual(await open(), [2, request], 'admin: the same as the owner')
+  assert.deepEqual(await open(), [2, request, await askedAt(request, question)], 'admin: the same as the owner')
   await setMyRole(companyId, 'member')
-  assert.deepEqual(await open(), [1, question], 'member: the open question only')
+  assert.deepEqual(await open(), [1, question, await askedAt(question)], 'member: the open question only')
 })
 
 test('[integration] reading a room clears its unread count but keeps its open cards', async () => {
@@ -346,8 +349,8 @@ test('[integration] a room list of several rooms counts their open cards in one 
   assert.equal(sql.filter((s) => /FROM conversations c\b/.test(s)).length, 1, 'the spy sees the route\'s own list query')
   assert.equal(sql.filter((s) => /FROM message_asks a\b/.test(s)).length, 1)
   assert.deepEqual(
-    Object.fromEntries(rows.map((r) => [r.id, r.openAsks])),
-    { 'g-batch-1': 1, 'g-batch-2': 2, 'g-batch-3': 3, 'g-batch-none': 0 },
+    Object.fromEntries(rows.map((r) => [r.id, [r.openAsks, r.openAskTimes.length]])),
+    { 'g-batch-1': [1, 1], 'g-batch-2': [2, 2], 'g-batch-3': [3, 3], 'g-batch-none': [0, 0] },
   )
 })
 

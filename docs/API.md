@@ -117,18 +117,20 @@ approved, rejected, sent or dismissed, when its agent's `cumora ask close`
 closes it, and when a secret is first taken (`takenAt`). It carries the
 card (`ask`) and `open`, the room's open counts after the change.
 `members` and `firstMember` count open `choice` and `secret` cards;
-`deciders` and `firstDecider` count `agent` cards too. A client takes
-the room's count from `deciders` for an owner or an admin, and from
-`members` for everyone else. No payload, page or event ever holds an
+`deciders` and `firstDecider` count `agent` cards too. `memberTimes` and
+`deciderTimes` say when each card of a count was asked, oldest first. A
+client takes the room's count from `deciders` for an owner or an admin, and
+from `members` for everyone else. No payload, page or event ever holds an
 agent request's stored change (`change_request`) or a secret's value. An answer
 enqueues `ask.updated` and the reply's `message.new` in one transaction, but
 the outbox does not keep their order, so a client must draw the same result
 from either one first.
 
-`GET /api/conversations` adds two fields to each room: `openAsks`, the
-number of open cards in it that count for the caller, and `firstOpenAsk`,
-the message id of the oldest (`null` when there is none). Reading the room
-does not clear them. When the asking agent leaves the room or the workspace, no
+`GET /api/conversations` adds three fields to each room: `openAsks`, the
+number of open cards in it that count for the caller, `firstOpenAsk`, the
+message id of the oldest (`null` when there is none), and `openAskTimes`,
+when each of them was asked, oldest first. Reading the room does not clear
+them. When the asking agent leaves the room or the workspace, no
 `ask.updated` is sent. The next `GET /api/conversations` has the right
 count.
 

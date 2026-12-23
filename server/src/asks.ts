@@ -32,6 +32,9 @@ export interface OpenAskCounts {
   deciders: number
   firstMember: string | null
   firstDecider: string | null
+  /** When each card of the count was asked, oldest first. */
+  memberTimes: Date[]
+  deciderTimes: Date[]
 }
 
 export interface OpenQuestion {
@@ -82,7 +85,10 @@ SELECT a.conversation_id AS "conversationId",
        COUNT(*)::int AS deciders,
        (array_agg(a.message_id ORDER BY a.created_at, a.message_id)
           FILTER (WHERE a.kind IN ('choice', 'secret') AND ${NOT_CODING_APPROVAL}))[1] AS "firstMember",
-       (array_agg(a.message_id ORDER BY a.created_at, a.message_id))[1] AS "firstDecider"
+       (array_agg(a.message_id ORDER BY a.created_at, a.message_id))[1] AS "firstDecider",
+       COALESCE(array_agg(a.created_at ORDER BY a.created_at)
+          FILTER (WHERE a.kind IN ('choice', 'secret') AND ${NOT_CODING_APPROVAL}), '{}') AS "memberTimes",
+       array_agg(a.created_at ORDER BY a.created_at) AS "deciderTimes"
   FROM message_asks a
   JOIN conversation_members cm
     ON cm.conversation_id = a.conversation_id
@@ -105,6 +111,8 @@ export async function openCounts(db: Queryable, conversationId: string): Promise
     deciders: open?.deciders ?? 0,
     firstMember: open?.firstMember ?? null,
     firstDecider: open?.firstDecider ?? null,
+    memberTimes: open?.memberTimes ?? [],
+    deciderTimes: open?.deciderTimes ?? [],
   }
 }
 

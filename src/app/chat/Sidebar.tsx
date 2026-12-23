@@ -36,7 +36,7 @@ import {
 import { anchorFrom, IconButton, Menu, MOD, Spinner, useCoarse, useMenu, useTooltip, Dialog, type MenuAnchor, type MenuEntry } from '../ui/primitives'
 import { MAX_CATEGORY_NAME, OTHER_GROUP, byTileOrder, positionAt } from './layoutModel'
 import {
-  alertsIn, alertsOf, buildSections, inChatList, matchesFilter, pickRoom, prunePicks, STATIC_FILTERS, unreadOf,
+  alertsIn, alertsOf, asksOf, buildSections, inChatList, matchesFilter, pickRoom, prunePicks, STATIC_FILTERS, unreadOf,
   type ListFilter, type Picks, type RoomGroup, type StaticFilter,
 } from './listModel'
 import { AgentEditor } from '../sections/agents/Editor'
@@ -48,6 +48,7 @@ import { MeAvatar } from '../MeAvatar'
 import { AddMembersDialog, ConfirmDialog, CreateGroupDialog } from './RoomDialogs'
 import { RoomGlyph } from './RoomGlyph'
 import { useRoomLayout } from './roomLayout'
+import { UnreadMark } from './UnreadMark'
 
 const FILTER_LABEL: Record<StaticFilter, MessageKey> = {
   all: 'convo.filterAll',
@@ -750,24 +751,6 @@ function useTileTarget(id: string) {
   }
 }
 
-/** The list marks unread rooms with a dot, whose count is for screen readers,
- *  and rooms that mention the person or hold open questions for them with a
- *  red count in its place. */
-function UnreadMark({ unread, alerts = 0, tone, className }: {
-  unread: number
-  alerts?: number
-  tone?: 'muted' | 'fresh'
-  className?: string
-}) {
-  const t = useT()
-  const cls = (...c: (string | false | undefined)[]) => ['nx-badge', ...c, className].filter(Boolean).join(' ')
-  if (alerts > 0) {
-    return <span role="img" className={cls('nx-badge--alert')} aria-label={t('chats.alertCount', { n: alerts })}>{unreadBadge(alerts)}</span>
-  }
-  if (unread > 0) return <span role="img" aria-label={t('chat.unreadCount', { n: unread })} className={cls('nx-badge--dot', tone && `nx-badge--${tone}`)} />
-  return null
-}
-
 /**
  * Picking DMs for a new group, on a room of the list. A Cmd click (Ctrl
  * elsewhere) adds or drops a DM, a Shift click adds the run from the last one,
@@ -840,7 +823,7 @@ const RoomTile = memo(function RoomTile({ c, active }: { c: Conversation; active
     >
       <span className="nx-tile__face">
         {pick.picked ? <PickedFace size={coarse ? 44 : 40} /> : <RoomGlyph c={c} size={coarse ? 44 : 40} />}
-        <UnreadMark unread={unread} alerts={alertsIn(c)} tone={muted ? 'muted' : undefined} className="nx-tile__badge" />
+        <UnreadMark unread={unread} alerts={alertsIn(c)} asks={asksOf([c])} tone={muted ? 'muted' : undefined} className="nx-tile__badge" />
       </span>
       <span className="nx-tile__name">{c.title}</span>
     </a>
@@ -982,7 +965,7 @@ export const RoomRow = memo(function RoomRow({ c, active, swipes = false, pickab
           {typing.length > 0
             ? <span className="nx-room__preview nx-shimmer">{typingLine(t, typing)}</span>
             : <span className="nx-room__preview">{c.preview ? <PreviewText body={c.preview} emojiSize={13} /> : t('chats.noMessages')}</span>}
-          <UnreadMark unread={unread} alerts={alertsIn(c)} tone={muted ? 'muted' : fresh ? 'fresh' : undefined} />
+          <UnreadMark unread={unread} alerts={alertsIn(c)} asks={asksOf([c])} tone={muted ? 'muted' : fresh ? 'fresh' : undefined} />
         </span>
       </span>
     </a>
@@ -1077,7 +1060,7 @@ function GroupHead({ g, collapsed, unread, alerts }: { g: RoomGroup; collapsed: 
         <IChevronDown className="nx-group__chev" />
         <span className="nx-group__label">{g.category?.name ?? t('chats.other')}</span>
         {g.category?.hidden && <IEyeOff className="nx-group__hidden" />}
-        {collapsed && <UnreadMark unread={unread} alerts={alerts} />}
+        {collapsed && <UnreadMark unread={unread} alerts={alerts} asks={asksOf(g.rooms)} />}
       </button>
     </h2>
   )
@@ -1126,7 +1109,7 @@ type Item =
   | { kind: 'room'; key: string; c: Conversation; group: RoomGroup | null }
   | { kind: 'groupEmpty'; key: string; group: RoomGroup }
   | { kind: 'newCategory'; key: string }
-  | { kind: 'hidden'; key: string; count: number; unread: number; alerts: number }
+  | { kind: 'hidden'; key: string; count: number; unread: number; alerts: number; asks: string[] }
   | { kind: 'empty'; key: string; text: MessageKey }
 
 /** One item of the list; a room's group lights while a room is dragged over it. */
@@ -1141,13 +1124,13 @@ function ItemFrame({ group, children }: { group: RoomGroup | null; children: Rea
   )
 }
 
-function HiddenRow({ count, unread, alerts, open, onToggle }: { count: number; unread: number; alerts: number; open: boolean; onToggle: () => void }) {
+function HiddenRow({ count, unread, alerts, asks, open, onToggle }: { count: number; unread: number; alerts: number; asks: string[]; open: boolean; onToggle: () => void }) {
   const t = useT()
   return (
     <button type="button" className="nx-hidden-row" aria-expanded={open} onClick={onToggle}>
       <IEyeOff />
       <span className="nx-hidden-row__label">{t('chats.hiddenCount', { n: count })}</span>
-      <UnreadMark unread={unread} alerts={alerts} tone="muted" />
+      <UnreadMark unread={unread} alerts={alerts} asks={asks} tone="muted" />
       <IChevronDown className="nx-hidden-row__chev" />
     </button>
   )
@@ -1191,7 +1174,7 @@ function useItems(filter: ListFilter, hiddenOpen: boolean): Item[] {
     for (const g of groups) if (g.rooms.length > 0 || g.category || (dragging && g.key === OTHER_GROUP)) pushGroup(g)
     if (dragging) out.push({ kind: 'newCategory', key: 'new-category' })
     if (hidden.length > 0) {
-      out.push({ kind: 'hidden', key: 'hidden', count: hidden.length, unread: hidden.reduce((n, g) => n + unreadOf(g.rooms), 0), alerts: hidden.reduce((n, g) => n + alertsOf(g.rooms), 0) })
+      out.push({ kind: 'hidden', key: 'hidden', count: hidden.length, unread: hidden.reduce((n, g) => n + unreadOf(g.rooms), 0), alerts: hidden.reduce((n, g) => n + alertsOf(g.rooms), 0), asks: hidden.flatMap((g) => asksOf(g.rooms)) })
       if (hiddenOpen) for (const g of hidden) pushGroup(g)
     }
     return out
@@ -1281,7 +1264,7 @@ function RoomList({ filter, phone, top, activeId, onBackgroundMenu }: {
       case 'groupEmpty':
         return <ItemFrame group={item.group}><div className="nx-group__empty">{t(coarse ? 'chats.holdToMove' : 'chats.dragHere')}</div></ItemFrame>
       case 'newCategory': return <NewCategoryDrop />
-      case 'hidden': return <HiddenRow count={item.count} unread={item.unread} alerts={item.alerts} open={hiddenOpen} onToggle={() => setHiddenOpen((v) => !v)} />
+      case 'hidden': return <HiddenRow count={item.count} unread={item.unread} alerts={item.alerts} asks={item.asks} open={hiddenOpen} onToggle={() => setHiddenOpen((v) => !v)} />
       case 'empty': return <div className="nx-empty">{t(item.text)}</div>
     }
   }

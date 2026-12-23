@@ -155,12 +155,16 @@ export interface ApiMessage extends Message {
 
 /** A room's open question cards after a change: `members` counts the ones
  *  every member sees, `deciders` adds the ones only owners and admins decide,
- *  and each `first` is the message id of the oldest card its count holds. */
+ *  each `first` is the message id of the oldest card its count holds, and
+ *  `times` say when each of its cards was asked, oldest first. */
 export interface OpenAsks {
   members: number
   deciders: number
   firstMember: string | null
   firstDecider: string | null
+  /** Absent from older servers. */
+  memberTimes?: readonly string[]
+  deciderTimes?: readonly string[]
 }
 
 export interface ApiConversation {
@@ -189,6 +193,8 @@ export interface ApiConversation {
   openAsks: number
   /** The message id of the oldest card `openAsks` counts; null when it is 0. */
   firstOpenAsk: string | null
+  /** When each card `openAsks` counts was asked, oldest first. Absent from older servers. */
+  openAskTimes?: readonly string[]
   lastMessage: {
     id: string
     authorId: string

@@ -80,6 +80,12 @@ export function relative(d: Date, locale: Locale): string {
   return rtf.format(Math.round(ms / 60_000), 'minute')
 }
 
+/** "days", "주", "个月": the unit as Intl names it after `n`, so the plural follows the language. */
+export function unitName(unit: string, n: number, locale: Locale): string {
+  return new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long' })
+    .formatToParts(n).filter((p) => p.type === 'unit').map((p) => p.value).join('')
+}
+
 /** How long a pause line says a silence lasted: exact minutes under an hour,
  *  5-minute steps under three hours, whole hours beyond. */
 export function pauseLength(ms: number): { h: number; m: number } {

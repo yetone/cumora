@@ -41,6 +41,13 @@ export function useNow(enabled = true): number {
   return useSyncExternalStore(enabled ? subscribeNow : noopSubscribe, () => (enabled ? now : 0))
 }
 
+/** A number worked out from the time. With `enabled`, that clock renders the
+ *  component again when the number changes, not every second. */
+export function useAtNow(read: (now: number) => number, enabled: boolean): number {
+  const value = () => read(Date.now())
+  return useSyncExternalStore(enabled ? subscribeNow : noopSubscribe, value, value)
+}
+
 /** A copy button's state: `copy(text)` copies, and `done` and `label` say how
  *  it went for 1.5 s, so the button can show a check, or a failure, which
  *  plays the error haptic. */

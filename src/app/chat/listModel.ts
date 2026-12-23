@@ -54,6 +54,11 @@ export function alertsOf(rooms: Conversation[]): number {
   return rooms.reduce((n, c) => n + alertsIn(c), 0)
 }
 
+/** When each open question of these rooms was asked. */
+export function asksOf(rooms: Conversation[]): string[] {
+  return rooms.flatMap((c) => c.openAskTimes ?? [])
+}
+
 export interface RoomGroup {
   key: string
   /** Null for Other when no category exists: the list then needs no header. */

@@ -275,7 +275,8 @@ test('[integration] secret request posts one message and its secret card in one 
   assert.ok(message && created && moreMessages.length === 0 && moreAsks.length === 0, 'one event of each')
   assert.deepEqual(message.message.ask, ask)
   assert.deepEqual(created.ask, ask)
-  assert.deepEqual(created.open, { members: 1, deciders: 1, firstMember: id, firstDecider: id })
+  const askedAt = [new Date(ask.createdAt).toISOString()]
+  assert.deepEqual(created.open, { members: 1, deciders: 1, firstMember: id, firstDecider: id, memberTimes: askedAt, deciderTimes: askedAt })
 })
 
 test('[integration] a HELD secret request leaves neither a message nor a card, names cumora secret request, and a rerun asks', async () => {

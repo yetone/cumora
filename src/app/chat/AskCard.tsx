@@ -18,6 +18,7 @@ import { refusalText, secretRefusal, unsentAnswer } from './cardAnswers'
 import { sendsOnEnter } from './Composer'
 import { MAX_ANSWER } from './limits'
 import { nameOf } from './Sidebar'
+import { AskNeeds } from './UnreadMark'
 
 type Answer = NonNullable<PublicAsk['answer']>
 type Dismissal = NonNullable<PublicAsk['dismissed']>
@@ -148,7 +149,7 @@ function Choice({ card: row, showQuestion }: { card: PublicAsk; showQuestion: bo
   return (
     <>
       <div className="nx-ask__status">
-        <span className="nx-ask__dot" aria-hidden />{t('ask.needsAnswer')}
+        <AskNeeds card={card} needs={t('ask.needsAnswer')} />
         <IconButton
           small
           className="nx-ask__dismiss"
@@ -352,7 +353,7 @@ function Secret({ card: row }: { card: PublicAsk }) {
   return (
     <>
       <div className="nx-ask__status">
-        <span className="nx-ask__dot" aria-hidden />{t('secret.needed')}
+        <AskNeeds card={card} needs={t('secret.needed')} />
         <IconButton
           small
           className="nx-ask__dismiss"
@@ -441,7 +442,7 @@ function AgentRequest({ card: row }: { card: PublicAsk }) {
   return (
     <div className="nx-ask__agent">
       {state === 'open' ? (
-        <div className="nx-ask__status"><span className="nx-ask__dot" aria-hidden />{t('agentChange.needsApproval')}</div>
+        <div className="nx-ask__status"><AskNeeds card={card} needs={t('agentChange.needsApproval')} /></div>
       ) : answer && when && (
         <div
           className="nx-ask__by"

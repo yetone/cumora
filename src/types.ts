@@ -179,6 +179,8 @@ export interface Conversation {
   unreadMentions?: number
   openAsks?: number
   firstOpenAsk?: string
+  /** When each card `openAsks` counts was asked, oldest first. */
+  openAskTimes?: readonly string[]
   /** Latest persisted message id from the conversation list payload. Used to
    *  detect when the sidebar preview has advanced past the open transcript. */
   lastMessageId?: string | null

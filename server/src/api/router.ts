@@ -3868,9 +3868,9 @@ api.get('/conversations', async (req, res) => {
     [rows.map((r) => r.id), [...PRIVILEGED_ROLES], tenant, me],
   )
   const openAsks = new Map(open.map((o) => [o.conversationId, o.decides
-    ? { openAsks: o.deciders, firstOpenAsk: o.firstDecider }
-    : { openAsks: o.members, firstOpenAsk: o.firstMember }]))
-  res.json(rows.map((r) => ({ ...r, ...(openAsks.get(r.id) ?? { openAsks: 0, firstOpenAsk: null }) })))
+    ? { openAsks: o.deciders, firstOpenAsk: o.firstDecider, openAskTimes: o.deciderTimes }
+    : { openAsks: o.members, firstOpenAsk: o.firstMember, openAskTimes: o.memberTimes }]))
+  res.json(rows.map((r) => ({ ...r, ...(openAsks.get(r.id) ?? { openAsks: 0, firstOpenAsk: null, openAskTimes: [] }) })))
 })
 
 /**

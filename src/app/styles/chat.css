@@ -501,6 +501,7 @@
 .nx-ask__q { font-weight: 600; color: var(--muted-foreground); }
 .nx-ask__status { display: flex; align-items: center; gap: 6px; font-size: var(--text-caption); font-weight: 500; color: var(--muted-foreground); }
 .nx-ask__dot { flex: none; width: 8px; height: 8px; border-radius: 999px; background: var(--warn); }
+.nx-ask__status .nx-badge { margin-block: -1px; }
 .nx-ask__status .nx-ask__dismiss { margin: -6px -6px -6px auto; }
 .nx-ask__options { display: flex; flex-wrap: wrap; gap: 4px; }
 .nx-ask__option {
