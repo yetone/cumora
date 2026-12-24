@@ -130,21 +130,26 @@ function makeMentionNode(id: string, info: MentionInfo): HTMLSpanElement {
   chip.contentEditable = 'false'
   chip.title = id === 'all' ? '@all' : `@${info.name}`
 
-  let face: HTMLElement
-  if (id === 'all' || info.avatarUrl) {
-    const img = document.createElement('img')
-    img.src = id === 'all' ? '/everyone.png' : info.avatarUrl ?? ''
-    img.alt = ''
-    img.className = 'nx-mention__face'
-    face = img
-  } else {
-    face = document.createElement('span')
+  const initial = () => {
+    const face = document.createElement('span')
     face.className = 'nx-avatar'
     face.style.width = '16px'
     face.style.height = '16px'
     face.style.fontSize = '11px'
     face.style.background = info.avatarBg || 'var(--muted-foreground)'
     face.textContent = info.initial.charAt(0)
+    return face
+  }
+  let face: HTMLElement
+  if (id === 'all' || info.avatarUrl) {
+    const img = document.createElement('img')
+    img.src = id === 'all' ? '/everyone.png' : info.avatarUrl ?? ''
+    img.alt = ''
+    img.className = 'nx-mention__face'
+    img.onerror = () => img.replaceWith(initial())
+    face = img
+  } else {
+    face = initial()
   }
 
   const label = document.createElement('span')
