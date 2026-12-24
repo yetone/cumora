@@ -37,8 +37,8 @@ import {
 import { anchorFrom, IconButton, Menu, MOD, Spinner, useCoarse, useMenu, useTooltip, Dialog, type MenuAnchor, type MenuEntry } from '../ui/primitives'
 import { MAX_CATEGORY_NAME, OTHER_GROUP, byTileOrder, positionAt } from './layoutModel'
 import {
-  alertsIn, alertsOf, asksOf, buildSections, inChatList, matchesFilter, pickRoom, prunePicks, readPlan, STATIC_FILTERS, unreadOf,
-  type ListFilter, type Picks, type ReadPlan, type RoomGroup, type StaticFilter,
+  alertsIn, alertsOf, asksOf, buildSections, inChatList, KIND_SIGN, listedKind, matchesFilter, pickRoom, prunePicks, readPlan, STATIC_FILTERS, unreadOf,
+  type ListedKind, type ListFilter, type Picks, type ReadPlan, type RoomGroup, type StaticFilter,
 } from './listModel'
 import { AgentEditor } from '../sections/agents/Editor'
 import { directRoomWith, type LeaveGuard } from '../sections/agents/model'
@@ -124,6 +124,15 @@ const sideOf = (e: DragEvent, axis: 'x' | 'y'): Side => {
 }
 
 const reload = () => useConversations.getState().reload()
+
+const KIND_LABEL: Record<ListedKind, MessageKey> = { group: 'chats.kindGroup', agent: 'chats.kindAgent', human: 'chats.kindHuman' }
+
+/** What a room is, in words: its face's tooltip and name for a screen reader,
+ *  and the first line of its menu. */
+function kindLabel(t: Translate, c: Conversation, kind: ListedKind): string {
+  const n = c.members.length
+  return t(KIND_LABEL[kind], { members: t(n === 1 ? 'convo.member' : 'convo.members', { n }) })
+}
 
 /** Run a room action; the list reloads either way, so it shows the server's truth. */
 function act(fn: () => Promise<unknown>): void {
@@ -377,6 +386,7 @@ export function roomEntries(c: Conversation, ctx: {
   phone: boolean
   /** Whether the menu offers Select, which starts picking DMs on touch. */
   pick: boolean
+  kind: ListedKind | null
   editable: boolean
   categories: Array<{ id: string; name: string; hidden: boolean }>
   current: string | null
@@ -442,6 +452,8 @@ export function roomEntries(c: Conversation, ctx: {
       ]
     : []
   return [
+    // Touch shows no tooltip, so the menu says what the room is.
+    ...(ctx.kind ? [{ label: kindLabel(t, c, ctx.kind) }] : []),
     ...(ctx.phone ? [{ key: 'open', label: t('common.open'), icon: <IChat />, onSelect: () => navigate(href({ section: 'chats', id: c.id })) }] : []),
     { key: 'pin', label: c.pinned ? t('convo.unpin') : t('convo.pin'), icon: <IPin />, onSelect: () => setPinned(c.id, !c.pinned) },
     // Touch has no tile drag, so a tile moves from its menu.
@@ -495,6 +507,7 @@ function ListMenu({ phone }: { phone: boolean }) {
   const me = useMe()
   const peerId = room?.kind === 'direct' ? room.members.find((m) => m !== me) ?? null : null
   const peer = useParticipants((s) => (peerId ? s.byId[peerId] : undefined))
+  const kind = useParticipants((s) => (room ? listedKind(room, s.byId) : null))
   const admin = useAdmin()
   const owner = useIsOwner()
   const activeAgentPeer = peer?.kind === 'agent' && !peer.departedAt ? peer : null
@@ -506,7 +519,7 @@ function ListMenu({ phone }: { phone: boolean }) {
 
   let entries: MenuEntry[] = []
   if (room) {
-    entries = roomEntries(room, { t, locale, phone, pick, editable, categories, current, firable, whisperTarget })
+    entries = roomEntries(room, { t, locale, phone, pick, kind, editable, categories, current, firable, whisperTarget })
   } else if (peers) {
     entries = [
       // The picks have done their job once the group's dialog holds them.
@@ -838,6 +851,22 @@ function PickedFace({ size }: { size: number }) {
   )
 }
 
+/** A room's face, which says what the room is to a pointer that rests on it
+ *  and to a screen reader. */
+function KindFace({ c, kind, size }: { c: Conversation; kind: ListedKind | null; size: number }) {
+  const t = useT()
+  const label = kind ? kindLabel(t, c, kind) : ''
+  const tip = useTooltip(label)
+  if (!kind) return <RoomGlyph c={c} size={size} />
+  // The empty title keeps a tile's own title from covering the tooltip.
+  return <span className="nx-room-face" role="img" aria-label={label} title="" {...tip}><RoomGlyph c={c} size={size} /></span>
+}
+
+function KindSign({ c }: { c: Conversation }) {
+  const sign = KIND_SIGN[c.kind]
+  return sign ? <span className="nx-room-sign" aria-hidden>{sign}</span> : null
+}
+
 const RoomTile = memo(function RoomTile({ c, active }: { c: Conversation; active: boolean }) {
   const coarse = useCoarse()
   const pick = usePick(c, active, true)
@@ -846,6 +875,7 @@ const RoomTile = memo(function RoomTile({ c, active }: { c: Conversation; active
   const target = useTileTarget(c.id)
   const unread = c.unread ?? 0
   const muted = isMuted(c)
+  const kind = useParticipants((s) => listedKind(c, s.byId))
   return (
     <a
       href={href({ section: 'chats', id: c.id })}
@@ -862,10 +892,10 @@ const RoomTile = memo(function RoomTile({ c, active }: { c: Conversation; active
       onTouchStart={(e) => { prefetch(c.id); hold.onTouchStart(e) }}
     >
       <span className="nx-tile__face">
-        {pick.picked ? <PickedFace size={coarse ? 44 : 40} /> : <RoomGlyph c={c} size={coarse ? 44 : 40} />}
+        {pick.picked ? <PickedFace size={coarse ? 44 : 40} /> : <KindFace c={c} kind={kind} size={coarse ? 44 : 40} />}
         <UnreadMark unread={unread} alerts={alertsIn(c)} asks={asksOf([c])} tone={muted ? 'muted' : undefined} className="nx-tile__badge" />
       </span>
-      <span className="nx-tile__name">{c.title}</span>
+      <span className="nx-tile__name"><KindSign c={c} />{c.title}</span>
     </a>
   )
 })
@@ -982,6 +1012,7 @@ export const RoomRow = memo(function RoomRow({ c, active, swipes = false, pickab
   const muted = isMuted(c)
   const unread = c.unread ?? 0
   const fresh = c.tag === 'fresh-pulled'
+  const kind = useParticipants((s) => listedKind(c, s.byId))
   return (
     <a
       href={href({ section: 'chats', id: c.id })}
@@ -995,10 +1026,10 @@ export const RoomRow = memo(function RoomRow({ c, active, swipes = false, pickab
       onPointerEnter={() => prefetch(c.id)}
       onTouchStart={(e) => { prefetch(c.id); hold.onTouchStart(e) }}
     >
-      {pick.picked ? <PickedFace size={coarse ? 44 : 36} /> : <RoomGlyph c={c} size={coarse ? 44 : 36} />}
+      {pick.picked ? <PickedFace size={coarse ? 44 : 36} /> : <KindFace c={c} kind={kind} size={coarse ? 44 : 36} />}
       <span className="nx-room__main">
         <span className="nx-room__top">
-          <span className="nx-room__title">{c.title}</span>
+          <span className="nx-room__title"><KindSign c={c} />{c.title}</span>
           {muted && <MutedMark until={c.mutedUntil} />}
           {c.tag === 'human' && <span className="nx-chip nx-room__tag">{t('convo.teammateTag')}</span>}
           {fresh && <span className="nx-chip nx-room__tag" data-fresh>{pulledBy ? t('chats.freshPulledBy', { name: pulledBy }) : t('chats.fresh')}</span>}
