@@ -330,12 +330,6 @@ function jumpMetrics(rec: Recording) {
     frames: w.length,
     framesMoving: moving.length === 0 ? 0 : moving[moving.length - 1] - moving[0] + 1,
     reversals,
-    // Temporary: every frame of the jump in which something changed, to read a CI failure.
-    moves: w.flatMap((s, i) => {
-      const p = w[i - 1]
-      const row = { i, t: Math.round(s.t - w[0].t), d: tenth(shift[i]), st: tenth(s.st ?? 0), sh: s.sh, comp: tenth(s.comp ?? 0), line: tenth(s.line ?? 0), rows: s.rows, nb: tenth(s.nb ?? 0), nid: s.nid }
-      return !p || Math.abs(shift[i]) > 0.05 || s.sh !== p.sh || s.comp !== p.comp || s.line !== p.line || s.rows !== p.rows || s.nid !== p.nid ? [row] : []
-    }),
     endDist: end ? tenth(end.sh - (end.st ?? 0) - end.ch) : null,
     longTasks: rec.longTasks.length,
   }

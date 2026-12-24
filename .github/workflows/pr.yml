@@ -177,9 +177,7 @@ jobs:
 
   # The transcript must not move by itself: tests/scroll records where its rows
   # are in every painted frame, at desktop and phone size. One runner per
-  # browser and one worker per runner, so frames are not starved by the pages
-  # of another browser or of another test: a runner with four CPUs would
-  # otherwise run two tests at a time. The
+  # browser, so frames are not starved by the other browser's pages. The
   # browsers and their system libraries come with Playwright's image: its tag
   # is the @playwright/test version in package-lock.json, and Playwright names
   # the tag it needs when the two differ.
@@ -202,7 +200,7 @@ jobs:
           cache: 'npm'
       - run: npm ci
       - name: Scroll tests
-        run: npm run test:scroll -- --project '${{ matrix.browser }}-*' --workers 1
+        run: npm run test:scroll -- --project '${{ matrix.browser }}-*'
       - name: Upload the report
         if: failure()
         uses: actions/upload-artifact@v4
