@@ -12,8 +12,14 @@ export type StaticFilter = (typeof STATIC_FILTERS)[number]
 /** A static filter, or one project's rooms. */
 export type ListFilter = StaticFilter | `project:${string}`
 
+type Kinds = Record<string, Pick<Participant, 'kind'> | undefined>
+
+/** Whether a room holds people only. The server's tag says so before the roster loads. */
+const peopleOnly = (c: Pick<Conversation, 'tag' | 'members'>, byId: Kinds): boolean =>
+  c.tag === 'human' || c.members.every((m) => byId[m]?.kind === 'human')
+
 /** Whether a room shows under a filter. Whispers show only under their own. */
-export function matchesFilter(c: Conversation, f: ListFilter, byId: Record<string, Pick<Participant, 'kind'> | undefined>): boolean {
+export function matchesFilter(c: Conversation, f: ListFilter, byId: Kinds): boolean {
   if (c.kind === 'whisper') return f === 'whispers'
   if (f.startsWith('project:')) return c.projectId === f.slice('project:'.length)
   switch (f) {
@@ -23,9 +29,27 @@ export function matchesFilter(c: Conversation, f: ListFilter, byId: Record<strin
     case 'groups': return c.kind === 'group'
     case 'whispers': return false
   }
-  const human = c.tag === 'human' || c.members.every((m) => byId[m]?.kind === 'human')
+  const human = peopleOnly(c, byId)
   return f === 'humans' ? human : c.kind === 'direct' && !human
 }
+
+/** What a room of the list is to its reader: a group, or a 1:1 with an agent
+ *  or with a teammate. */
+export type ListedKind = 'group' | 'agent' | 'human'
+
+/** Null for a whisper or an email thread, which the list marks as neither, and
+ *  for a 1:1 with a member the roster does not hold yet: until it does, only
+ *  the server's tag tells a teammate from an agent. */
+export function listedKind(c: Pick<Conversation, 'kind' | 'tag' | 'members'>, byId: Kinds): ListedKind | null {
+  if (c.kind === 'group') return 'group'
+  if (c.kind !== 'direct') return null
+  if (c.tag !== 'human' && c.members.some((m) => !byId[m])) return null
+  return peopleOnly(c, byId) ? 'human' : 'agent'
+}
+
+/** The sign before a room's name. It reads no roster, so a name stays in place
+ *  when the roster arrives. */
+export const KIND_SIGN: Partial<Record<Conversation['kind'], string>> = { group: '#', direct: '@' }
 
 /** A 1:1 room whose other member has left: an off-boarded agent or a removed
  *  member. Its history stays on the server, and re-hiring the agent brings it

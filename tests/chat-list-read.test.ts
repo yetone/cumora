@@ -45,10 +45,11 @@ const mark = (id: string) => {
   const c = get(id)
   return renderToStaticMarkup(createElement(UnreadMark, { unread: c.unread ?? 0, alerts: alertsIn(c), asks: asksOf([c]) }))
 }
+const menu = (id: string, kind: 'group' | null = 'group') => sidebar.roomEntries(get(id), {
+  t, locale: 'en', phone: false, pick: false, kind, editable: true, categories: [], current: null, firable: null, whisperTarget: null,
+})
 const menuRead = (id: string) => {
-  const entry = sidebar.roomEntries(get(id), {
-    t, locale: 'en', phone: false, pick: false, editable: true, categories: [], current: null, firable: null, whisperTarget: null,
-  }).find((e) => typeof e === 'object' && 'key' in e && e.key === 'read')
+  const entry = menu(id).find((e) => typeof e === 'object' && 'key' in e && e.key === 'read')
   assert.ok(entry && typeof entry === 'object' && 'key' in entry, `the menu of ${id} has no Mark as read`)
   return entry
 }
@@ -119,6 +120,12 @@ test('the plan counts what waits: unread rooms, and cards to dismiss apart from 
     reject: 1,
   })
   assert.deepEqual(plan(['calm']), { unread: [], asked: [], dismiss: 0, reject: 0 })
+})
+
+test('a room\'s menu starts with what the room is, and with Pin for a room the list does not mark', () => {
+  assert.deepEqual(menu('calm')[0], { label: 'chats.kindGroup' })
+  const first = menu('calm', null)[0]
+  assert.ok(typeof first === 'object' && 'key' in first && first.key === 'pin')
 })
 
 test('a room\'s menu always holds the entry: off with nothing waiting, and saying so when it closes cards', () => {
