@@ -649,17 +649,27 @@ function withLive(messages: readonly Message[], live: readonly Message[]): Messa
 
 /** What a rendered body draws as a block: one that holds lines of text, or
  *  the blocks that do. */
-const TEXT_BLOCKS = 'p, h1, h2, h3, h4, h5, h6, ul, ol, li, blockquote, .nx-md__table, table, thead, tbody, tr, th, td, .nx-code, pre, pre > code'
+const TEXT_BLOCKS = 'p, h1, h2, h3, h4, h5, h6, ul, ol, li, blockquote, section, .nx-md__table, table, thead, tbody, tr, th, td, .nx-code, pre, pre > code'
 
 /** The element that holds the last line of a rendered body's text: its last
- *  block, and the last block in that. Null when the body ends in no text: a
- *  rule, a diagram. */
+ *  block, and the last block in that. Null when the body ends in what is
+ *  drawn as a block of its own, which a caret would follow on a new line: a
+ *  rule, a picture, a diagram. */
 function lastLineOf(body: Element): Element | null {
   let el = body
   for (;;) {
     let last = el.lastChild
     while (last && last.nodeType === Node.TEXT_NODE && !last.textContent?.trim()) last = last.previousSibling
-    if (!(last instanceof Element) || !last.matches(TEXT_BLOCKS)) break
+    if (!(last instanceof Element) || !last.matches(TEXT_BLOCKS)) {
+      // What ends the line is text or inline boxes, down to the last one. A
+      // box laid out by itself (inline-block) keeps its inside off the line.
+      for (let tail = last; tail instanceof Element; tail = tail.lastChild) {
+        const display = getComputedStyle(tail).display
+        if (!display.startsWith('inline')) return null
+        if (display !== 'inline') break
+      }
+      break
+    }
     el = last
   }
   return el === body ? null : el

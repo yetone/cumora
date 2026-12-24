@@ -2,7 +2,7 @@
 // a production build against a fake server and records, once per painted
 // frame, where its rows are: at the newest message the view stays at the
 // newest message, and while the person reads, the row they read stays put.
-import type { Locator } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { AGENTS, MERMAID, engineFailure, longReply, quoteOf } from './fake-data'
 import { sleep } from './fake-server'
 import { CHAT, ROOM, SHORT, THREAD, expect, note, test, type Room } from './harness'
@@ -636,28 +636,60 @@ const ENDINGS = {
   'a code block in a list': 'Intro.\n\n1. one\n\n   ```ts\n   const a = 1',
   'a code block in a quote': 'Intro.\n\n> ```ts\n> const a = 1',
   'a list in a list of paragraphs': 'Intro.\n\n- one\n\n  - two\n\n- three\n\n  - four',
+  'a footnote': 'Intro.[^1]\n\n[^1]: a note',
+}
+// Endings drawn as a block of their own, with no line of text for the caret:
+// what each ends in, and a selector that finds it once it is drawn. The
+// paragraph before them fills the bubble's width, which a picture's box takes.
+const WIDE = 'A first paragraph long enough to fill the width of its bubble, in a desktop window and on a phone alike, so the reply is as wide as it gets.'
+const BARE_ENDINGS = {
+  'a picture': ['![A chart](/uploads/img-1.svg)', '.nx-md__img'],
+  'a linked picture': ['[![A chart](/uploads/img-1.svg)](https://example.com/chart)', 'a .nx-md__img'],
+  'a picture in a list': ['- one\n- ![A chart](/uploads/img-1.svg)', 'li .nx-md__img'],
+  'a rule': ['---', 'hr'],
+}
+
+/** Streams a reply and reads it with all of it drawn, while the stream waits
+ *  to end: its carets and its height then, and its height as the final row.
+ *  `mark` is a word of the text; `drawn` finds what the text ends in. Both
+ *  heights are read with the pictures loaded: a picture's box is as wide as
+ *  its bubble, which widens when the picture loads. */
+async function streamedReply(room: Room, page: Page, text: string, mark: string, drawn?: string) {
+  let read!: () => void
+  const reply = room.server.stream(ROOM, 'a-atlas', text, { endAfter: new Promise<void>((done) => { read = done }) })
+  const body = (live: boolean) => page.waitForFunction(({ scroller, live, mark, drawn }) => {
+    if (!live && document.querySelector('.nx-msg--live')) return null
+    const md = [...document.querySelectorAll(`${scroller} ${live ? '.nx-msg--live ' : ''}.nx-md`)].filter((el) => el.textContent?.includes(mark)).at(-1)
+    if (!md || (drawn && !md.querySelector(drawn)) || ![...md.querySelectorAll('img')].every((img) => img.complete)) return null
+    return {
+      carets: [md, ...md.querySelectorAll('*')].filter((el) => getComputedStyle(el, '::after').animationName === 'nx-breathe').length,
+      height: md.getBoundingClientRect().height,
+    }
+  }, { scroller: CHAT.scroller, live, mark, drawn }).then((found) => found.jsonValue())
+  const live = await body(true)
+  read()
+  await reply
+  const final = await body(false)
+  return { carets: live?.carets, height: live?.height ?? Number.NaN, final: final?.height }
 }
 
 test('a streaming reply ends in one caret, whatever block its text ends in', async ({ room, page }) => {
   await room.open(ROOM)
   for (const [ending, text] of Object.entries(ENDINGS)) {
-    const last = `end${ending.replace(/\W/g, '')}`
-    let read!: () => void
-    const reply = room.server.stream(ROOM, 'a-atlas', `${text} ${last}`, { endAfter: new Promise<void>((done) => { read = done }) })
-    const live = await page.waitForFunction((word) => {
-      const md = document.querySelector('.nx-msg--live .nx-md')
-      if (!md?.textContent?.includes(word)) return null
-      return {
-        carets: [md, ...md.querySelectorAll('*')].filter((el) => getComputedStyle(el, '::after').animationName === 'nx-breathe').length,
-        height: md.getBoundingClientRect().height,
-      }
-    }, last).then((found) => found.jsonValue())
-    read()
-    expect(live?.carets, `carets after ${ending}`).toBe(1)
-    await reply
-    await expect(page.locator('.nx-msg--live')).toHaveCount(0)
-    const final = await page.locator(`${CHAT.scroller} .nx-md`, { hasText: last }).last().boundingBox()
-    expect(final?.height, `height of the reply after ${ending}, once the caret is gone`).toBeCloseTo(live!.height, 1)
+    const mark = `end${ending.replace(/\W/g, '')}`
+    const reply = await streamedReply(room, page, `${text} ${mark}`, mark)
+    expect(reply.carets, `carets after ${ending}`).toBe(1)
+    expect(reply.final, `height of the reply after ${ending}, once the caret is gone`).toBeCloseTo(reply.height, 1)
+  }
+})
+
+test('a streaming reply that ends in no line of text has no caret', async ({ room, page }) => {
+  await room.open(ROOM)
+  for (const [ending, [tail, drawn]] of Object.entries(BARE_ENDINGS)) {
+    const mark = `end${ending.replace(/\W/g, '')}`
+    const reply = await streamedReply(room, page, `${WIDE} ${mark}\n\n${tail}`, mark, drawn)
+    expect(reply.carets, `carets after ${ending}`).toBe(0)
+    expect(reply.final, `height of the reply after ${ending}`).toBeCloseTo(reply.height, 1)
   }
 })
 
