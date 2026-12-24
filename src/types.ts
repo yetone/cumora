@@ -1,5 +1,7 @@
 import type { AttachmentDescriptor } from '../shared/attachments'
 import type { HostInfo } from '../shared/host-info'
+import type { AvatarKind, Mascot } from '../shared/mascot'
+import type { ToolKind } from '../shared/toolKind'
 
 export type AgentRole = 'researcher' | 'designer' | 'engineer' | 'pm' | 'brand' | 'ops'
 export type ParticipantKind = 'agent' | 'human'
@@ -112,12 +114,19 @@ export interface Participant {
   name: string
   role?: string
   initial: string
-  /** linear-gradient or any css background — fallback when avatarUrl is empty */
+  /** linear-gradient or any css background, behind the initial of someone
+   *  without a picture and a mascot */
   avatarBg: string
-  /** AI-generated portrait URL (preferred over avatarBg when set) */
+  /** a person's picture, or an agent's portrait */
   avatarUrl?: string | null
+  /** what an agent shows; nobody else has one (shared/mascot.ts) */
+  avatarKind?: AvatarKind | null
+  /** what an agent's mascot wears; null when nobody dressed it */
+  mascot?: Mascot | null
   status: Status
   statusUpdatedAt?: string
+  /** what an agent that works does with its tool */
+  tool?: ToolKind | null
   bio?: string
   tools?: string[]
   /** the agent's distinctive style — only set for agents */

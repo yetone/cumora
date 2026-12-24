@@ -15,6 +15,7 @@ import { isWindowAttentive, setNativeAppFocused } from '@/lib/windowAttention'
 import { useMe } from '@/stores/auth'
 import { useConversations } from '@/stores/conversations'
 import { useParticipants } from '@/stores/participants'
+import { pictureUrlOf } from '../avatar/picture'
 import { hiddenFromTranscript } from '../chat/model'
 import { relative } from '../format'
 import { href, navigate } from '../router'
@@ -100,7 +101,7 @@ export function NotificationToasts() {
           conversationId: e.conversationId,
           authorId: m.authorId,
           authorName: author?.name ?? m.authorId,
-          authorAvatarUrl: author?.avatarUrl ?? null,
+          authorAvatarUrl: author ? pictureUrlOf(author) : null,
           authorInitial: author?.initial ?? (author?.name ?? m.authorId).charAt(0).toUpperCase(),
           authorAvatarBg: author?.avatarBg,
           conversationTitle: convo.title,

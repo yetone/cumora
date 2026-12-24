@@ -27,6 +27,7 @@ import type {
   WorklogEntry,
   WorkTaskType,
 } from './client.js'
+import type { ToolKind } from '../../../../shared/toolKind.js'
 import { notifyAlert } from '../../alerting.js'
 
 /** Per-process failure counter for the busy heartbeat. The heartbeat
@@ -179,12 +180,13 @@ export class HttpRuntimeClient implements AgentRuntimeClient {
   async setStatus(
     _agentId: string,
     status: 'avail' | 'working' | 'thinking' | 'waiting' | 'resting',
+    tool: ToolKind | null = null,
   ): Promise<void> {
     // Status updates are UX-only (the status pill in the conversation
     // header). A fetch hiccup here used to propagate up and kill the
     // whole turn — exact same failure mode as recordEvent. Swallow.
     try {
-      await this.call<{ ok: true }>('POST', '/status', { status })
+      await this.call<{ ok: true }>('POST', '/status', { status, tool })
     } catch (err) {
       console.warn(`[runtime] setStatus(${status}) failed — dropping`, err instanceof Error ? err.message : err)
     }

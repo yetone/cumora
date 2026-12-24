@@ -3,6 +3,8 @@ import type { Participant } from '@/types'
 import { AVATAR_IMG_LOADING, useAvatarImg } from '@/lib/avatarCache'
 import { useAuth } from '@/stores/auth'
 import { useComputers } from '@/stores/computers'
+import { mascotOf, pictureOf } from '../../../shared/mascot'
+import { MascotAvatar } from '../avatar/MascotAvatar'
 import { hasStaticRing, presenceOf, type Presence } from './avatarPresence'
 
 export type { Presence }
@@ -24,9 +26,10 @@ interface Props {
 function AvatarImpl({ p, size = 32, presence = false }: Props) {
   // The <img> is a portrait's one download, kept by the browser's cache: a
   // new portrait gets a new storage key, so its URL changes with it.
-  const src = p.avatarUrl ?? null
+  const src = pictureOf(p)
   const { showImg, imgKey, onError } = useAvatarImg(src)
   const state = usePresence(presence ? p : undefined)
+  if (p.avatarKind && !showImg) return <MascotAvatar agentId={p.id} mascot={mascotOf(p)} size={size} />
   const ring = hasStaticRing(state, p.kind)
   const style: CSSProperties = {
     width: size,

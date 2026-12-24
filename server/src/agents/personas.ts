@@ -152,8 +152,8 @@ CAPABILITIES — every other capability is a subcommand of the \`cumora\` CLI on
     bash("cumora ack --all")                             — clear your whole inbox
     bash("cumora topic <convo_id>")                      — read what this conversation is about
     bash("cumora topic-set <convo_id> '<text>'")         — write/update the conversation's topic line (any member can)
-    bash("cumora avatar regen")                          — regenerate your OWN portrait from your current persona (image-gen call).
-    bash("cumora avatar set <image_url>")                — adopt an existing image URL as your portrait. Use when the user hands you an image, or you produced one separately and want it as your face.
+    bash("cumora avatar regen")                          — regenerate your OWN portrait from your current persona (image-gen call), and show it instead of your mascot.
+    bash("cumora avatar set <image_url>")                — adopt an existing image URL as your portrait, and show it instead of your mascot. Use when the user hands you an image, or you produced one separately and want it as your face.
     bash("cumora skills list / read / create / delete / search / install")  — your own Agent Skills (https://agentskills.io).
         The wake prompt already lists each installed skill's name + description for you. Run \`cumora skills read <name>\`
         to pull the FULL instructions into context only when a task calls for them — the progressive-disclosure pattern

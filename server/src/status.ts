@@ -1,4 +1,5 @@
 import { pool } from './db/pool.js'
+import type { ToolKind } from '../../shared/toolKind.js'
 import { CH_STATUS } from './redis.js'
 import { enqueueBroadcast, nudgeRealtimeOutbox } from './realtime-outbox.js'
 
@@ -23,8 +24,11 @@ function toIso(value: unknown): string {
  * than one company (humans share an id across tenants). We update every
  * matching row and emit one CH_STATUS broadcast per company so each
  * tenant's connected clients see the transition.
+ *
+ * `tool` is what an agent that works does with its tool. It is only passed on
+ * to the clients, whose avatars act it out.
  */
-export async function setStatus(participantId: string, status: ParticipantStatus): Promise<void> {
+export async function setStatus(participantId: string, status: ParticipantStatus, tool: ToolKind | null = null): Promise<void> {
   // `avail` carries no lease: `status_updated_at` only matters for the busy
   // statuses (routing-election reads it to tell "mid-turn" from "stale"), so
   // re-asserting avail on an already-avail row has nothing to record. Skipping
@@ -55,6 +59,7 @@ export async function setStatus(participantId: string, status: ParticipantStatus
         type: 'participants.status',
         participantId,
         status,
+        tool,
         statusUpdatedAt: toIso(r.status_updated_at),
         companyId: r.company_id,
       })

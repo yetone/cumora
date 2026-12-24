@@ -17,6 +17,7 @@ import { CAPPED_LIST_ORDER } from '../calendar.js'
 import { env } from '../env.js'
 import type { CliAttachmentRead, CliResult, CliSideEffect } from './cli-result.js'
 import { fetchImageBytes } from './image-fetcher.js'
+import { avatarText } from './mascot.js'
 import { stripLoneSurrogates } from './text-safety.js'
 import { dispatchMessagePush } from '../push.js'
 import { HttpError, askedOrAnsweredBy } from '../messages.js'
@@ -28,6 +29,7 @@ import {
   askSecretAttachmentKey, computerRefusal, MIN_SECRET_DAEMON, secretsDisabled, secretsEnabled, takeRefusal,
 } from '../askSecrets.js'
 import { SECRET_TAKE_WINDOW_MS } from '../../../shared/askSecret.js'
+import type { AvatarKind, Mascot } from '../../../shared/mascot.js'
 import { sanitizeGithubAuthStatus } from '../../../shared/github-auth.js'
 import {
   AGENT_FIELDS, AGENT_FLAGS, AGENT_HELP, AGENT_USAGE, checkRequest, engineRefusal, loadAgent, redactFields, requestSummary,
@@ -647,9 +649,11 @@ async function cmdParticipants(parsed: ParsedArgs): Promise<CliResult> {
   let where = `WHERE company_id = $1 AND departed_at IS NULL`
   if (kind) { params.push(kind); where += ` AND kind = $2` }
   const { rows } = await pool.query<{
-    id: string; kind: string; name: string; role: string | null; status: string; avatar_url: string | null
+    id: string; kind: string; name: string; role: string | null; status: string
+    avatar_url: string | null; avatar_kind: AvatarKind | null; mascot: Mascot | null
   }>(
-    `SELECT id, kind, name, role, status, avatar_url FROM participants ${where} ORDER BY kind DESC, name ASC`,
+    `SELECT id, kind, name, role, status, avatar_url, CASE WHEN kind = 'agent' THEN avatar_kind END AS avatar_kind, mascot
+       FROM participants ${where} ORDER BY kind DESC, name ASC`,
     params,
   )
   if (parsed.flags.json) return ok(JSON.stringify(rows, null, 2))
@@ -659,9 +663,11 @@ async function cmdParticipants(parsed: ParsedArgs): Promise<CliResult> {
   ]
   for (const r of rows) {
     lines.push(`${r.id.padEnd(15)} ${r.kind.padEnd(6)} ${r.status.padEnd(11)} ${r.role ?? ''}`)
-    // Surface the avatar URL on its own line when set, so an agent can fetch the
-    // image and view it (\`cumora avatar show <id>\` is the convenience wrapper).
-    if (r.avatar_url) lines.push(`  ↳ avatar: ${r.avatar_url}`)
+    // Surface the avatar on its own line: a mascot in words, or a URL, so an
+    // agent can fetch the image and view it (\`cumora avatar show <id>\` is the
+    // convenience wrapper).
+    const avatar = avatarText(r)
+    if (avatar) lines.push(`  ↳ avatar: ${avatar}`)
   }
   return ok(lines.join('\n'))
 }
@@ -742,9 +748,10 @@ async function cmdMembers(parsed: ParsedArgs): Promise<CliResult> {
   if (!rows[0]) return err(`unknown conversation: ${id}`)
   const memberIds = rows[0].members
   const { rows: peeps } = await pool.query<{
-    id: string; name: string; kind: string; role: string | null; status: string; avatar_url: string | null
+    id: string; name: string; kind: string; role: string | null; status: string
+    avatar_url: string | null; avatar_kind: AvatarKind | null; mascot: Mascot | null
   }>(
-    `SELECT id, name, kind, role, status, avatar_url
+    `SELECT id, name, kind, role, status, avatar_url, CASE WHEN kind = 'agent' THEN avatar_kind END AS avatar_kind, mascot
        FROM participants
       WHERE id = ANY($1::text[]) AND company_id = $2`,
     [memberIds, companyId],
@@ -753,7 +760,8 @@ async function cmdMembers(parsed: ParsedArgs): Promise<CliResult> {
   const memberLines: string[] = []
   for (const p of peeps) {
     memberLines.push(`  · ${p.id.padEnd(12)} ${p.kind.padEnd(6)} ${p.status.padEnd(10)} ${p.name}${p.role ? ` (${p.role})` : ''}`)
-    if (p.avatar_url) memberLines.push(`      ↳ avatar: ${p.avatar_url}`)
+    const avatar = avatarText(p)
+    if (avatar) memberLines.push(`      ↳ avatar: ${avatar}`)
   }
   const lines = [
     `${id} has ${peeps.length} member(s):`,
@@ -4177,9 +4185,9 @@ async function cmdAvatar(parsed: ParsedArgs): Promise<CliResult> {
   if (op !== 'regen' && op !== 'regenerate' && op !== 'set' && op !== 'show') {
     return err(
       'usage:\n' +
-      '  avatar show <participant_id>        view a teammate\'s portrait URL (download + open it to actually see the image)\n' +
-      '  avatar regen [--as <id>]            regenerate your portrait from your persona\n' +
-      '  avatar set <image_url> [--as <id>]  adopt an existing image URL as your portrait',
+      '  avatar show <participant_id>        a teammate\'s mascot in words, or their portrait URL (download + open it to actually see the image)\n' +
+      '  avatar regen [--as <id>]            regenerate your portrait from your persona, and show it\n' +
+      '  avatar set <image_url> [--as <id>]  adopt an existing image URL as your portrait, and show it',
     )
   }
   const me = resolveAs(parsed)
@@ -4199,16 +4207,19 @@ async function cmdAvatar(parsed: ParsedArgs): Promise<CliResult> {
     const target = parsed.positional[1]
     if (!target) return err('usage: avatar show <participant_id>')
     const { rows: t } = await pool.query<{
-      id: string; name: string; role: string | null; kind: string; avatar_url: string | null
+      id: string; name: string; role: string | null; kind: string
+      avatar_url: string | null; avatar_kind: AvatarKind; mascot: Mascot | null
     }>(
-      `SELECT id, name, role, kind, avatar_url FROM participants
+      `SELECT id, name, role, kind, avatar_url, avatar_kind, mascot FROM participants
         WHERE id = $1 AND company_id = $2 AND departed_at IS NULL`,
       [target, tenant],
     )
     if (!t[0]) return err(`unknown participant ${target} in this workspace`)
     const r = t[0]
     const who = `${r.name} (${r.id}) — ${r.kind}${r.role ? `, ${r.role}` : ''}`
-    if (!r.avatar_url) return ok(`${who}\n(no avatar set)`)
+    const avatar = avatarText(r)
+    if (!avatar) return ok(`${who}\n(no avatar set)`)
+    if (avatar !== r.avatar_url) return ok(`${who}\navatar: ${avatar}`)
     // We give the URL + a recipe. The CLI's tool-result text channel doesn't
     // auto-feed vision (that's reserved for message attachments), so to ACTUALLY
     // see the face the agent downloads the file and opens it with whatever image-
@@ -4243,7 +4254,7 @@ async function cmdAvatar(parsed: ParsedArgs): Promise<CliResult> {
   // op === 'regen' | 'regenerate'
   try {
     const { generateAndPersistAvatar } = await import('../api/router.js')
-    const { url } = await generateAndPersistAvatar({ agentId: me, tenant })
+    const { url } = await generateAndPersistAvatar({ agentId: me, tenant, show: true })
     return ok(`new portrait → ${url}`, [{
       event: 'avatar.updated',
       command: 'avatar regen',
@@ -4300,13 +4311,14 @@ async function setAgentAvatarFromUrl(args: {
 
   await withOutboxTransaction(async (client) => {
     await client.query(
-      `UPDATE participants SET avatar_url = $2 WHERE id = $1 AND company_id = $3`,
+      `UPDATE participants SET avatar_url = $2, avatar_kind = 'portrait' WHERE id = $1 AND company_id = $3`,
       [args.agentId, url, args.tenant],
     )
     await enqueueBroadcast(client, CH_STATUS, {
       type: 'participants.avatar',
       participantId: args.agentId,
       avatarUrl: url,
+      avatarKind: 'portrait',
       companyId: args.tenant,
     })
   })

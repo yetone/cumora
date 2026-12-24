@@ -26,6 +26,8 @@ import { excerptedFiles, isTextLike } from '../attachments/input-parts.js'
 import { ATTACHMENT_TEXT_EXCERPT_BYTES, normalizeAttachments } from '../../../shared/attachments.js'
 import { classifyInboxTriage, gateSyntheticWake } from './inbox-triage.js'
 import { GLANCE_YIELD_RULES } from './glance-protocol.js'
+import { toolKindOfAll } from './computer/tool-kind.js'
+import type { ToolKind } from '../../../shared/toolKind.js'
 import { TOOL_DEFS_RESPONSES, executePodTool } from './runtime/pod-tools.js'
 import {
   TURN_STATUS_VALUES,
@@ -817,7 +819,7 @@ async function collectImageAttachments(items: InboxRow[]): Promise<CollectedImag
  * Pull avatar portrait URLs for every participant the agent will see in this
  * wake (everyone who spoke in the visible context, plus the agent themselves).
  * Lets the LLM literally SEE who it's talking to / who's in the room.
- * Skips participants without an AI-generated portrait, and skips local URLs
+ * Skips agents that show their mascot and people without a picture, and skips local URLs
  * when no PUBLIC_HOST is configured (OpenAI can't fetch localhost).
  */
 async function loadFaces(companyId: string, participantIds: string[]): Promise<Array<{ id: string; name: string; role: string | null; url: string }>> {
@@ -1858,13 +1860,13 @@ export async function runAgentTurn(agentId: string, options: AgentTurnOptions = 
       }
     }
   }
-  const setAgentStatus = async (status: 'avail' | 'working' | 'thinking' | 'waiting' | 'resting') => {
+  const setAgentStatus = async (status: 'avail' | 'working' | 'thinking' | 'waiting' | 'resting', tool: ToolKind | null = null) => {
     if (status === 'thinking' || status === 'working' || status === 'waiting') {
       startStatusHeartbeat(status)
     } else {
       stopStatusHeartbeat()
     }
-    await runtime.setStatus(agentId, status)
+    await runtime.setStatus(agentId, status, tool)
   }
 
   // Steering: tracks every messageId we consumed via a mid-turn steer
@@ -2249,8 +2251,8 @@ Now decide — like a real teammate would. World actions use bash(); turn state 
   bash("cumora kick <convo_id> <member_id>")             — remove a teammate from a group you're in. Use with care; posts a visible system row.
   bash("cumora memory note '...' --about <id>")          — save a lesson for future you
   bash("cumora climate note <id> '...' --affinity n --trust n")  — update how you feel about a teammate
-  bash("cumora avatar regen")                            — regenerate your OWN portrait from your current persona (image-gen call).
-  bash("cumora avatar set <image_url>")                  — adopt an existing image URL as your portrait (e.g. an image the user just sent you, or one you generated separately). Re-uploaded to our CDN.
+  bash("cumora avatar regen")                            — regenerate your OWN portrait from your current persona (image-gen call), and show it instead of your mascot.
+  bash("cumora avatar set <image_url>")                  — adopt an existing image URL as your portrait, and show it instead of your mascot (e.g. an image the user just sent you, or one you generated separately). Re-uploaded to our CDN.
   bash("cumora skills list")                             — list your installed skills (name + description only)
   bash("cumora skills read <name>")                      — load a skill's full SKILL.md when a task calls for it
   bash("cumora skills create <name> '<description>'")    — scaffold a new skill (then edit the SKILL.md to flesh out instructions / examples / edge cases)
@@ -2940,7 +2942,7 @@ Mechanics:
       pendingAssistantText = Array.from(streamState.responseTextByPart.values()).join('\n').trim()
     }
 
-    await setAgentStatus('working')
+    await setAgentStatus('working', toolKindOfAll(toolCalls.map((tc) => ({ name: tc.name, input: parseToolArgs(tc.arguments) }))))
     await runtime.recordEvent({
       runId, agentId, companyId: runCompanyId,
       kind: 'status.changed',
