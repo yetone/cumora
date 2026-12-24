@@ -22,6 +22,8 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { selectionHaptic, tapHaptic } from '@/lib/native'
 
 const ACTION_WIDTH = 84
+/** What stays of a row whose actions show, to tap or drag it shut. */
+const ROW_REST = 44
 const COMMIT_FRACTION = 0.4
 
 export interface SwipeAction {
@@ -51,7 +53,12 @@ export function SwipeableRow({ actions, children, className }: SwipeableRowProps
   const open = useRef(false)
   const lastTickedOpen = useRef(false)
   const [revealed, setRevealed] = useState(false)
-  const fullReveal = -ACTION_WIDTH * actions.length
+  // The row's width, read when a finger lands on it: a row too narrow for its
+  // actions (the chat list beside a room on a split screen) gets narrower ones.
+  const [room, setRoom] = useState(Number.POSITIVE_INFINITY)
+  const fits = ACTION_WIDTH * actions.length <= room
+  const actionWidth = fits ? ACTION_WIDTH : Math.floor((room - ROW_REST) / actions.length)
+  const fullReveal = -actionWidth * actions.length
 
   // Spring back to closed whenever the action list changes (e.g. an
   // action was tapped and the parent reconciled).
@@ -73,8 +80,20 @@ export function SwipeableRow({ actions, children, className }: SwipeableRowProps
     animate(x, fullReveal, { type: 'spring', stiffness: 380, damping: 36, mass: 0.8 })
   }
 
+  // An open row holds the offset of the width it had: a screen that folds or unfolds closes it.
+  useEffect(() => {
+    if (!revealed) return
+    const close = () => {
+      open.current = false
+      setRevealed(false)
+      x.set(0)
+    }
+    window.addEventListener('resize', close)
+    return () => window.removeEventListener('resize', close)
+  }, [revealed, x])
+
   return (
-    <div className={className ? `nx-swiperow ${className}` : 'nx-swiperow'}>
+    <div className={className ? `nx-swiperow ${className}` : 'nx-swiperow'} onPointerDownCapture={(e) => setRoom(e.currentTarget.offsetWidth)}>
       {/* Action tiles — rendered first so they're underneath; the
           row drags over them. They sit flush to the right edge of
           the container and consume the area uncovered as the row
@@ -86,7 +105,7 @@ export function SwipeableRow({ actions, children, className }: SwipeableRowProps
       >
         {actions.map((a, i) => {
           const tileStyle: CSSProperties = {
-            width: ACTION_WIDTH,
+            width: actionWidth,
             background: a.background ?? 'var(--muted-foreground)',
             color: a.color ?? '#FFFFFF',
           }

@@ -17,11 +17,12 @@ import { bindSwipeBack } from './useSwipeBack'
 interface PushedProps {
   className: string
   still: boolean
+  split: boolean
   onBack: () => void
   children: ReactNode
 }
 
-function Pushed({ className, still, onBack, children }: PushedProps) {
+function Pushed({ className, still, split, onBack, children }: PushedProps) {
   const box = useRef<HTMLDivElement>(null)
   const [present, remove] = usePresence()
   const back = useRef(onBack)
@@ -30,7 +31,7 @@ function Pushed({ className, still, onBack, children }: PushedProps) {
   useEffect(() => {
     const over = box.current
     const under = over?.previousElementSibling as HTMLElement | null | undefined
-    if (!over || !under) return
+    if (split || !over || !under) return
     return bindSwipeBack(over, {
       follow: (dx) => {
         over.style.transition = under.style.transition = 'none'
@@ -44,7 +45,7 @@ function Pushed({ className, still, onBack, children }: PushedProps) {
         afterFrame(() => back.current())
       },
     })
-  }, [])
+  }, [split])
 
   // The screen slides from wherever it is now: off the edge when it has just
   // mounted, under the finger after a swipe, part-way when Back comes early.
@@ -72,7 +73,7 @@ function Pushed({ className, still, onBack, children }: PushedProps) {
     return () => { current = false }
   })
 
-  return <div ref={box} className={className}>{children}</div>
+  return <div ref={box} className={className} data-split={split || undefined}>{children}</div>
 }
 
 /** Hands both screens back from the finger to the stylesheet. */
@@ -81,7 +82,7 @@ function rest(over: HTMLElement, under: HTMLElement): void {
   under.removeAttribute('style')
 }
 
-export function PushStack({ base, top, onBack, look = 'nx-phone', initial = true }: {
+export function PushStack({ base, top, onBack, look = 'nx-phone', initial = true, split = false }: {
   /** The screen underneath. It is inert while another covers it. */
   base: ReactNode
   /** The screen on top, or nothing. */
@@ -92,15 +93,19 @@ export function PushStack({ base, top, onBack, look = 'nx-phone', initial = true
   look?: string
   /** False when a screen that is on top from the start is simply there. */
   initial?: boolean
+  /** A split screen: the screen on top lies beside the other one, which stays
+   *  live, and takes no slide and no swipe. The same two elements hold the
+   *  screens either way, so a screen that folds or unfolds remounts neither. */
+  split?: boolean
 }) {
   const open = Boolean(top)
   const mounted = useRef(false)
   useEffect(() => { mounted.current = true }, [])
   return (
     <>
-      <div className={`nx-push__under ${look}__base`} {...(open ? INERT : {})}>{base}</div>
+      <div className={`nx-push__under ${look}__base`} data-split={split || undefined} {...(open && !split ? INERT : {})}>{base}</div>
       <AnimatePresence>
-        {open && <Pushed key="top" className={`nx-push__over ${look}__pushed`} still={!initial && !mounted.current} onBack={onBack}>{top}</Pushed>}
+        {open && <Pushed key="top" className={`nx-push__over ${look}__pushed`} still={!initial && !mounted.current} split={split} onBack={onBack}>{top}</Pushed>}
       </AnimatePresence>
     </>
   )

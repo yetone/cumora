@@ -8,6 +8,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useSyncExternalStore, type MouseEvent } from 'react'
 import { bindShellBack } from './hardwareBack'
+import { splitScreen } from './splitScreen'
 
 export type Section =
   | 'chats' | 'mail' | 'whispers' | 'boards' | 'calendar' | 'docs'
@@ -186,13 +187,14 @@ let cachedRoute: Route = parseRoute('/', '')
 
 /** What the app keeps in each history entry: how many entries it pushed
  *  before this one, and, while the panel is open, the depth of the entry the
- *  panel's own entries started from. History state survives a reload, which
- *  module state would not. */
-interface NavState { nxDepth: number; nxFrom?: number; nxMark?: string }
+ *  panel's own entries started from. An entry a room stacked on itself (its
+ *  sheet, its panel, a thread) also holds the depth of the entry that opened
+ *  the room. History state survives a reload, which module state would not. */
+interface NavState { nxDepth: number; nxFrom?: number; nxRoom?: number; nxMark?: string }
 
 function navState(): NavState {
   const s = history.state as Partial<NavState> | null
-  return { nxDepth: s?.nxDepth ?? 0, nxFrom: s?.nxFrom, nxMark: s?.nxMark }
+  return { nxDepth: s?.nxDepth ?? 0, nxFrom: s?.nxFrom, nxRoom: s?.nxRoom, nxMark: s?.nxMark }
 }
 
 /** The mark a screen left on the current history entry with `navigate(…, { mark })`. */
@@ -226,16 +228,62 @@ export function useRoute(): Route {
   return useSyncExternalStore(subscribe, snapshot, snapshot)
 }
 
+/** Whether the chats screen's URL names this room. A row asks about itself, so
+ *  a move from room to room re-renders two rows and not every row. */
+export function useRoomOpen(id: string): boolean {
+  const open = () => {
+    const r = snapshot()
+    return r.section === 'chats' && r.id === id
+  }
+  return useSyncExternalStore(subscribe, open, open)
+}
+
+/** On a split screen a room takes the place of the one beside the list, so Back
+ *  leaves the room for the list as on a phone, whatever opened it: a row, a
+ *  menu, the palette, a notification. */
+export const swapsRoom = (from: Route, to: Route, split: boolean): boolean =>
+  split && from.section === 'chats' && to.section === 'chats' && from.id !== null && to.id !== null && from.id !== to.id
+
+/** The room beside the list on a split screen holds one history entry, with
+ *  its sheet and its panel stacked on it. How many entries a move from that
+ *  room steps back before it lands: a room, this one again or another, takes
+ *  the room's entry, and a move that replaces the room with another screen (a
+ *  tab, the list after leaving the room) takes the entry under it, as on a
+ *  phone, where no tab shows over a room. A move from the room's sheet to
+ *  another section (a meeting started there) replaces the sheet alone, so Back
+ *  returns to the room. */
+function stepsBack(from: Route, to: Route, s: NavState, replace: boolean): number {
+  if (from.section !== 'chats' || from.id === null) return 0
+  const opened = s.nxRoom ?? s.nxDepth
+  const over = s.nxDepth - opened
+  if (to.section !== 'chats' && from.search.has(ROOM_SHEET)) return 0
+  if (to.section !== 'chats' || to.id === null) return replace && opened > 0 ? over + 1 : 0
+  return to.id !== from.id || chatLayer(to, true) === 'chat' ? over : 0
+}
+
 export function navigate(to: string, opts: { replace?: boolean; mark?: string } = {}): void {
   if (to === location.pathname + location.search) return
   const cur = navState()
-  const nxDepth = opts.replace ? cur.nxDepth : cur.nxDepth + 1
-  const panelled = new URLSearchParams(to.split('?')[1] ?? '').has('peek')
-  const nxFrom = !panelled ? undefined : getRoute().stack.length > 0 ? (cur.nxFrom ?? cur.nxDepth) : cur.nxDepth
+  const [path, query = ''] = to.split('?')
+  const from = getRoute()
+  const next = parseRoute(path, query)
+  const split = splitScreen()
+  const back = split ? stepsBack(from, next, cur, opts.replace === true) : 0
+  if (back > 0) {
+    if (landing !== null) return
+    landing = to
+    history.go(-back)
+    return
+  }
+  const replace = opts.replace || swapsRoom(from, next, split)
+  const nxDepth = replace ? cur.nxDepth : cur.nxDepth + 1
+  const panelled = new URLSearchParams(query).has('peek')
+  const nxFrom = !panelled ? undefined : from.stack.length > 0 ? (cur.nxFrom ?? cur.nxDepth) : cur.nxDepth
   const state: NavState = { nxDepth }
   if (nxFrom !== undefined) state.nxFrom = nxFrom
+  if (from.section === 'chats' && next.section === 'chats' && next.id !== null && from.id === next.id) state.nxRoom = cur.nxRoom ?? cur.nxDepth
   if (opts.mark !== undefined) state.nxMark = opts.mark
-  if (opts.replace) history.replaceState(state, '', to)
+  if (replace) history.replaceState(state, '', to)
   else history.pushState(state, '', to)
   window.dispatchEvent(new Event(NAV_EVENT))
 }

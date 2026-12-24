@@ -27,8 +27,9 @@ import { dateFormatter, dateTime, listStamp } from '../format'
 import { claimHardwareBack } from '../hardwareBack'
 import { haptic } from '../haptics'
 import { openPalette, useAdmin, useHold, useLastPresent } from '../hooks'
-import { getRoute, href, linkClick, navigate, useRoute } from '../router'
+import { getRoute, href, linkClick, navigate, useRoomOpen, useRoute } from '../router'
 import { unreadBadge, useDepartedIds, useIsOwner } from '../shellState'
+import { useSplitScreen } from '../splitScreen'
 import {
   IAgents, IArrowDown, IArrowLeft, IArrowRight, IArrowUp, IBell, IBellOff, IChat, ICheck, IChecks, IChevronDown, IClock, IExit, IEye, IEyeOff,
   IFolder, IListFilter, IMail, IPencil, IPin, IPlus, ISearch, ITrash, IUsers, IWhisper, IX,
@@ -971,6 +972,9 @@ export const RoomRow = memo(function RoomRow({ c, active, swipes = false, pickab
   const locale = useLocale()
   const coarse = useCoarse()
   const typing = useTypingNames(c.id)
+  // A phone's list passes no `active`, since it lies under the room it opened. A split screen shows both.
+  const open = useRoomOpen(c.id)
+  const beside = useSplitScreen() && open
   const pulledBy = useParticipants((s) => (c.pulledBy?.agentId ? s.byId[c.pulledBy.agentId]?.name ?? c.pulledBy.agentId : null))
   const pick = usePick(c, active, pickable)
   const hold = useHold(pick.menu)
@@ -983,7 +987,7 @@ export const RoomRow = memo(function RoomRow({ c, active, swipes = false, pickab
       href={href({ section: 'chats', id: c.id })}
       {...pick.props}
       className="nx-room"
-      aria-current={active ? 'page' : undefined}
+      aria-current={active || beside ? 'page' : undefined}
       data-haptic
       data-unread={unread > 0 && !muted ? '' : undefined}
       {...hold}

@@ -2,7 +2,8 @@
  * The conversation: a floating header pill over the transcript (which opens
  * the room's panel), a find bar under it, and the composer floating at the
  * bottom. Desktop hosts it beside the chat list (chat/ChatsLayout.tsx), the
- * phone as a pushed screen (PhoneShell.tsx).
+ * phone as a pushed screen, or beside the list on a split screen
+ * (PhoneShell.tsx).
  */
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
