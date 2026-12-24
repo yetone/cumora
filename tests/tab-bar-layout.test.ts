@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { createServer, type ViteDevServer } from 'vite'
 import type { RailSection } from '../src/app/railLayout'
 import {
-  barDrop, DEFAULT_TAB_BAR_LAYOUT, moveTab, normalizeTabBarLayout, placeTab, removeTab, replaceTab,
+  BAR_REACH, barDrop, DEFAULT_TAB_BAR_LAYOUT, dropAt, moveTab, normalizeTabBarLayout, placeTab, removeTab, replaceTab,
   resetTabBar, serializeTabBarLayout, splitTabBar, tabBarLimit, type TabBarView, type TabSpan,
 } from '../src/app/tabBarLayout'
 
@@ -106,9 +106,10 @@ describe('tabBarLayout', () => {
   })
 })
 
+/** Tabs 60px wide from the left edge, as the bar measures them when a drag lifts. */
+const spans = (tabs: RailSection[]): TabSpan[] => tabs.map((section, i) => ({ section, start: i * 60, end: i * 60 + 60 }))
+
 describe('a drop on the tab bar', () => {
-  /** Tabs 60px wide from the left edge, as the bar measures them when a drag lifts. */
-  const spans = (tabs: RailSection[]): TabSpan[] => tabs.map((section, i) => ({ section, start: i * 60, end: i * 60 + 60 }))
   const dropOn = (view: TabBarView, layout: { tabs: string[] }, dragged: RailSection, x: number) =>
     barDrop(view, layout, dragged, spans(splitTabBar(view, layout).tabs), x)
 
@@ -146,6 +147,36 @@ describe('a drop on the tab bar', () => {
     const layout = { tabs: ['mail', 'boards', 'calendar', 'docs'] }
     assert.deepEqual(dropOn(phone(), layout, 'docs', 130), { kind: 'replace', target: 'boards' })
     assert.deepEqual(replaceTab(phone(), 'docs', 'boards')(layout).tabs, ['mail', 'docs', 'calendar', 'boards'])
+  })
+})
+
+describe('a drop over the More sheet', () => {
+  /** A sheet from 100px down between 20px and 260px, with its bar at 400px. */
+  const dropAtPoint = (layout: { tabs: string[] }, dragged: RailSection, x: number, y: number) => dropAt(phone(), layout, dragged, {
+    sheet: { left: 20, right: 260, top: 100 },
+    bar: { left: 20, top: 400 },
+    spans: spans(splitTabBar(phone(), layout).tabs),
+  }, x, y)
+  const layout = { tabs: ['mail', 'boards'] }
+
+  it('lands on the bar from BAR_REACH above it, and not a pixel higher', () => {
+    const onBar = { kind: 'place', before: 'boards', line: 120 }
+    assert.deepEqual(dropAtPoint(layout, 'docs', 100, 430), onBar)
+    assert.deepEqual(dropAtPoint(layout, 'docs', 100, 400 - BAR_REACH), onBar)
+    assert.equal(dropAtPoint(layout, 'docs', 100, 400 - BAR_REACH - 1), null)
+  })
+
+  it('takes a tab off the bar over the sheet, and leaves a section that is no tab here alone', () => {
+    assert.deepEqual(dropAtPoint(layout, 'mail', 100, 200), { kind: 'remove' })
+    assert.equal(dropAtPoint(layout, 'docs', 100, 200), null)
+    assert.equal(dropAtPoint({ tabs: ['mail', 'boards', 'calendar', 'docs'] }, 'docs', 100, 200), null, 'a tab that did not fit is a tile here')
+  })
+
+  it('does nothing beside or above the sheet', () => {
+    assert.deepEqual(dropAtPoint(layout, 'mail', 20, 100), { kind: 'remove' }, 'the sheet\'s corner')
+    assert.equal(dropAtPoint(layout, 'mail', 19, 200), null)
+    assert.equal(dropAtPoint(layout, 'mail', 261, 200), null)
+    assert.equal(dropAtPoint(layout, 'mail', 100, 99), null)
   })
 })
 

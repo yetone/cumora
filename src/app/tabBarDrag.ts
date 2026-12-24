@@ -10,21 +10,15 @@ import { useMotionValue, type MotionValue } from 'framer-motion'
 import { haptic } from './haptics'
 import { HOLD_MS, SLOP } from './hooks'
 import type { RailSection } from './railLayout'
-import { barDrop, splitTabBar, type TabBarLayout, type TabBarView, type TabDrop, type TabSpan } from './tabBarLayout'
+import { dropAt, splitTabBar, type DragBounds, type TabBarLayout, type TabBarView, type TabDrop } from './tabBarLayout'
 
 /** A mouse carries a section once it has moved this far. */
 const MOUSE_SLOP = 4
-/** How far above the bar a drop still lands on it. */
-const BAR_REACH = 24
 
 export interface TabCarry { section: RailSection; width: number; height: number; x: MotionValue<number>; y: MotionValue<number> }
 
-interface Box { left: number; right: number; top: number; bottom: number }
-
 interface Gesture {
   section: RailSection
-  /** It is a tab on this screen, so letting it go over the sheet takes it off the bar. */
-  tab: boolean
   sx: number
   sy: number
   dx: number
@@ -32,9 +26,7 @@ interface Gesture {
   lifted: boolean
   host: HTMLElement | null
   bar: HTMLElement | null
-  barBox: Box | null
-  hostBox: Box | null
-  spans: TabSpan[]
+  bounds: DragBounds | null
   drop: TabDrop | null
   /** The tab marked as the one a drop replaces. */
   marked: HTMLElement | null
@@ -82,20 +74,12 @@ export function useTabBarDrag(sheet: RefObject<HTMLElement>, view: TabBarView, l
   const ctl = useMemo(() => {
     let g: Gesture | null = null
 
-    const target = (gs: Gesture, px: number, py: number): TabDrop | null => {
-      const { view, layout } = now.current
-      if (!gs.barBox || !gs.hostBox) return null
-      if (py >= gs.barBox.top - BAR_REACH) return barDrop(view, layout, gs.section, gs.spans, px)
-      const inSheet = px >= gs.hostBox.left && px <= gs.hostBox.right && py >= gs.hostBox.top
-      return inSheet && gs.tab ? { kind: 'remove' } : null
-    }
-
     const paint = (gs: Gesture, drop: TabDrop | null) => {
       gs.drop = drop
-      if (!gs.host || !gs.bar || !gs.barBox) return
+      if (!gs.host || !gs.bar || !gs.bounds) return
       if (drop) gs.host.dataset.drop = drop.kind
       else delete gs.host.dataset.drop
-      if (drop?.kind === 'place') gs.bar.style.setProperty('--nx-drop', `${drop.line - gs.barBox.left}px`)
+      if (drop?.kind === 'place') gs.bar.style.setProperty('--nx-drop', `${drop.line - gs.bounds.bar.left}px`)
       const marked = drop?.kind === 'replace' ? gs.bar.querySelector<HTMLElement>(`[data-section="${drop.target}"]`) : null
       if (marked === gs.marked) return
       if (gs.marked) delete gs.marked.dataset.dropOn
@@ -109,13 +93,14 @@ export function useTabBarDrag(sheet: RefObject<HTMLElement>, view: TabBarView, l
       if (!host || !bar) return
       gs.host = host
       gs.bar = bar
-      gs.barBox = bar.getBoundingClientRect()
-      gs.hostBox = host.getBoundingClientRect()
-      gs.tab = bar.contains(el)
-      gs.spans = [...bar.querySelectorAll<HTMLElement>('[data-section]')].map((tab) => {
-        const r = tab.getBoundingClientRect()
-        return { section: tab.dataset.section as RailSection, start: r.left, end: r.right }
-      })
+      gs.bounds = {
+        sheet: host.getBoundingClientRect(),
+        bar: bar.getBoundingClientRect(),
+        spans: [...bar.querySelectorAll<HTMLElement>('[data-section]')].map((tab) => {
+          const r = tab.getBoundingClientRect()
+          return { section: tab.dataset.section as RailSection, start: r.left, end: r.right }
+        }),
+      }
       const own = el.getBoundingClientRect()
       gs.dx = gs.sx - own.left
       gs.dy = gs.sy - own.top
@@ -145,8 +130,8 @@ export function useTabBarDrag(sheet: RefObject<HTMLElement>, view: TabBarView, l
       if (e.button !== 0 || g) return
       const el = e.currentTarget
       const gs: Gesture = {
-        section, tab: false, sx: e.clientX, sy: e.clientY, dx: 0, dy: 0, lifted: false,
-        host: null, bar: null, barBox: null, hostBox: null, spans: [], drop: null, marked: null, timer: 0, off: () => {},
+        section, sx: e.clientX, sy: e.clientY, dx: 0, dy: 0, lifted: false,
+        host: null, bar: null, bounds: null, drop: null, marked: null, timer: 0, off: () => {},
       }
       g = gs
       const touch = e.pointerType === 'touch'
@@ -165,12 +150,15 @@ export function useTabBarDrag(sheet: RefObject<HTMLElement>, view: TabBarView, l
         }
         x.set(ev.clientX - gs.dx)
         y.set(ev.clientY - gs.dy)
-        const next = target(gs, ev.clientX, ev.clientY)
+        const { view, layout } = now.current
+        const next = gs.bounds && dropAt(view, layout, gs.section, gs.bounds, ev.clientX, ev.clientY)
         if (!sameDrop(next, gs.drop)) paint(gs, next)
       }
       const up = (ev: PointerEvent) => { if (own(ev)) end(true) }
       const cancel = (ev: PointerEvent) => { if (own(ev)) end(false) }
       const blur = () => end(false)
+      // A window that changes size moves the bar away from where the lift measured it.
+      const resize = () => { if (gs.lifted) end(false) }
       const key = (ev: KeyboardEvent) => {
         if (ev.key !== 'Escape' || !gs.lifted) return
         ev.preventDefault()
@@ -181,12 +169,14 @@ export function useTabBarDrag(sheet: RefObject<HTMLElement>, view: TabBarView, l
       window.addEventListener('pointerup', up)
       window.addEventListener('pointercancel', cancel)
       window.addEventListener('blur', blur)
+      window.addEventListener('resize', resize)
       window.addEventListener('keydown', key, true)
       gs.off = () => {
         window.removeEventListener('pointermove', move)
         window.removeEventListener('pointerup', up)
         window.removeEventListener('pointercancel', cancel)
         window.removeEventListener('blur', blur)
+        window.removeEventListener('resize', resize)
         window.removeEventListener('keydown', key, true)
       }
     }
@@ -206,8 +196,8 @@ export function useTabBarDrag(sheet: RefObject<HTMLElement>, view: TabBarView, l
     return () => el?.removeEventListener('touchmove', ctl.keep)
   }, [sheet, ctl])
 
-  // What was measured at the lift no longer holds once the bar shows other tabs:
-  // a foldable changed width, or another device saved a layout.
+  // What was measured at the lift no longer holds once the bar shows other tabs,
+  // as when another device saves a layout.
   const shown = splitTabBar(view, layout).tabs.join()
   useEffect(() => ctl.cancel, [ctl, shown])
 
