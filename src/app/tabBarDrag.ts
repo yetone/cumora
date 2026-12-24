@@ -156,7 +156,9 @@ export function useTabBarDrag(sheet: RefObject<HTMLElement>, view: TabBarView, l
       }
       const up = (ev: PointerEvent) => { if (own(ev)) end(true) }
       const cancel = (ev: PointerEvent) => { if (own(ev)) end(false) }
-      const quit = () => end(false)
+      const blur = () => end(false)
+      // A window that changes size moves the bar away from where the lift measured it.
+      const resize = () => { if (gs.lifted) end(false) }
       const key = (ev: KeyboardEvent) => {
         if (ev.key !== 'Escape' || !gs.lifted) return
         ev.preventDefault()
@@ -166,16 +168,15 @@ export function useTabBarDrag(sheet: RefObject<HTMLElement>, view: TabBarView, l
       window.addEventListener('pointermove', move)
       window.addEventListener('pointerup', up)
       window.addEventListener('pointercancel', cancel)
-      window.addEventListener('blur', quit)
-      // A window that changes size moves the bar away from where the lift measured it.
-      window.addEventListener('resize', quit)
+      window.addEventListener('blur', blur)
+      window.addEventListener('resize', resize)
       window.addEventListener('keydown', key, true)
       gs.off = () => {
         window.removeEventListener('pointermove', move)
         window.removeEventListener('pointerup', up)
         window.removeEventListener('pointercancel', cancel)
-        window.removeEventListener('blur', quit)
-        window.removeEventListener('resize', quit)
+        window.removeEventListener('blur', blur)
+        window.removeEventListener('resize', resize)
         window.removeEventListener('keydown', key, true)
       }
     }
