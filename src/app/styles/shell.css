@@ -23,13 +23,20 @@
 .nx-phone__screen { position: absolute; inset: 0; }
 .nx-phone__base { position: absolute; inset: 0; z-index: 0; isolation: isolate; }
 .nx-phone__pushed { position: absolute; inset: 0; background: var(--background); }
+/* A split screen (splitScreen.ts): the chat list stays beside the room. */
+html.nx { --nx-split-list: 300px; }
+.nx-phone__beside { position: absolute; inset: 0 0 0 var(--nx-split-list); }
 
 /* One screen pushed over another (mobile/PushStack.tsx). */
 .nx-push__under,
 .nx-push__over { --nx-push-aside: 0.3; will-change: transform; transition: transform 460ms cubic-bezier(0.25, 0.3, 0.1, 1); }
-.nx-push__under:has(+ .nx-push__over:not([data-away])) { transform: translateX(calc(var(--nx-push-aside) * -100%)); }
+.nx-push__under:not([data-split]):has(+ .nx-push__over:not([data-away])) { transform: translateX(calc(var(--nx-push-aside) * -100%)); }
 .nx-push__over { z-index: 1; touch-action: pan-y; }
 .nx-push__over[data-away] { transform: translateX(100%); pointer-events: none; }
+/* Side by side on a split screen, with no slide. The two elements stay the
+   same ones, so neither screen remounts when the screen folds or unfolds. */
+.nx-push__under[data-split] { right: auto; width: var(--nx-split-list); transition: none; }
+.nx-push__over[data-split] { left: var(--nx-split-list); transition: none; touch-action: auto; }
 
 /* ── Desktop title strip ───────────────────────────────────────────── */
 /* 44px matches the traffic-light position and the Windows overlay height
@@ -371,7 +378,10 @@ html.nx {
   -webkit-touch-callout: none;
 }
 .nx-tabbar > * { pointer-events: auto; }
-.nx-tabbar .lg-tab-bar[data-icons] { --lg-tab-width: min(96px, calc((100vw - 32px - 60px - 12px - 8px) / var(--nx-tabs))); }
+.nx-tabbar .lg-tab-bar[data-icons] { --lg-tab-width: min(96px, calc((var(--nx-tabbar-room, 100vw) - 32px - 60px - 12px - 8px) / var(--nx-tabs))); }
+/* A split screen's bar lies under the chat list, and so does the More sheet's copy of it. */
+.nx-phone[data-split] > .nx-tabbar { right: auto; width: var(--nx-split-list); --nx-tabbar-room: var(--nx-split-list); }
+html.nx:has(.nx-phone[data-split]) .nx-tabsheet__dock { width: var(--nx-split-list); }
 .nx-tabbar .lg-tab-icon svg,
 .nx-tabbar__more svg { width: 22px; height: 22px; }
 /* The lifted lens shows the labels' plain copy, which a transform moves, not
@@ -1063,7 +1073,8 @@ html.nx .nx-palette__field input:focus-visible { outline: none; }
 .nx-ptr__badge svg { width: 16px; height: 16px; }
 .nx-ptr__scroller { height: 100%; overflow-y: auto; }
 .nx-swiperow { position: relative; }
-.nx-swiperow__actions { position: absolute; top: 0; bottom: 0; right: 0; display: flex; }
+/* Never wider than the row that covers them, whatever its width before the first touch measures it. */
+.nx-swiperow__actions { position: absolute; top: 0; bottom: 0; right: 0; display: flex; max-width: 100%; }
 .nx-swiperow__action {
   display: flex;
   flex-direction: column;
