@@ -113,7 +113,7 @@ export const useParticipants = create<ParticipantsState>((set) => ({
             ...cur,
             status: normalizeStatus(status, statusUpdatedAt),
             statusUpdatedAt,
-            // An event that only renews the status says nothing about the tool.
+            // A renewal that names no tool keeps the one on screen.
             tool: status !== 'working' ? null : tool === undefined && cur.status === 'working' ? cur.tool : tool,
           },
         },
@@ -156,7 +156,7 @@ export function bootParticipants() {
       // roster to backfill those misses. Cheap (single JSON GET) and
       // covers the only failure mode where avatar updates silently
       // stick at stale. The roster does not say which tool an agent runs, so
-      // that is not known again before the agent's next one.
+      // that is not known again before the agent's status is renewed.
       useParticipants.setState((s) => ({
         byId: Object.fromEntries(Object.entries(s.byId).map(([id, p]) => [id, p.tool ? { ...p, tool: null } : p])),
       }))

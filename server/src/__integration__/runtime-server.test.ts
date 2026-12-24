@@ -1116,6 +1116,20 @@ test('[integration] runtime: a working status reaches the workspace with the kin
   assert.deepEqual(rows.map(({ payload }) => [payload.status, payload.tool]), [['working', 'read'], ['working', null], ['thinking', null]])
 })
 
+test('[integration] runtime: a renewed working status names the tool again, and changes none that it does not name', async () => {
+  const { agentId, token } = await seedAgent()
+  assert.equal((await call('/runtime/status', { token, body: { status: 'working', tool: 'read' } })).status, 200)
+  for (const body of [{ status: 'working', tool: 'read' }, { status: 'working', tool: null }, { status: 'working', tool: 'sing' }, { status: 'working' }]) {
+    assert.equal((await call('/runtime/status/heartbeat', { token, body })).status, 200)
+  }
+  const { rows } = await pool.query<{ payload: { tool?: unknown } }>(
+    `SELECT payload FROM realtime_outbox
+      WHERE payload->>'type' = 'participants.status' AND payload->>'participantId' = $1 ORDER BY created_at`,
+    [agentId],
+  )
+  assert.deepEqual(rows.map(({ payload }) => ('tool' in payload ? payload.tool : 'not named')), ['read', 'read', null, 'not named', 'not named'])
+})
+
 test('[integration] runtime: /typing 400 when conversationId missing', async () => {
   const { token } = await seedAgent()
   const r = await call('/runtime/typing', { token, body: { done: false } })

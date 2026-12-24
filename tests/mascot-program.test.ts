@@ -222,6 +222,20 @@ test('the preview of the editor answers a click at once, a tap too', (t) => {
   }
 })
 
+test('the preview winks over the mark of a turn, and a real message leaves that mark alone', (t) => {
+  const { avatar, director, pass, say, status } = setup(t)
+  const preview = avatar('stage:a'), live = avatar()
+  pass(2)
+  director.stage('stage:a', 'working')
+  status({ status: 'thinking' })
+  pass(0.1)
+  director.stage('stage:a', 'idle', true)
+  say({ type: 'message.new', message: { authorId: 'a', kind: 'text' } })
+  pass(0.1)
+  assert.equal(preview.last().face, 'wink')
+  assert.deepEqual([live.last().face, live.last().rings !== null], ['calm', true])
+})
+
 test('the avatars hold still after a touch or Back for as long as a screen slides, and no longer than a second', (t) => {
   const { avatar, fire, pass } = setup(t)
   const { scenes } = avatar()
