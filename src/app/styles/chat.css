@@ -1142,6 +1142,9 @@ html.nx .nx-composer__input:focus-visible { outline: none; }
 }
 
 .nx-composer__chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+/* A send leaves its chips out a render before it clears them (Composer.tsx).
+   With nothing else in the row, it takes no room from then on, exit included. */
+.nx-composer__chips:empty { display: none; }
 .nx-composer__chip {
   display: inline-flex;
   align-items: center;

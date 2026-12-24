@@ -8,7 +8,7 @@
  * content in view: a notice run closed from under the reader does
  * (NoticeRun.tsx).
  */
-import { createContext, forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { observeElementRect, useVirtualizer, type Range, type Rect, type Virtualizer } from '@tanstack/react-virtual'
 import { useMedia } from '../ui/primitives'
@@ -30,11 +30,6 @@ const OVERSCAN_DOWN = 400
 /** Starts the key of the item after the rows that holds the inset. */
 const INSET_KEY = '\u0000inset:'
 
-/** True in the newest row while it is drawn apart from the rows near the view,
- *  only to be measured. What takes drawn rows to be next to each other, like
- *  the floating day, leaves that row out. */
-export const DrawnApart = createContext(false)
-
 export interface ChatScrollerHandle {
   /** Brings the newest content into view and follows it from then on:
    *  smoothly, unless the person asked for reduced motion. */
@@ -49,7 +44,9 @@ interface Props {
   className: string
   count: number
   rowKey: (index: number) => string
-  row: (index: number) => ReactNode
+  /** `apart`: the row is drawn away from the rows near the view, only to be
+   *  measured. It is not next to them, and nobody has seen it yet. */
+  row: (index: number, apart: boolean) => ReactNode
   /** Drawn above the rows. */
   head?: ReactNode
   /** Drawn under the rows, above `inset`. */
@@ -363,7 +360,7 @@ export const ChatScroller = forwardRef<ChatScrollerHandle, Props>(function ChatS
         <div ref={headRef} className="nx-chat-scroller__head">{head}</div>
         {rows.map((it) => (
           <div key={it.key} data-index={it.index} ref={measureRow} className="nx-chat-scroller__row">
-            <DrawnApart.Provider value={it.index === apart.current}>{row(it.index)}</DrawnApart.Provider>
+            {row(it.index, it.index === apart.current)}
           </div>
         ))}
         <div ref={endRef} className="nx-chat-scroller__end" style={{ bottom: inset }}>{end}</div>

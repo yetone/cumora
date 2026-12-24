@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { wakeAvatarImgs } from '@/lib/avatarCache'
 import { isForActiveWorkspace } from '@/lib/tenant-events'
 import { useAuth } from '@/stores/auth'
 import { api, ws, type ApiParticipant } from '@/api/client'
@@ -161,6 +162,8 @@ export function bootParticipants() {
         byId: Object.fromEntries(Object.entries(s.byId).map(([id, p]) => [id, p.tool ? { ...p, tool: null } : p])),
       }))
       void useParticipants.getState().refresh()
+      // Pictures that failed while the server was away get their retries again.
+      wakeAvatarImgs()
     } else if (e.type === 'participants.status') {
       useParticipants.getState().applyStatus(e.participantId, e.status, e.statusUpdatedAt, e.tool)
     } else if (e.type === 'participants.avatar') {
