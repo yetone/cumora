@@ -7,6 +7,7 @@
  */
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
+import { flushSync } from 'react-dom'
 import { useShallow } from 'zustand/react/shallow'
 import { ws } from '@/api/client'
 import { isMuted } from '@/lib/conversationRow'
@@ -193,10 +194,16 @@ export function ChatView({ convoId, phone = false }: { convoId: string; phone?: 
   // and the bottom safe area included), so the newest row clears the bar.
   const [composerH, setComposerH] = useState(80)
   const composerBox = useRef<HTMLDivElement>(null)
+  const measureComposer = () => {
+    const el = composerBox.current
+    if (el) setComposerH(Math.ceil(el.getBoundingClientRect().height))
+  }
   useEffect(() => {
     const el = composerBox.current
     if (!el) return
-    const ro = new ResizeObserver(() => setComposerH(Math.ceil(el.getBoundingClientRect().height)))
+    // Rendered inside the observer's callback, so the transcript keeps its
+    // newest row above the bar in the frame the bar changes size.
+    const ro = new ResizeObserver(() => flushSync(measureComposer))
     // border-box: the keyboard and the bottom safe area change only the
     // region's padding, which the default content box never reports.
     ro.observe(el, { box: 'border-box' })
@@ -238,7 +245,10 @@ export function ChatView({ convoId, phone = false }: { convoId: string; phone?: 
       </AnimatePresence>
       <MessageList key={convoId} convoId={convoId} bottomInset={composerH + 8} find={find} phone={phone} latest={latest} />
       <div ref={composerBox} className="nx-chat__composer">
-        <Composer key={convoId} convoId={convoId} phone={phone} onSent={() => latest.current?.()} />
+        {/* A send empties the box, so its new height goes to the transcript in the
+            render that adds the sent row. From the observer it would come a frame
+            later, as a second change of the end, which cuts the jump to the end short. */}
+        <Composer key={convoId} convoId={convoId} phone={phone} onSent={() => { measureComposer(); latest.current?.() }} />
       </div>
     </section>
   )

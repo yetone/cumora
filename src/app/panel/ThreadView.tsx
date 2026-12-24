@@ -5,7 +5,7 @@
  * whose quotedMessageId is the root), and drawn the way the room draws its
  * rows. Every reply also shows in the room as a quoted reply.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, ws } from '@/api/client'
 import { SystemRow } from '../rich/RichBody'
 import { useT } from '@/lib/i18n'
@@ -14,14 +14,16 @@ import { fromApi, newerAsk, useMessages } from '@/stores/messages'
 import { useParticipants } from '@/stores/participants'
 import type { Message, Participant } from '@/types'
 import { answerReplies, isAnswer, type AnswerReplies } from '../chat/cardAnswers'
+import { ChatScroller, type ChatScrollerHandle } from '../chat/ChatScroller'
 import { Composer } from '../chat/Composer'
 import { Bubble, FailureLine, Quote, WhisperLine, WorkRun } from '../chat/MessageList'
 import { buildItems, createdAt, type Item } from '../chat/model'
 import { Spinner, useCoarse } from '../ui/primitives'
 
 const EMPTY: Message[] = []
-/** How close to the end the list must be for a new reply to scroll it. */
-const NEAR_END = 48
+/** The rows before the replies: the message the thread answers, then the
+ *  replies' state (loading, failed, none, or how many). */
+const LEAD_ROWS = 2
 
 function Row({ it, byId, coarse, answers }: { it: Item; byId: Record<string, Participant>; coarse: boolean; answers: AnswerReplies }) {
   if (it.type === 'work') return <WorkRun item={it} author={byId[it.authorId]} />
@@ -57,9 +59,7 @@ export function ThreadView({ convoId, rootId, phone }: { convoId: string; rootId
   const [fetched, setFetched] = useState<Message[] | null>(null)
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
-  const list = useRef<HTMLDivElement>(null)
-  // A thread opens at its root; it follows new replies once the reader is at the end.
-  const atEnd = useRef(false)
+  const list = useRef<ChatScrollerHandle>(null)
 
   useEffect(() => {
     let live = true
@@ -107,58 +107,64 @@ export function ThreadView({ convoId, rootId, phone }: { convoId: string; rootId
   )
   const rootAuthor = root ? byId[root.authorId] : undefined
   const quoting = rootAuthor ? undefined : replies.find((m) => m.quoted)
+  // Replies show once they have loaded, all at once.
+  const shown = fetched === null || failed ? 0 : items.length
+  const rowKey = useCallback((index: number) => (index === 0 ? 'root' : index === 1 ? 'state' : items[index - LEAD_ROWS].key), [items])
 
-  useLayoutEffect(() => {
-    const el = list.current
-    if (el && atEnd.current) el.scrollTop = el.scrollHeight
-  }, [items, fetched])
+  const row = (index: number) => {
+    if (index >= LEAD_ROWS) return <Row it={items[index - LEAD_ROWS]} byId={byId} coarse={coarse} answers={answers} />
+    if (index === 0) {
+      return root && rootAuthor ? (
+        <div className="nx-thread__root">
+          <Bubble
+            msg={{ ...root, replyCount: 0 }}
+            author={rootAuthor}
+            mine={root.authorId === me}
+            pos="single"
+            stamp="turn"
+            fresh={false}
+            at={createdAt(root)}
+            coarse={coarse}
+            inThread
+            answer={answers.get(root.id)}
+          />
+        </div>
+      ) : (
+        <div className="nx-thread__root nx-thread__lost">
+          <p>{t('panel.rootNotLoaded')}</p>
+          {quoting && <Quote msg={quoting} />}
+        </div>
+      )
+    }
+    if (fetched === null && !failed) return <div className="nx-center nx-thread__wait" aria-busy="true"><Spinner /></div>
+    if (failed) {
+      return (
+        <div className="nx-empty" role="alert">
+          <b>{t('panel.repliesFailed')}</b>
+          <button type="button" className="nx-btn nx-btn--outline nx-btn--sm" onClick={() => setAttempt((n) => n + 1)}>{t('chat.tryAgain')}</button>
+        </div>
+      )
+    }
+    if (items.length === 0) return <p className="nx-empty">{t('panel.noReplies')}</p>
+    return <div className="nx-group-label">{t(replies.length === 1 ? 'msg.oneReply' : 'msg.replies', { n: replies.length })}</div>
+  }
 
   return (
     <div className="nx-thread">
-      <div
+      <ChatScroller
         ref={list}
         className="nx-thread__list nx-scroll"
-        onScroll={(e) => { const el = e.currentTarget; atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_END }}
-      >
-        {root && rootAuthor ? (
-          <div className="nx-thread__root">
-            <Bubble
-              msg={{ ...root, replyCount: 0 }}
-              author={rootAuthor}
-              mine={root.authorId === me}
-              pos="single"
-              stamp="turn"
-              fresh={false}
-              at={createdAt(root)}
-              coarse={coarse}
-              inThread
-              answer={answers.get(root.id)}
-            />
-          </div>
-        ) : (
-          <div className="nx-thread__root nx-thread__lost">
-            <p>{t('panel.rootNotLoaded')}</p>
-            {quoting && <Quote msg={quoting} />}
-          </div>
-        )}
-        {fetched === null && !failed ? (
-          <div className="nx-center nx-thread__wait" aria-busy="true"><Spinner /></div>
-        ) : failed ? (
-          <div className="nx-empty" role="alert">
-            <b>{t('panel.repliesFailed')}</b>
-            <button type="button" className="nx-btn nx-btn--outline nx-btn--sm" onClick={() => setAttempt((n) => n + 1)}>{t('chat.tryAgain')}</button>
-          </div>
-        ) : items.length === 0 ? (
-          <p className="nx-empty">{t('panel.noReplies')}</p>
-        ) : (
-          <>
-            <div className="nx-group-label">{t(replies.length === 1 ? 'msg.oneReply' : 'msg.replies', { n: replies.length })}</div>
-            {items.map((it) => <Row key={it.key} it={it} byId={byId} coarse={coarse} answers={answers} />)}
-          </>
-        )}
-      </div>
+        count={LEAD_ROWS + shown}
+        rowKey={rowKey}
+        row={row}
+        opensAt="start"
+        // The message the thread answers keeps an answer typed into its card.
+        keep={LEAD_ROWS}
+        gap={4}
+        inset={12}
+      />
       <div className="nx-thread__composer">
-        <Composer key={rootId} convoId={convoId} threadRootId={rootId} phone={phone} onSent={() => { atEnd.current = true }} />
+        <Composer key={rootId} convoId={convoId} threadRootId={rootId} phone={phone} onSent={() => list.current?.toEnd()} />
       </div>
     </div>
   )

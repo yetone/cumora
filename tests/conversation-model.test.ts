@@ -6,7 +6,7 @@
  */
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { buildItems, floatingDay, listAnchor, loadOlderUntilShown, rowIndexOf, type Item } from '../src/app/chat/model'
+import { buildItems, floatingDay, loadOlderUntilShown, type Item } from '../src/app/chat/model'
 import { failureDetail, failureReason, failureText } from '../src/app/chat/failures'
 import type { Message } from '../src/types'
 
@@ -62,7 +62,6 @@ describe('agent work runs', () => {
       msg('a', 3, { kind: 'tool', body: '' }),
     ])
     assert.deepEqual(shape(items), ['work:2', 'work:1', 'a:single:turn', 'work:1'])
-    assert.equal(rowIndexOf(items, items[0].type === 'work' ? items[0].msgs[1].id : ''), 0)
   })
 })
 
@@ -129,23 +128,21 @@ describe('answer lines', () => {
     assert.deepEqual(items.map((it) => it.type === 'msg' ? `${it.msg.authorId}:${it.pos}:${it.stamp}` : `${it.type}:${it.key}`), [
       'a:single:turn', `answer:${answer.id}`, 'me:single:turn',
     ])
-    assert.equal(rowIndexOf(items, answer.id), 1)
     assert.deepEqual(shape(build(room)), ['a:single:turn', 'me:first:turn', 'me:last:hidden'])
   })
 })
 
-describe('scroll anchor', () => {
-  it('follows the first row shown as older rows land above it', () => {
-    const later = [msg('a', 10), msg('b', 11)]
-    const first = listAnchor(build(later), null)
-    assert.deepEqual(first, { id: later[0].id, index: 0 })
-    const older = [msg('c', 1), msg('d', 2)]
-    assert.deepEqual(listAnchor(build([...older, ...later]), first.id), { id: later[0].id, index: 2 })
+// The list keeps the reader's row in place, and its measured height, by key.
+describe('row keys', () => {
+  it('hold while an older page adds the first steps of a run', () => {
+    const steps = [msg('a', 1, { kind: 'thought', body: 'plan' }), msg('a', 2, { kind: 'tool', body: '' })]
+    const older = msg('a', 0, { kind: 'tool', body: '' })
+    assert.equal(build([older, ...steps])[0].key, build(steps)[0].key)
   })
 
-  it('finds a bubble by its client id once the server id replaces it', () => {
-    const sent = msg('me', 0, { id: 'real', clientId: 'temp-1' })
-    assert.equal(rowIndexOf(build([sent]), 'temp-1'), 0)
+  it('hold once the server id replaces a sent bubble\'s client id', () => {
+    const sent = msg('me', 0, { id: 'temp-1', clientId: 'temp-1' })
+    assert.equal(build([{ ...sent, id: 'real' }])[0].key, build([sent])[0].key)
   })
 })
 

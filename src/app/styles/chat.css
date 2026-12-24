@@ -60,6 +60,31 @@
 .nx-pill__title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nx-pill__sub { font-size: var(--text-micro); color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* ── A conversation's scroller (chat/ChatScroller.tsx) ─────────────── */
+/* The library keeps the scroll, so the browser's scroll anchoring would move
+   it twice. A column, so a list shorter than the view can sit at its bottom. */
+.nx-chat-scroller {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+}
+/* Clipped, so a row that grew before it is measured does not widen the scroll
+   range: the library would follow that range a frame ahead of the row. */
+.nx-chat-scroller__list { position: relative; flex: none; overflow: clip; }
+.nx-chat-scroller[data-opens="end"] > .nx-chat-scroller__list { margin-top: auto; }
+/* Each row at the start the library gives it: rows stacked in the flow would
+   add up the rounding of every height it measures. */
+.nx-chat-scroller__head,
+.nx-chat-scroller__row,
+.nx-chat-scroller__end { position: absolute; left: 0; right: 0; }
+.nx-chat-scroller__head { top: 0; }
+/* With reduced motion, tokens.css gives every element a 1 ms transition of
+   every property, which would land each new size and place a frame late. */
+html.nx :is(.nx-chat-scroller__list, .nx-chat-scroller__row, .nx-chat-scroller__end) { transition: none !important; }
+
 /* ── Transcript ────────────────────────────────────────────────────── */
 .nx-transcript {
   position: relative;
@@ -699,13 +724,16 @@
   100% { box-shadow: 0 0 0 3px transparent; }
 }
 
-/* Live bubble: streaming → final message, same slot. */
-.nx-stream { white-space: pre-wrap; }
-.nx-caret {
+/* Live bubble: streaming → final message, same slot. The caret ends the last
+   paragraph or list item and takes no room, so the final row, without it, is
+   the same height. */
+.nx-msg--live .nx-md > p:last-child::after,
+.nx-msg--live .nx-md > :is(ul, ol):last-child > li:last-child:not(:has(> p))::after {
+  content: "";
   display: inline-block;
   width: 2px;
   height: 1em;
-  margin-left: 2px;
+  margin: 0 -4px 0 2px;
   vertical-align: -0.15em;
   background: currentColor;
   animation: nx-breathe 1s ease-in-out infinite;
