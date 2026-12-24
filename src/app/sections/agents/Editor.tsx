@@ -18,7 +18,7 @@ import { ICheck, IChevronDown, IComputer, IExit, IFullscreen, IFullscreenExit, I
 import { pairCommand } from '../me/computerOps'
 import { CopyCode, errorText, ErrorLine, ICloud, IServer, Pending } from '../me/parts'
 import { AvatarField, freshMascot } from './AvatarField'
-import { avatarShown, INHERIT_ENGINE, initialEngineChoice, isFormDirty, savePlan, type AvatarPick, type LeaveGuard } from './model'
+import { avatarShown, INHERIT_ENGINE, initialEngineChoice, isFormDirty, portraitOf, savePlan, type AvatarPick, type LeaveGuard } from './model'
 import './agents.css'
 
 const UPGRADE = '__cloud_pro__'
@@ -346,7 +346,7 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
   }
 
   // What the agent shows with the portrait chosen: while there is none its mascot, or its initial on a server from before mascots.
-  const draft = { ...agent, id: agent?.id ?? 'new', kind: 'agent', avatarKind: agent && !agent.avatarKind ? null : 'portrait', mascot: shown.mascot } as Participant
+  const draft = { ...agent, id: agent?.id ?? 'new', kind: 'agent', avatarUrl: agent && portraitOf(agent), avatarKind: agent && !agent.avatarKind ? null : 'portrait', mascot: shown.mascot } as Participant
   const hostIcon = (kind: string) => (kind === 'cloud' ? <ICloud /> : kind === 'vps' ? <IServer /> : <IComputer />)
   const computerChoices: Choice[] = [
     ...computers.filter((c) => !(isFreeTier && c.kind === 'cloud')).map((c) => ({
@@ -392,7 +392,7 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
                       onClick={() => void paint()}
                     >
                       {painting ? <Spinner /> : <ISpark />}
-                      {agent.avatarUrl ? t('agent.regenerate') : t('agent.generateAi')}
+                      {portraitOf(agent) ? t('agent.regenerate') : t('agent.generateAi')}
                     </button>
                   </span>
                 )}

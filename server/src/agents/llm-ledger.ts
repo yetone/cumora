@@ -41,7 +41,7 @@
 import { randomUUID } from 'node:crypto'
 import type OpenAI from 'openai'
 import type { PoolClient } from 'pg'
-import type { AvatarKind, Mascot } from '../../../shared/mascot.js'
+import { pictureOf, type AvatarKind, type Mascot } from '../../../shared/mascot.js'
 import { pool } from '../db/pool.js'
 import { getLlmClient } from '../llm.js'
 import { EMPTY_USAGE, effectiveCostUsd, priceFor, type TokenUsage, usageFromOpenAI } from './cost.js'
@@ -740,7 +740,7 @@ export async function getLlmTopAgents(args: { sinceDays?: number; limit?: number
     agentName: r.agent_name,
     agentAvatarKind: r.agent_avatar_kind,
     agentMascot: r.agent_mascot,
-    agentAvatarUrl: r.agent_avatar_url,
+    agentAvatarUrl: pictureOf({ avatarKind: r.agent_avatar_kind, avatarUrl: r.agent_avatar_url }),
     agentAvatarBg: r.agent_avatar_bg,
     agentInitial: r.agent_initial,
     companyName: r.company_name,

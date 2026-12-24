@@ -255,6 +255,7 @@ export interface ApiParticipant {
   initial: string
   avatarBg: string
   avatarUrl?: string | null
+  portraitUrl?: string | null
   avatarKind?: AvatarKind | null
   mascot?: Mascot | null
   status: Status
@@ -1753,11 +1754,11 @@ export type WsEvent =
   | { type: 'message.delta'; conversationId: string; messageId: string; authorId: string; delta: string; sequence: number; done: boolean }
   | { type: 'typing'; conversationId: string; agentId: string; done: boolean }
   | { type: 'participants.status'; participantId: string; status: Status; tool?: ToolKind | null; statusUpdatedAt?: string }
-  | { type: 'participants.avatar'; participantId: string; avatarUrl: string | null; avatarKind?: AvatarKind; mascot?: Mascot | null }
+  | { type: 'participants.avatar'; participantId: string; avatarUrl: string | null; portraitUrl?: string | null; avatarKind?: AvatarKind; mascot?: Mascot | null }
   | { type: 'computers.status'; computerId: string; status: ComputerStatus }
   | { type: 'participants.added'; companyId?: string; participant: {
       id: string; kind: 'human' | 'agent'; name: string; role: string | null;
-      initial: string; avatarBg: string; avatarUrl: string | null;
+      initial: string; avatarBg: string; avatarUrl: string | null; portraitUrl?: string | null;
       avatarKind?: AvatarKind | null; mascot?: Mascot | null;
       status: Status; statusUpdatedAt: string | null;
     } }

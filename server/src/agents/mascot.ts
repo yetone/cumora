@@ -10,6 +10,16 @@ export function avatarText(p: AvatarRow): string | null {
   return describeMascot(mascotOf(p))
 }
 
+export const pictureSql = (participants: string): string =>
+  `CASE WHEN ${participants}.kind = 'agent' AND ${participants}.avatar_kind = 'mascot' THEN NULL ELSE ${participants}.avatar_url END`
+
+/** An agent's avatar as the apps are sent it, with no `avatarUrl` while it shows
+ *  its mascot, because an app from before mascots draws whatever that holds. */
+export const avatarSent = (agent: { avatar_kind: AvatarKind; avatar_url: string | null }) => ({
+  avatarUrl: pictureOf({ avatarKind: agent.avatar_kind, avatarUrl: agent.avatar_url }),
+  portraitUrl: agent.avatar_url,
+})
+
 /** Gives an agent the avatar that the request to hire it asks for, and returns
  *  the kind it had. Without a mascot in the request, it gets a random one that
  *  no teammate wears. */

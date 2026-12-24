@@ -46,7 +46,7 @@ import { getTriageEconomics, getWakeEconomics } from '../agents/observability.js
 import { resolveKanbanAssigneeChange, wakeKanbanAgents } from '../agents/kanban-wake.js'
 import { isBoardDueOn } from '../agents/board-due-date.js'
 import { AgentCreationError, createAgentRecord } from '../agents/create.js'
-import { dressAgent } from '../agents/mascot.js'
+import { avatarSent, dressAgent, pictureSql } from '../agents/mascot.js'
 import { BUSY_STATUS_LEASE_MS } from '../status.js'
 import { randomUUID, randomBytes, createHash, timingSafeEqual } from 'node:crypto'
 import {
@@ -2780,7 +2780,7 @@ api.get('/participants', async (req, res) => {
   )
   const { rows } = await pool.query<{
     id: string; kind: 'agent' | 'human'; name: string; role: string | null
-    initial: string; avatarBg: string; avatarUrl: string | null
+    initial: string; avatarBg: string; avatarUrl: string | null; portraitUrl: string | null
     avatarKind: AvatarKind | null; mascot: Mascot | null
     status: string; statusUpdatedAt: string | null
     bio: string | null; tools: string[] | null
@@ -2791,7 +2791,8 @@ api.get('/participants', async (req, res) => {
     engineInherit: boolean | null
   }>(
     `SELECT p.id, p.kind, p.name, p.role, p.initial,
-            p.avatar_bg AS "avatarBg", p.avatar_url AS "avatarUrl",
+            p.avatar_bg AS "avatarBg", ${pictureSql('p')} AS "avatarUrl",
+            CASE WHEN p.kind = 'agent' THEN p.avatar_url END AS "portraitUrl",
             CASE WHEN p.kind = 'agent' THEN p.avatar_kind END AS "avatarKind", p.mascot,
             p.status, p.status_updated_at AS "statusUpdatedAt",
             p.bio, p.tools, p.system_prompt AS "systemPrompt", p.model,
@@ -3292,7 +3293,7 @@ async function announceAvatar(client: PoolClient, companyId: string, participant
   await enqueueBroadcast(client, CH_STATUS, {
     type: 'participants.avatar',
     participantId,
-    avatarUrl: saved.avatar_url,
+    ...avatarSent(saved),
     avatarKind: saved.avatar_kind,
     mascot: saved.mascot,
     companyId,
@@ -3721,7 +3722,7 @@ export async function generateAndPersistAvatar(args: {
     await enqueueBroadcast(client, CH_STATUS, {
       type: 'participants.avatar',
       participantId: id,
-      avatarUrl: url,
+      ...avatarSent({ avatar_kind: shown.avatar_kind, avatar_url: url }),
       avatarKind: shown.avatar_kind,
       companyId: tenant,
     })
@@ -5768,7 +5769,7 @@ api.get('/search', async (req, res) => {
   const M_LIMIT = 15
 
   const participantsP = pool.query(
-    `SELECT id, kind, name, role, initial, avatar_bg AS "avatarBg", avatar_url AS "avatarUrl",
+    `SELECT id, kind, name, role, initial, avatar_bg AS "avatarBg", ${pictureSql('participants')} AS "avatarUrl",
             CASE WHEN kind = 'agent' THEN avatar_kind END AS "avatarKind", mascot,
             status, bio
        FROM participants
@@ -6168,7 +6169,7 @@ api.get('/agents/observability/runs', async (req, res) => {
         r.agent_id AS "agentId",
         COALESCE(p.name, r.agent_id) AS "agentName",
         p.role AS "agentRole",
-        p.avatar_url AS "agentAvatarUrl",
+        ${pictureSql('p')} AS "agentAvatarUrl",
         r.company_id AS "companyId",
         CASE
           WHEN r.status = 'running' AND r.updated_at < NOW() - INTERVAL '${STALLED_INTERVAL}' THEN 'stalled'

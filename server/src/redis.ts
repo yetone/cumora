@@ -240,6 +240,7 @@ export interface AvatarEvent extends TenantTagged {
   type: 'participants.avatar'
   participantId: string
   avatarUrl: string | null
+  portraitUrl: string | null
   avatarKind: AvatarKind
   /** Left out where only the portrait is new. */
   mascot?: Mascot | null
@@ -262,6 +263,7 @@ export interface ParticipantAddedEvent extends TenantTagged {
     initial: string
     avatarBg: string
     avatarUrl: string | null
+    portraitUrl: string | null
     avatarKind: AvatarKind | null
     mascot: Mascot | null
     status: string

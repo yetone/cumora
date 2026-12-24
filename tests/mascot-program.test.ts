@@ -330,6 +330,18 @@ test('an avatar that somebody saves shows at once, and a new portrait keeps the 
   assert.deepEqual(shown(), ['portrait', 'u', 'pink'])
 })
 
+test('a portrait drawn for an agent that shows its mascot is kept apart from the picture, and goes when the server says it is gone', async (t) => {
+  const { hear, useParticipants } = await rosterWith(t, agent({ avatarKind: 'mascot', mascot: null }))
+  const kept = () => { const { avatarUrl, portraitUrl } = useParticipants.getState().byId.a; return [avatarUrl, portraitUrl] }
+  const avatar = { type: 'participants.avatar', participantId: 'a', avatarKind: 'mascot', avatarUrl: null }
+  hear({ ...avatar, portraitUrl: 'p' })
+  assert.deepEqual(kept(), [null, 'p'])
+  hear({ ...avatar, portraitUrl: null })
+  assert.deepEqual(kept(), [null, null])
+  hear({ ...avatar, avatarUrl: 'p' })
+  assert.deepEqual(kept(), ['p', undefined], 'a server from before portraitUrl sends the portrait as the picture')
+})
+
 test('a roster keeps an avatar kind that the server did not send as missing, which tells a server from before mascots', async (t) => {
   const { avatarKind: _, ...old } = agent()
   const { useParticipants } = await rosterWith(t, old)
