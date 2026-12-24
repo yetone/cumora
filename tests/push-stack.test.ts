@@ -29,9 +29,13 @@ before(async () => {
 
 after(() => server?.close())
 
-const html = (top: string | null) => renderToStaticMarkup(createElement(PushStack, { base: 'list', top, onBack: () => {} }))
+const html = (top: string | null, split = false) => renderToStaticMarkup(createElement(PushStack, { base: 'list', top, split, onBack: () => {} }))
 
 test('a screen is inert exactly while another one covers it', () => {
   assert.equal(html(null), '<div class="nx-push__under nx-phone__base">list</div>')
   assert.equal(html('room'), '<div class="nx-push__under nx-phone__base" inert="">list</div><div class="nx-push__over nx-phone__pushed">room</div>')
+})
+
+test('on a split screen the screen beside the other one stays live', () => {
+  assert.equal(html('room', true), '<div class="nx-push__under nx-phone__base" data-split="true">list</div><div class="nx-push__over nx-phone__pushed" data-split="true">room</div>')
 })

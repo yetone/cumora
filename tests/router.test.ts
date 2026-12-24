@@ -15,54 +15,7 @@
  */
 import assert from 'node:assert/strict'
 import { beforeEach, describe, it } from 'node:test'
-
-const calls: string[] = []
-const loc = { pathname: '/', search: '' }
-let entries: Array<{ url: string; state: unknown }> = [{ url: '/', state: null }]
-let index = 0
-const listeners: Record<string, Array<() => void>> = {}
-const setUrl = (url: string) => {
-  const [p, q] = url.split('?')
-  loc.pathname = p
-  loc.search = q ? `?${q}` : ''
-}
-const move = (n: number) => {
-  index = Math.max(0, Math.min(entries.length - 1, index + n))
-  setUrl(entries[index].url)
-  for (const cb of listeners.popstate ?? []) cb()
-}
-/** A history whose entries are `list` (url and state), standing on the last. */
-const reset = (...list: Array<[string, unknown]>) => {
-  entries = list.map(([url, state]) => ({ url, state }))
-  index = entries.length - 1
-  setUrl(entries[index].url)
-  calls.length = 0
-}
-const g = globalThis as Record<string, unknown>
-g.window = {
-  addEventListener(type: string, cb: () => void) { (listeners[type] ??= []).push(cb) },
-  removeEventListener(type: string, cb: () => void) { listeners[type] = (listeners[type] ?? []).filter((x) => x !== cb) },
-  dispatchEvent() { return true },
-}
-g.document = { addEventListener() {}, visibilityState: 'visible' }
-g.location = loc
-g.history = {
-  get state() { return entries[index].state },
-  pushState(s: unknown, _t: string, url: string) {
-    calls.push(`push ${url}`)
-    entries = [...entries.slice(0, index + 1), { url, state: s }]
-    index += 1
-    setUrl(url)
-  },
-  replaceState(s: unknown, _t: string, url: string) {
-    calls.push(`replace ${url}`)
-    entries[index] = { url, state: s }
-    setUrl(url)
-  },
-  back() { calls.push('back'); move(-1) },
-  go(n: number) { calls.push(`go ${n}`); move(n) },
-}
-g.Event = class { constructor(public type: string) {} }
+import { calls, listeners, loc, move, reset, setUrl } from './fake-history'
 
 const {
   href, parseRoute, withRoute, navigate, getRoute, isKnownAppPath, isSettingsOpen,

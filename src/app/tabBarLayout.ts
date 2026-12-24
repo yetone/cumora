@@ -11,11 +11,14 @@ import type { RailSection } from './railLayout'
 /** Key in the per-user preferences blob (`GET/PUT /me/preferences`). */
 export const TAB_BAR_PREF_KEY = 'tabBarLayout'
 
-/** From this width on, a screen is an unfolded foldable or a tablet. */
-export const WIDE_TAB_BAR_QUERY = '(min-width: 600px)'
+/** From this size on, a screen is an unfolded foldable or a tablet: Android's `sw600dp`. */
+export const TABLET_MIN = 600
 
-/** How many tabs a screen shows, Chats included. */
-export const tabBarLimit = (wide: boolean): number => (wide ? 6 : 4)
+export const WIDE_TAB_BAR_QUERY = `(min-width: ${TABLET_MIN}px)`
+
+/** How many tabs a screen shows, Chats included. A split screen's bar lies
+ *  under the chat list (`column`), which is narrower than a phone. */
+export const tabBarLimit = (wide: boolean, column = false): number => (column ? 3 : wide ? 6 : 4)
 
 export interface TabBarLayout {
   /** The tabs after Chats. A section this viewer or this build cannot show

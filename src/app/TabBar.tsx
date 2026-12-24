@@ -48,14 +48,15 @@ const TabLink = forwardRef<HTMLAnchorElement, AnchorHTMLAttributes<HTMLAnchorEle
   return <a ref={ref} href={href} {...props} data-haptic onClick={(e) => linkClick(e, { replace: true })} />
 })
 
-export function TabBar() {
+/** `column`: a split screen's bar, which lies under the chat list. */
+export function TabBar({ column = false }: { column?: boolean }) {
   const t = useT()
   const route = useRoute()
   const unread = useUnreadTotal()
   const mailUnread = useMailUnread()
   const available = useAvailableSections()
   const layout = useTabBarLayout()
-  const limit = tabBarLimit(useMedia(WIDE_TAB_BAR_QUERY))
+  const limit = tabBarLimit(useMedia(WIDE_TAB_BAR_QUERY), column)
   const view = useMemo(() => ({ available, limit }), [available, limit])
   const { tabs, more } = useMemo(() => splitTabBar(view, layout), [view, layout])
   const [sheet, setSheet] = useState(false)

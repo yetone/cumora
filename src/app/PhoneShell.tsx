@@ -7,9 +7,10 @@ import { goBack, href, SHIP_NEW, useRoute, type Route, type Section } from './ro
 import { Spinner } from './ui/primitives'
 import { TabBar } from './TabBar'
 import { PanelSheet } from './panel/PanelSheet'
-import { ChatView } from './chat/ChatView'
+import { ChatEmpty, ChatView } from './chat/ChatView'
 import { RecentRooms } from './chat/RecentRooms'
 import { Sidebar } from './chat/Sidebar'
+import { useSplitScreen } from './splitScreen'
 import { BoardsSection } from './sections/boards'
 import { CalendarSection } from './sections/calendar'
 import { ConveneSection } from './sections/convene'
@@ -59,15 +60,21 @@ function tabBarShown(route: Route): boolean {
   }
 }
 
+/** The chat list with the room pushed over it, or beside it on a split screen. */
 function PhoneChats() {
   const route = useRoute()
+  const split = useSplitScreen()
   const roomId = route.section === 'chats' ? route.id : null
   return (
-    <PushStack
-      base={<RecentRooms activeId={roomId}><Sidebar phone /></RecentRooms>}
-      top={roomId && <ChatView convoId={roomId} phone />}
-      onBack={() => goBack(href({ section: 'chats' }))}
-    />
+    <>
+      <PushStack
+        base={<RecentRooms activeId={roomId}><Sidebar phone /></RecentRooms>}
+        top={roomId && <ChatView convoId={roomId} phone />}
+        onBack={() => goBack(href({ section: 'chats' }))}
+        split={split}
+      />
+      {split && !roomId && <div className="nx-phone__beside"><ChatEmpty /></div>}
+    </>
   )
 }
 
@@ -91,10 +98,13 @@ export function PhoneShell() {
   const t = useT()
   const route = useRoute()
   const name = SCREEN_NAME[route.section]
-  const tabs = tabBarShown(route)
+  // A split screen keeps the chat list beside an open room, and the bar under
+  // the list. The bar lies there on every screen, so it does not jump between sections.
+  const split = useSplitScreen()
+  const tabs = (split && route.section === 'chats') || tabBarShown(route)
   const overTabs = route.section === 'chats'
   return (
-    <div className="nx-phone">
+    <div className="nx-phone" data-split={split || undefined}>
       <main className="nx-phone__main" style={tabs && !overTabs ? { marginBottom: 'var(--nx-dock)' } : undefined}>
         <AnimatePresence>
           {name && (
@@ -111,7 +121,7 @@ export function PhoneShell() {
           )}
         </AnimatePresence>
       </main>
-      {tabs && <TabBar />}
+      {tabs && <TabBar column={split} />}
       <PanelSheet />
     </div>
   )
