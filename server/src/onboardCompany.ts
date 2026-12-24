@@ -16,6 +16,7 @@ import { randomUUID } from 'node:crypto'
 import type { AvatarKind, Mascot } from '../../shared/mascot.js'
 import { gravatarUrlForEmail } from './auth.js'
 import { ensureDirectConversation } from './agents/private_chat.js'
+import { pictureSql, portraitSql } from './agents/mascot.js'
 import { CH_MESSAGE_NEW, CH_STATUS } from './redis.js'
 import { enqueueBroadcast, nudgeRealtimeOutbox } from './realtime-outbox.js'
 import { moveAllHandsPeople } from './db/migrations/0017-all-hands-agents-only.js'
@@ -378,11 +379,12 @@ export async function announceParticipant(args: {
   try {
     const { rows: pRow } = await pool.query<{
       id: string; kind: string; name: string; role: string | null;
-      initial: string; avatar_bg: string; avatar_url: string | null;
+      initial: string; avatar_bg: string; avatar_url: string | null; portrait_url: string | null;
       avatar_kind: AvatarKind | null; mascot: Mascot | null
       status: string; status_updated_at: string | null
     }>(
-      `SELECT id, kind, name, role, initial, avatar_bg, avatar_url,
+      `SELECT id, kind, name, role, initial, avatar_bg, ${pictureSql('participants')} AS avatar_url,
+              ${portraitSql('participants')} AS portrait_url,
               CASE WHEN kind = 'agent' THEN avatar_kind END AS avatar_kind, mascot,
               status, status_updated_at
          FROM participants
@@ -398,7 +400,7 @@ export async function announceParticipant(args: {
           id: p.id, kind: p.kind,
           name: p.name, role: p.role,
           initial: p.initial, avatarBg: p.avatar_bg,
-          avatarUrl: p.avatar_url, avatarKind: p.avatar_kind, mascot: p.mascot,
+          avatarUrl: p.avatar_url, portraitUrl: p.portrait_url, avatarKind: p.avatar_kind, mascot: p.mascot,
           status: p.status,
           statusUpdatedAt: p.status_updated_at,
         },

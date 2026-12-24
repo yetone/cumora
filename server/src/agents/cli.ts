@@ -17,7 +17,7 @@ import { CAPPED_LIST_ORDER } from '../calendar.js'
 import { env } from '../env.js'
 import type { CliAttachmentRead, CliResult, CliSideEffect } from './cli-result.js'
 import { fetchImageBytes } from './image-fetcher.js'
-import { avatarText } from './mascot.js'
+import { avatarSent, avatarText, pictureSql } from './mascot.js'
 import { stripLoneSurrogates } from './text-safety.js'
 import { dispatchMessagePush } from '../push.js'
 import { HttpError, askedOrAnsweredBy } from '../messages.js'
@@ -652,7 +652,7 @@ async function cmdParticipants(parsed: ParsedArgs): Promise<CliResult> {
     id: string; kind: string; name: string; role: string | null; status: string
     avatar_url: string | null; avatar_kind: AvatarKind | null; mascot: Mascot | null
   }>(
-    `SELECT id, kind, name, role, status, avatar_url, CASE WHEN kind = 'agent' THEN avatar_kind END AS avatar_kind, mascot
+    `SELECT id, kind, name, role, status, ${pictureSql('participants')} AS avatar_url, CASE WHEN kind = 'agent' THEN avatar_kind END AS avatar_kind, mascot
        FROM participants ${where} ORDER BY kind DESC, name ASC`,
     params,
   )
@@ -751,7 +751,7 @@ async function cmdMembers(parsed: ParsedArgs): Promise<CliResult> {
     id: string; name: string; kind: string; role: string | null; status: string
     avatar_url: string | null; avatar_kind: AvatarKind | null; mascot: Mascot | null
   }>(
-    `SELECT id, name, kind, role, status, avatar_url, CASE WHEN kind = 'agent' THEN avatar_kind END AS avatar_kind, mascot
+    `SELECT id, name, kind, role, status, ${pictureSql('participants')} AS avatar_url, CASE WHEN kind = 'agent' THEN avatar_kind END AS avatar_kind, mascot
        FROM participants
       WHERE id = ANY($1::text[]) AND company_id = $2`,
     [memberIds, companyId],
@@ -4317,7 +4317,7 @@ async function setAgentAvatarFromUrl(args: {
     await enqueueBroadcast(client, CH_STATUS, {
       type: 'participants.avatar',
       participantId: args.agentId,
-      avatarUrl: url,
+      ...avatarSent({ avatar_kind: 'portrait', avatar_url: url }),
       avatarKind: 'portrait',
       companyId: args.tenant,
     })

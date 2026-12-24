@@ -117,6 +117,11 @@ export interface AgentForm {
 export function hasMascots(people: Iterable<Participant>): boolean {
   return [...people].some((p) => p.avatarKind !== undefined)
 }
+
+/** A server from before `portraitUrl` keeps the portrait in `avatarUrl`. */
+export const portraitOf = (agent: Participant): string | null =>
+  agent.portraitUrl === undefined ? agent.avatarUrl ?? null : agent.portraitUrl
+
 const kindOf = (agent: Participant | null): AvatarKind => agent?.avatarKind ?? 'portrait'
 
 /** What somebody picked in the avatar field. A teammate or the agent itself can

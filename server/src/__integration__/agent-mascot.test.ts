@@ -11,12 +11,14 @@ import assert from 'node:assert/strict'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { runCli } from '../agents/cli.js'
+import { getLlmTopAgents } from '../agents/llm-ledger.js'
 import { dressAgent } from '../agents/mascot.js'
 import { inprocClient } from '../agents/runtime/inproc-client.js'
 import { generateAndPersistAvatar } from '../api/router.js'
 import { AGENT_MASCOT_SQL } from '../db/migrations/0024-agent-mascot.js'
 import { pool } from '../db/pool.js'
 import { __setLlmClientOverrideForTesting, type getLlmClient } from '../llm.js'
+import { announceParticipant } from '../onboardCompany.js'
 import { storage } from '../storage.js'
 import { MASCOT_COLORS, MASCOT_PROPS, MASCOT_WEATHER, type AvatarKind, type Mascot } from '../../../shared/mascot.js'
 import { buildApiTestApp, ensureSchemaOnce, resetAllTables, seedUserMembership, teardownAll } from './_helpers.js'
@@ -64,7 +66,7 @@ async function hire(name: string, avatar: object = {}): Promise<string> {
   assert.ok(res.ok, `${res.status} ${await res.clone().text()}`)
   return ((await res.json()) as { id: string }).id
 }
-interface Shown { id: string; kind: string; avatarKind: AvatarKind | null; avatarUrl: string | null; mascot: Mascot | null }
+interface Shown { id: string; kind: string; avatarKind: AvatarKind | null; avatarUrl: string | null; portraitUrl?: string | null; mascot: Mascot | null }
 async function shown(id: string): Promise<Shown> {
   const roster = (await (await send('GET', '/participants')).json()) as Shown[]
   return roster.find((p) => p.id === id) ?? assert.fail(`${id} is not on the roster`)
@@ -151,7 +153,7 @@ test('[integration] a portrait is drawn for whoever wants one, and both avatars 
   const { avatarUrl } = agent
 
   assert.equal((await send('PUT', `/agents/${id}`, { avatarKind: 'mascot', mascot: { color: 'blue', props: ['bow'], weather: null } })).status, 200)
-  assert.deepEqual(await shown(id).then((p) => [p.avatarKind, p.avatarUrl, p.mascot]), ['mascot', avatarUrl, { color: 'blue', props: ['bow'], weather: null }])
+  assert.deepEqual(await shown(id).then((p) => [p.avatarKind, p.portraitUrl, p.mascot]), ['mascot', avatarUrl, { color: 'blue', props: ['bow'], weather: null }])
   assert.equal((await send('PUT', `/agents/${id}`, { avatarKind: 'portrait' })).status, 200)
   assert.deepEqual(await shown(id).then((p) => [p.avatarKind, p.avatarUrl, p.mascot?.color]), ['portrait', avatarUrl, 'blue'])
 })
@@ -182,7 +184,7 @@ test('[integration] a new portrait shows when somebody asked for it, never by it
   // The one a hire draws can be ready after people picked a mascot.
   await generateAndPersistAvatar({ agentId: id, tenant: COMPANY })
   const before = await shown(id)
-  assert.ok(before.avatarUrl)
+  assert.ok(before.portraitUrl)
   assert.equal(before.avatarKind, 'mascot')
   assert.deepEqual(await inprocClient.loadFaces(COMPANY, [id]), [], 'its teammates are not shown a face it does not wear')
 
@@ -190,13 +192,59 @@ test('[integration] a new portrait shows when somebody asked for it, never by it
   assert.equal((await send('POST', `/agents/${id}/avatar/generate`, { show: false })).status, 200)
   const drawn = await shown(id)
   assert.equal(drawn.avatarKind, 'mascot')
-  assert.notEqual(drawn.avatarUrl, before.avatarUrl)
+  assert.notEqual(drawn.portraitUrl, before.portraitUrl)
 
   assert.equal((await send('POST', `/agents/${id}/avatar/generate`)).status, 200)
   const now = await shown(id)
   assert.deepEqual([now.avatarKind, now.mascot], ['portrait', before.mascot])
-  assert.notEqual(now.avatarUrl, drawn.avatarUrl)
+  assert.notEqual(now.avatarUrl, drawn.portraitUrl)
   assert.equal((await inprocClient.loadFaces(COMPANY, [id])).length, 1)
+})
+
+test('[integration] an app is sent no picture to draw for an agent that shows its mascot, and the portrait it keeps apart', async (t) => {
+  images(t)
+  const id = await hire('Mia')
+  await pool.query(`UPDATE participants SET avatar_url = 'https://files.test/jo.webp' WHERE id = $1 AND company_id = $2`, [OWNER, COMPANY])
+  assert.equal((await send('POST', `/agents/${id}/avatar/generate`, { show: false })).status, 200)
+  const agent = await shown(id)
+  const portrait = agent.portraitUrl
+  assert.match(portrait ?? '', /avatars\//)
+  assert.deepEqual([agent.avatarKind, agent.avatarUrl], ['mascot', null], 'an app from before mascots draws whatever avatarUrl holds')
+  assert.equal((await shown(OWNER)).avatarUrl, 'https://files.test/jo.webp', 'a person shows their picture')
+
+  const found = (await (await send('GET', '/search?q=Mia')).json()) as { participants: Shown[] }
+  assert.deepEqual(found.participants.filter((p) => p.id === id).map((p) => [p.avatarKind, p.avatarUrl]), [['mascot', null]])
+
+  await pool.query(`INSERT INTO agent_runs (id, agent_id, company_id) VALUES ('run-mia', $1, $2)`, [id, COMPANY])
+  const runs = (await (await send('GET', '/agents/observability/runs')).json()) as Array<{ id: string; agentAvatarUrl: string | null }>
+  assert.deepEqual(runs.filter((run) => run.id === 'run-mia').map((run) => run.agentAvatarUrl), [null])
+  await pool.query(
+    `INSERT INTO llm_calls_rollup (bucket_hour, company_id, agent_id, purpose, model, source) VALUES (date_trunc('hour', now()), $2, $1, 'reply', 'm', 'cloud')`,
+    [id, COMPANY],
+  )
+  assert.deepEqual((await getLlmTopAgents({ companyId: COMPANY })).filter((row) => row.agentId === id).map((row) => row.agentAvatarUrl), [null])
+
+  const told = async (type: string) => {
+    const { rows: [last] } = await pool.query(
+      `SELECT COALESCE(payload->'participant', payload) AS avatar FROM realtime_outbox
+        WHERE payload->>'type' = $1 AND $2 IN (payload->>'participantId', payload->'participant'->>'id')
+        ORDER BY created_at DESC LIMIT 1`,
+      [type, id],
+    )
+    const { avatarKind, avatarUrl, portraitUrl } = last?.avatar ?? assert.fail(`no ${type}`)
+    return [avatarKind, avatarUrl, portraitUrl]
+  }
+  await announceParticipant({ companyId: COMPANY, participantId: id })
+  for (const type of ['participants.avatar', 'participants.added']) assert.deepEqual(await told(type), ['mascot', null, portrait], type)
+
+  const listed = JSON.parse((await runCli(['--as', id, 'participants', '--json'])).text) as Array<{ id: string; avatar_url: string | null }>
+  assert.deepEqual([id, OWNER].map((who) => listed.find((row) => row.id === who)?.avatar_url), [null, 'https://files.test/jo.webp'])
+
+  assert.equal((await send('PUT', `/agents/${id}`, { avatarKind: 'portrait' })).status, 200)
+  assert.deepEqual(await shown(id).then((p) => [p.avatarKind, p.avatarUrl, p.portraitUrl]), ['portrait', portrait, portrait])
+  assert.deepEqual(await told('participants.avatar'), ['portrait', portrait, portrait])
+  assert.equal((await send('PUT', `/agents/${id}`, { avatarKind: 'mascot' })).status, 200)
+  assert.deepEqual(await told('participants.avatar'), ['mascot', null, portrait])
 })
 
 test('[integration] an avatar that somebody saves while a portrait is drawn stays', async (t) => {

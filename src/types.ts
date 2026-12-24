@@ -117,8 +117,11 @@ export interface Participant {
   /** linear-gradient or any css background, behind the initial of someone
    *  without a picture and a mascot */
   avatarBg: string
-  /** a person's picture, or an agent's portrait */
+  /** the picture the participant shows */
   avatarUrl?: string | null
+  /** the portrait an agent keeps whatever it shows; missing from a server that
+   *  sends it as `avatarUrl` */
+  portraitUrl?: string | null
   /** what an agent shows; nobody else has one (shared/mascot.ts) */
   avatarKind?: AvatarKind | null
   /** what an agent's mascot wears; null when nobody dressed it */

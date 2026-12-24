@@ -9,7 +9,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { describe, it } from 'node:test'
 import {
-  agentState, avatarShown, defaultModelLabelOf, departedAgentsOf, directRoomWith, engineOf, hasMascots, INHERIT_ENGINE, initialEngineChoice, isFormDirty, modelLabelOf, savePlan, type AgentForm, type AvatarPick,
+  agentState, avatarShown, defaultModelLabelOf, departedAgentsOf, directRoomWith, engineOf, hasMascots, INHERIT_ENGINE, initialEngineChoice, isFormDirty, modelLabelOf, portraitOf, savePlan, type AgentForm, type AvatarPick,
 } from '../src/app/sections/agents/model'
 import type { Mascot } from '../shared/mascot'
 import type { Computer, Conversation, Participant } from '../src/types'
@@ -182,6 +182,12 @@ describe('save', () => {
     const rosters = [[agent, me], [me], [agent, person('b', { avatarKind: 'mascot' })], [{ ...me, avatarKind: null }]]
     assert.deepEqual(rosters.map(hasMascots), [false, false, true, true])
     assert.equal(avatarShown(agent, { kind: null, mascot: null }).kind, 'portrait')
+  })
+
+  it('finds the portrait an agent keeps while it shows its mascot, also on a server that sends it as the picture', () => {
+    assert.equal(portraitOf(person('a', { avatarKind: 'mascot', avatarUrl: null, portraitUrl: 'p' })), 'p')
+    assert.equal(portraitOf(person('a', { avatarKind: 'mascot', avatarUrl: null, portraitUrl: null })), null)
+    assert.equal(portraitOf(person('a', { avatarKind: 'mascot', avatarUrl: 'p' })), 'p')
   })
 
   it('moves the pins into the move request when the computer or engine changes', () => {

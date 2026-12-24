@@ -65,6 +65,7 @@ function fromApi(p: ApiParticipant): Participant {
     initial: p.initial,
     avatarBg: p.avatarBg,
     avatarUrl: p.avatarUrl ?? null,
+    portraitUrl: p.portraitUrl,
     // A server from before mascots sends no `avatarKind`. Keep it missing:
     // that is how the avatar field tells such a server (agents/model.ts).
     avatarKind: p.avatarKind,
@@ -172,7 +173,7 @@ export function bootParticipants() {
       useParticipants.setState((s) => {
         const cur = s.byId[e.participantId]
         if (!cur) return {}
-        return { byId: { ...s.byId, [e.participantId]: { ...cur, avatarUrl: e.avatarUrl, avatarKind: e.avatarKind ?? cur.avatarKind, mascot: e.mascot ?? cur.mascot } } }
+        return { byId: { ...s.byId, [e.participantId]: { ...cur, avatarUrl: e.avatarUrl, portraitUrl: e.portraitUrl, avatarKind: e.avatarKind ?? cur.avatarKind, mascot: e.mascot ?? cur.mascot } } }
       })
     } else if (e.type === 'participants.added') {
       // The socket carries every workspace this user belongs to, so a member of
@@ -199,6 +200,7 @@ export function bootParticipants() {
             initial: p.initial,
             avatarBg: p.avatarBg,
             avatarUrl: p.avatarUrl ?? null,
+            portraitUrl: p.portraitUrl,
             avatarKind: p.avatarKind,
             mascot: p.mascot ?? null,
             status: normalizeStatus(p.status, p.statusUpdatedAt ?? undefined),
