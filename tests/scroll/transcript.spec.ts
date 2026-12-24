@@ -761,37 +761,3 @@ test('the floating day stays the day in view when the newest message starts a ne
   await sleep(300)
   expect(await float.textContent(), 'the floating day').toBe(day)
 })
-
-// The newest row is drawn wherever the view is, so that it is measured as it
-// comes in. It is not seen there: it enters when it comes into the view.
-test('a message that came while reading older ones enters when it comes into view', async ({ room, page }) => {
-  await room.open(ROOM)
-  await room.userScroll(room.screens(3))
-  room.server.addMessage(ROOM, 'p-jordan', 'A message that came while reading.')
-  await expect(page.locator('.nx-to-latest[data-count]'), 'the count of new messages').toBeVisible()
-  // Longer than the entrance takes.
-  await sleep(1200)
-  await page.click('.nx-to-latest')
-  await expect.poll(() => page.evaluate((scroller) => {
-    const row = [...document.querySelectorAll(`${scroller} .nx-msg`)].find((el) => el.textContent?.includes('A message that came while reading.'))
-    return !!row && row.getBoundingClientRect().top < window.innerHeight
-      && row.getAnimations({ subtree: true }).some((entrance) => entrance.playState === 'running')
-  }, CHAT.scroller), { message: 'the message entering, in the view', intervals: [50], timeout: 3000 }).toBe(true)
-})
-
-// Its day chip is then not next to the rows in view.
-test('the floating day stays the day in view when the newest message starts a new day', async ({ room, page }) => {
-  await room.open(ROOM)
-  const chips = page.locator(`${CHAT.scroller} .nx-day`)
-  await room.userScroll(room.screens(6))
-  for (let i = 0; i < 10 && await chips.count() > 0; i++) await room.userScroll(room.screens(2))
-  await expect(chips, 'day chips drawn around the view').toHaveCount(0)
-  const float = page.locator('.nx-day-float span')
-  const day = await float.textContent()
-  expect(day, 'the day of the rows in view').toBeTruthy()
-  const tomorrow = new Date(Date.now() + 86_400_000).toISOString()
-  room.server.addMessage(ROOM, 'p-jordan', 'The first message of the next day.', { at: tomorrow, createdAt: tomorrow })
-  await expect(chips, 'the day chip of the newest row').toHaveCount(1)
-  await sleep(300)
-  expect(await float.textContent(), 'the floating day').toBe(day)
-})
