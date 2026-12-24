@@ -18,6 +18,7 @@ The app must feel native. Every animation runs at the display's full frame rate,
 Design and check every layout and action on a phone, an unfolded foldable or tablet, and a PC.
 
 - The layout follows `useIsMobile()` (`lib/utils.ts`): the native apps and windows narrower than 768px get the phone shell (`PhoneShell.tsx`, `TabBar.tsx`), everything else the desktop shell with the rail.
+- A phone shell 600px or wider, on a screen whose shorter side is 600px or more, is a split screen (`useSplitScreen()` in `splitScreen.ts`): an unfolded foldable or a tablet, upright or on its side. Chats keeps the list beside the room there, and the tab bar lies under the list. The rule reads the screen's shorter side, not the window's, so a phone on its side stays one column and a keyboard that shortens the window does not end the split.
 - Touch behavior follows `useCoarse()` (`(pointer: coarse)` in CSS), not the width. A browser on a tablet or an unfolded foldable 768px or wider lands in the desktop layout with a coarse pointer, so the desktop layout needs no hover-only or drag-only action and 44px targets on touch too.
 - An action on one screen needs a way to do it on the others: a mouse drag needs a long-press menu entry on touch, a hover reveal needs a tap path. The one exception is resizing a column (`components/ResizeHandle.tsx` with `lib/useResizableWidth.ts`): it is mouse-only, and touch screens keep the default widths.
 

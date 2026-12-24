@@ -10,19 +10,14 @@ function isNativeMobile(): boolean {
   return platform === 'ios' || platform === 'android'
 }
 
+/** Whether a window this wide gets the phone layout. A native app always does. */
+export const isMobileWidth = (width: number): boolean => isNativeMobile() || width < MOBILE_BREAKPOINT
+
 export function useIsMobile(): boolean {
-  const [isMobile, setIsMobile] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false
-    if (isNativeMobile()) return true
-    return window.innerWidth < MOBILE_BREAKPOINT
-  })
+  const [isMobile, setIsMobile] = useState<boolean>(() => typeof window !== 'undefined' && isMobileWidth(window.innerWidth))
 
   useEffect(() => {
-    if (isNativeMobile()) {
-      setIsMobile(true)
-      return
-    }
-    const onResize = () => setIsMobile(window.innerWidth < MOBILE_BREAKPOINT)
+    const onResize = () => setIsMobile(isMobileWidth(window.innerWidth))
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
   }, [])

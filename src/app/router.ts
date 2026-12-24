@@ -226,6 +226,16 @@ export function useRoute(): Route {
   return useSyncExternalStore(subscribe, snapshot, snapshot)
 }
 
+/** Whether the chats screen's URL names this room. A row asks about itself, so
+ *  a move from room to room re-renders two rows and not every row. */
+export function useRoomOpen(id: string): boolean {
+  const open = () => {
+    const r = snapshot()
+    return r.section === 'chats' && r.id === id
+  }
+  return useSyncExternalStore(subscribe, open, open)
+}
+
 export function navigate(to: string, opts: { replace?: boolean; mark?: string } = {}): void {
   if (to === location.pathname + location.search) return
   const cur = navState()

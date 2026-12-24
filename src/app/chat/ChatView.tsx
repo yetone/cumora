@@ -2,7 +2,8 @@
  * The conversation: a floating header pill over the transcript (which opens
  * the room's panel), a find bar under it, and the composer floating at the
  * bottom. Desktop hosts it beside the chat list (chat/ChatsLayout.tsx), the
- * phone as a pushed screen (PhoneShell.tsx).
+ * phone as a pushed screen, or beside the list on a split screen
+ * (PhoneShell.tsx).
  */
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
@@ -21,6 +22,7 @@ import { haptic } from '../haptics'
 import { useSocketOpen } from '../hooks'
 import { goBack, href } from '../router'
 import { useUnreadTotal } from '../shellState'
+import { useSplitScreen } from '../splitScreen'
 import { useListedRooms } from './Sidebar'
 import { Avatar, AvatarStack } from '../ui/Avatar'
 import { Mascot, type MascotMood } from '../ui/Mascot'
@@ -73,6 +75,7 @@ function ChatHeader({ c, phone, onSearch, searching }: {
   const peer = useParticipants((s) => (c.kind === 'direct' ? s.byId[c.members.find((m) => m !== me) ?? ''] : undefined))
   const sub = useSubtitle(c, agents, live, peer)
   const panelShown = useRoomPanelShown()
+  const split = useSplitScreen()
 
   const glyph = c.kind === 'direct' && peer
     ? <Avatar p={peer} size={24} presence />
@@ -83,10 +86,13 @@ function ChatHeader({ c, phone, onSearch, searching }: {
         : <span className="nx-pill__icon"><IHash /></span>
 
   return (
-    <header className="nx-chat__head">
-      <div className="nx-chat__side">
-        {phone && <IconButton label={t('mpinfo.back')} onClick={() => goBack(href({ section: 'chats' }))}><IChevronLeft /></IconButton>}
-      </div>
+    <header className="nx-chat__head" data-split={split || undefined}>
+      {/* Beside the chat list on a split screen there is no list to go back to, and the pill starts the row. */}
+      {!split && (
+        <div className="nx-chat__side">
+          {phone && <IconButton label={t('mpinfo.back')} onClick={() => goBack(href({ section: 'chats' }))}><IChevronLeft /></IconButton>}
+        </div>
+      )}
       <button
         type="button"
         className="nx-pill"
