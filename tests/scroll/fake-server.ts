@@ -103,7 +103,7 @@ export async function startFakeServer(distDir: string) {
    * comes after it. With all its text out, the stream ends once `endAfter`
    * settles, so a test can read the reply while it is still streaming.
    */
-  async function stream(roomId: string, authorId: string, text: string, { intervalMs = 40, seed = 1, endAfter = Promise.resolve() as Promise<unknown> } = {}) {
+  async function stream(roomId: string, authorId: string, text: string, { intervalMs = 40, seed = 1, endAfter = Promise.resolve() } = {}) {
     const m = makeMessage(roomId, authorId, text)
     emit({ type: 'typing', conversationId: roomId, agentId: authorId, done: false })
     await sleep(300)

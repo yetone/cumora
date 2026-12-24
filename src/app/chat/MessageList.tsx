@@ -684,14 +684,26 @@ const LiveBubble = memo(function LiveBubble({ id, author, pos, stamp, at, fresh 
   const turn = stamp === 'turn'
   const time = <TimeStamp at={at} shown={stamp !== 'hidden'} locale={locale} />
   const text = useRef<HTMLDivElement>(null)
-  const body = live?.body
   // The caret (chat.css) goes after the last line of the text drawn so far.
+  // It follows the body's elements, not its text: a block can be drawn again
+  // after the render of the text, as a diagram that does not parse yet is.
   useLayoutEffect(() => {
-    const md = body === undefined ? null : text.current?.querySelector('.nx-md')
-    const line = md ? lastLineOf(md) : null
-    line?.setAttribute('data-caret', '')
-    return () => line?.removeAttribute('data-caret')
-  }, [body])
+    const box = text.current
+    if (!box) return
+    let line: Element | null = null
+    const mark = () => {
+      const md = box.querySelector('.nx-md')
+      const last = md ? lastLineOf(md) : null
+      if (last === line) return
+      line?.removeAttribute('data-caret')
+      line = last
+      line?.setAttribute('data-caret', '')
+    }
+    mark()
+    const drawn = new MutationObserver(mark)
+    drawn.observe(box, { childList: true, characterData: true, subtree: true })
+    return () => drawn.disconnect()
+  }, [])
   return (
     <div className="nx-msg nx-msg--live" data-pos={pos} data-fresh={fresh ? 'reveal' : undefined}>
       <div className="nx-msg__gutter">
@@ -708,7 +720,7 @@ const LiveBubble = memo(function LiveBubble({ id, author, pos, stamp, at, fresh 
         <div className="nx-msg__row">
           {!turn && time}
           <div className="nx-bubble" data-kind="text">
-            <div ref={text} className="nx-bubble__text"><RichBody body={body ?? ''} conversationId={live?.conversationId} /></div>
+            <div ref={text} className="nx-bubble__text"><RichBody body={live?.body ?? ''} conversationId={live?.conversationId} /></div>
           </div>
         </div>
       </div>

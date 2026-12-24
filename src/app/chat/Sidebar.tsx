@@ -1031,7 +1031,7 @@ export const RoomRow = memo(function RoomRow({ c, active, swipes = false, pickab
         <span className="nx-room__top">
           <span className="nx-room__title"><KindSign c={c} />{c.title}</span>
           {muted && <MutedMark until={c.mutedUntil} />}
-          {c.tag === 'human' && <span className="nx-chip nx-room__tag">{t('convo.teammateTag')}</span>}
+          {kind === 'human' && <span className="nx-chip nx-room__tag">{t('convo.teammateTag')}</span>}
           {fresh && <span className="nx-chip nx-room__tag" data-fresh>{pulledBy ? t('chats.freshPulledBy', { name: pulledBy }) : t('chats.fresh')}</span>}
           <span className="nx-room__time nx-mono">{listStamp(c.lastAtIso, locale)}</span>
         </span>
