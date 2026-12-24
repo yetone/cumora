@@ -15,7 +15,7 @@ interface AppState {
 
   /**
    * Centralized "scroll to a message" — set this and the open conversation
-   * pages back until the message loads, calls Virtuoso scrollToIndex (which MOUNTS
+   * pages back until the message loads, has the list scroll to its row (which MOUNTS
    * off-screen rows reliably, unlike getElementById), flashes the row, then
    * clears the field. Quote-jumps and `#N` chips both go through here so
    * neither silently no-ops when the target isn't currently mounted.

@@ -25,13 +25,6 @@ const openNotices = new Set<string>()
  *  change under the reader later. */
 export const openedStarts = new Set<string>()
 
-/** How many lines closed from under their list are setting the rows under them
- *  back where they were. Meanwhile the transcript does not follow the newest
- *  message (MessageList onLiveChange): within its reach of the end, the shrink
- *  would make it scroll to the end and move those rows again. */
-let holding = 0
-export const holdsRows = () => holding > 0
-
 function markOpen(msgs: Message[], open: boolean) {
   if (open) openedStarts.add(msgs[0].id)
   for (const m of msgs) {
@@ -62,40 +55,29 @@ export function NoticeRun({ msgs, className, who, why, detail }: {
   const closedAt = useRef<number | null>(null)
   // Closed from its end, a long list shrinks mostly above the view, and the
   // rows under it would all move up under the reader. So the row is made to
-  // end where it did, its pill just above the reader. Virtuoso hears of the
-  // shrink from a ResizeObserver a frame late; this row's observer, made after
-  // Virtuoso's, hears after it and sets the scroll before that frame is
-  // painted, then once more in the next frame, after Virtuoso has drawn the
-  // rows that scroll shows. One read on a click, not one per animation frame.
+  // end where it did, its pill just above the reader. The list leaves a row
+  // that crosses the top of the view where it starts; this row's observer,
+  // made after the list's, hears of the shrink after it and sets the scroll
+  // before that frame is painted, then once more in the next frame, after the
+  // list has drawn the rows that scroll shows. One read on a click, not one
+  // per animation frame.
   useLayoutEffect(() => {
     const el = row.current
     const at = closedAt.current
     closedAt.current = null
-    const scroller = el?.closest('[data-virtuoso-scroller]')
+    const scroller = el?.closest('.nx-chat-scroller')
     if (open || at === null || !el || !scroller) return
     const settle = () => { scroller.scrollTop += el.getBoundingClientRect().bottom - at }
     let frame = 0
-    let held = true
-    holding++
-    const release = () => {
-      if (held) holding--
-      held = false
-    }
     const ro = new ResizeObserver(() => {
       ro.disconnect()
       settle()
-      frame = requestAnimationFrame(() => {
-        settle()
-        // Held one frame more: Virtuoso measures the rows the new scroll drew
-        // in the frame after this one, and its height change asks for the follow.
-        frame = requestAnimationFrame(() => { frame = requestAnimationFrame(release) })
-      })
+      frame = requestAnimationFrame(settle)
     })
     ro.observe(el)
     return () => {
       ro.disconnect()
       cancelAnimationFrame(frame)
-      release()
     }
   }, [open])
   // After the commit, not during a render: a page that could join the line

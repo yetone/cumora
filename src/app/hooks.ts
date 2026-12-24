@@ -140,7 +140,7 @@ export function useHold(onHold: (x: number, y: number) => void) {
  *  finger that swipes is not holding. Null `onSwipe` binds nothing. */
 export function useSwipe(onSwipe: (() => void) | null, stopRowHold?: () => void) {
   // A ref object, not element state: a state update on mount would render
-  // every row twice while Virtuoso mounts rows during a scroll.
+  // every row twice while a list mounts rows during a scroll.
   const ref = useRef<HTMLDivElement>(null)
   const latest = useRef({ onSwipe, stopRowHold })
   latest.current = { onSwipe, stopRowHold }

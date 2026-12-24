@@ -1,15 +1,15 @@
 /**
  * Transcript. Rendering budget rules:
- *  - Virtuoso mounts only what is near the viewport; rows are memoized on the
- *    message object, which the store replaces only when that message changes.
- *  - Streaming replies live in the list footer and subscribe to their own
- *    slice, so a token stream re-renders one bubble, not the list. Who is at
- *    work shows over the composer (WorkingHeads), not in the list.
+ *  - ChatScroller mounts only what is near the viewport and keeps the scroll;
+ *    rows are memoized on the message object, which the store replaces only
+ *    when that message changes.
+ *  - A streaming reply is the row its final message takes over, and
+ *    subscribes to its own slice, so a token stream re-renders one bubble,
+ *    not the list. Who is at work shows over the composer (WorkingHeads).
  *  - Entrance motion is CSS on transform/opacity/clip-path and plays once per
  *    message per session, so scrolling back never replays it.
  */
-import { forwardRef, memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type MutableRefObject, type ReactNode } from 'react'
-import { Virtuoso, type ListRange, type ScrollerProps, type VirtuosoHandle } from 'react-virtuoso'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type MutableRefObject, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import {
   RichBody, SystemRow, artifactKey, artifactRefsForMessage,
@@ -24,7 +24,7 @@ import { useLocale, useT, type Locale } from '@/lib/i18n'
 import { useApp } from '@/stores/app'
 import { useMe } from '@/stores/auth'
 import { useConversations } from '@/stores/conversations'
-import { discardFailedMessage, retryFailedMessage, toggleReaction, useMessages, VIRTUOSO_FIRST_INDEX_BASE } from '@/stores/messages'
+import { discardFailedMessage, olderSettled, retryFailedMessage, sequenceOf, toggleReaction, useMessages, type Streaming } from '@/stores/messages'
 import { useParticipants } from '@/stores/participants'
 import { useWhispers } from '@/stores/whispers'
 import type { Message, Participant, ReactionEntry } from '@/types'
@@ -39,9 +39,10 @@ import { IconButton, INERT, Menu, Spinner, useCoarse, useMenu, useTooltip, type 
 import { IAlert, IArrowDown, IArrowUp, ICheck, ICode, ICopy, IDownload, IFile, IMore, IReply, ISpark, IThread, IWhisper, IChevronRight } from '../ui/icons'
 import { AskCard } from './AskCard'
 import { answerReplies, cardOf, isAnswer, NO_ANSWER_REPLIES, questionOf, roomPill, roomTalk, waitingQuestion } from './cardAnswers'
+import { ChatScroller, type ChatScrollerHandle } from './ChatScroller'
 import { failureDetail, failureReason, failureText } from './failures'
-import { buildItems, floatingDay, hiddenFromTranscript, listAnchor, loadOlderUntilShown, rowMessages, TALK_KINDS, type DayPill, type Item, type Pos, type Stamp } from './model'
-import { holdsRows, NoticeRun, openedStarts } from './NoticeRun'
+import { buildItems, floatingDay, hiddenFromTranscript, loadOlderUntilShown, rowMessages, TALK_KINDS, type DayPill, type Item, type Pos, type Stamp } from './model'
+import { NoticeRun, openedStarts } from './NoticeRun'
 import { nameOf } from './Sidebar'
 import { notePress, usePanelSource } from '../panel/state'
 
@@ -625,40 +626,59 @@ function useAway(scroller: { current: HTMLElement | null }, id: string | null, b
   return [away, recheck] as const
 }
 
-/* ── Live footer: streaming → final message ─────────────────────────── */
-function LiveBubble({ authorId, body }: { authorId: string; body: string }) {
-  const p = useParticipants((s) => s.byId[authorId])
-  if (!p) return null
+/* ── Live bubble: a streaming reply, drawn as its final message ─────── */
+/** A streaming reply as a message with no body yet, so the rows place it, its
+ *  day chip and its name row as they place the final message. It carries the
+ *  sequence the server gave it when it started, which the final message keeps. */
+function liveMessage(id: string, s: Streaming): Message {
+  const m: Message = { id, conversationId: s.conversationId, authorId: s.authorId, kind: 'text', body: '', at: s.at, createdAt: s.at }
+  return Object.assign(m, { sequence: s.sequence })
+}
+
+/** The streaming replies where their final messages land: in sequence order,
+ *  which puts them before the viewer's messages the server has not echoed yet. */
+function withLive(messages: readonly Message[], live: readonly Message[]): Message[] {
+  const out = [...messages]
+  for (const m of live) {
+    const sequence = sequenceOf(m) ?? Number.MAX_SAFE_INTEGER
+    let at = out.length
+    while (at > 0 && (sequenceOf(out[at - 1]) ?? 0) > sequence) at--
+    out.splice(at, 0, m)
+  }
+  return out
+}
+
+/** The streaming reply in the layout of the Bubble it becomes, its text drawn
+ *  as that Bubble draws it, so the final row takes its place at its height. */
+const LiveBubble = memo(function LiveBubble({ id, author, pos, stamp, at, fresh }: { id: string; author: Participant; pos: Pos; stamp: Stamp; at: Date; fresh: boolean }) {
+  const t = useT()
+  const locale = useLocale()
+  const live = useMessages((s) => s.streaming[id])
+  const turn = stamp === 'turn'
+  const time = <TimeStamp at={at} shown={stamp !== 'hidden'} locale={locale} />
   return (
-    <div className="nx-msg nx-msg--live" data-pos="single" data-fresh="reveal">
+    <div className="nx-msg nx-msg--live" data-pos={pos} data-fresh={fresh ? 'reveal' : undefined}>
       <div className="nx-msg__gutter">
-        <Avatar p={p} size={28} presence />
+        {turn && <Face p={author} />}
       </div>
       <div className="nx-msg__col">
+        {turn && (
+          <div className="nx-msg__name">
+            <button type="button" className="nx-msg__who" onClick={() => openInfo(author.id)}>{nameOf(t, author)}</button>
+            {author.kind !== 'agent' && <span className="nx-msg__human">{t('msg.human')}</span>}
+            {time}
+          </div>
+        )}
         <div className="nx-msg__row">
-          <div className="nx-bubble">
-            <div className="nx-bubble__text nx-stream">{body}<span className="nx-caret" aria-hidden /></div>
+          {!turn && time}
+          <div className="nx-bubble" data-kind="text">
+            <div className="nx-bubble__text"><RichBody body={live?.body ?? ''} conversationId={live?.conversationId} /></div>
           </div>
         </div>
       </div>
     </div>
   )
-}
-
-function LiveFooter({ convoId, onChange }: { convoId: string; onChange: (grew: boolean) => void }) {
-  const streaming = useMessages((s) => s.streaming)
-  const live = useMemo(() => Object.entries(streaming)
-    .filter(([, x]) => x.conversationId === convoId)
-    .map(([id, x]) => { streamed.add(id); return x }), [streaming, convoId])
-  const sig = live.map((l) => `${l.authorId}:${l.body.length}`).join('|')
-  const count = useRef(0)
-  useEffect(() => {
-    onChange(live.length !== count.current)
-    count.current = live.length
-  }, [sig, live.length, onChange])
-  if (live.length === 0) return null
-  return <>{live.map((l) => <LiveBubble key={l.authorId} authorId={l.authorId} body={l.body} />)}</>
-}
+})
 
 /* ── Floating day ───────────────────────────────────────────────────── */
 /** Room header height: it covers the top of the scroller. */
@@ -741,45 +761,6 @@ function DayChip({ day, prev, label, watch }: { day: number; prev: number | null
 }
 
 /* ── List ───────────────────────────────────────────────────────────── */
-interface ListContext {
-  convoId: string
-  bottomInset: number
-  onLiveChange: (grew: boolean) => void
-  loadingOlder: boolean
-  hasMore: boolean
-  loadingLabel: string
-  beginning: string
-  olderRetry: { text: string; run: () => void } | null
-  floatRef: (el: HTMLSpanElement | null) => void
-}
-
-// Module-level so Virtuoso never sees new component types: a fresh Footer
-// function per render would remount the streaming bubbles.
-const LIST_COMPONENTS = {
-  // The floating day hangs from a sticky zero-height anchor inside the scroller,
-  // so it centers on the same width as the in-flow chips even beside a classic scrollbar.
-  Scroller: forwardRef<HTMLDivElement, ScrollerProps & { context?: ListContext }>(function Scroller({ children, context, ...props }, ref) {
-    return (
-      <div {...props} ref={ref}>
-        <div className="nx-day-float" aria-hidden="true"><span ref={context?.floatRef} /></div>
-        {children}
-      </div>
-    )
-  }),
-  Header: ({ context }: { context?: ListContext }) => (
-    <div className="nx-transcript__head">
-      {context?.loadingOlder ? <Spinner label={context.loadingLabel} /> : context?.olderRetry
-        ? <button type="button" className="nx-btn nx-btn--outline" onClick={context.olderRetry.run}>{context.olderRetry.text}</button>
-        : context && !context.hasMore ? <span>{context.beginning}</span> : null}
-    </div>
-  ),
-  Footer: ({ context }: { context?: ListContext }) => (
-    <div style={{ paddingBottom: context?.bottomInset ?? 0 }}>
-      {context && <LiveFooter convoId={context.convoId} onChange={context.onLiveChange} />}
-    </div>
-  ),
-}
-
 export interface Find {
   q: string
   /** 0 = newest hit; larger = older. */
@@ -825,8 +806,8 @@ export function MessageList({ convoId, bottomInset, find, phone, latest }: {
   const byId = useParticipants((s) => s.byId)
   const coarse = useCoarse()
   const source = usePanelSource((s) => s.id)
-  const ref = useRef<VirtuosoHandle>(null)
-  const [atBottom, setAtBottom] = useState(true)
+  const ref = useRef<ChatScrollerHandle>(null)
+  const [atEnd, setAtEnd] = useState(true)
   // Messages from others that arrived below the view; the list never scrolls
   // to them by itself, so the button to the latest counts them.
   const [unseen, setUnseen] = useState(0)
@@ -834,7 +815,7 @@ export function MessageList({ convoId, bottomInset, find, phone, latest }: {
   useEffect(() => {
     const before = newest.current
     newest.current = raw.at(-1)?.id ?? null
-    if (atBottom) {
+    if (atEnd) {
       setUnseen(0)
       return
     }
@@ -842,12 +823,21 @@ export function MessageList({ convoId, bottomInset, find, phone, latest }: {
     if (from < 0) return
     const fresh = raw.slice(from + 1).filter((m) => m.authorId !== me && TALK_KINDS.has(m.kind) && !hiddenFromTranscript(m)).length
     if (fresh > 0) setUnseen((n) => n + fresh)
-  }, [raw, atBottom, me])
+  }, [raw, atEnd, me])
+  // Replies still streaming are rows of their own, placed like the messages
+  // they become, so the final row takes over their key, place and height.
+  const liveIds = useMessages(useShallow((s) => Object.keys(s.streaming).filter((id) => s.streaming[id].conversationId === convoId)))
+  const live = useMemo(() => {
+    const streaming = useMessages.getState().streaming
+    return liveIds.filter((id) => !raw.some((m) => m.id === id)).map((id) => liveMessage(id, streaming[id]))
+  }, [liveIds, raw])
+  const liveSet = useMemo(() => new Set(live.map((m) => m.id)), [live])
   // openedStarts is left out of the dependencies on purpose. A failure enters it
   // only when it already starts its line, so adding it changes none of the rows
   // drawn now. The rows it affects come with an older page, which changes raw,
   // and that rebuild reads the set as it is then.
-  const items = useMemo(() => buildItems(raw, me, (id) => !!byId[id], openedStarts, isAnswer), [raw, me, byId])
+  const items = useMemo(() => buildItems(withLive(raw, live), me, (id) => !!byId[id], openedStarts, isAnswer), [raw, live, me, byId])
+  const rowKey = useCallback((index: number) => items[index].key, [items])
   const answersRef = useRef(NO_ANSWER_REPLIES)
   const answers = useMemo(() => (answersRef.current = answerReplies(raw, answersRef.current)), [raw])
   const rawRef = useRef(raw)
@@ -861,20 +851,11 @@ export function MessageList({ convoId, bottomInset, find, phone, latest }: {
     firstPaint.current = false
   }
 
-  // Rows fold messages together, so Virtuoso's anchor is counted from the
-  // first row this list showed (listAnchor), not from the store's messages.
-  const anchorId = useRef<string | null>(null)
-  const anchor = listAnchor(items, anchorId.current)
-  anchorId.current = anchor.id
-  const firstItemIndex = VIRTUOSO_FIRST_INDEX_BASE - anchor.index
-
   const [float] = useState(createDayFloat)
   float.label = (day) => dayLabel(new Date(day), locale, t('msg.today'), t('msg.yesterday'))
-  // Virtuoso's indexes count from firstItemIndex; the callbacks below read the current rows.
+  // The callbacks below read the current rows.
   const itemsRef = useRef(items)
   itemsRef.current = items
-  const firstRef = useRef(firstItemIndex)
-  firstRef.current = firstItemIndex
   const scroller = useRef<HTMLElement | null>(null)
 
   const members = useConversations((s) => s.list.find((c) => c.id === convoId)?.members)
@@ -889,21 +870,20 @@ export function MessageList({ convoId, bottomInset, find, phone, latest }: {
   const waitingAgent = waiting ? byId[waiting.agentId] : undefined
   const pill = roomPill(waitingId, openAsks, firstOpenAsk)
   const pillId = pill?.messageId ?? null
-  const range = useRef<ListRange | null>(null)
+  const lastShown = useRef<number | null>(null)
   const [away, recheckAway] = useAway(scroller, pillId, () => {
     const index = itemsRef.current.findIndex((it) => it.type === 'msg' && it.msg.id === pillId)
-    return range.current !== null && index + firstRef.current > range.current.endIndex
+    return lastShown.current !== null && index > lastShown.current
   }, bottomInset)
 
-  const onRange = useCallback((r: ListRange) => {
-    const list = itemsRef.current
-    const from = r.startIndex - firstRef.current
+  const onRange = useCallback((first: number, last: number) => {
+    const rows = itemsRef.current
     // Rows that cross a day mount that day's chip, which reports itself.
-    let day: number | null = list[from] ? startOfDay(list[from].at) : null
-    for (let i = from; day !== null && i <= r.endIndex - firstRef.current; i++) if (list[i]?.day) day = null
+    let day: number | null = rows[first] ? startOfDay(rows[first].at) : null
+    for (let i = first; day !== null && i <= last; i++) if (rows[i]?.day) day = null
     float.range(day)
-    range.current = r
-    requestAnimationFrame(recheckAway)
+    lastShown.current = last
+    recheckAway()
   }, [float, recheckAway])
 
   // The list is keyed by room, so it unmounts when the room is left and its
@@ -915,10 +895,12 @@ export function MessageList({ convoId, bottomInset, find, phone, latest }: {
   }, [])
   const paging = useRef<Promise<boolean> | null>(null)
   const [olderFailed, setOlderFailed] = useState(false)
-  /** One older page; false when it brought nothing although more was said to be there. */
+  /** One older page; false when it brought nothing although more was said to be there.
+   *  A page already on its way, which the store does not ask for twice, counts as this one. */
   const loadPage = useCallback(async () => {
     const before = useMessages.getState().byConvo[convoId]?.[0]?.id
     await useMessages.getState().loadOlder(convoId)
+    await olderSettled(convoId)
     const after = useMessages.getState()
     const failed = !!after.hasMoreOlder[convoId] && before === after.byConvo[convoId]?.[0]?.id
     if (mounted.current) setOlderFailed(failed)
@@ -926,9 +908,6 @@ export function MessageList({ convoId, bottomInset, find, phone, latest }: {
   }, [convoId])
   const showOlder = useCallback(() => {
     if (paging.current) return paging.current
-    // Rows that do not fill the view yet sit at the bottom, and so must the
-    // newest row after paging: prepended rows are measured after they land.
-    const pinned = atBottomRef.current
     const run = loadOlderUntilShown(
       () => {
         const dm = useMessages.getState()
@@ -937,59 +916,29 @@ export function MessageList({ convoId, bottomInset, find, phone, latest }: {
       (messages) => buildItems(messages, me, (id) => !!useParticipants.getState().byId[id], openedStarts, isAnswer),
       async () => { await loadPage() },
       () => mounted.current,
-    ).then((changed) => {
-      if (changed && pinned && mounted.current && !useApp.getState().pendingJumpMessageId) ref.current?.scrollToIndex({ index: 'LAST', align: 'end' })
-      return changed
-    }).finally(() => { paging.current = null })
+    ).finally(() => { paging.current = null })
     paging.current = run
     return run
   }, [convoId, me, loadPage])
-  // Virtuoso asks for older rows only from a row it shows. A room whose newest
-  // page is all hidden (authors not loaded) pages back to a row to draw.
+  // The list asks for older rows from the first row it draws. A room whose
+  // newest page is all hidden (authors not loaded) pages back to a row to draw.
   const empty = items.length === 0
   useEffect(() => {
     if (loaded && empty && hasMore && !olderFailed && !loadingOlder && !paging.current) void showOlder()
   }, [showOlder, loaded, empty, hasMore, olderFailed, loadingOlder])
+  const onTop = hasMore && !olderFailed ? showOlder : undefined
 
-  // Streaming bubbles grow the footer, which Virtuoso's followOutput does not
-  // watch; keep the bottom pinned while the user is there. A new bubble glides
-  // into view; token growth follows instantly so the text never lags behind.
-  const atBottomRef = useRef(true)
-  atBottomRef.current = atBottom && !pendingJump
-  // Stable: Virtuoso re-runs its scroller effect, and with it this callback, whenever it changes.
-  const onScroller = useCallback((el: HTMLElement | Window | null) => {
-    scroller.current = el instanceof HTMLElement ? el : null
-    float.root(scroller.current)
+  const onScroller = useCallback((el: HTMLDivElement | null) => {
+    scroller.current = el
+    float.root(el)
   }, [float])
-  const onLiveChange = useCallback((grew: boolean) => {
-    if (!atBottomRef.current || holdsRows()) return
-    requestAnimationFrame(() => {
-      if (!atBottomRef.current || holdsRows()) return
-      const el = scroller.current
-      if (el) el.scrollTo({ top: el.scrollHeight, behavior: grew ? 'smooth' : 'auto' })
-    })
-  }, [])
 
   // After a send the newest message comes into view, even when the person had
-  // scrolled up to read: two frames, so Virtuoso has measured the new row.
+  // scrolled up to read.
   useEffect(() => {
-    latest.current = () => requestAnimationFrame(() => requestAnimationFrame(() => {
-      ref.current?.scrollToIndex({ index: 'LAST', align: 'end', behavior: 'smooth' })
-    }))
+    latest.current = () => ref.current?.toEnd()
     return () => { latest.current = null }
   }, [latest])
-
-  // The keyboard coming up (a phone) shrinks the view; the newest message
-  // stays in it while the person types.
-  useEffect(() => {
-    const vv = window.visualViewport
-    if (!vv) return
-    const onResize = () => {
-      if (atBottomRef.current && document.activeElement?.closest('.nx-composer__input')) ref.current?.scrollToIndex({ index: 'LAST', align: 'end' })
-    }
-    vv.addEventListener('resize', onResize)
-    return () => vv.removeEventListener('resize', onResize)
-  }, [])
 
   // On a phone, a touch on the transcript while the composer has the keyboard
   // up only puts the keyboard away: the row under the finger neither starts a
@@ -1054,29 +1003,17 @@ export function MessageList({ convoId, bottomInset, find, phone, latest }: {
     const index = items.findIndex((it) => rowMessages(it).some((m) => m.id === target))
     if (index < 0 || !ref.current) return
     const targetId = rowMessages(items[index])[0].id
-    // Let Virtuoso apply the prepend. Jump straight to a distant, unmounted
-    // target so scrolling through many pages doesn't outlast the highlight.
-    const frame = requestAnimationFrame(() => ref.current?.scrollToIndex({
-      index, align: 'center', behavior: document.getElementById(`m-${targetId}`) ? 'smooth' : 'auto',
-    }))
-    const deadline = Date.now() + 1200
-    let timer: number
-    const flash = () => {
+    let active = true
+    ref.current.toRow(index, () => {
+      if (!active) return
       const el = document.getElementById(`m-${targetId}`)
       if (el) {
         el.classList.add('nx-flash')
         window.setTimeout(() => el.classList.remove('nx-flash'), 1400)
-      } else if (Date.now() < deadline) {
-        // Opening a room positions its first measured page at the bottom.
-        // That measurement can finish after the first scroll request.
-        ref.current?.scrollToIndex({ index, align: 'center', behavior: 'auto' })
-        timer = window.setTimeout(flash, 60)
-        return
       }
       useApp.getState().clearPendingJump()
-    }
-    timer = window.setTimeout(flash, 80)
-    return () => { cancelAnimationFrame(frame); window.clearTimeout(timer) }
+    })
+    return () => { active = false }
   }, [pendingJump, convoId, items])
 
   // In-room search over the loaded transcript, newest hit first. It marks
@@ -1098,12 +1035,13 @@ export function MessageList({ convoId, bottomInset, find, phone, latest }: {
   useEffect(() => {
     if (!currentHit) return
     const index = itemsRef.current.findIndex((it) => it.key === currentHit)
-    if (index >= 0) ref.current?.scrollToIndex({ index, align: 'center', behavior: 'smooth' })
+    if (index >= 0) ref.current?.toRow(index)
     // Keyed on the hit alone: new messages arriving must not yank the view back.
   }, [currentHit])
 
-  const renderItem = useCallback((index: number, it: Item): ReactNode => {
-    const before = it.day ? itemsRef.current[index - firstRef.current - 1] : undefined
+  const renderItem = (index: number): ReactNode => {
+    const it = items[index]
+    const before = it.day ? items[index - 1] : undefined
     const sep = it.day
       ? <DayChip day={startOfDay(it.day)} prev={before ? startOfDay(before.at) : null} label={dayLabel(it.day, locale, t('msg.today'), t('msg.yesterday'))} watch={float.watch} />
       : it.pause !== null
@@ -1122,6 +1060,10 @@ export function MessageList({ convoId, bottomInset, find, phone, latest }: {
             : <div className="nx-line" id={`m-${it.msg.id}`} data-source={it.msg.id === source || undefined}><SystemRow msg={it.msg} /></div>}
         </>
       )
+    }
+    if (liveSet.has(it.msg.id)) {
+      streamed.add(it.msg.id)
+      return <>{sep}<LiveBubble id={it.msg.id} author={byId[it.msg.authorId]} pos={it.pos} stamp={it.stamp} at={it.at} fresh={isFresh(seen, it.key)} /></>
     }
     const fresh = isFresh(seen, it.key) && !streamed.has(it.msg.id)
     const about = questionOf(rawRef.current, it.msg.quoted)
@@ -1145,7 +1087,7 @@ export function MessageList({ convoId, bottomInset, find, phone, latest }: {
         />
       </>
     )
-  }, [byId, locale, t, seen, currentHit, hitSet, float, coarse, phone, source, answers])
+  }
 
   const firstLoad = !loaded && !error
   const slowFirstLoad = useSteadyFlag(firstLoad, 400, 500)
@@ -1179,46 +1121,44 @@ export function MessageList({ convoId, bottomInset, find, phone, latest }: {
 
   return (
     <div ref={box} className="nx-transcript" onClick={toggleTimes} onClickCapture={notePressedRow}>
-      <Virtuoso
+      <ChatScroller
         ref={ref}
         scrollerRef={onScroller}
         // With a mouse, nx-scroll gives it a standard scrollbar, which scrolls
         // on the compositor.
         className="nx-transcript__scroller nx-scroll"
-        data={items}
-        firstItemIndex={firstItemIndex}
+        count={items.length}
+        rowKey={rowKey}
+        row={renderItem}
         // Open at the newest message with its bottom edge in view, like every messenger.
-        initialTopMostItemIndex={{ index: 'LAST', align: 'end' }}
-        alignToBottom
-        followOutput={pendingJump ? false : 'smooth'}
-        // Rows also grow after layout (a reaction, a loaded image, a link
-        // preview) with nothing appended, which followOutput ignores; without
-        // this the newest row slides under the composer.
-        totalListHeightChanged={() => onLiveChange(true)}
-        atBottomThreshold={96}
-        atBottomStateChange={setAtBottom}
-        startReached={showOlder}
-        rangeChanged={onRange}
+        opensAt="end"
+        hold={!!pendingJump}
+        inset={bottomInset}
         // A phone flings fast: more rows above the view are measured before they show.
-        increaseViewportBy={{ top: phone ? 2000 : 800, bottom: 400 }}
-        defaultItemHeight={64}
-        computeItemKey={(_, it) => it.key}
-        itemContent={renderItem}
-        context={{
-          convoId, bottomInset, onLiveChange, loadingOlder, hasMore,
-          loadingLabel: t('chat.loadingEarlier'), beginning: t('chat.beginning'), floatRef: float.bind,
-          olderRetry: olderFailed ? { text: t('chat.tryAgain'), run: () => void showOlder() } : null,
-        }}
-        components={LIST_COMPONENTS}
-      />
+        overscanUp={phone ? 2000 : 800}
+        onAtEnd={setAtEnd}
+        onRange={onRange}
+        onTop={onTop}
+        head={
+          <div className="nx-transcript__head">
+            {loadingOlder ? <Spinner label={t('chat.loadingEarlier')} /> : olderFailed
+              ? <button type="button" className="nx-btn nx-btn--outline" onClick={() => void showOlder()}>{t('chat.tryAgain')}</button>
+              : !hasMore ? <span>{t('chat.beginning')}</span> : null}
+          </div>
+        }
+      >
+        {/* The floating day hangs from a sticky zero-height anchor inside the scroller,
+            so it centers on the same width as the in-flow chips even beside a classic scrollbar. */}
+        <div className="nx-day-float" aria-hidden="true"><span ref={float.bind} /></div>
+      </ChatScroller>
       <button
         type="button"
         className="nx-to-latest"
-        data-show={!atBottom || undefined}
+        data-show={!atEnd || undefined}
         data-count={unseen > 0 || undefined}
         style={floating}
         aria-label={t('msg.latest')}
-        onClick={() => ref.current?.scrollToIndex({ index: 'LAST', align: 'end', behavior: 'smooth' })}
+        onClick={() => ref.current?.toEnd()}
       >
         {unseen > 0 && <span>{t('msg.newCount', { n: unseen })}</span>}
         <IArrowDown />

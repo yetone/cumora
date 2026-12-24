@@ -26,7 +26,7 @@ The rules below are the app's design rules; the code-level rules (smoothness det
 - Run every animation at the display's full frame rate, on phones and in the desktop app. Treat a dropped frame like a failing test.
 - Animate only `transform`, `opacity`, `clip-path` and `filter`, and never use `transition: all`.
 - Never read layout (`getBoundingClientRect`, `offsetHeight`, `scrollHeight`) inside an animation frame or a render. Measure once with `ResizeObserver` and keep the number.
-- Render a list that can grow past one screen with `react-virtuoso` and memoized rows, so a new message re-renders one row, not the list.
+- Render a list that can grow past one screen virtualized, with memoized rows, so a new message re-renders one row, not the list: a conversation through `src/app/chat/ChatScroller.tsx` (`@tanstack/react-virtual`), any other list with `react-virtuoso`.
 - Use the motion tokens and the framer-motion presets in `src/app/ui/primitives.tsx`. An entrance plays once per item per session, never again on remount.
 - Drag feedback never moves the rows under the pointer: draw drop lines as pseudo-elements outside the flow.
 
