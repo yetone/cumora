@@ -91,6 +91,15 @@ export class Room {
     return -Math.round((this.page.viewportSize()?.height ?? 800) * n)
   }
 
+  /** Scrolls to the very top until `done`, up to five times: the first trips
+   *  may only show rows the room already has. */
+  async toTopUntil(done: () => boolean | Promise<boolean>) {
+    for (let i = 0; i < 5 && !(await done()); i++) {
+      await this.userScroll(-((await this.page.evaluate((s) => document.querySelector(s.scroller)!.scrollTop, CHAT)) + 200))
+      await sleep(300)
+    }
+  }
+
   /**
    * Scrolls the way a person would: the wheel on a desktop, a touch drag on a
    * touch screen. Playwright has no touch drag in WebKit, so there the finger

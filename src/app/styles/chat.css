@@ -725,10 +725,9 @@ html.nx :is(.nx-chat-scroller__list, .nx-chat-scroller__row, .nx-chat-scroller__
 }
 
 /* Live bubble: streaming → final message, same slot. The caret ends the last
-   paragraph or list item and takes no room, so the final row, without it, is
-   the same height. */
-.nx-msg--live .nx-md > p:last-child::after,
-.nx-msg--live .nx-md > :is(ul, ol):last-child > li:last-child:not(:has(> p))::after {
+   line of text, in the element LiveBubble marks for it, and takes no room, so
+   the final row, without it, is the same height. */
+.nx-msg--live [data-caret]::after {
   content: "";
   display: inline-block;
   width: 2px;
