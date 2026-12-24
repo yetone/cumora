@@ -2,7 +2,7 @@
 // a production build against a fake server and records, once per painted
 // frame, where its rows are: at the newest message the view stays at the
 // newest message, and while the person reads, the row they read stays put.
-import type { Locator } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { AGENTS, MERMAID, engineFailure, longReply, quoteOf } from './fake-data'
 import { sleep } from './fake-server'
 import { CHAT, ROOM, SHORT, THREAD, expect, note, test, type Room } from './harness'
@@ -415,11 +415,7 @@ test.describe('while the person reads, the row they read stays put', () => {
     test(`when older messages load above it, the first row ${place}`, async ({ room, page }) => {
       await room.open(ROOM)
       room.server.holdOlder()
-      // The first trips to the top may only show rows the room already has.
-      for (let i = 0; i < 5 && room.server.heldOlder() === 0; i++) {
-        await room.userScroll(-((await page.evaluate((s) => document.querySelector(s.scroller)!.scrollTop, CHAT)) + 200))
-        await sleep(300)
-      }
+      await room.toTopUntil(() => room.server.heldOlder() > 0)
       expect(room.server.heldOlder(), 'the older page the list asked for').toBeGreaterThan(0)
       const firstId = await page.locator(`${CHAT.scroller} [data-index] [id^="m-"]`).first().getAttribute('id')
       const firstRow = page.locator(`${CHAT.scroller} [data-index]`, { has: page.locator(`#${firstId}`) })
@@ -448,10 +444,7 @@ test.describe('while the person reads, the row they read stays put', () => {
     room.server.workRun(ROOM, msgs.length - 160, msgs.length - 80)
     await room.open(ROOM)
     room.server.holdOlder()
-    for (let i = 0; i < 5 && room.server.heldOlder() === 0; i++) {
-      await room.userScroll(-((await page.evaluate((s) => document.querySelector(s.scroller)!.scrollTop, CHAT)) + 200))
-      await sleep(300)
-    }
+    await room.toTopUntil(() => room.server.heldOlder() > 0)
     expect(room.server.heldOlder(), 'the page of the run').toBe(1)
     room.server.releaseOlder()
     room.server.holdOlder()
@@ -466,10 +459,7 @@ test.describe('while the person reads, the row they read stays put', () => {
     await room.open(ROOM)
     room.server.failNextOlder()
     const retry = page.locator(`${CHAT.scroller} button`, { hasText: 'Try again' })
-    for (let i = 0; i < 5 && !(await retry.isVisible()); i++) {
-      await room.userScroll(-((await page.evaluate((s) => document.querySelector(s.scroller)!.scrollTop, CHAT)) + 200))
-      await sleep(300)
-    }
+    await room.toTopUntil(() => retry.isVisible())
     await expect(retry, 'the control that asks for the failed page again').toBeVisible()
     room.server.holdOlder()
     await retry.click()
@@ -489,10 +479,7 @@ test.describe('while the person reads, the row they read stays put', () => {
     Object.assign(quoting, quoteOf(target))
     await room.open(ROOM)
     room.server.holdOlder()
-    for (let i = 0; i < 5 && room.server.heldOlder() === 0; i++) {
-      await room.userScroll(-((await page.evaluate((s) => document.querySelector(s.scroller)!.scrollTop, CHAT)) + 200))
-      await sleep(300)
-    }
+    await room.toTopUntil(() => room.server.heldOlder() > 0)
     expect(room.server.heldOlder(), 'the older page on its way').toBe(1)
     await pressQuote(page.locator(`#m-${quoting.id} .nx-quote`), isMobile)
     room.server.releaseOlder()
@@ -590,3 +577,75 @@ for (const motion of ['no-preference', 'reduce'] as const) {
     })
   })
 }
+
+// A streaming reply shows that it is still being written: a caret after its
+// last line of text, in whatever block that line is.
+const ENDINGS = {
+  'a paragraph': 'A reply that ends in a paragraph.',
+  'a heading': 'Intro.\n\n## A heading',
+  'a list': 'Intro.\n\n- one\n- two',
+  'a list of paragraphs': 'Intro.\n\n- one\n\n- two',
+  'a quote': 'Intro.\n\n> a quoted line',
+  'a code block': 'Intro.\n\n```ts\nconst a = 1',
+  'a table': 'Intro.\n\n| a | b |\n|---|---|\n| 1 | 2',
+  'a list in a list': 'Intro.\n\n- one\n  - two',
+  'a list in a quote': 'Intro.\n\n> - a quoted item',
+  'a code block in a list': 'Intro.\n\n1. one\n\n   ```ts\n   const a = 1',
+  'a code block in a quote': 'Intro.\n\n> ```ts\n> const a = 1',
+  'a list in a list of paragraphs': 'Intro.\n\n- one\n\n  - two\n\n- three\n\n  - four',
+  'a footnote': 'Intro.[^1]\n\n[^1]: a note',
+}
+// Endings drawn as a block of their own, with no line of text for the caret:
+// what each ends in, and a selector that finds it once it is drawn. The
+// paragraph before them fills the bubble's width, which a picture's box takes.
+const WIDE = 'A first paragraph long enough to fill the width of its bubble, in a desktop window and on a phone alike, so the reply is as wide as it gets.'
+const BARE_ENDINGS = {
+  'a picture': ['![A chart](/uploads/img-1.svg)', '.nx-md__img'],
+  'a linked picture': ['[![A chart](/uploads/img-1.svg)](https://example.com/chart)', 'a .nx-md__img'],
+  'a picture in a list': ['- one\n- ![A chart](/uploads/img-1.svg)', 'li .nx-md__img'],
+  'a rule': ['---', 'hr'],
+}
+
+/** Streams a reply and reads it with all of it drawn, while the stream waits
+ *  to end: its carets and its height then, and its height as the final row.
+ *  `mark` is a word of the text; `drawn` finds what the text ends in. Both
+ *  heights are read with the pictures loaded: a picture's box is as wide as
+ *  its bubble, which widens when the picture loads. */
+async function streamedReply(room: Room, page: Page, text: string, mark: string, drawn?: string) {
+  let read!: () => void
+  const reply = room.server.stream(ROOM, 'a-atlas', text, { endAfter: new Promise<void>((done) => { read = done }) })
+  const body = (live: boolean) => page.waitForFunction(({ scroller, live, mark, drawn }) => {
+    if (!live && document.querySelector('.nx-msg--live')) return null
+    const md = [...document.querySelectorAll(`${scroller} ${live ? '.nx-msg--live ' : ''}.nx-md`)].filter((el) => el.textContent?.includes(mark)).at(-1)
+    if (!md || (drawn && !md.querySelector(drawn)) || ![...md.querySelectorAll('img')].every((img) => img.complete)) return null
+    return {
+      carets: [md, ...md.querySelectorAll('*')].filter((el) => getComputedStyle(el, '::after').animationName === 'nx-breathe').length,
+      height: md.getBoundingClientRect().height,
+    }
+  }, { scroller: CHAT.scroller, live, mark, drawn }).then((found) => found.jsonValue())
+  const live = await body(true)
+  read()
+  await reply
+  const final = await body(false)
+  return { carets: live?.carets, height: live?.height ?? Number.NaN, final: final?.height }
+}
+
+test('a streaming reply ends in one caret, whatever block its text ends in', async ({ room, page }) => {
+  await room.open(ROOM)
+  for (const [ending, text] of Object.entries(ENDINGS)) {
+    const mark = `end${ending.replace(/\W/g, '')}`
+    const reply = await streamedReply(room, page, `${text} ${mark}`, mark)
+    expect(reply.carets, `carets after ${ending}`).toBe(1)
+    expect(reply.final, `height of the reply after ${ending}, once the caret is gone`).toBeCloseTo(reply.height, 1)
+  }
+})
+
+test('a streaming reply that ends in no line of text has no caret', async ({ room, page }) => {
+  await room.open(ROOM)
+  for (const [ending, [tail, drawn]] of Object.entries(BARE_ENDINGS)) {
+    const mark = `end${ending.replace(/\W/g, '')}`
+    const reply = await streamedReply(room, page, `${WIDE} ${mark}\n\n${tail}`, mark, drawn)
+    expect(reply.carets, `carets after ${ending}`).toBe(0)
+    expect(reply.final, `height of the reply after ${ending}`).toBeCloseTo(reply.height, 1)
+  }
+})
