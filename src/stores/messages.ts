@@ -297,6 +297,14 @@ export function sequenceOf(m: Message): number | null {
   return typeof raw === 'number' && Number.isFinite(raw) ? raw : null
 }
 
+/** The order of a room's messages: by sequence, and after every sequence
+ *  without one. A send still on its way holds the largest sequence. */
+export function bySequence(a: Message, b: Message): number {
+  const sa = sequenceOf(a) ?? Number.POSITIVE_INFINITY
+  const sb = sequenceOf(b) ?? Number.POSITIVE_INFINITY
+  return sa === sb ? 0 : sa < sb ? -1 : 1
+}
+
 /** Resolves once no older page of the room is on its way. */
 export function olderSettled(id: string): Promise<void> {
   if (!useMessages.getState().loadingOlder.has(id)) return Promise.resolve()
@@ -310,17 +318,7 @@ export function olderSettled(id: string): Promise<void> {
 }
 
 function sortMessagesStable(messages: Message[]): Message[] {
-  return messages
-    .map((message, index) => ({ message, index }))
-    .sort((a, b) => {
-      const sa = sequenceOf(a.message)
-      const sb = sequenceOf(b.message)
-      if (sa !== null && sb !== null && sa !== sb) return sa - sb
-      if (sa !== null && sb === null) return -1
-      if (sa === null && sb !== null) return 1
-      return a.index - b.index
-    })
-    .map((x) => x.message)
+  return [...messages].sort(bySequence)
 }
 
 function mergeFetchedMessages(current: Message[] | undefined, incoming: Message[]): Message[] {
@@ -557,11 +555,7 @@ export const useMessages = create<MessagesState>((set, get) => ({
           })
         }
         const without = existing.filter((x) => x !== prior && x.id !== m.id)
-        let next = [...without, merged].sort((a, b) => {
-          const sa = (a as { sequence?: number }).sequence ?? 0
-          const sb = (b as { sequence?: number }).sequence ?? 0
-          return sa - sb
-        })
+        let next = [...without, merged].sort(bySequence)
         // Live replyCount bump on the quoted-original. The server doesn't
         // publish the new count separately; without this the "N replies" link
         // on the root would only catch up on a full refetch.

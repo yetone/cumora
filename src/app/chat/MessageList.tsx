@@ -24,7 +24,7 @@ import { useLocale, useT, type Locale } from '@/lib/i18n'
 import { useApp } from '@/stores/app'
 import { useMe } from '@/stores/auth'
 import { useConversations } from '@/stores/conversations'
-import { discardFailedMessage, olderSettled, retryFailedMessage, sequenceOf, toggleReaction, useMessages, type Streaming } from '@/stores/messages'
+import { bySequence, discardFailedMessage, olderSettled, retryFailedMessage, toggleReaction, useMessages, type Streaming } from '@/stores/messages'
 import { useParticipants } from '@/stores/participants'
 import { useWhispers } from '@/stores/whispers'
 import type { Message, Participant, ReactionEntry } from '@/types'
@@ -640,9 +640,8 @@ function liveMessage(id: string, s: Streaming): Message {
 function withLive(messages: readonly Message[], live: readonly Message[]): Message[] {
   const out = [...messages]
   for (const m of live) {
-    const sequence = sequenceOf(m) ?? Number.MAX_SAFE_INTEGER
     let at = out.length
-    while (at > 0 && (sequenceOf(out[at - 1]) ?? 0) > sequence) at--
+    while (at > 0 && bySequence(out[at - 1], m) > 0) at--
     out.splice(at, 0, m)
   }
   return out
