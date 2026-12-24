@@ -688,11 +688,12 @@ const LiveBubble = memo(function LiveBubble({ id, author, pos, stamp, at, fresh 
   // It follows the body's elements, not its text: a block can be drawn again
   // after the render of the text, as a diagram that does not parse yet is.
   useLayoutEffect(() => {
-    const md = text.current?.querySelector('.nx-md')
-    if (!md) return
+    const box = text.current
+    if (!box) return
     let line: Element | null = null
     const mark = () => {
-      const last = lastLineOf(md)
+      const md = box.querySelector('.nx-md')
+      const last = md ? lastLineOf(md) : null
       if (last === line) return
       line?.removeAttribute('data-caret')
       line = last
@@ -700,7 +701,7 @@ const LiveBubble = memo(function LiveBubble({ id, author, pos, stamp, at, fresh 
     }
     mark()
     const drawn = new MutationObserver(mark)
-    drawn.observe(md, { childList: true, characterData: true, subtree: true })
+    drawn.observe(box, { childList: true, characterData: true, subtree: true })
     return () => drawn.disconnect()
   }, [])
   return (
