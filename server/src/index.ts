@@ -17,7 +17,7 @@ import { redis } from './redis.js'
 import { startScanner } from './agents/scanner.js'
 import { startScheduler } from './agents/scheduler.js'
 import { startIdleScheduler } from './agents/idle.js'
-import { backfillStarterAgents, backfillHumanGravatars, backfillStarterAvatars, sweepAllHandsPeople } from './onboardCompany.js'
+import { backfillStarterAgents, backfillHumanGravatars, sweepAllHandsPeople } from './onboardCompany.js'
 import { backfillMemoryEmbeddings } from './agents/embeddings.js'
 import { startStaleAgentRunSweeper } from './agents/observability.js'
 import { sweepOfflineComputers } from './agents/computer/registry.js'
@@ -56,7 +56,6 @@ async function runBootBackfill(): Promise<void> {
       await seedAdmins()
       await backfillStarterAgents()
       await backfillHumanGravatars()
-      await backfillStarterAvatars()
     } finally {
       await client.query('SELECT pg_advisory_unlock($1)', [BOOT_BACKFILL_LOCK_KEY])
         .catch(() => { /* session teardown releases it anyway */ })

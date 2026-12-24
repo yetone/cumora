@@ -855,7 +855,7 @@ test('[integration] runtime: /faces returns participants only from the JWT tenan
     `UPDATE participants SET avatar_url = CASE id
        WHEN $1 THEN 'https://cdn.example.test/caller.png'
        WHEN $2 THEN 'https://cdn.example.test/other.png'
-     END
+     END, avatar_kind = 'portrait'
      WHERE id = ANY($3::text[])`,
     [caller.agentId, otherTenant.agentId, [caller.agentId, otherTenant.agentId]],
   )
@@ -1101,6 +1101,19 @@ test('[integration] runtime: /status 400 when status field missing', async () =>
   const { token } = await seedAgent()
   const r = await call('/runtime/status', { token, body: {} })
   assert.equal(r.status, 400)
+})
+
+test('[integration] runtime: a working status reaches the workspace with the kind of tool that runs', async () => {
+  const { agentId, token } = await seedAgent()
+  for (const body of [{ status: 'working', tool: 'read' }, { status: 'working', tool: 'sing' }, { status: 'thinking' }]) {
+    assert.equal((await call('/runtime/status', { token, body })).status, 200)
+  }
+  const { rows } = await pool.query<{ payload: { status: string; tool?: unknown } }>(
+    `SELECT payload FROM realtime_outbox
+      WHERE payload->>'type' = 'participants.status' AND payload->>'participantId' = $1 ORDER BY created_at`,
+    [agentId],
+  )
+  assert.deepEqual(rows.map(({ payload }) => [payload.status, payload.tool]), [['working', 'read'], ['working', null], ['thinking', null]])
 })
 
 test('[integration] runtime: /typing 400 when conversationId missing', async () => {

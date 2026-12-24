@@ -3,6 +3,8 @@ import type { EngineUpdate } from '../../shared/engine-update'
 import type { GithubAuthJob } from '../../shared/github-auth'
 import type { AttachmentDescriptor } from '../../shared/attachments'
 import type { HostInfo } from '../../shared/host-info'
+import type { AvatarKind, Mascot } from '../../shared/mascot'
+import type { ToolKind } from '../../shared/toolKind'
 import type { AgentRequestStyle } from '../../shared/agentChange'
 import type { CodingPublishAction, CodingSession, CodingStopMode, CodingTimeouts, CodingWorkSummary } from '../../shared/coding'
 import type {
@@ -253,6 +255,8 @@ export interface ApiParticipant {
   initial: string
   avatarBg: string
   avatarUrl?: string | null
+  avatarKind?: AvatarKind | null
+  mascot?: Mascot | null
   status: Status
   statusUpdatedAt?: string
   bio: string | null
@@ -317,6 +321,8 @@ export interface ApiSearchResults {
     initial: string
     avatarBg: string
     avatarUrl: string | null
+    avatarKind?: AvatarKind | null
+    mascot?: Mascot | null
     status: Status
     bio: string | null
   }>
@@ -353,9 +359,9 @@ export interface AgentInput {
   systemPrompt?: string
   bio?: string
   initial?: string
-  avatarBg?: string
-  /** pass null to clear the AI portrait and fall back to the color block */
-  avatarUrl?: string | null
+  /** A new agent gets a random mascot unless one of these says otherwise. */
+  avatarKind?: AvatarKind
+  mascot?: Mascot
   /** per-agent big-brain model override; null clears it (use system default) */
   model?: string | null
   /** per-agent small-brain (fast) model override; null clears it */
@@ -1188,8 +1194,9 @@ export const api = {
     http<{ ok: boolean; departedAt: string }>(`/agents/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   rehireAgent: (id: string) =>
     http<{ ok: boolean }>(`/agents/${encodeURIComponent(id)}/rehire`, { method: 'POST' }),
+  /** Draws the agent a portrait. The agent shows it only where its `avatarKind` says so. */
   generateAgentAvatar: (id: string) =>
-    http<{ url: string }>(`/agents/${encodeURIComponent(id)}/avatar/generate`, { method: 'POST' }),
+    http<{ url: string }>(`/agents/${encodeURIComponent(id)}/avatar/generate`, { method: 'POST', body: JSON.stringify({ show: false }) }),
   getConversations: () => http<ApiConversation[]>('/conversations'),
   createGroup: (input: { title: string; members: string[]; subtitle?: string; projectId?: string | null }) =>
     http<{ id: string; members: string[]; projectId: string | null }>('/conversations', {
@@ -1745,12 +1752,13 @@ export type WsEvent =
   | { type: 'whisper.message'; companyId: string; whisper: ApiWhisper; message: ApiWhisperMessage }
   | { type: 'message.delta'; conversationId: string; messageId: string; authorId: string; delta: string; sequence: number; done: boolean }
   | { type: 'typing'; conversationId: string; agentId: string; done: boolean }
-  | { type: 'participants.status'; participantId: string; status: Status; statusUpdatedAt?: string }
-  | { type: 'participants.avatar'; participantId: string; avatarUrl: string }
+  | { type: 'participants.status'; participantId: string; status: Status; tool?: ToolKind | null; statusUpdatedAt?: string }
+  | { type: 'participants.avatar'; participantId: string; avatarUrl: string | null; avatarKind?: AvatarKind; mascot?: Mascot | null }
   | { type: 'computers.status'; computerId: string; status: ComputerStatus }
   | { type: 'participants.added'; companyId?: string; participant: {
       id: string; kind: 'human' | 'agent'; name: string; role: string | null;
       initial: string; avatarBg: string; avatarUrl: string | null;
+      avatarKind?: AvatarKind | null; mascot?: Mascot | null;
       status: Status; statusUpdatedAt: string | null;
     } }
   | { type: 'participants.roster_changed'; companyId: string; kind: 'departed' | 'rehired'; participantId: string }

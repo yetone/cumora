@@ -41,6 +41,7 @@
 import { randomUUID } from 'node:crypto'
 import type OpenAI from 'openai'
 import type { PoolClient } from 'pg'
+import type { AvatarKind, Mascot } from '../../../shared/mascot.js'
 import { pool } from '../db/pool.js'
 import { getLlmClient } from '../llm.js'
 import { EMPTY_USAGE, effectiveCostUsd, priceFor, type TokenUsage, usageFromOpenAI } from './cost.js'
@@ -67,7 +68,7 @@ export type LlmCallPurpose =
   | 'palette'
   | 'gender'
   // Image generation — two distinct cost drivers:
-  //   - 'avatar-image' fires at agent CREATION (or explicit avatar regen).
+  //   - 'avatar-image' fires when someone asks for an agent's portrait.
   //   - 'agent-image'  fires when an agent uses the image-gen tool mid-turn.
   // Bundle them under one purpose makes the "why did images cost $X?" rollup
   // impossible — they're driven by completely different actions.
@@ -431,7 +432,9 @@ export interface LlmTopAgentRow {
   agentId: string | null
   companyId: string | null
   agentName: string | null
-  /** Agent portrait + colored-initial fallback, for the Top-spenders avatar. */
+  /** What the Top-spenders avatar shows. */
+  agentAvatarKind: AvatarKind | null
+  agentMascot: Mascot | null
   agentAvatarUrl: string | null
   agentAvatarBg: string | null
   agentInitial: string | null
@@ -688,7 +691,7 @@ export async function getLlmTenants(args: { sinceDays?: number; limit?: number }
 
 /** Top spenders — joins agents' display names so the admin table is
  *  human-readable. Anonymous (no agent_id) calls are bucketed as one row at
- *  the bottom (e.g. avatar-image at agent creation has no agent_id yet). */
+ *  the bottom (e.g. gender inference at agent creation has no agent_id yet). */
 export async function getLlmTopAgents(args: { sinceDays?: number; limit?: number; companyId?: string | null } = {}): Promise<LlmTopAgentRow[]> {
   const sinceDays = args.sinceDays ?? 30
   const limit = Math.max(1, Math.min(200, args.limit ?? 20))
@@ -701,6 +704,7 @@ export async function getLlmTopAgents(args: { sinceDays?: number; limit?: number
   params.push(limit)
   const { rows } = await pool.query<{
     agent_id: string | null; company_id: string | null; agent_name: string | null
+    agent_avatar_kind: AvatarKind | null; agent_mascot: Mascot | null
     agent_avatar_url: string | null; agent_avatar_bg: string | null; agent_initial: string | null
     company_name: string | null
     cost_usd: string; calls: string
@@ -708,6 +712,8 @@ export async function getLlmTopAgents(args: { sinceDays?: number; limit?: number
   }>(
     `SELECT l.agent_id, l.company_id,
             p.name AS agent_name,
+            p.avatar_kind AS agent_avatar_kind,
+            p.mascot      AS agent_mascot,
             p.avatar_url AS agent_avatar_url,
             p.avatar_bg  AS agent_avatar_bg,
             p.initial    AS agent_initial,
@@ -723,7 +729,7 @@ export async function getLlmTopAgents(args: { sinceDays?: number; limit?: number
              AND (p.company_id = l.company_id OR (p.company_id IS NULL AND l.company_id IS NULL))
        LEFT JOIN companies c ON c.id = l.company_id
       WHERE l.bucket_hour > NOW() - ($1::int * INTERVAL '1 day') ${scope}
-      GROUP BY l.agent_id, l.company_id, p.name, p.avatar_url, p.avatar_bg, p.initial, c.name
+      GROUP BY l.agent_id, l.company_id, p.name, p.avatar_kind, p.mascot, p.avatar_url, p.avatar_bg, p.initial, c.name
       ORDER BY SUM(l.cost_usd) DESC NULLS LAST
       LIMIT $${params.length}`,
     params,
@@ -732,6 +738,8 @@ export async function getLlmTopAgents(args: { sinceDays?: number; limit?: number
     agentId: r.agent_id,
     companyId: r.company_id,
     agentName: r.agent_name,
+    agentAvatarKind: r.agent_avatar_kind,
+    agentMascot: r.agent_mascot,
     agentAvatarUrl: r.agent_avatar_url,
     agentAvatarBg: r.agent_avatar_bg,
     agentInitial: r.agent_initial,

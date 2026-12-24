@@ -442,6 +442,13 @@ test('[integration] normal direct reply: bash → cumora reply → message lands
   const ev = await eventsForAgent(agentId)
   const autoRelay = ev.filter((e) => e.kind.startsWith('turn.auto_relay'))
   assert.equal(autoRelay.length, 0, 'auto_relay must not fire when model already called cumora reply')
+  // What it does with its tools goes out with its status, for its mascot.
+  const { rows: told } = await pool.query<{ tool: string | null }>(
+    `SELECT payload->>'tool' AS tool FROM realtime_outbox
+      WHERE payload->>'participantId' = $1 AND payload->>'status' = 'working' ORDER BY created_at`,
+    [agentId],
+  )
+  assert.deepEqual(told.map(({ tool }) => tool), ['write', null])
 })
 
 test('[integration] unsent assistant text is returned to the model instead of auto-routed', async () => {

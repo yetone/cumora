@@ -64,7 +64,7 @@ function highlight(text: string, needle: string): ReactNode {
 /** A search hit for someone the roster does not have yet still gets a face. */
 const asParticipant = (p: ApiSearchResults['participants'][number]): Participant => ({
   id: p.id, kind: p.kind, name: p.name, role: p.role ?? undefined, initial: p.initial,
-  avatarBg: p.avatarBg, avatarUrl: p.avatarUrl, status: p.status,
+  avatarBg: p.avatarBg, avatarUrl: p.avatarUrl, avatarKind: p.avatarKind, mascot: p.mascot, status: p.status,
 })
 
 export function Palette() {

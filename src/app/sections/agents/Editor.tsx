@@ -17,14 +17,9 @@ import { Menu, Spinner, useMenu } from '../../ui/primitives'
 import { ICheck, IChevronDown, IComputer, IExit, IFullscreen, IFullscreenExit, ISpark } from '../../ui/icons'
 import { pairCommand } from '../me/computerOps'
 import { CopyCode, errorText, ErrorLine, ICloud, IServer, Pending } from '../me/parts'
-import { INHERIT_ENGINE, initialEngineChoice, isFormDirty, savePlan, type LeaveGuard } from './model'
+import { AvatarField, freshMascot } from './AvatarField'
+import { avatarShown, INHERIT_ENGINE, initialEngineChoice, isFormDirty, savePlan, type AvatarPick, type LeaveGuard } from './model'
 import './agents.css'
-
-const PALETTE = [
-  '#FFB088', '#FFD9D2', '#FFB7AF', '#F4B740',
-  '#7C5CFF', '#A593FF', '#4FC2F4', '#41B5DC',
-  '#4FC2A1', '#6EC56A', '#E9A0E9', '#FF7AB6',
-]
 
 const UPGRADE = '__cloud_pro__'
 
@@ -111,8 +106,8 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
   const [role, setRole] = useState(agent?.role ?? '')
   const [systemPrompt, setSystemPrompt] = useState(agent?.systemPrompt ?? '')
   const [bio, setBio] = useState(agent?.bio ?? '')
-  const [avatarBg, setAvatarBg] = useState(agent?.avatarBg ?? PALETTE[0])
-  const [avatarUrl, setAvatarUrl] = useState<string | null>(agent?.avatarUrl ?? null)
+  const [avatar, setAvatar] = useState<AvatarPick>(() => ({ kind: null, mascot: agent ? null : freshMascot() }))
+  const shown = avatarShown(agent, avatar)
   const [providerProfile, setProviderProfile] = useState(agent?.providerProfile ?? '')
   const [model, setModel] = useState(agent?.model ?? '')
   const [fastModel, setFastModel] = useState(agent?.fastModel ?? '')
@@ -181,10 +176,10 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
           : null
 
   const dirty = useMemo(() => isFormDirty(agent, {
-    name, role, systemPrompt, bio, avatarBg, avatarUrl, model, fastModel, providerProfile, engineChoice, computerId,
+    name, role, systemPrompt, bio, avatar, model, fastModel, providerProfile, engineChoice, computerId,
     nativeFastMode,
   }, computersById, defaultComputerId), [
-    agent, name, role, systemPrompt, bio, avatarBg, avatarUrl, model, fastModel, providerProfile, engineChoice, computerId,
+    agent, name, role, systemPrompt, bio, avatar, model, fastModel, providerProfile, engineChoice, computerId,
     nativeFastMode, computersById, defaultComputerId,
   ])
 
@@ -289,7 +284,7 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
     setBusy(true)
     try {
       const plan = savePlan(agent, {
-        name, role, systemPrompt, bio, avatarBg, avatarUrl, model, fastModel, providerProfile, engineChoice, computerId,
+        name, role, systemPrompt, bio, avatar, model, fastModel, providerProfile, engineChoice, computerId,
         nativeFastMode: showFastMode && fastModeSupported && nativeFastMode,
       }, computersById, cloud?.id, requestId)
       const rejected = (engine: EngineId) => new Error(t('agent.enginePinRejected', { engine: engineLabel(engine) }))
@@ -322,9 +317,8 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
     setPaintErr(null)
     setPainting(true)
     try {
-      await api.updateAgent(agent.id, { name, role, systemPrompt, bio, avatarBg })
-      const r = await api.generateAgentAvatar(agent.id)
-      setAvatarUrl(r.url)
+      await api.updateAgent(agent.id, { name, role, systemPrompt, bio })
+      await api.generateAgentAvatar(agent.id)
       await useParticipants.getState().refresh()
       haptic('success')
     } catch (e) {
@@ -351,16 +345,8 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
     }
   }
 
-  const draft = {
-    ...agent,
-    id: agent?.id ?? 'new',
-    kind: 'agent',
-    name,
-    initial: (name || agent?.id || '?').charAt(0).toUpperCase(),
-    avatarBg,
-    avatarUrl,
-    status: 'avail',
-  } as Participant
+  // What the agent shows with the portrait chosen: while there is none its mascot, or its initial on a server from before mascots.
+  const draft = { ...agent, id: agent?.id ?? 'new', kind: 'agent', avatarKind: agent && !agent.avatarKind ? null : 'portrait', mascot: shown.mascot } as Participant
   const hostIcon = (kind: string) => (kind === 'cloud' ? <ICloud /> : kind === 'vps' ? <IServer /> : <IComputer />)
   const computerChoices: Choice[] = [
     ...computers.filter((c) => !(isFreeTier && c.kind === 'cloud')).map((c) => ({
@@ -379,45 +365,42 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
     >
       <div className="nx-agents-editor__body nx-scroll">
         <div className="nx-agents-look">
-          <Avatar p={draft} size={56} />
-          <span className="nx-agents-look__text">
-            <b>{t('agent.aiPortraitLabel')}</b>
-            <span className="nx-agents-hint">
-              {painting
-                ? t('agent.composingPortrait', { name: name || t('agent.composingPortraitFallback') })
-                : editing ? t('agent.aiPortraitHintEdit') : t('agent.aiPortraitHintNew')}
-            </span>
-            {editing && (
-              <span className="nx-agents-look__acts">
-                <button
-                  type="button"
-                  className="nx-btn nx-btn--outline nx-btn--sm"
-                  disabled={painting || busy || firing || !nameValid || !styleValid}
-                  aria-busy={painting || undefined}
-                  onClick={() => void paint()}
-                >
-                  {painting ? <Spinner /> : <ISpark />}
-                  {avatarUrl ? t('agent.regenerate') : t('agent.generateAi')}
-                </button>
-                {avatarUrl && !painting && (
-                  <button type="button" className="nx-btn nx-btn--sm" disabled={busy || firing} onClick={() => edit(setAvatarUrl)(null)}>
-                    {t('agent.clearPortrait')}
-                  </button>
+          <AvatarField
+            agentId={agent?.id}
+            name={name.trim() || t('agent.newAgent')}
+            kind={shown.kind}
+            onKind={(kind) => edit(setAvatar)({ ...avatar, kind })}
+            mascot={shown.mascot}
+            onMascot={(mascot) => edit(setAvatar)({ ...avatar, mascot })}
+          >
+            <div className="nx-agents-portrait">
+              <Avatar p={draft} size={56} />
+              <span className="nx-agents-portrait__text">
+                <b>{t('agent.aiPortraitLabel')}</b>
+                <span className="nx-agents-hint">
+                  {painting
+                    ? t('agent.composingPortrait', { name: name || t('agent.composingPortraitFallback') })
+                    : editing ? t('agent.aiPortraitHintEdit') : t('agent.aiPortraitHintNew')}
+                </span>
+                {editing && (
+                  <span className="nx-agents-portrait__acts">
+                    <button
+                      type="button"
+                      className="nx-btn nx-btn--outline nx-btn--sm"
+                      disabled={painting || busy || firing || !nameValid || !styleValid}
+                      aria-busy={painting || undefined}
+                      onClick={() => void paint()}
+                    >
+                      {painting ? <Spinner /> : <ISpark />}
+                      {agent.avatarUrl ? t('agent.regenerate') : t('agent.generateAi')}
+                    </button>
+                  </span>
                 )}
+                {paintErr && <span className="nx-agents-error" role="alert">{paintErr}</span>}
               </span>
-            )}
-            {paintErr && <span className="nx-agents-error" role="alert">{paintErr}</span>}
-          </span>
+            </div>
+          </AvatarField>
         </div>
-        <Field label={t('agent.avatarColorLabel')} hint={t('agent.avatarColorHint')}>
-          <div className="nx-agents-swatches">
-            {PALETTE.map((c) => (
-              <button key={c} type="button" className="nx-agents-swatch" aria-label={c} aria-pressed={avatarBg === c} onClick={() => edit(setAvatarBg)(c)}>
-                <span style={{ background: c }} />
-              </button>
-            ))}
-          </div>
-        </Field>
         <div className="nx-agents-two">
           <Field label={t('agent.nameLabel')} hint={t('agent.nameHint')} error={nameError}>
             <input

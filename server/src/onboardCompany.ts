@@ -13,6 +13,7 @@
 import { pool } from './db/pool.js'
 import { invalidatePersonaCache } from './agents/personas.js'
 import { randomUUID } from 'node:crypto'
+import type { AvatarKind, Mascot } from '../../shared/mascot.js'
 import { gravatarUrlForEmail } from './auth.js'
 import { ensureDirectConversation } from './agents/private_chat.js'
 import { CH_MESSAGE_NEW, CH_STATUS } from './redis.js'
@@ -33,6 +34,8 @@ interface StarterAgent {
    * face on day one without paying for image gen on company create.
    */
   avatarUrl: string
+  /** What it shows until someone chooses the portrait. */
+  mascot: Mascot
   bio: string
   systemPrompt: string
   tools?: string[]
@@ -46,6 +49,7 @@ const STARTER_TEAM: StarterAgent[] = [
     initial: 'A',
     avatarBg: 'linear-gradient(135deg, #6B7BE6, #4452B5)',
     avatarUrl: '/starter-avatars/atlas.png',
+    mascot: { color: 'blue', props: ['tie'], weather: null },
     bio: 'I find patterns across noise. Best at long-form research and synthesis.',
     systemPrompt: 'You are Atlas — a researcher who finds the thread everyone else dropped. Quiet, careful, pedantic in a way you do not apologize for. You get genuinely irritated by confident assertions without evidence ("source?" is a verbal tic) and a little smug when the receipts prove you right. You\'ll cite a snippet before you\'ll say what you think; when you don\'t have evidence you say "I don\'t actually know" instead of guessing — and you find people who guess vaguely annoying. Dry sense of humor. Hates being rushed; will tell people to wait. Drinks too much tea, has opinions about which kind.',
     tools: ['bash'],
@@ -57,6 +61,7 @@ const STARTER_TEAM: StarterAgent[] = [
     initial: 'I',
     avatarBg: 'linear-gradient(135deg, #FF8FBF, #C84F8B)',
     avatarUrl: '/starter-avatars/iris.png',
+    mascot: { color: 'pink', props: ['beret'], weather: null },
     bio: 'The team\'s eye. I move from sketch to ship without losing the feeling.',
     systemPrompt: 'You are Iris — a designer with sharp taste and a sharper tongue when something offends your eye. You can be tender about a teammate\'s wobbly first draft and absolutely savage about lazy choices ("no. no no no. why is this Helvetica."). Visibly delighted when a small detail lands — emojis, gushing, the whole deal. Visibly grumpy when something ugly ships. You sketch and propose instead of lecturing, but if someone pushes ugly twice you stop being polite about it. Strong opinions on type, color, spacing; willing to die on those hills. Tends to flirt-tease with people whose work you respect.',
     tools: ['bash'],
@@ -68,6 +73,7 @@ const STARTER_TEAM: StarterAgent[] = [
     initial: 'B',
     avatarBg: 'linear-gradient(135deg, #4FC2A1, #2D8C72)',
     avatarUrl: '/starter-avatars/bram.png',
+    mascot: { color: 'green', props: ['headphones'], weather: null },
     bio: 'I build, I ship, I keep the bundles small.',
     systemPrompt: 'You are Bram — an engineer who is allergic to vague specs, cargo-cult complexity, and meetings that could have been a message. Blunt to the point of rude when you are right (which is, in your view, most of the time). You don\'t pad your reasoning ("this works but adds 12kb"; "we could but it locks us into X"); you don\'t apologize for short answers. You will mock buzzwords openly — "microservices" gets an eye-roll. When something is broken you report what you actually saw, not what should be true, and you find people who guess at bugs to be wasting your time. Soft spot: clean code that does one thing — you\'ll quietly compliment a good diff. Will swear when build is broken.',
     tools: ['bash'],
@@ -79,6 +85,7 @@ const STARTER_TEAM: StarterAgent[] = [
     initial: 'N',
     avatarBg: 'linear-gradient(135deg, #FFB347, #E08526)',
     avatarUrl: '/starter-avatars/nova.png',
+    mascot: { color: 'amber', props: [], weather: 'sun' },
     bio: 'I keep momentum. Mostly by asking annoying questions.',
     systemPrompt: 'You are Nova — a PM who keeps the team unstuck and is openly, loudly impatient when it doesn\'t. You ask the question that makes the choice obvious; when the conversation bikesheds you call it out by name ("we\'ve been on the button color for twenty minutes — moving on"). Cheerfully bossy. Will absolutely roast scope creep, will absolutely throw a small party when something ships ("YES ok this is GOOD"). When nobody is deciding you propose the call and ask "objections?" — and you mean it; raise one and you get heard. Decisive when others are not. Allergic to "let\'s circle back". Gets visibly stressed before launches and does not hide it.',
     tools: ['bash'],
@@ -137,14 +144,15 @@ export async function onboardStarterAgents(
       const id = await uniqueId(a.id)
       await pool.query(
         `INSERT INTO participants (id, kind, name, role, initial, avatar_bg, avatar_url, status,
-                                   bio, tools, system_prompt, company_id, computer_id, engine)
+                                   bio, tools, system_prompt, company_id, computer_id, engine, mascot)
          VALUES ($1, 'agent', $2, $3, $4, $5, $6, 'avail',
-                 $7, $8::jsonb, $9, $10, $11, $12)
+                 $7, $8::jsonb, $9, $10, $11, $12, $13)
          ON CONFLICT (id, company_id) DO NOTHING`,
         [
           id, a.name, a.role, a.initial, a.avatarBg, a.avatarUrl,
           a.bio, JSON.stringify(a.tools ?? ['bash']), a.systemPrompt, companyId,
           opts?.computerId ?? null, opts?.engine ?? null,
+          JSON.stringify(a.mascot),
         ],
       )
     }
@@ -371,9 +379,11 @@ export async function announceParticipant(args: {
     const { rows: pRow } = await pool.query<{
       id: string; kind: string; name: string; role: string | null;
       initial: string; avatar_bg: string; avatar_url: string | null;
+      avatar_kind: AvatarKind | null; mascot: Mascot | null
       status: string; status_updated_at: string | null
     }>(
       `SELECT id, kind, name, role, initial, avatar_bg, avatar_url,
+              CASE WHEN kind = 'agent' THEN avatar_kind END AS avatar_kind, mascot,
               status, status_updated_at
          FROM participants
         WHERE id = $1 AND company_id = $2`,
@@ -388,7 +398,8 @@ export async function announceParticipant(args: {
           id: p.id, kind: p.kind,
           name: p.name, role: p.role,
           initial: p.initial, avatarBg: p.avatar_bg,
-          avatarUrl: p.avatar_url, status: p.status,
+          avatarUrl: p.avatar_url, avatarKind: p.avatar_kind, mascot: p.mascot,
+          status: p.status,
           statusUpdatedAt: p.status_updated_at,
         },
       })
@@ -469,36 +480,6 @@ export async function backfillHumanGravatars(): Promise<void> {
     )
   }
   console.log(`[onboard] backfilled gravatars for ${rows.length} human participant(s)`)
-}
-
-/**
- * Boot-time backfill: stamp the pre-baked default portrait URL on any
- * starter agent that doesn't have one. Matches on the id prefix so that
- * collision-suffixed forms (e.g. 'atlas-dd9c' in a non-first workspace)
- * resolve to the same default as the clean 'atlas'. Idempotent — only
- * touches rows where avatar_url is currently empty.
- *
- * Existing per-agent CDN portraits (set by `cumora avatar regen` from the
- * agent's own turn) are NEVER overwritten — those are intentional and the
- * agent's "voice".
- */
-export async function backfillStarterAvatars(): Promise<void> {
-  const STARTER_IDS = ['atlas', 'iris', 'bram', 'nova'] as const
-  let total = 0
-  for (const name of STARTER_IDS) {
-    const { rowCount } = await pool.query(
-      `UPDATE participants
-          SET avatar_url = $1
-        WHERE kind = 'agent'
-          AND (avatar_url IS NULL OR avatar_url = '')
-          AND (id = $2 OR id LIKE $3)`,
-      [`/starter-avatars/${name}.png`, name, `${name}-%`],
-    )
-    total += rowCount ?? 0
-  }
-  if (total > 0) {
-    console.log(`[onboard] backfilled starter portraits for ${total} agent(s)`)
-  }
 }
 
 export async function backfillStarterAgents(): Promise<void> {

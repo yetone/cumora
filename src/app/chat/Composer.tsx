@@ -19,6 +19,7 @@ import { EMPTY_DRAFT, type ComposerDraft } from '@/stores/composerDrafts'
 import { useConversations } from '@/stores/conversations'
 import { sendUserMessage, useMessages } from '@/stores/messages'
 import { useParticipants } from '@/stores/participants'
+import { pictureUrlOf } from '../avatar/picture'
 import { haptic } from '../haptics'
 import { Avatar } from '../ui/Avatar'
 import { IconButton, Kbd, Menu, T_QUICK, useCoarse, useMenu } from '../ui/primitives'
@@ -412,7 +413,7 @@ export function Composer({ convoId, threadRootId = null, phone = false, onSent }
           }}
           resolveMention={(id) => {
             const p = byId[id]
-            return p ? { name: p.id === me ? t('chat.youInHeader') : p.name, initial: p.initial || p.name.charAt(0), avatarBg: p.avatarBg, kind: p.kind, avatarUrl: p.avatarUrl ?? undefined } : null
+            return p ? { name: p.id === me ? t('chat.youInHeader') : p.name, initial: p.initial || p.name.charAt(0), avatarBg: p.avatarBg, kind: p.kind, avatarUrl: pictureUrlOf(p) ?? undefined } : null
           }}
         />
         <IconButton label={t('chat.emoji')} active={emoji} data-emoji-toggle onClick={() => setEmoji((v) => !v)}><ISmile /></IconButton>

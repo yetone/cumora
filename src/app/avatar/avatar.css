@@ -1,0 +1,17 @@
+/* The rings and some props draw past the avatar's box, and must not take the
+   clicks beside it. */
+.nx-mascot-avatar { display: block; overflow: visible; pointer-events: none; }
+/* Generic icon rules (`.nx-btn svg`, `.nx-menu__item svg`) would shrink a
+   mascot to 14-16px wherever an avatar sits in such a container. */
+.nx-avatar.nx-avatar--mascot > .nx-mascot-avatar { width: 100%; height: 100%; }
+/* A mascot has no disc of its own. Where faces overlap each other or float over
+   the messages it needs one, to cover what is behind it. */
+.nx-avatar-stack .nx-avatar--mascot { background: var(--nx-avatar-ring, var(--card)); }
+.nx-heads .nx-avatar--mascot { background: var(--card); }
+/* Nor does a picture of one (picture.ts): a disc would cut its weather off. */
+.nx-avatar img[src^="data:image/svg"],
+.nx-mention__face[src^="data:image/svg"] { border-radius: 0; }
+
+/* Asleep it loses some of its color, but keeps the outline that names it. */
+.nx-mascot-avatar [data-asleep] [data-part="feet"] { fill: var(--mascot-line); }
+.nx-mascot-avatar [data-asleep] [data-part="cheeks"] { opacity: 0.4; }

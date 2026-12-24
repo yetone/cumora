@@ -1,4 +1,6 @@
 import IORedis from 'ioredis'
+import type { AvatarKind, Mascot } from '../../shared/mascot.js'
+import type { ToolKind } from '../../shared/toolKind.js'
 import type { AskKind, OpenAskCounts, PublicAsk } from './asks.js'
 import { env } from './env.js'
 
@@ -205,6 +207,9 @@ export interface StatusEvent extends TenantTagged {
   type: 'participants.status'
   participantId: string
   status: string
+  /** What an agent that works does with its tool, null if that has no kind.
+   *  Missing when the event only renews a status. */
+  tool?: ToolKind | null
   statusUpdatedAt?: string
 }
 
@@ -228,13 +233,16 @@ export interface ParticipantRosterChangedEvent extends TenantTagged {
   participantId: string
 }
 
-/** Fired when an agent's avatar gets (re-)generated. Clients patch their
- *  local participants store so the new portrait appears without waiting
- *  for the periodic refresh tick. */
+/** Fired when an agent's avatar changes. Clients patch their local
+ *  participants store so the new one appears without waiting for the
+ *  periodic refresh tick. */
 export interface AvatarEvent extends TenantTagged {
   type: 'participants.avatar'
   participantId: string
-  avatarUrl: string
+  avatarUrl: string | null
+  avatarKind: AvatarKind
+  /** Left out where only the portrait is new. */
+  mascot?: Mascot | null
 }
 
 /** Fired when a human accepts an invite or an agent is created. Every
@@ -254,6 +262,8 @@ export interface ParticipantAddedEvent extends TenantTagged {
     initial: string
     avatarBg: string
     avatarUrl: string | null
+    avatarKind: AvatarKind | null
+    mascot: Mascot | null
     status: string
     statusUpdatedAt: string | null
   }
