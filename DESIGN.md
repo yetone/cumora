@@ -98,6 +98,13 @@ The admin console (`src/app/admin/`) lives at `admin.<host>` or under `/admin` o
 - Two to four choices are segmented controls and one out of more is a pop-up button or a combobox. Approve, reject and suspend ask in an app dialog, which takes the optional note or reason; a failure stays in the dialog with the server's reason. The server's English text shows as it is.
 - Observability's totals are one sentence, not tiles. The daily chart stacks the top four purposes and Other in tints of the primary color. On a phone the filters move into a dialog. A rollup or agent row opens its calls in a side panel (a full-width sheet on a phone) that Escape and Android's Back close; the daemon table opens nothing.
 
+## Chat list
+
+The chat list (`src/app/chat/Sidebar.tsx`) tells a group from a 1:1 by a sign, never by a color: a group's name starts with `#` and a 1:1's with `@`, in a row and on a pinned tile.
+
+- The room's face says the rest in words: a group with its member count, or a 1:1 with an agent or with a teammate. Those words are the face's tooltip and its name for a screen reader, and the first line of the room's menu, where a touch screen reads them.
+- A whisper carries no sign.
+
 ## Room panel
 
 The room panel stacks what a message points at instead of showing only one item at a time (`src/app/panel/`: `PanelStack.tsx`, `PanelSheet.tsx`, `stack.tsx`).

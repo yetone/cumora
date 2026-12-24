@@ -8,7 +8,7 @@ import { describe, it } from 'node:test'
 import {
   deleteCategory, moveCategory, moveRoom, normalizeLayout, positionAt, pruneRooms, setCollapsed, type RoomLayout,
 } from '../src/app/chat/layoutModel'
-import { buildSections, inChatList, matchesFilter, peerLeft, pickRoom, prunePicks, unreadOf, type ListFilter, type Picks } from '../src/app/chat/listModel'
+import { buildSections, inChatList, listedKind, matchesFilter, peerLeft, pickRoom, prunePicks, unreadOf, type ListFilter, type Picks } from '../src/app/chat/listModel'
 import type { Conversation } from '../src/types'
 
 const room = (id: string, patch: Partial<Conversation> = {}): Conversation => ({
@@ -102,6 +102,15 @@ describe('view filters', () => {
 
   it('counts unread without muted rooms', () => {
     assert.equal(unreadOf(rooms), 4 + 1)
+  })
+
+  it('tells a group from a 1:1 with an agent or a teammate, and marks no whisper or email', () => {
+    assert.deepEqual(Object.fromEntries(rooms.map((c) => [c.id, listedKind(c, byId)])), {
+      group: 'group', 'dm-agent': 'agent', 'dm-human': 'human', tagged: 'human', whisper: null, muted: 'group', 'mute-over': 'group', project: 'group',
+    })
+    assert.equal(listedKind(room('mail', { kind: 'email' }), byId), null)
+    // Before the roster loads, the server's tag alone names a teammate.
+    assert.equal(listedKind(room('dm', { kind: 'direct', members: ['me', 'ann'], tag: 'human' }), {}), 'human')
   })
 
   it('leaves email threads to Mail, with the 1:1 rooms of members who left', () => {

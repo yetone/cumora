@@ -849,6 +849,12 @@ html.nx .nx-room:focus-visible { outline-offset: -2px; }
 }
 .nx-room-glyph svg { width: 16px; height: 16px; }
 .nx-room-glyph--faces { background: transparent; }
+/* The face that names its room's kind in a tooltip, and the sign before the
+   room's name: # for a group, @ for a 1:1. Both signs are as wide in mono, so
+   the names start in one line. The mono face is taller than the name's, and
+   its own line height would make the row 1px higher. */
+.nx-room-face { display: grid; flex: none; }
+.nx-room-sign { margin-right: 2px; font: 400 1em / 1 var(--font-mono); color: var(--muted-foreground); }
 /* A DM picked for a new group: tinted like the open room, with a check for a face. */
 .nx-room[data-picked],
 .nx-tile[data-picked] { background: var(--selected); }
