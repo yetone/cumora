@@ -344,6 +344,35 @@ test('[integration] a removed member can accept a new invite and becomes active 
   assert.equal(participant.rows[0].status, 'avail')
 })
 
+test('[integration] an invited member gets a 1:1 with a teammate tagged human and one with an agent untagged', async () => {
+  await seedOwnedWorkspace()
+  await seedUser(TARGET_ID)
+  await pool.query(
+    `INSERT INTO participants
+       (id, company_id, kind, name, role, initial, avatar_bg, status)
+     VALUES ('a-managed', 'co-managed', 'agent', 'Agent', NULL, 'A', '#abcdef', 'avail')`,
+  )
+  const rawToken = 'workspace-first-invite-token'
+  const tokenHash = createHash('sha256').update(rawToken).digest('base64url')
+  await pool.query(
+    `INSERT INTO company_invitations
+       (token_hash, company_id, invited_by, email, role, max_uses, expires_at)
+     VALUES ($1, 'co-managed', $2, $3, 'member', 1, NOW() + INTERVAL '1 day')`,
+    [tokenHash, OWNER_ID, `${TARGET_ID}@test.local`],
+  )
+
+  const accept = await fetch(`${targetBase}/api/invitations/${rawToken}/accept`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+  })
+  assert.equal(accept.status, 200)
+  const list = await fetch(`${targetBase}/api/conversations`, { headers: companyHeaders('co-managed') })
+  assert.equal(list.status, 200)
+  const rooms = await list.json() as Array<{ kind: string; members: string[]; tag: string | null }>
+  const tagWith = (peer: string) => rooms.find((room) => room.kind === 'direct' && room.members.includes(peer))?.tag
+  assert.equal(tagWith(OWNER_ID), 'human')
+  assert.equal(tagWith('a-managed'), null)
+})
+
 test('[integration] owner cannot delete their only workspace', async () => {
   await seedOwnedWorkspace()
   const response = await fetch(`${ownerBase}/api/companies/co-managed`, {

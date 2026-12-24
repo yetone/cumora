@@ -61,9 +61,12 @@ async function findOrCreateDirect(
   const id = `direct-${randomUUID().slice(0, 12)}`
   await client.query(
     `INSERT INTO conversations
-       (id, kind, title, members, company_id, topic)
-     VALUES ($1, 'direct', $2, $3::jsonb, $4, $5)`,
-    [id, `${aName} ↔ ${bName}`, JSON.stringify([aId, bId]), companyId, topic ?? null],
+       (id, kind, title, members, company_id, topic, tag)
+     VALUES ($1, 'direct', $2, $3::jsonb, $4, $5,
+             (SELECT CASE WHEN bool_and(p.kind = 'human') THEN 'human' END
+                FROM participants p
+               WHERE p.company_id = $4 AND p.id IN ($6, $7)))`,
+    [id, `${aName} ↔ ${bName}`, JSON.stringify([aId, bId]), companyId, topic ?? null, aId, bId],
   )
   // The insert's member trigger (migration 0002) sets updated_at to NOW(), so a listing time goes on after it.
   if (listedAt) await client.query(`UPDATE conversations SET updated_at = $2 WHERE id = $1`, [id, listedAt])
