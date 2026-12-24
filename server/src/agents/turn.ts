@@ -1713,10 +1713,10 @@ export async function runAgentTurn(agentId: string, options: AgentTurnOptions = 
     }, 2_000)
     busyHeartbeat.unref?.()
   }
-  const startStatusHeartbeat = (status: 'thinking' | 'working' | 'waiting') => {
+  const startStatusHeartbeat = (status: 'thinking' | 'working' | 'waiting', tool: ToolKind | null) => {
     stopStatusHeartbeat()
     statusHeartbeat = setInterval(() => {
-      void runtime.heartbeatStatus(agentId, status)
+      void runtime.heartbeatStatus(agentId, status, tool)
         .then(() => runtime.recordEvent({
           runId, agentId, companyId: runCompanyId,
           kind: 'status.heartbeat',
@@ -1862,7 +1862,7 @@ export async function runAgentTurn(agentId: string, options: AgentTurnOptions = 
   }
   const setAgentStatus = async (status: 'avail' | 'working' | 'thinking' | 'waiting' | 'resting', tool: ToolKind | null = null) => {
     if (status === 'thinking' || status === 'working' || status === 'waiting') {
-      startStatusHeartbeat(status)
+      startStatusHeartbeat(status, tool)
     } else {
       stopStatusHeartbeat()
     }

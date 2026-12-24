@@ -448,9 +448,13 @@ runtimeRouter.post('/status', withAgent(async (c, req, res) => {
 }))
 
 runtimeRouter.post('/status/heartbeat', withAgent(async (c, req, res) => {
-  const body = req.body as { status?: string } | undefined
+  const body = req.body as { status?: string; tool?: unknown } | undefined
   if (!body?.status) { res.status(400).json({ error: 'status required' }); return }
-  await inprocClient.heartbeatStatus(c.sub, body.status as 'working' | 'thinking' | 'waiting')
+  // A renewal changes nothing. An older daemon names no tool and a newer one
+  // may name a kind this server does not know: the event then names none
+  // either, and the apps keep the tool they show.
+  const tool = isToolKind(body.tool) || body.tool === null ? body.tool : undefined
+  await inprocClient.heartbeatStatus(c.sub, body.status as 'working' | 'thinking' | 'waiting', tool)
   res.json({ ok: true })
 }))
 

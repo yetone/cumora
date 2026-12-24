@@ -101,8 +101,21 @@ test('setStatus: a fetch failure does NOT kill the turn', async () => {
 
 test('heartbeatStatus: a fetch failure does NOT kill the heartbeat tick (or the turn)', async () => {
   const client = makeClientThatAlwaysFails()
-  await assert.doesNotReject(client.heartbeatStatus('agent-foo', 'working'))
+  await assert.doesNotReject(client.heartbeatStatus('agent-foo', 'working', null))
   assert.ok(warnLog.some((l) => l.includes('heartbeatStatus(working)')))
+})
+
+test('heartbeatStatus: the renewal names the tool, and none when it has none to name', async () => {
+  const sent: unknown[] = []
+  const fetchImpl = (async (_input: unknown, init?: RequestInit) => {
+    sent.push(JSON.parse(String(init?.body)))
+    return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } })
+  }) as unknown as typeof fetch
+  const client = new HttpRuntimeClient({ baseUrl: 'http://stub-runtime.invalid', token: 'stub-token', fetchImpl, timeoutMs: 1_000 })
+  await client.heartbeatStatus('agent-foo', 'working', 'read')
+  await client.heartbeatStatus('agent-foo', 'working', null)
+  await client.heartbeatStatus('agent-foo', 'working', undefined)
+  assert.deepEqual(sent, [{ status: 'working', tool: 'read' }, { status: 'working', tool: null }, { status: 'working' }])
 })
 
 // ── publishTyping ──────────────────────────────────────────────────────
