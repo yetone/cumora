@@ -301,8 +301,10 @@ test('for less motion each state is one picture, without rings, winks or a runni
 async function rosterWith(t: TestContext, one: Participant) {
   t.mock.timers.enable({ apis: ['setInterval'] })
   let hear: (e: unknown) => void = () => {}
+  let woken = 0
   const modules: Record<string, unknown> = {
     zustand: await import('zustand'),
+    '@/lib/avatarCache': { wakeAvatarImgs: () => { woken++ } },
     '@/lib/tenant-events': {},
     '@/stores/auth': { commitIfContextCurrent: async <T,>(ask: () => Promise<T>, commit: (answer: T) => void) => commit(await ask()) },
     '@/api/client': {
@@ -315,7 +317,7 @@ async function rosterWith(t: TestContext, one: Participant) {
   const settle = () => new Promise((resolve) => setImmediate(resolve))
   roster.bootParticipants()
   await settle()
-  return { hear, settle, useParticipants: roster.useParticipants }
+  return { hear, settle, useParticipants: roster.useParticipants, woken: () => woken }
 }
 
 test('an avatar that somebody saves shows at once, and a new portrait keeps the mascot', async (t) => {
@@ -336,7 +338,7 @@ test('a roster keeps an avatar kind that the server did not send as missing, whi
 
 test('an agent keeps its tool while its status is renewed and the roster is read again, but not over a gap in the socket', async (t) => {
   const at = new Date().toISOString()
-  const { hear, settle, useParticipants } = await rosterWith(t, agent({ status: 'working', statusUpdatedAt: at }))
+  const { hear, settle, useParticipants, woken } = await rosterWith(t, agent({ status: 'working', statusUpdatedAt: at }))
   const tool = () => useParticipants.getState().byId.a.tool
 
   const status = { type: 'participants.status', participantId: 'a', status: 'working', statusUpdatedAt: at }
@@ -348,6 +350,7 @@ test('an agent keeps its tool while its status is renewed and the roster is read
   hear({ type: 'hello' })
   await settle()
   assert.equal(tool(), null)
+  assert.equal(woken(), 1, 'pictures that failed while the server was away are tried again')
   hear({ ...status, tool: 'terminal' })
   assert.equal(tool(), 'terminal')
 })
