@@ -208,7 +208,7 @@ export interface StatusEvent extends TenantTagged {
   participantId: string
   status: string
   /** What an agent that works does with its tool, null if that has no kind.
-   *  Missing when the event only renews a status. */
+   *  Missing when a renewal names no kind that the server knows. */
   tool?: ToolKind | null
   statusUpdatedAt?: string
 }

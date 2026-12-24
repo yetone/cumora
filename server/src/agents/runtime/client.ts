@@ -239,8 +239,10 @@ export interface AgentRuntimeClient {
   setStatus(agentId: string, status: 'avail' | 'working' | 'thinking' | 'waiting' | 'resting', tool?: ToolKind | null): Promise<void>
   /** Renew a busy-status lease without changing the semantic status —
    *  used by the per-turn keep-alive heartbeat so the UI doesn't show
-   *  the agent as stale mid-turn. */
-  heartbeatStatus(agentId: string, status: 'working' | 'thinking' | 'waiting'): Promise<void>
+   *  the agent as stale mid-turn. `tool` names the tool again, for apps
+   *  that were opened since it was called. It is not optional, so that no
+   *  caller leaves it out: `undefined` is a renewal that names no tool. */
+  heartbeatStatus(agentId: string, status: 'working' | 'thinking' | 'waiting', tool: ToolKind | null | undefined): Promise<void>
   /** Publish a "typing in convo X" indicator. Multiple calls coalesce
    *  visually; pass `done: true` to clear. */
   publishTyping(args: {

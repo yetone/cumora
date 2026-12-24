@@ -209,8 +209,7 @@ function request(actor: Actor, wanted: Doing) {
 }
 
 function wink(actor: Actor) {
-  // A turn's start or end is a mark already, and a wink would cut it short.
-  if (still() || stepOf(actor) === TURN) return
+  if (still()) return
   actor.head = { program: once(POSTED, actor.doing.mode, actor.doing.tool), index: 0, since: timeOf(actor) }
   wake()
 }
@@ -225,7 +224,8 @@ function wire() {
   ws.on((e) => {
     if (e.type !== 'message.new' || !TALK_KINDS.has(e.message.kind)) return
     const actor = actors.get(e.message.authorId)
-    if (actor) wink(actor)
+    // A turn's start or end is a mark already, and a wink would cut it short.
+    if (actor && stepOf(actor) !== TURN) wink(actor)
   })
   reducedMotion?.addEventListener('change', wake)
   const hold = () => { heldUntil = clock() + HOLD }

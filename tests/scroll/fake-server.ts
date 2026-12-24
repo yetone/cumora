@@ -100,9 +100,10 @@ export async function startFakeServer(distDir: string) {
    * `message.delta` frames, then a done `message.delta` and `message.new`
    * with the same id. Resolves with the final message. Its sequence is the one
    * it took at the start (server/src/redis.ts), so a message sent meanwhile
-   * comes after it.
+   * comes after it. With all its text out, the stream ends once `endAfter`
+   * settles, so a test can read the reply while it is still streaming.
    */
-  async function stream(roomId: string, authorId: string, text: string, { intervalMs = 40, seed = 1 } = {}) {
+  async function stream(roomId: string, authorId: string, text: string, { intervalMs = 40, seed = 1, endAfter = Promise.resolve() as Promise<unknown> } = {}) {
     const m = makeMessage(roomId, authorId, text)
     emit({ type: 'typing', conversationId: roomId, agentId: authorId, done: false })
     await sleep(300)
@@ -110,6 +111,7 @@ export async function startFakeServer(distDir: string) {
       emit({ type: 'message.delta', conversationId: roomId, messageId: m.id, authorId, delta, sequence: m.sequence, done: false })
       await sleep(intervalMs)
     }
+    await endAfter
     const msgs = room(roomId).messages
     let at = msgs.length
     while (at > 0 && msgs[at - 1].sequence > m.sequence) at--

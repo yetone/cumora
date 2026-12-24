@@ -3285,6 +3285,20 @@ function readAgentBody(b: AgentBody): {
   return out as ReturnType<typeof readAgentBody>
 }
 
+interface SavedAvatar { avatar_url: string | null; avatar_kind: AvatarKind; mascot: Mascot | null }
+
+/** Tells the other screens of the avatar an agent has now. */
+async function announceAvatar(client: PoolClient, companyId: string, participantId: string, saved: SavedAvatar): Promise<void> {
+  await enqueueBroadcast(client, CH_STATUS, {
+    type: 'participants.avatar',
+    participantId,
+    avatarUrl: saved.avatar_url,
+    avatarKind: saved.avatar_kind,
+    mascot: saved.mascot,
+    companyId,
+  })
+}
+
 api.post('/agents', async (req, res) => {
   // Agents are shared workspace identities — they speak on behalf of the
   // company, hold their own LLM budget, and can email out. Restricting
@@ -3353,19 +3367,12 @@ api.post('/agents', async (req, res) => {
   if (!creation.created && data.mascot) {
     try {
       await withOutboxTransaction(async (client) => {
-        const { rows: [saved] } = await client.query<{ avatar_url: string | null; avatar_kind: AvatarKind; mascot: Mascot | null }>(
+        const { rows: [saved] } = await client.query<SavedAvatar>(
           `SELECT avatar_url, avatar_kind, mascot FROM participants WHERE id = $1 AND company_id = $2`,
           [agentId, tenant],
         )
         if (!saved) return
-        await enqueueBroadcast(client, CH_STATUS, {
-          type: 'participants.avatar',
-          participantId: agentId,
-          avatarUrl: saved.avatar_url,
-          avatarKind: saved.avatar_kind,
-          mascot: saved.mascot,
-          companyId: tenant,
-        })
+        await announceAvatar(client, tenant, agentId, saved)
       })
     } catch (e) { console.warn('[agents] the avatar of the request was not announced', e) }
   }
@@ -3474,20 +3481,13 @@ api.put('/agents/:id', async (req, res) => {
   if (sets.length === 0) { res.status(400).json({ error: 'nothing to update' }); return }
   params.push(id, tenant)
   await withOutboxTransaction(async (client) => {
-    const { rows: [saved] } = await client.query<{ avatar_url: string | null; avatar_kind: AvatarKind; mascot: Mascot | null }>(
+    const { rows: [saved] } = await client.query<SavedAvatar>(
       `UPDATE participants SET ${sets.join(', ')} WHERE id = $${params.length - 1} AND company_id = $${params.length}
        RETURNING avatar_url, avatar_kind, mascot`,
       params,
     )
     if (!saved || (data.avatarUrl === undefined && !data.avatarKind && !data.mascot)) return
-    await enqueueBroadcast(client, CH_STATUS, {
-      type: 'participants.avatar',
-      participantId: id,
-      avatarUrl: saved.avatar_url,
-      avatarKind: saved.avatar_kind,
-      mascot: saved.mascot,
-      companyId: tenant,
-    })
+    await announceAvatar(client, tenant, id, saved)
   })
   const { invalidatePersonaCache } = await import('../agents/personas.js')
   invalidatePersonaCache(id)
