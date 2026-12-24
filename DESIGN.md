@@ -104,6 +104,7 @@ The admin console (`src/app/admin/`) lives at `admin.<host>` or under `/admin` o
 The chat list (`src/app/chat/Sidebar.tsx`) tells a group from a 1:1 by a sign, never by a color: a group's name starts with `#` and a 1:1's with `@`, in a row and on a pinned tile.
 
 - The room's face says the rest in words: a group with its member count, or a 1:1 with an agent or with a teammate. Those words are the face's tooltip and its name for a screen reader, and the first line of the room's menu, where a touch screen reads them.
+- A 1:1 says with whom only when the list knows: by the server's tag, or once the roster holds its members. Until then it shows the sign alone.
 - A whisper carries no sign.
 
 ## Room panel

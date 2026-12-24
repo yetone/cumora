@@ -109,8 +109,14 @@ describe('view filters', () => {
       group: 'group', 'dm-agent': 'agent', 'dm-human': 'human', tagged: 'human', whisper: null, muted: 'group', 'mute-over': 'group', project: 'group',
     })
     assert.equal(listedKind(room('mail', { kind: 'email' }), byId), null)
-    // Before the roster loads, the server's tag alone names a teammate.
-    assert.equal(listedKind(room('dm', { kind: 'direct', members: ['me', 'ann'], tag: 'human' }), {}), 'human')
+  })
+
+  it('says with whom a 1:1 is only once the roster holds its members, or by the server\'s tag before that', () => {
+    const dm = (patch: Partial<Conversation> = {}) => room('dm', { kind: 'direct', members: ['me', 'ann'], ...patch })
+    assert.equal(listedKind(dm(), {}), null, 'a teammate\'s 1:1 is not called an agent\'s while the roster loads')
+    assert.equal(listedKind(dm(), { me: byId.me }), null)
+    assert.equal(listedKind(dm({ tag: 'human' }), {}), 'human')
+    assert.equal(listedKind(room('group'), {}), 'group')
   })
 
   it('leaves email threads to Mail, with the 1:1 rooms of members who left', () => {

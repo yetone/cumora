@@ -862,6 +862,11 @@ function KindFace({ c, kind, size }: { c: Conversation; kind: ListedKind | null;
   return <span className="nx-room-face" role="img" aria-label={label} title="" {...tip}><RoomGlyph c={c} size={size} /></span>
 }
 
+function KindSign({ c }: { c: Conversation }) {
+  const sign = KIND_SIGN[c.kind]
+  return sign ? <span className="nx-room-sign" aria-hidden>{sign}</span> : null
+}
+
 const RoomTile = memo(function RoomTile({ c, active }: { c: Conversation; active: boolean }) {
   const coarse = useCoarse()
   const pick = usePick(c, active, true)
@@ -890,7 +895,7 @@ const RoomTile = memo(function RoomTile({ c, active }: { c: Conversation; active
         {pick.picked ? <PickedFace size={coarse ? 44 : 40} /> : <KindFace c={c} kind={kind} size={coarse ? 44 : 40} />}
         <UnreadMark unread={unread} alerts={alertsIn(c)} asks={asksOf([c])} tone={muted ? 'muted' : undefined} className="nx-tile__badge" />
       </span>
-      <span className="nx-tile__name">{kind && <span className="nx-room-sign" aria-hidden>{KIND_SIGN[kind]}</span>}{c.title}</span>
+      <span className="nx-tile__name"><KindSign c={c} />{c.title}</span>
     </a>
   )
 })
@@ -1024,7 +1029,7 @@ export const RoomRow = memo(function RoomRow({ c, active, swipes = false, pickab
       {pick.picked ? <PickedFace size={coarse ? 44 : 36} /> : <KindFace c={c} kind={kind} size={coarse ? 44 : 36} />}
       <span className="nx-room__main">
         <span className="nx-room__top">
-          <span className="nx-room__title">{kind && <span className="nx-room-sign" aria-hidden>{KIND_SIGN[kind]}</span>}{c.title}</span>
+          <span className="nx-room__title"><KindSign c={c} />{c.title}</span>
           {muted && <MutedMark until={c.mutedUntil} />}
           {c.tag === 'human' && <span className="nx-chip nx-room__tag">{t('convo.teammateTag')}</span>}
           {fresh && <span className="nx-chip nx-room__tag" data-fresh>{pulledBy ? t('chats.freshPulledBy', { name: pulledBy }) : t('chats.fresh')}</span>}

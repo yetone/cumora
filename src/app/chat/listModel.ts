@@ -37,15 +37,19 @@ export function matchesFilter(c: Conversation, f: ListFilter, byId: Kinds): bool
  *  or with a teammate. */
 export type ListedKind = 'group' | 'agent' | 'human'
 
-/** Null for a whisper or an email thread, which the list marks as neither. */
+/** Null for a whisper or an email thread, which the list marks as neither, and
+ *  for a 1:1 with a member the roster does not hold yet: until it does, only
+ *  the server's tag tells a teammate from an agent. */
 export function listedKind(c: Pick<Conversation, 'kind' | 'tag' | 'members'>, byId: Kinds): ListedKind | null {
   if (c.kind === 'group') return 'group'
   if (c.kind !== 'direct') return null
+  if (c.tag !== 'human' && c.members.some((m) => !byId[m])) return null
   return peopleOnly(c, byId) ? 'human' : 'agent'
 }
 
-/** The sign before a room's name. */
-export const KIND_SIGN: Record<ListedKind, string> = { group: '#', agent: '@', human: '@' }
+/** The sign before a room's name. It reads no roster, so a name stays in place
+ *  when the roster arrives. */
+export const KIND_SIGN: Partial<Record<Conversation['kind'], string>> = { group: '#', direct: '@' }
 
 /** A 1:1 room whose other member has left: an off-boarded agent or a removed
  *  member. Its history stays on the server, and re-hiring the agent brings it
