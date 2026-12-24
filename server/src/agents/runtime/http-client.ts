@@ -195,7 +195,7 @@ export class HttpRuntimeClient implements AgentRuntimeClient {
   async heartbeatStatus(
     _agentId: string,
     status: 'working' | 'thinking' | 'waiting',
-    tool?: ToolKind | null,
+    tool: ToolKind | null | undefined,
   ): Promise<void> {
     // Heartbeat is a TTL refresh on the status pill. Missing one is
     // harmless; failing the turn would be self-defeating.
