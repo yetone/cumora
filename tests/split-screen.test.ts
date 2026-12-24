@@ -5,48 +5,7 @@
  */
 import assert from 'node:assert/strict'
 import { beforeEach, describe, it } from 'node:test'
-
-const loc = { pathname: '/', search: '' }
-let entries: Array<{ url: string; state: unknown }> = []
-let index = 0
-const listeners: Record<string, Array<() => void>> = {}
-const fire = (type: string) => { for (const cb of listeners[type] ?? []) cb() }
-const setUrl = (url: string) => {
-  const [p, q] = url.split('?')
-  loc.pathname = p
-  loc.search = q ? `?${q}` : ''
-}
-const move = (n: number) => {
-  index = Math.max(0, Math.min(entries.length - 1, index + n))
-  setUrl(entries[index].url)
-  fire('popstate')
-}
-const win = {
-  innerWidth: 0,
-  screen: { width: 0, height: 0 },
-  addEventListener(type: string, cb: () => void) { (listeners[type] ??= []).push(cb) },
-  removeEventListener(type: string, cb: () => void) { listeners[type] = (listeners[type] ?? []).filter((x) => x !== cb) },
-  dispatchEvent() { return true },
-}
-const g = globalThis as Record<string, unknown>
-g.window = win
-g.document = { addEventListener() {}, visibilityState: 'visible' }
-g.location = loc
-g.history = {
-  get state() { return entries[index].state },
-  pushState(s: unknown, _t: string, url: string) {
-    entries = [...entries.slice(0, index + 1), { url, state: s }]
-    index += 1
-    setUrl(url)
-  },
-  replaceState(s: unknown, _t: string, url: string) {
-    entries[index] = { url, state: s }
-    setUrl(url)
-  },
-  back() { move(-1) },
-  go(n: number) { move(n) },
-}
-g.Event = class { constructor(public type: string) {} }
+import { fire, loc, reset, win } from './fake-history'
 
 const { getRoute, navigate, openPeek, parseRoute, swapsRoom } = await import('../src/app/router')
 const { fitsSplit } = await import('../src/app/splitScreen')
@@ -106,11 +65,9 @@ describe('Back after a room opens another', () => {
   const folded = () => screen(555, 555, 876)
   const thread = () => openPeek({ kind: 'thread', id: 'm1' })
 
-  beforeEach(() => {
-    entries = [{ url: '/', state: { nxDepth: 0 } }]
-    index = 0
-    setUrl('/')
-  })
+  const depth = () => (history.state as { nxDepth: number }).nxDepth
+
+  beforeEach(() => reset(['/', { nxDepth: 0 }]))
 
   it('leaves for the list on a split screen', () => {
     unfolded()
@@ -141,6 +98,39 @@ describe('Back after a room opens another', () => {
     assert.equal(url(), '/c/b')
     history.back()
     assert.equal(url(), '/')
+  })
+
+  it('closes the sheet and panel of the open room when it is picked again', () => {
+    unfolded()
+    navigate('/c/a')
+    navigate('/c/a?room=1')
+    thread()
+    navigate('/c/a')
+    assert.equal(url(), '/c/a')
+    assert.equal(depth(), 1)
+    history.back()
+    assert.equal(url(), '/')
+  })
+
+  it('leaves a room for a tab without keeping the room’s entry or a second one of the list', () => {
+    unfolded()
+    navigate('/c/a')
+    thread()
+    navigate('/boards', { replace: true })
+    assert.deepEqual([url(), depth()], ['/boards', 0])
+
+    reset(['/', { nxDepth: 0 }])
+    navigate('/c/a')
+    navigate('/', { replace: true })
+    assert.deepEqual([url(), depth()], ['/', 0])
+  })
+
+  it('stacks the open room picked again in one column', () => {
+    folded()
+    navigate('/c/a')
+    thread()
+    navigate('/c/a')
+    assert.equal(depth(), 3)
   })
 
   it('returns to the room before, and its panel, in one column', () => {
