@@ -105,9 +105,10 @@ export function Composer({ convoId, threadRootId = null, phone = false, onSent }
   const [poll, setPoll] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [emoji, setEmoji] = useState(false)
-  // Set for the render before a send clears the chips, so they are out of the
-  // composer's box when onSent measures it. Their exit keeps them drawn for
-  // 0.15 s, and the transcript would move once more when they go.
+  // Set for the render before a send clears the reply and the files. That
+  // render leaves their chips out, so the composer's box is what it will be
+  // when onSent measures it: the exit of the chips' row keeps it drawn for
+  // 0.15 s, and the transcript would move once more when it goes.
   const [sending, setSending] = useState(false)
   const plus = useMenu()
   const finishTyping = useTypingSignal(convoId, draft.text, !isThread)
@@ -299,16 +300,15 @@ export function Composer({ convoId, threadRootId = null, phone = false, onSent }
         {(replying || files.items.length > 0 || files.skipped) && (
           <motion.div
             className="nx-composer__chips"
-            style={{ display: sending ? 'none' : undefined }}
             initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 6 }}
             transition={T_QUICK}
           >
-            {files.items.length > 0 && (
+            {!sending && files.items.length > 0 && (
               <ComposerFiles items={files.items} onRemove={files.remove} onRetry={files.retry} />
             )}
-            {replying && (
+            {!sending && replying && (
               <span className="nx-composer__chip">
                 <span className="nx-composer__chip-label">{t('composer.replyingTo', { name: replyName ?? replying.authorId })}</span>
                 <span className="nx-composer__chip-text">{replying.body.slice(0, 140).replace(/\n/g, ' ')}</span>

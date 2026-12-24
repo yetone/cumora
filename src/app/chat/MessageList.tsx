@@ -9,7 +9,7 @@
  *  - Entrance motion is CSS on transform/opacity/clip-path and plays once per
  *    message per session, so scrolling back never replays it.
  */
-import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type MutableRefObject, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type MutableRefObject, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import {
   RichBody, SystemRow, artifactKey, artifactRefsForMessage,
@@ -39,7 +39,7 @@ import { IconButton, INERT, Menu, Spinner, useCoarse, useMenu, useTooltip, type 
 import { IAlert, IArrowDown, IArrowUp, ICheck, ICode, ICopy, IDownload, IFile, IMore, IReply, ISpark, IThread, IWhisper, IChevronRight } from '../ui/icons'
 import { AskCard } from './AskCard'
 import { answerReplies, cardOf, isAnswer, NO_ANSWER_REPLIES, questionOf, roomPill, roomTalk, waitingQuestion } from './cardAnswers'
-import { ChatScroller, DrawnApart, type ChatScrollerHandle } from './ChatScroller'
+import { ChatScroller, type ChatScrollerHandle } from './ChatScroller'
 import { failureDetail, failureReason, failureText } from './failures'
 import { buildItems, floatingDay, hiddenFromTranscript, loadOlderUntilShown, rowMessages, TALK_KINDS, type DayPill, type Item, type Pos, type Stamp } from './model'
 import { NoticeRun, openedStarts } from './NoticeRun'
@@ -787,11 +787,10 @@ function createDayFloat() {
 type DayFloat = ReturnType<typeof createDayFloat>
 
 /** A day separator. Its pill reports to the floating day, which takes its place under the header. */
-function DayChip({ day, prev, label, watch }: { day: number; prev: number | null; label: string; watch: DayFloat['watch'] }) {
+function DayChip({ day, prev, label, watch, apart }: { day: number; prev: number | null; label: string; watch: DayFloat['watch']; apart: boolean }) {
   const pill = useRef<HTMLSpanElement>(null)
   // The floating day reads `prev` as the day of the rows above this chip in
   // the view, which it is not while the chip's row is drawn apart from them.
-  const apart = useContext(DrawnApart)
   useEffect(() => {
     const el = pill.current
     return el && !apart ? watch(el, day, prev) : undefined
@@ -1078,18 +1077,20 @@ export function MessageList({ convoId, bottomInset, find, phone, latest }: {
     // Keyed on the hit alone: new messages arriving must not yank the view back.
   }, [currentHit])
 
-  const renderItem = (index: number): ReactNode => {
+  const renderItem = (index: number, apart: boolean): ReactNode => {
     const it = items[index]
+    // Nobody has seen a row drawn apart: it enters when it comes to the view.
+    const enters = (key: string) => !apart && isFresh(seen, key)
     const before = it.day ? items[index - 1] : undefined
     const sep = it.day
-      ? <DayChip day={startOfDay(it.day)} prev={before ? startOfDay(before.at) : null} label={dayLabel(it.day, locale, t('msg.today'), t('msg.yesterday'))} watch={float.watch} />
+      ? <DayChip day={startOfDay(it.day)} prev={before ? startOfDay(before.at) : null} label={dayLabel(it.day, locale, t('msg.today'), t('msg.yesterday'))} watch={float.watch} apart={apart} />
       : it.pause !== null
         ? <div className="nx-pause"><span>{pauseText(t, it.pause)}</span></div>
         : null
     if (it.type === 'work') return <>{sep}<WorkRun item={it} author={byId[it.authorId]} /></>
     if (it.type === 'fail') return <>{sep}<FailureLine item={it} author={byId[it.authorId]} /></>
     const hl = it.key === currentHit ? 'current' : hitSet.has(it.key) ? 'match' : undefined
-    if (it.type === 'answer') return <>{sep}<AnswerLine msg={it.msg} author={byId[it.msg.authorId]} rise={isFresh(seen, it.key)} hl={hl} /></>
+    if (it.type === 'answer') return <>{sep}<AnswerLine msg={it.msg} author={byId[it.msg.authorId]} rise={enters(it.key)} hl={hl} /></>
     if (it.type === 'line') {
       return (
         <>
@@ -1101,10 +1102,10 @@ export function MessageList({ convoId, bottomInset, find, phone, latest }: {
       )
     }
     if (liveSet.has(it.msg.id)) {
-      streamed.add(it.msg.id)
-      return <>{sep}<LiveBubble id={it.msg.id} author={byId[it.msg.authorId]} pos={it.pos} stamp={it.stamp} at={it.at} fresh={isFresh(seen, it.key)} /></>
+      if (!apart) streamed.add(it.msg.id)
+      return <>{sep}<LiveBubble id={it.msg.id} author={byId[it.msg.authorId]} pos={it.pos} stamp={it.stamp} at={it.at} fresh={enters(it.key)} /></>
     }
-    const fresh = isFresh(seen, it.key) && !streamed.has(it.msg.id)
+    const fresh = enters(it.key) && !streamed.has(it.msg.id)
     const about = questionOf(rawRef.current, it.msg.quoted)
     return (
       <>
