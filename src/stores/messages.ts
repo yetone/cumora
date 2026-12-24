@@ -318,7 +318,10 @@ export function olderSettled(id: string): Promise<void> {
 }
 
 function sortMessagesStable(messages: Message[]): Message[] {
-  return [...messages].sort(bySequence)
+  return messages
+    .map((message, index) => ({ message, index }))
+    .sort((a, b) => bySequence(a.message, b.message) || a.index - b.index)
+    .map((x) => x.message)
 }
 
 function mergeFetchedMessages(current: Message[] | undefined, incoming: Message[]): Message[] {
