@@ -94,7 +94,8 @@ const unwatched = () => {}
  *  when it fails. A failed `<img>` never stays on screen. */
 export function useAvatarImg(src: string | null): { showImg: boolean; onError: () => void } {
   const watch = useCallback((notify: () => void) => (src === null ? unwatched : watchAvatarImg(src, notify)), [src])
-  const failed = useSyncExternalStore(watch, () => src !== null && avatarImgFailed(src))
+  const hasFailed = () => src !== null && avatarImgFailed(src)
+  const failed = useSyncExternalStore(watch, hasFailed, hasFailed)
   const onError = useCallback(() => { if (src !== null) failAvatarImg(src) }, [src])
   return { showImg: src !== null && !failed, onError }
 }
