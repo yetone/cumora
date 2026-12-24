@@ -30,6 +30,9 @@ function retry(src: string) {
   failure.waiting = true
   setTimeout(() => {
     const probe = new Image()
+    // A picture can come from another host, and a retry must not tell that
+    // host where the app runs when the <img> itself does not.
+    probe.referrerPolicy = 'no-referrer'
     probe.onload = () => {
       failures.delete(src)
       tell(src)

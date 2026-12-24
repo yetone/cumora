@@ -19,7 +19,9 @@ const page = { visibilityState: 'visible' }
 class Probe {
   onload?: () => void
   onerror?: () => void
+  referrerPolicy = ''
   set src(url: string) {
+    assert.equal(this.referrerPolicy, 'no-referrer', 'a retry must not tell another host where the app runs')
     asked.push(url)
     if (loads.has(url)) this.onload?.()
     else this.onerror?.()
