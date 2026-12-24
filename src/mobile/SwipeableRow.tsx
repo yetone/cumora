@@ -86,7 +86,8 @@ export function SwipeableRow({ actions, children, className }: SwipeableRowProps
     const close = () => {
       open.current = false
       setRevealed(false)
-      x.set(0)
+      // jump also stops the spring of a row just let go. set leaves it running, and the row opens again.
+      x.jump(0)
     }
     window.addEventListener('resize', close)
     return () => window.removeEventListener('resize', close)
