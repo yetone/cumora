@@ -25,14 +25,18 @@
 .nx-phone__pushed { position: absolute; inset: 0; background: var(--background); }
 /* A split screen (splitScreen.ts): the chat list stays beside the room. */
 html.nx { --nx-split-list: 300px; }
-.nx-phone__split { display: grid; grid-template-columns: var(--nx-split-list) minmax(0, 1fr); height: 100%; }
+.nx-phone__beside { position: absolute; inset: 0 0 0 var(--nx-split-list); }
 
 /* One screen pushed over another (mobile/PushStack.tsx). */
 .nx-push__under,
 .nx-push__over { --nx-push-aside: 0.3; will-change: transform; transition: transform 460ms cubic-bezier(0.25, 0.3, 0.1, 1); }
-.nx-push__under:has(+ .nx-push__over:not([data-away])) { transform: translateX(calc(var(--nx-push-aside) * -100%)); }
+.nx-push__under:not([data-split]):has(+ .nx-push__over:not([data-away])) { transform: translateX(calc(var(--nx-push-aside) * -100%)); }
 .nx-push__over { z-index: 1; touch-action: pan-y; }
 .nx-push__over[data-away] { transform: translateX(100%); pointer-events: none; }
+/* Side by side on a split screen, with no slide. The two elements stay the
+   same ones, so neither screen remounts when the screen folds or unfolds. */
+.nx-push__under[data-split] { right: auto; width: var(--nx-split-list); transition: none; }
+.nx-push__over[data-split] { left: var(--nx-split-list); transition: none; touch-action: auto; }
 
 /* ── Desktop title strip ───────────────────────────────────────────── */
 /* 44px matches the traffic-light position and the Windows overlay height

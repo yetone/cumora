@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef } from 'react'
+import { lazy, Suspense } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useT, type MessageKey } from '@/lib/i18n'
 import { PushStack } from '@/mobile/PushStack'
@@ -65,25 +65,16 @@ function PhoneChats() {
   const route = useRoute()
   const split = useSplitScreen()
   const roomId = route.section === 'chats' ? route.id : null
-  const list = <RecentRooms activeId={roomId}><Sidebar phone /></RecentRooms>
-  // A room that was beside the list is simply there once the screen folds: it does not slide in.
-  const wasSplit = useRef(false)
-  if (split) {
-    wasSplit.current = true
-    return (
-      <div className="nx-phone__split">
-        {list}
-        {roomId ? <ChatView convoId={roomId} phone /> : <ChatEmpty />}
-      </div>
-    )
-  }
   return (
-    <PushStack
-      base={list}
-      top={roomId && <ChatView convoId={roomId} phone />}
-      onBack={() => goBack(href({ section: 'chats' }))}
-      initial={!wasSplit.current}
-    />
+    <>
+      <PushStack
+        base={<RecentRooms activeId={roomId}><Sidebar phone /></RecentRooms>}
+        top={roomId && <ChatView convoId={roomId} phone />}
+        onBack={() => goBack(href({ section: 'chats' }))}
+        split={split}
+      />
+      {split && !roomId && <div className="nx-phone__beside"><ChatEmpty /></div>}
+    </>
   )
 }
 

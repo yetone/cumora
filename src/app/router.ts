@@ -8,6 +8,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useSyncExternalStore, type MouseEvent } from 'react'
 import { bindShellBack } from './hardwareBack'
+import { splitScreen } from './splitScreen'
 
 export type Section =
   | 'chats' | 'mail' | 'whispers' | 'boards' | 'calendar' | 'docs'
@@ -236,16 +237,24 @@ export function useRoomOpen(id: string): boolean {
   return useSyncExternalStore(subscribe, open, open)
 }
 
+/** On a split screen a room takes the place of the one beside the list, so Back
+ *  leaves the room for the list as on a phone, whatever opened it: a row, a
+ *  menu, the palette, a notification. */
+export const swapsRoom = (from: Route, to: Route, split: boolean): boolean =>
+  split && from.section === 'chats' && to.section === 'chats' && from.id !== null && to.id !== null && from.id !== to.id
+
 export function navigate(to: string, opts: { replace?: boolean; mark?: string } = {}): void {
   if (to === location.pathname + location.search) return
   const cur = navState()
-  const nxDepth = opts.replace ? cur.nxDepth : cur.nxDepth + 1
+  const [path, query = ''] = to.split('?')
+  const replace = opts.replace || swapsRoom(getRoute(), parseRoute(path, query), splitScreen())
+  const nxDepth = replace ? cur.nxDepth : cur.nxDepth + 1
   const panelled = new URLSearchParams(to.split('?')[1] ?? '').has('peek')
   const nxFrom = !panelled ? undefined : getRoute().stack.length > 0 ? (cur.nxFrom ?? cur.nxDepth) : cur.nxDepth
   const state: NavState = { nxDepth }
   if (nxFrom !== undefined) state.nxFrom = nxFrom
   if (opts.mark !== undefined) state.nxMark = opts.mark
-  if (opts.replace) history.replaceState(state, '', to)
+  if (replace) history.replaceState(state, '', to)
   else history.pushState(state, '', to)
   window.dispatchEvent(new Event(NAV_EVENT))
 }

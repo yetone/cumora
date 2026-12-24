@@ -29,7 +29,7 @@ import { haptic } from '../haptics'
 import { openPalette, useAdmin, useHold, useLastPresent } from '../hooks'
 import { getRoute, href, linkClick, navigate, useRoomOpen, useRoute } from '../router'
 import { unreadBadge, useDepartedIds, useIsOwner } from '../shellState'
-import { splitScreen, useSplitScreen } from '../splitScreen'
+import { useSplitScreen } from '../splitScreen'
 import {
   IAgents, IArrowDown, IArrowLeft, IArrowRight, IArrowUp, IBell, IBellOff, IChat, ICheck, IChecks, IChevronDown, IClock, IExit, IEye, IEyeOff,
   IFolder, IListFilter, IMail, IPencil, IPin, IPlus, ISearch, ITrash, IUsers, IWhisper, IX,
@@ -816,8 +816,7 @@ function usePick(c: Conversation, active: boolean, pickable: boolean) {
           return
         }
         clearPicks()
-        // A split screen swaps the room beside the list, so Back leaves it for the list as on a phone.
-        linkClick(e, { replace: active || (splitScreen() && getRoute().id !== null) })
+        linkClick(e, { replace: active })
       },
       onKeyDown: (e: React.KeyboardEvent<HTMLAnchorElement>) => {
         if (e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return

@@ -4,7 +4,9 @@
  */
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
+import { parseRoute, swapsRoom } from '../src/app/router'
 import { fitsSplit } from '../src/app/splitScreen'
+import { tabBarLimit } from '../src/app/tabBarLayout'
 
 /** A full-screen window on a display of this size, upright and on its side. */
 const bothWays = (short: number, long: number) => [fitsSplit(short, short), fitsSplit(long, short)]
@@ -26,5 +28,24 @@ describe('fitsSplit', () => {
   it('keeps a window that shares a large screen in one column while it is narrow', () => {
     assert.equal(fitsSplit(540, 821), false)
     assert.equal(fitsSplit(600, 821), true)
+  })
+})
+
+describe('a split screen', () => {
+  it('shows three tabs under the chat list, whatever the width', () => {
+    assert.equal(tabBarLimit(false, true), 3)
+    assert.equal(tabBarLimit(true, true), 3)
+  })
+
+  it('swaps the room beside the list, and stacks every other move', () => {
+    const at = (path: string) => parseRoute(path, '')
+    assert.equal(swapsRoom(at('/c/a'), at('/c/b'), true), true)
+    // A phone and a desktop push, so Back returns to the room before.
+    assert.equal(swapsRoom(at('/c/a'), at('/c/b'), false), false)
+    // From the list, so Back returns to it.
+    assert.equal(swapsRoom(at('/'), at('/c/b'), true), false)
+    // The room's own entries: its sheet and its panel.
+    assert.equal(swapsRoom(at('/c/a'), parseRoute('/c/a', 'room=1'), true), false)
+    assert.equal(swapsRoom(at('/c/a'), at('/mail/b'), true), false)
   })
 })
