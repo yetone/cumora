@@ -637,6 +637,7 @@ const ENDINGS = {
   'a code block in a quote': 'Intro.\n\n> ```ts\n> const a = 1',
   'a list in a list of paragraphs': 'Intro.\n\n- one\n\n  - two\n\n- three\n\n  - four',
   'a footnote': 'Intro.[^1]\n\n[^1]: a note',
+  'a diagram that does not parse yet': 'Intro.\n\n```mermaid\ngraph TD\n  A[',
 }
 // Endings drawn as a block of their own, with no line of text for the caret:
 // what each ends in, and a selector that finds it once it is drawn. The
@@ -681,6 +682,10 @@ test('a streaming reply ends in one caret, whatever block its text ends in', asy
     expect(reply.carets, `carets after ${ending}`).toBe(1)
     expect(reply.final, `height of the reply after ${ending}, once the caret is gone`).toBeCloseTo(reply.height, 1)
   }
+  // A mention is a box drawn in the line: the caret follows it on that line.
+  const reply = await streamedReply(room, page, 'Intro endamention @a-nova', 'endamention', '.nx-mention')
+  expect(reply.carets, 'carets after a mention').toBe(1)
+  expect(reply.final, 'height of the reply after a mention, once the caret is gone').toBeCloseTo(reply.height, 1)
 })
 
 test('a streaming reply that ends in no line of text has no caret', async ({ room, page }) => {
@@ -691,6 +696,12 @@ test('a streaming reply that ends in no line of text has no caret', async ({ roo
     expect(reply.carets, `carets after ${ending}`).toBe(0)
     expect(reply.final, `height of the reply after ${ending}`).toBeCloseTo(reply.height, 1)
   }
+  // A diagram is drawn from each part of its source that parses. The mark is
+  // its last label, so the one read is the one drawn from the whole source.
+  const diagram = ['```mermaid', 'graph TD', '  A[Draft] --> B[endadiagram]', '```'].join('\n')
+  const reply = await streamedReply(room, page, `${WIDE}\n\n${diagram}`, 'endadiagram', '.nx-mermaid:not([aria-busy]) svg')
+  expect(reply.carets, 'carets after a diagram').toBe(0)
+  expect(reply.final, 'height of the reply after a diagram').toBeCloseTo(reply.height, 1)
 })
 
 // The newest row is drawn wherever the view is, so that it is measured as it
