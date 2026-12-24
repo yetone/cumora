@@ -61,6 +61,7 @@ npm run typecheck              # frontend types
 npm run server:typecheck       # server types
 npm test                       # unit tests (node:test) for server + workers + frontend lib
 npm run test:integration       # integration suite, see the env var below
+npm run test:scroll            # transcript scroll in Chromium and WebKit, see below
 npm run guard:big-brain        # architecture guard, see below
 npm run guard:llm-tracked      # architecture guard, see below
 npm run guard:engine-registry  # architecture guard, see below
@@ -85,12 +86,23 @@ rules are on; noisy or intentional-pattern style rules are off, while the a11y
 rules are enforced incrementally (useButtonType, ARIA roles/props, and core
 accessibility rules are active).
 
-Both TypeScript projects are `strict`. Tests live in five places:
-`tests/` (frontend lib units), `server/src/__integration__` (integration,
-opt-in via the env var above), `server/src/__tests__` (server units),
-`workers/email-gate/src`, and `workers/r2-gate/src`. `npm test` runs all of
-those except integration. The worker glob is `workers/**/*.test.ts`, which
-is why `npm run setup` installs both workers instead of a bare `npm install`.
+`npm run test:scroll` builds the app into `tests/scroll/.out/` and plays chat
+situations (messages arriving, replies streaming, rows growing late, older
+pages loading, the keyboard, jumps) against a fake server, at desktop and phone
+size. It records where the transcript's rows are in every painted frame and
+fails when the view moves by itself more than 1px. A frame that stalls (see
+`STALL_MS` in `tests/scroll/harness.ts`) may show its growth one frame late,
+so a busy machine does not fail it. Install its browsers once with
+`npx playwright install chromium webkit`, and run one browser with
+`npm run test:scroll -- --project 'webkit-*'`.
+
+Both TypeScript projects are `strict`. Tests live in six places:
+`tests/` (frontend lib units), `tests/scroll/` (the transcript's scrolling, in
+real browsers), `server/src/__integration__` (integration, opt-in via the env
+var above), `server/src/__tests__` (server units), `workers/email-gate/src`,
+and `workers/r2-gate/src`. `npm test` runs all of those except integration and
+scrolling. The worker glob is `workers/**/*.test.ts`, which is why `npm run
+setup` installs both workers instead of a bare `npm install`.
 
 ## Three architecture invariants (enforced in CI)
 

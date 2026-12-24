@@ -6,6 +6,7 @@
  */
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
+import { flushSync } from 'react-dom'
 import { useShallow } from 'zustand/react/shallow'
 import { ws } from '@/api/client'
 import { isMuted } from '@/lib/conversationRow'
@@ -195,7 +196,9 @@ export function ChatView({ convoId, phone = false }: { convoId: string; phone?: 
   useEffect(() => {
     const el = composerBox.current
     if (!el) return
-    const ro = new ResizeObserver(() => setComposerH(Math.ceil(el.getBoundingClientRect().height)))
+    // Rendered inside the observer's callback, so the transcript keeps its
+    // newest row above the bar in the frame the bar changes size.
+    const ro = new ResizeObserver(() => flushSync(() => setComposerH(Math.ceil(el.getBoundingClientRect().height))))
     // border-box: the keyboard and the bottom safe area change only the
     // region's padding, which the default content box never reports.
     ro.observe(el, { box: 'border-box' })

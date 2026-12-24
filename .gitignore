@@ -51,6 +51,9 @@ ios/App/.symlinks
 # Electron builder output
 release/
 
+# The transcript scroll tests' app build, results and report
+tests/scroll/.out/
+
 # Runtime-generated user content (AI portraits + image uploads)
 server/uploads/
 

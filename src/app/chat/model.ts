@@ -28,7 +28,9 @@ export type Pos = 'single' | 'first' | 'middle' | 'last'
 export type Stamp = 'turn' | 'slot' | 'hidden'
 
 /** `day` marks the first row of a calendar day; `pause` is the silence (ms)
- *  before a row that starts a pause line. A row never has both. */
+ *  before a row that starts a pause line. A row never has both. A row that
+ *  gathers messages is keyed by its newest, so its key holds while an older
+ *  page adds messages to it: the list keeps the reader's row in place by key. */
 export type Item =
   | { type: 'msg'; key: string; msg: Message; mine: boolean; pos: Pos; stamp: Stamp; day: Date | null; pause: number | null; at: Date }
   /** One agent's tool and thought messages in a row, drawn as one chip that opens to each step. */
@@ -109,9 +111,6 @@ export function buildItems(messages: readonly Message[], meId: string | null, kn
     const breaks = day !== null || pause !== null
 
     if (failureText(m) !== null) {
-      // Keyed by its newest failure: an older page joins a failure line at its
-      // top, and a key that held would keep the row mounted while the list's
-      // anchor looks for the rows added above it.
       if (outage && outage.authorId === m.authorId && sameDay(outage.at, at) && !opened.has(m.id)) {
         outage.msgs.push(m)
         outage.key = `f-${m.id}`
@@ -125,6 +124,7 @@ export function buildItems(messages: readonly Message[], meId: string | null, kn
     if (WORK_KINDS.has(m.kind)) {
       if (last?.type === 'work' && last.authorId === m.authorId && !breaks) {
         last.msgs.push(m)
+        last.key = `w-${keyOf(m)}`
         last.at = at
       } else {
         out.push({ type: 'work', key: `w-${keyOf(m)}`, authorId: m.authorId, msgs: [m], day, pause, at })
@@ -161,31 +161,8 @@ export function rowMessages(it: Item): Message[] {
   return it.type === 'work' || it.type === 'fail' ? it.msgs : [it.msg]
 }
 
-/** The row holding the message with this id, or -1. A row that gathers
- *  messages changes its key as they join it, so it is found by a message. A
- *  bubble looked up while it waited for its server id had its client id as
- *  its id, so it is also found by that client id once the id changes. */
-export function rowIndexOf(items: readonly Item[], id: string): number {
-  const at = items.findIndex((it) => rowMessages(it).some((m) => m.id === id))
-  return at >= 0 ? at : items.findIndex((it) => rowMessages(it).some((m) => m.clientId === id))
-}
-
-/**
- * The transcript's scroll anchor: Virtuoso keeps its place on a prepend only
- * if firstItemIndex drops by exactly the rows added above, so MessageList
- * counts how far the first row it showed has moved down. `id` is that row's
- * first message (null before any row); the result is where it stands now,
- * or, once it is gone, the first row, which becomes the anchor.
- */
-export function listAnchor(items: readonly Item[], id: string | null): { id: string | null; index: number } {
-  const index = id === null ? -1 : rowIndexOf(items, id)
-  if (index >= 0) return { id, index }
-  const first = items[0]
-  return { id: first ? rowMessages(first)[0].id : null, index: 0 }
-}
-
-/** Virtuoso asks for older rows again only once the first row it shows
- *  changes. A page whose messages all join the first row (an agent's long
+/** The list asks for older rows again only once its first row changes. A
+ *  page whose messages all join the first row (an agent's long
  *  run of steps) adds no row above it, so this pages on until one does, the
  *  history ends, or a page brings nothing. Resolves whether the rows changed. */
 export async function loadOlderUntilShown(

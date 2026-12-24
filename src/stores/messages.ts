@@ -10,17 +10,13 @@ import { getMeId } from '@/stores/auth'
  *  server's default cap; keep these in sync. */
 export const MESSAGES_PAGE_SIZE = 80
 
-/** Starting value for react-virtuoso's `firstItemIndex`. The virtualized
- *  message list anchors its scroll on prepend ONLY when we hand it a
- *  firstItemIndex that decreases by the number of rows prepended; without it,
- *  loading older history jumps the viewport or stalls at the top. Base is
- *  arbitrary-large so a long session of paging upward never reaches 0. */
-export const VIRTUOSO_FIRST_INDEX_BASE = 1_000_000
+/** A reply in flight; `at` is when its first delta came. */
+export interface Streaming { body: string; conversationId: string; authorId: string; sequence: number; at: string }
 
 export interface MessagesState {
   byConvo: Record<string, Message[]>
   /** in-flight streaming bodies, keyed by message id */
-  streaming: Record<string, { body: string; conversationId: string; authorId: string; sequence: number }>
+  streaming: Record<string, Streaming>
   /** which agents are currently typing in each conversation */
   typing: Record<string, string[]>
   loaded: Set<string>
@@ -32,12 +28,6 @@ export interface MessagesState {
   /** In-flight loadOlder calls — guards against double-fire when the
    *  virtualized list scroll keeps tripping the start-reached threshold. */
   loadingOlder: Set<string>
-  /** Per-convo react-virtuoso `firstItemIndex`. Starts at
-   *  VIRTUOSO_FIRST_INDEX_BASE on first load and is decremented by the number
-   *  of rows prepended on each loadOlder, so the list keeps its scroll anchor
-   *  when older history is paged in. Updated in the SAME `set` as `byConvo`
-   *  so the data growth and the index shift land in one render. */
-  firstItemIndex: Record<string, number>
   errors: Record<string, string>
 
   loadConversation: (id: string) => Promise<void>
@@ -302,9 +292,21 @@ function withAsk(s: MessagesState, ask: PublicAsk): Partial<MessagesState> {
   return { byConvo: { ...s.byConvo, [ask.conversationId]: next } }
 }
 
-function sequenceOf(m: Message): number | null {
+export function sequenceOf(m: Message): number | null {
   const raw = (m as Message & { sequence?: unknown }).sequence
   return typeof raw === 'number' && Number.isFinite(raw) ? raw : null
+}
+
+/** Resolves once no older page of the room is on its way. */
+export function olderSettled(id: string): Promise<void> {
+  if (!useMessages.getState().loadingOlder.has(id)) return Promise.resolve()
+  return new Promise((resolve) => {
+    const unsubscribe = useMessages.subscribe((s) => {
+      if (s.loadingOlder.has(id)) return
+      unsubscribe()
+      resolve()
+    })
+  })
 }
 
 function sortMessagesStable(messages: Message[]): Message[] {
@@ -405,7 +407,6 @@ export const useMessages = create<MessagesState>((set, get) => ({
   loading: new Set(),
   hasMoreOlder: {},
   loadingOlder: new Set(),
-  firstItemIndex: {},
   errors: {},
 
   async loadConversation(id) {
@@ -427,7 +428,6 @@ export const useMessages = create<MessagesState>((set, get) => ({
         loaded: new Set(s.loaded).add(id),
         loading: new Set([...s.loading].filter((x) => x !== id)),
         hasMoreOlder: { ...s.hasMoreOlder, [id]: hasMore },
-        firstItemIndex: { ...s.firstItemIndex, [id]: s.firstItemIndex[id] ?? VIRTUOSO_FIRST_INDEX_BASE },
       }))
     } catch (err) {
       console.warn('[messages] loadConversation failed', err)
@@ -473,8 +473,8 @@ export const useMessages = create<MessagesState>((set, get) => ({
   async loadOlder(id) {
     const s = get()
     // Guard: nothing loaded yet, no more pages known, or another loadOlder
-    // is already mid-flight (virtuoso start-reached fires more than once
-    // during a single momentum scroll).
+    // is already mid-flight (the list asks again for every older row it
+    // draws during a single momentum scroll).
     if (!s.loaded.has(id)) return
     if (s.hasMoreOlder[id] === false) return
     if (s.loadingOlder.has(id)) return
@@ -498,22 +498,11 @@ export const useMessages = create<MessagesState>((set, get) => ({
       const msgs = await api.getMessages(id, { before: oldest, limit: MESSAGES_PAGE_SIZE })
       const normalized = msgs.map(fromApi)
       const hasMore = normalized.length >= MESSAGES_PAGE_SIZE
-      set((s) => {
-        const prev = s.byConvo[id] ?? []
-        const merged = mergeFetchedMessages(prev, normalized)
-        // Every fetched row is strictly older than the cursor, so the net-new
-        // rows (after dedup) all land at the FRONT. Shift firstItemIndex down
-        // by that count in the same update as the data, so react-virtuoso
-        // keeps the scroll anchored instead of jumping/stalling.
-        const prepended = Math.max(0, merged.length - prev.length)
-        const base = s.firstItemIndex[id] ?? VIRTUOSO_FIRST_INDEX_BASE
-        return {
-          byConvo: { ...s.byConvo, [id]: merged },
-          hasMoreOlder: { ...s.hasMoreOlder, [id]: hasMore },
-          loadingOlder: new Set([...s.loadingOlder].filter((x) => x !== id)),
-          firstItemIndex: { ...s.firstItemIndex, [id]: base - prepended },
-        }
-      })
+      set((s) => ({
+        byConvo: { ...s.byConvo, [id]: mergeFetchedMessages(s.byConvo[id] ?? [], normalized) },
+        hasMoreOlder: { ...s.hasMoreOlder, [id]: hasMore },
+        loadingOlder: new Set([...s.loadingOlder].filter((x) => x !== id)),
+      }))
     } catch (err) {
       console.warn('[messages] loadOlder failed', err)
       set((s) => ({
@@ -594,14 +583,10 @@ export const useMessages = create<MessagesState>((set, get) => ({
       })
     } else if (e.type === 'message.delta') {
       clearTypingExpiry(e.conversationId, e.authorId)
+      // The streamed body stays until message.new replaces it with the final
+      // message in one update, so no frame shows neither.
       if (e.done) {
-        set((s) => {
-          const { [e.messageId]: _drop, ...rest } = s.streaming
-          return {
-            streaming: rest,
-            typing: withoutTypingAgent(s.typing, e.conversationId, e.authorId),
-          }
-        })
+        set((s) => ({ typing: withoutTypingAgent(s.typing, e.conversationId, e.authorId) }))
         return
       }
       set((s) => {
@@ -616,6 +601,7 @@ export const useMessages = create<MessagesState>((set, get) => ({
               conversationId: e.conversationId,
               authorId: e.authorId,
               sequence: e.sequence,
+              at: cur?.at ?? new Date().toISOString(),
             },
           },
         }

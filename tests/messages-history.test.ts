@@ -54,7 +54,6 @@ function setup(last: number, cache: Message[] = messages(1, 80)) {
   store.setState({
     byConvo: { chat: cache },
     hasMoreOlder: { chat: false },
-    firstItemIndex: { chat: exports.VIRTUOSO_FIRST_INDEX_BASE },
   })
   const sequences = () => store.getState().byConvo.chat.map((m) => (m as ApiMessage).sequence)
   return { store, api, requests, sequences }
@@ -71,13 +70,11 @@ describe('message history after reconnect', () => {
       ] as const) {
         it(`fills cached 1–80 through ${last} without gaps or duplicates`, async () => {
           const { store, requests, sequences } = setup(last)
-          const anchor = store.getState().firstItemIndex.chat
           await store.getState()[method]('chat')
 
           assert.deepEqual(sequences(), messages(1, last).map((m) => m.sequence))
           assert.deepEqual(requests.map((r) => r.before), [...cursors])
           assert.ok(requests.every((r) => r.limit === 80))
-          assert.equal(store.getState().firstItemIndex.chat, anchor)
           assert.equal(store.getState().loaded.has('chat'), true)
         })
       }
@@ -171,17 +168,14 @@ describe('message history after reconnect', () => {
     assert.deepEqual(sequences(), messages(1, 201).map((m) => m.sequence))
   })
 
-  it('leaves older history and its scroll anchor to loadOlder', async () => {
+  it('leaves older history to loadOlder', async () => {
     const { store, requests, sequences } = setup(280, messages(81, 160))
     store.setState({ hasMoreOlder: { chat: true } })
-    const anchor = store.getState().firstItemIndex.chat
     await store.getState().reloadConversation('chat')
     assert.deepEqual(sequences(), messages(81, 280).map((m) => m.sequence))
-    assert.equal(store.getState().firstItemIndex.chat, anchor)
 
     await store.getState().loadOlder('chat')
     assert.deepEqual(sequences(), messages(1, 280).map((m) => m.sequence))
     assert.equal(requests.at(-1)?.before, 81)
-    assert.equal(store.getState().firstItemIndex.chat, anchor - 80)
   })
 })
