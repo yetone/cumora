@@ -4,8 +4,9 @@
  * near the view and keeps the scroll. Anchored to the end, it follows the
  * newest content while the view is at the end, and otherwise keeps the row at
  * the top of the view in place through rows that arrive, grow, or load above
- * it. Nothing else writes the scroll position but a notice run closed from
- * under the reader (NoticeRun.tsx).
+ * it. Apart from this, only a row writes the scroll position, to keep its own
+ * content in view: a notice run closed from under the reader does
+ * (NoticeRun.tsx).
  */
 import { createContext, forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'

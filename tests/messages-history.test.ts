@@ -179,3 +179,15 @@ describe('message history after reconnect', () => {
     assert.equal(requests.at(-1)?.before, 81)
   })
 })
+
+describe('the order of a room\'s messages', () => {
+  it('puts a message without a sequence last, live and fetched alike', async () => {
+    const { store } = setup(3, messages(1, 2))
+    const ids = () => store.getState().byConvo.chat.map((m) => m.id)
+    const unnumbered = { ...messages(9, 9)[0], id: 'm-unnumbered', sequence: undefined } as unknown as ApiMessage
+    store.getState().applyEvent({ type: 'message.new', conversationId: 'chat', message: unnumbered })
+    assert.deepEqual(ids(), ['m-1', 'm-2', 'm-unnumbered'])
+    await store.getState().reloadConversation('chat')
+    assert.deepEqual(ids(), ['m-1', 'm-2', 'm-3', 'm-unnumbered'])
+  })
+})

@@ -28,9 +28,10 @@ export type Pos = 'single' | 'first' | 'middle' | 'last'
 export type Stamp = 'turn' | 'slot' | 'hidden'
 
 /** `day` marks the first row of a calendar day; `pause` is the silence (ms)
- *  before a row that starts a pause line. A row never has both. A row that
- *  gathers messages is keyed by its newest, so its key holds while an older
- *  page adds messages to it: the list keeps the reader's row in place by key. */
+ *  before a row that starts a pause line. A row never has both. A work run and
+ *  a failure line gather messages and are keyed by their newest, so the key
+ *  holds while an older page adds messages to them: the list keeps the
+ *  reader's row in place by key. */
 export type Item =
   | { type: 'msg'; key: string; msg: Message; mine: boolean; pos: Pos; stamp: Stamp; day: Date | null; pause: number | null; at: Date }
   /** One agent's tool and thought messages in a row, drawn as one chip that opens to each step. */
