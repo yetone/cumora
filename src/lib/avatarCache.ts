@@ -42,16 +42,13 @@ function retry(src: string) {
   }, 500 * failure.retries)
 }
 
-/** The app is back in front or back online: the pictures on screen get their
- *  retries again, and the others are forgotten until an avatar shows them. */
+/** The app is back in front or back online: every failed picture gets its
+ *  retries again. Those on screen use them now, the others once an avatar
+ *  shows them (`watchAvatarImg`). */
 function wake() {
   for (const [src, failure] of failures) {
-    if (!shown.has(src)) {
-      failures.delete(src)
-      continue
-    }
     failure.retries = 0
-    retry(src)
+    if (shown.has(src)) retry(src)
   }
 }
 
@@ -78,10 +75,13 @@ export function failAvatarImg(src: string): void {
   retry(src)
 }
 
-/** Calls `notify` when `src` fails or loads again, until the returned function runs. */
+/** An avatar shows `src` until the returned function runs: `notify` is called
+ *  when the picture fails or loads again, and a failed one uses the retries it
+ *  has left. */
 export function watchAvatarImg(src: string, notify: () => void): () => void {
   const watchers = shown.get(src) ?? new Set()
   shown.set(src, watchers.add(notify))
+  retry(src)
   return () => {
     watchers.delete(notify)
     if (watchers.size === 0) shown.delete(src)

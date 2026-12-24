@@ -97,7 +97,7 @@ test('it is tried again three times, later each time, and then left until the ap
   assert.equal(askedFor(src), 5, 'a picture that loaded is not asked for again')
 })
 
-test('the app waking forgets a failed picture that no avatar shows', (t) => {
+test('a failed picture that no avatar shows waits for one, and is then tried out of sight', (t) => {
   const tick = clock(t)
   const src = url('left')
   const unwatch = watchAvatarImg(src, () => {})
@@ -108,6 +108,16 @@ test('the app waking forgets a failed picture that no avatar shows', (t) => {
   unwatch()
   listeners.online()
   tick(60_000)
-  assert.equal(askedFor(src), 3)
-  assert.equal(avatarImgFailed(src), false, 'the next avatar that shows it tries it itself')
+  assert.equal(askedFor(src), 3, 'the app woke, and nothing shows the picture')
+
+  // A row with it scrolls into view. It starts without the picture.
+  watchAvatarImg(src, () => {})
+  assert.equal(avatarImgFailed(src), true)
+  tick(500)
+  assert.equal(askedFor(src), 4)
+
+  // A second row of it mounts while that retry is under way: no retries of its own.
+  watchAvatarImg(src, () => {})
+  for (const wait of [1000, 1500, 60_000]) tick(wait)
+  assert.equal(askedFor(src), 6)
 })
