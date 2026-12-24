@@ -46,7 +46,7 @@ import { getTriageEconomics, getWakeEconomics } from '../agents/observability.js
 import { resolveKanbanAssigneeChange, wakeKanbanAgents } from '../agents/kanban-wake.js'
 import { isBoardDueOn } from '../agents/board-due-date.js'
 import { AgentCreationError, createAgentRecord } from '../agents/create.js'
-import { avatarSent, dressAgent, pictureSql } from '../agents/mascot.js'
+import { avatarSent, dressAgent, pictureSql, portraitSql } from '../agents/mascot.js'
 import { BUSY_STATUS_LEASE_MS } from '../status.js'
 import { randomUUID, randomBytes, createHash, timingSafeEqual } from 'node:crypto'
 import {
@@ -2792,7 +2792,7 @@ api.get('/participants', async (req, res) => {
   }>(
     `SELECT p.id, p.kind, p.name, p.role, p.initial,
             p.avatar_bg AS "avatarBg", ${pictureSql('p')} AS "avatarUrl",
-            CASE WHEN p.kind = 'agent' THEN p.avatar_url END AS "portraitUrl",
+            ${portraitSql('p')} AS "portraitUrl",
             CASE WHEN p.kind = 'agent' THEN p.avatar_kind END AS "avatarKind", p.mascot,
             p.status, p.status_updated_at AS "statusUpdatedAt",
             p.bio, p.tools, p.system_prompt AS "systemPrompt", p.model,

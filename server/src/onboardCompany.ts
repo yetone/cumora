@@ -16,7 +16,7 @@ import { randomUUID } from 'node:crypto'
 import type { AvatarKind, Mascot } from '../../shared/mascot.js'
 import { gravatarUrlForEmail } from './auth.js'
 import { ensureDirectConversation } from './agents/private_chat.js'
-import { pictureSql } from './agents/mascot.js'
+import { pictureSql, portraitSql } from './agents/mascot.js'
 import { CH_MESSAGE_NEW, CH_STATUS } from './redis.js'
 import { enqueueBroadcast, nudgeRealtimeOutbox } from './realtime-outbox.js'
 import { moveAllHandsPeople } from './db/migrations/0017-all-hands-agents-only.js'
@@ -384,7 +384,7 @@ export async function announceParticipant(args: {
       status: string; status_updated_at: string | null
     }>(
       `SELECT id, kind, name, role, initial, avatar_bg, ${pictureSql('participants')} AS avatar_url,
-              CASE WHEN kind = 'agent' THEN avatar_url END AS portrait_url,
+              ${portraitSql('participants')} AS portrait_url,
               CASE WHEN kind = 'agent' THEN avatar_kind END AS avatar_kind, mascot,
               status, status_updated_at
          FROM participants

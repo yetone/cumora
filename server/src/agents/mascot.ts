@@ -13,6 +13,9 @@ export function avatarText(p: AvatarRow): string | null {
 export const pictureSql = (participants: string): string =>
   `CASE WHEN ${participants}.kind = 'agent' AND ${participants}.avatar_kind = 'mascot' THEN NULL ELSE ${participants}.avatar_url END`
 
+export const portraitSql = (participants: string): string =>
+  `CASE WHEN ${participants}.kind = 'agent' THEN ${participants}.avatar_url END`
+
 /** An agent's avatar as the apps are sent it, with no `avatarUrl` while it shows
  *  its mascot, because an app from before mascots draws whatever that holds. */
 export const avatarSent = (agent: { avatar_kind: AvatarKind; avatar_url: string | null }) => ({

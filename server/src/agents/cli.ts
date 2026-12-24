@@ -17,7 +17,7 @@ import { CAPPED_LIST_ORDER } from '../calendar.js'
 import { env } from '../env.js'
 import type { CliAttachmentRead, CliResult, CliSideEffect } from './cli-result.js'
 import { fetchImageBytes } from './image-fetcher.js'
-import { avatarText, pictureSql } from './mascot.js'
+import { avatarSent, avatarText, pictureSql } from './mascot.js'
 import { stripLoneSurrogates } from './text-safety.js'
 import { dispatchMessagePush } from '../push.js'
 import { HttpError, askedOrAnsweredBy } from '../messages.js'
@@ -4317,8 +4317,7 @@ async function setAgentAvatarFromUrl(args: {
     await enqueueBroadcast(client, CH_STATUS, {
       type: 'participants.avatar',
       participantId: args.agentId,
-      avatarUrl: url,
-      portraitUrl: url,
+      ...avatarSent({ avatar_kind: 'portrait', avatar_url: url }),
       avatarKind: 'portrait',
       companyId: args.tenant,
     })

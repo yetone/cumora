@@ -11,6 +11,7 @@ import assert from 'node:assert/strict'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { runCli } from '../agents/cli.js'
+import { getLlmTopAgents } from '../agents/llm-ledger.js'
 import { dressAgent } from '../agents/mascot.js'
 import { inprocClient } from '../agents/runtime/inproc-client.js'
 import { generateAndPersistAvatar } from '../api/router.js'
@@ -214,22 +215,36 @@ test('[integration] an app is sent no picture to draw for an agent that shows it
   const found = (await (await send('GET', '/search?q=Mia')).json()) as { participants: Shown[] }
   assert.deepEqual(found.participants.filter((p) => p.id === id).map((p) => [p.avatarKind, p.avatarUrl]), [['mascot', null]])
 
-  await announceParticipant({ companyId: COMPANY, participantId: id })
-  const { rows } = await pool.query(
-    `SELECT payload->>'type' AS type, COALESCE(payload->'participant', payload) AS avatar FROM realtime_outbox
-      WHERE payload->>'type' = 'participants.avatar' OR payload->'participant'->>'id' = $1 ORDER BY created_at`,
-    [id],
+  await pool.query(`INSERT INTO agent_runs (id, agent_id, company_id) VALUES ('run-mia', $1, $2)`, [id, COMPANY])
+  const runs = (await (await send('GET', '/agents/observability/runs')).json()) as Array<{ id: string; agentAvatarUrl: string | null }>
+  assert.deepEqual(runs.filter((run) => run.id === 'run-mia').map((run) => run.agentAvatarUrl), [null])
+  await pool.query(
+    `INSERT INTO llm_calls_rollup (bucket_hour, company_id, agent_id, purpose, model, source) VALUES (date_trunc('hour', now()), $2, $1, 'reply', 'm', 'cloud')`,
+    [id, COMPANY],
   )
-  for (const type of ['participants.avatar', 'participants.added']) {
-    const { avatar } = rows.filter((row) => row.type === type).at(-1) ?? assert.fail(`no ${type}`)
-    assert.deepEqual([avatar.avatarKind, avatar.avatarUrl, avatar.portraitUrl], ['mascot', null, portrait], type)
+  assert.deepEqual((await getLlmTopAgents({ companyId: COMPANY })).filter((row) => row.agentId === id).map((row) => row.agentAvatarUrl), [null])
+
+  const told = async (type: string) => {
+    const { rows: [last] } = await pool.query(
+      `SELECT COALESCE(payload->'participant', payload) AS avatar FROM realtime_outbox
+        WHERE payload->>'type' = $1 AND $2 IN (payload->>'participantId', payload->'participant'->>'id')
+        ORDER BY created_at DESC LIMIT 1`,
+      [type, id],
+    )
+    const { avatarKind, avatarUrl, portraitUrl } = last?.avatar ?? assert.fail(`no ${type}`)
+    return [avatarKind, avatarUrl, portraitUrl]
   }
+  await announceParticipant({ companyId: COMPANY, participantId: id })
+  for (const type of ['participants.avatar', 'participants.added']) assert.deepEqual(await told(type), ['mascot', null, portrait], type)
 
   const listed = JSON.parse((await runCli(['--as', id, 'participants', '--json'])).text) as Array<{ id: string; avatar_url: string | null }>
   assert.deepEqual([id, OWNER].map((who) => listed.find((row) => row.id === who)?.avatar_url), [null, 'https://files.test/jo.webp'])
 
   assert.equal((await send('PUT', `/agents/${id}`, { avatarKind: 'portrait' })).status, 200)
   assert.deepEqual(await shown(id).then((p) => [p.avatarKind, p.avatarUrl, p.portraitUrl]), ['portrait', portrait, portrait])
+  assert.deepEqual(await told('participants.avatar'), ['portrait', portrait, portrait])
+  assert.equal((await send('PUT', `/agents/${id}`, { avatarKind: 'mascot' })).status, 200)
+  assert.deepEqual(await told('participants.avatar'), ['mascot', null, portrait])
 })
 
 test('[integration] an avatar that somebody saves while a portrait is drawn stays', async (t) => {
