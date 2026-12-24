@@ -41,7 +41,11 @@ before(async () => {
     return answer
   })
   mock.method(api, 'putPreferences', async (next: Prefs) => { stored[auth.getState().token ?? ''] = structuredClone(next) })
-  mock.method(api, 'getAllAutonomy', async () => [])
+  mock.method(api, 'getAllAutonomy', async () => {
+    const agentId = `agent of ${auth.getState().activeCompanyId}`
+    if (held) await new Promise<void>((open) => gates.push(open))
+    return [{ agentId }]
+  })
   mock.method(console, 'warn', () => {})
   auth = (await server.ssrLoadModule('/src/stores/auth.ts')).useAuth
   prefs = (await server.ssrLoadModule('/src/stores/preferences.ts')).usePrefs
@@ -86,6 +90,21 @@ test('changes the last account still had on their way are not written for the ne
   release()
   for (const write of writes) await assert.rejects(write, /session has changed/)
   assert.deepEqual(stored.ben, { rail: 'ben' })
+})
+
+test('agent settings of the last workspace that come late do not replace those of the next', async () => {
+  const enter = (id: string) => auth.setState((s) => ({ activeCompanyId: id, contextEpoch: s.contextEpoch + 1 }))
+  enter('w1')
+  held = true
+  const late = prefs.getState().load()
+  await settle()
+  enter('w2')
+  held = false
+  const next = prefs.getState().load()
+  await settle()
+  release()
+  await Promise.all([late, next])
+  assert.deepEqual(Object.keys(prefs.getState().autonomy), ['agent of w2'])
 })
 
 test('the session stays when the server names its person or the workspace changes', () => {
