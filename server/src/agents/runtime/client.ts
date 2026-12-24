@@ -31,6 +31,7 @@
  *     Promise<void>). HTTP retries / queueing handled inside the impl,
  *     not the caller.
  */
+import type { ToolKind } from '../../../../shared/toolKind.js'
 
 export interface InboxAttachment {
   url: string
@@ -233,8 +234,9 @@ export interface AgentRuntimeClient {
 
   // === Status + presence ===
   /** Set the agent's status pill ('avail' / 'thinking' / 'working' / etc).
-   *  Also broadcasts the status update over the appropriate channel. */
-  setStatus(agentId: string, status: 'avail' | 'working' | 'thinking' | 'waiting' | 'resting'): Promise<void>
+   *  Also broadcasts the status update over the appropriate channel, with the
+   *  kind of tool an agent that works is running. */
+  setStatus(agentId: string, status: 'avail' | 'working' | 'thinking' | 'waiting' | 'resting', tool?: ToolKind | null): Promise<void>
   /** Renew a busy-status lease without changing the semantic status —
    *  used by the per-turn keep-alive heartbeat so the UI doesn't show
    *  the agent as stale mid-turn. */

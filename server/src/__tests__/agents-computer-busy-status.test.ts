@@ -27,7 +27,7 @@ for (const [name, inbox, agenda] of [
     t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
       const path = new URL(url).pathname.replace('/runtime', '')
       if (path.endsWith('/runtime-token') || path.endsWith('-token')) return Response.json({ token: 'run', expiresInSeconds: 7200 })
-      if (path === '/status/heartbeat') { assert.deepEqual(JSON.parse(String(init.body)), { status: 'thinking' }); renewals++ }
+      if (path === '/status' && JSON.parse(String(init.body)).status === 'thinking') renewals++
       if (path === '/inbox') return Response.json({ rows: inbox })
       if (path === '/inbox-triage/payload') return Response.json({ verdict: { actionable: true, source: 'human-dm' } })
       if (path === '/agenda') return Response.json(agenda)

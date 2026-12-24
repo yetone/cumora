@@ -1277,19 +1277,24 @@ test('a Claude response written as several events is ledgered once, with the out
   await mkdir(home)
   const env = secureClaudeEnv(root, { PATH: `${binDir}:${process.env.PATH ?? ''}` })
 
-  const oneShot: EngineHopReport[] = []
-  const run = await getAdapter('claude').run({ home, prompt: 'go', env, onLog: () => {}, onHopUsage: (h) => oneShot.push(h), signal: new AbortController().signal })
-  assert.deepEqual(ledgered(oneShot), CLAUDE_TURN)
+  const hops: EngineHopReport[] = []
+  const seen: unknown[] = []
+  const hear = { onLog: () => {}, onTool: (kind: unknown) => { seen.push(kind) }, onHopUsage: (h: EngineHopReport) => { hops.push(h); seen.push('hop') } }
+  const tools = ['terminal', null, 'terminal', 'hop', 'hop', 'hop']
+  const run = await getAdapter('claude').run({ home, prompt: 'go', env, ...hear, signal: new AbortController().signal })
+  assert.deepEqual(ledgered(hops), CLAUDE_TURN)
+  assert.deepEqual(seen, tools, 'a tool call is told as it comes, before the usage of its response')
   assert.equal(run.model, 'claude-opus-5-5', 'the turn is priced on the main model, not a subagent\'s')
 
-  const hops: EngineHopReport[] = []
-  const session = getAdapter('claude').startSession!({ home, env, onLog: () => {}, onHopUsage: (h) => hops.push(h) })
+  const session = getAdapter('claude').startSession!({ home, env, ...hear })
   assert.ok(session)
   liveSessions.push(session)
   for (let turn = 0; turn < 2; turn++) {
     hops.length = 0
+    seen.length = 0
     const result: EngineRunResult = await session.send('go')
     assert.deepEqual(ledgered(hops), CLAUDE_TURN)
+    assert.deepEqual(seen, tools)
     assert.equal(result.model, 'claude-opus-5-5')
   }
 })

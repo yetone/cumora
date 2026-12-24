@@ -16,6 +16,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
+import type { ToolKind } from '../../../../shared/toolKind.js'
 import { pool } from '../../db/pool.js'
 import { clearHold, clearHeldAttempts } from '../seen-boundary.js'
 import { CH_MESSAGE_NEW, CH_TYPING, publish, redis } from '../../redis.js'
@@ -490,13 +491,15 @@ export class InProcRuntimeClient implements AgentRuntimeClient {
   }
 
   /** Avatar portraits for selected participants in the authenticated tenant.
+   *  An agent that shows its mascot has none to see.
    *  Returns rows in arbitrary order; caller filters out missing/local URLs
    *  before shipping them to the LLM. */
   async loadFaces(companyId: string, participantIds: string[]): Promise<FaceRow[]> {
     if (participantIds.length === 0) return []
     const { rows } = await pool.query<FaceRow>(
       `SELECT id, name, role, avatar_url FROM participants
-        WHERE company_id = $1 AND id = ANY($2::text[])`,
+        WHERE company_id = $1 AND id = ANY($2::text[])
+          AND (kind <> 'agent' OR avatar_kind = 'portrait')`,
       [companyId, participantIds],
     )
     return rows
@@ -517,9 +520,10 @@ export class InProcRuntimeClient implements AgentRuntimeClient {
   async setStatus(
     agentId: string,
     status: 'avail' | 'working' | 'thinking' | 'waiting' | 'resting',
+    tool: ToolKind | null = null,
   ): Promise<void> {
     try {
-      await setStatusImpl(agentId, status)
+      await setStatusImpl(agentId, status, tool)
     } catch (err) {
       console.warn(`[runtime] setStatus(${status}) failed — dropping`, err instanceof Error ? err.message : err)
     }

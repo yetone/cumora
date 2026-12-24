@@ -9,6 +9,7 @@
  * is what authenticates admin calls.
  */
 import { getAuthToken, useAuth } from '@/stores/auth'
+import type { AvatarKind, Mascot } from '../../shared/mascot'
 
 function origin(): string {
   if (typeof localStorage !== 'undefined') {
@@ -184,6 +185,8 @@ export interface LlmTopAgentRow {
   agentId: string | null
   companyId: string | null
   agentName: string | null
+  agentAvatarKind?: AvatarKind | null
+  agentMascot?: Mascot | null
   agentAvatarUrl: string | null
   agentAvatarBg: string | null
   agentInitial: string | null

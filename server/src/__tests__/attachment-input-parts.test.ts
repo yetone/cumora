@@ -89,4 +89,6 @@ test('the text files of one cloud wake share one excerpt allowance, newest messa
   assert.deepEqual(picked(['old', big], ['new', big]), ['new#0'])
   assert.deepEqual(picked(['old', big], ['mid', [file(KIB), file(KIB)]], ['new', [file(KIB)]]), ['new#0', 'mid#0', 'mid#1', 'old#0'])
   assert.deepEqual(picked(['zip', [file(KIB * KIB, 'application/zip'), file(KIB, 'application/json')]]), ['zip#1'])
+  const tiny = Array.from({ length: 16 }, () => file(1))
+  assert.deepEqual(picked(['old', tiny], ['new', tiny]), tiny.map((_, index) => `new#${index}`))
 })

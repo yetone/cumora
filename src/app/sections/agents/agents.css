@@ -209,25 +209,71 @@ html.nx .nx-dialog__body:has(> .nx-agents-editor) { padding: 0; overflow: hidden
 .nx-agents-danger-confirm__body.nx-agents-quiet { color: var(--muted-foreground); }
 .nx-agents-danger-confirm__actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px; }
 
-.nx-agents-look { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: var(--radius); background: var(--muted); }
-.nx-agents-look__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.nx-agents-look__text b { font-weight: 500; }
-.nx-agents-look__acts { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 4px; }
-
-.nx-agents-swatches { display: flex; flex-wrap: wrap; gap: 4px; }
-.nx-agents-swatch {
+/* ── Avatar (AvatarField.tsx) ──────────────────────────────────────── */
+.nx-agents-look { display: flex; flex-direction: column; gap: 12px; }
+.nx-agents-look:empty { display: none; }
+/* As tall as its Random button, which only the mascot has: the switch below must not move under the finger that pressed it. */
+.nx-agents-look .nx-agents-field-head { min-height: 20px; }
+.nx-agents-look .nx-seg { align-self: flex-start; }
+/* The preview beside the picks; the two stack once the editor is too narrow. */
+.nx-agents-look__cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; align-items: start; }
+.nx-agents-look__col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.nx-agents-look__stage {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  border-radius: var(--radius);
+  background: var(--muted);
+  pointer-events: none;
+}
+.nx-agents-look__msg { display: flex; align-items: flex-start; gap: 8px; }
+.nx-agents-look__msg > :last-child { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.nx-agents-look__msg b { font-weight: 600; }
+.nx-agents-look__names { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.nx-agents-look__names > * { max-width: 100%; }
+.nx-agents-look__names > * > :last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-agents-look__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px 0 4px;
+  border-radius: 999px;
+  background: var(--card);
+  box-shadow: 0 0 0 1px var(--border);
+}
+.nx-agents-look__lineup { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.nx-agents-look__me { display: inline-flex; border-radius: 999px; box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--primary); }
+.nx-agents-look__twin { margin: 0; font-size: var(--text-caption); color: var(--warn); }
+.nx-agents-look__choices { display: flex; flex-wrap: wrap; gap: 4px; }
+.nx-agents-look__choice {
   display: grid;
   place-items: center;
   width: 32px;
   height: 32px;
   padding: 0;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   background: none;
   cursor: pointer;
+  transition: background-color var(--duration-quick), opacity var(--duration-quick);
 }
-.nx-agents-swatch > span { width: 24px; height: 24px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--border); }
-.nx-agents-swatch[aria-pressed="true"] > span { box-shadow: 0 0 0 2px var(--popover), 0 0 0 4px var(--primary); }
+.nx-agents-look__choice[aria-pressed="true"],
+.nx-btn.nx-agents-look__pill[aria-pressed="true"] { background: var(--selected); box-shadow: inset 0 0 0 1.5px var(--primary); }
+.nx-agents-look__choice[aria-describedby]:not([aria-pressed="true"]) .nx-agents-look__swatch { opacity: 0.35; }
+@media (hover: hover) {
+  .nx-agents-look__choice:hover:not([aria-pressed="true"]) { background: var(--accent); }
+}
+.nx-agents-look__swatch { width: 18px; height: 18px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--border); }
+.nx-agents-look__choice .nx-mascot-avatar { width: 26px; height: 26px; }
+.nx-btn.nx-agents-look__pill { border-radius: 999px; }
+.nx-btn.nx-agents-look__pill[aria-pressed="true"] { color: var(--primary-ink); }
+
+.nx-agents-portrait { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: var(--radius); background: var(--muted); }
+.nx-agents-portrait__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.nx-agents-portrait__text b { font-weight: 500; }
+.nx-agents-portrait__acts { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 4px; }
 
 .nx-agents-pick { display: flex; align-items: center; gap: 8px; text-align: left; cursor: pointer; }
 .nx-agents-pick__value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -261,7 +307,12 @@ html.nx .nx-dialog__body:has(> .nx-agents-editor) { padding: 0; overflow: hidden
   .nx-agents-editor__foot .nx-btn { flex: 1; }
   .nx-agents-editor__discard-acts { width: 100%; }
   .nx-agents-danger-confirm__actions .nx-btn { flex: 1; }
-  .nx-agents-swatch { width: 44px; height: 44px; }
+  .nx-agents-look .nx-agents-field-head { min-height: 44px; }
+  .nx-agents-look .nx-seg__tab,
+  .nx-agents-look__choice { height: 44px; }
+  .nx-agents-look__choice { width: 44px; }
+  .nx-agents-look__choice .nx-mascot-avatar { width: 32px; height: 32px; }
+  .nx-agents-look__swatch { width: 24px; height: 24px; }
   .nx-agents-check { align-items: center; min-height: 44px; }
   .nx-agents-check input { width: 20px; height: 20px; margin: 0; }
 }

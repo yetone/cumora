@@ -39,6 +39,8 @@ import { cachedCodexProvider, codexProviderEnv, codexProviderFingerprint, codexP
 import { assertCodexProviderTransport, codexCommandInvocation } from './codex-rpc.js'
 import { type CodexTokens, codexTurnTokens } from './codex-usage.js'
 import { modelIdOrNull } from './model-id.js'
+import { toolKindIn } from './tool-kind.js'
+import type { ToolKind } from '../../../../shared/toolKind.js'
 import { supportsNativeFastMode } from '../../../../shared/native-fast-mode.js'
 import {
   CODING_COMMAND_MAX_CHARS, CODING_EXIT_REASON_MAX_CHARS, CODING_OUTPUT_MAX_CHARS, CODING_STDERR_MAX_CHARS,
@@ -627,6 +629,8 @@ export interface EngineRunArgs {
   localImages?: readonly string[]
   /** Called for each stdout/stderr line — daemon logs / Phase-2 observability. */
   onLog: (line: string) => void
+  /** Same as EngineSessionArgs.onTool. */
+  onTool?: (kind: ToolKind | null) => void
   /** Optional per-hop trajectory hook — same shape as EngineSessionArgs.onHopUsage.
    *  When the one-shot path runs the engine via a stream parser (Claude
    *  stream-json), each assistant message fires this; for engines that don't
@@ -861,6 +865,9 @@ export interface EngineSessionArgs {
   standingPrompt?: string | null
   vision?: 'supported' | 'unsupported' | 'unknown'
   onLog: (line: string) => void
+  /** Claude: the model called a tool, of this kind if it has one. It comes with
+   *  the call, while onHopUsage comes once the whole response is over. */
+  onTool?: (kind: ToolKind | null) => void
   /** Fire-and-forget per-hop trajectory report. Called once per assistant
    *  message (Claude) / per turn-completed event (Codex) with that hop's own
    *  model + usage breakdown. The daemon buffers these into batched llm_calls
@@ -1211,7 +1218,7 @@ function writeStdin(child: ChildProcess, text: string, opts: { end?: boolean } =
 function spawnEngine(
   bin: string,
   args: string[],
-  { home, env, onLog, signal, onHopUsage }: EngineRunArgs,
+  { home, env, onLog, signal, onTool, onHopUsage }: EngineRunArgs,
   spawnOpts: { shell?: boolean; stdinText?: string; onStdoutLine?: (line: string) => void } = {},
 ): Promise<EngineRunResult> {
   return new Promise((resolve, reject) => {
@@ -1269,6 +1276,8 @@ function spawnEngine(
             // assistant events carry message.model; some events carry top-level model.
             const m = typeof obj.message?.model === 'string' ? obj.message.model : (typeof obj.model === 'string' ? obj.model : null)
             if (m && typeof obj.parent_tool_use_id !== 'string') model = m
+            const tool = obj.type === 'assistant' ? toolKindIn(obj.message?.content) : undefined
+            if (tool !== undefined) onTool?.(tool)
             // One row per outbound model call, so that the one-shot path (no
             // persistent session) lands in the universal ledger at the same
             // granularity as ClaudeSession.
@@ -1451,6 +1460,7 @@ class ClaudeSession implements EngineSession {
    * Later turns are ordinary continuation and must not treat session wording in
    * model/tool output as a failed resume handshake. */
   private resumePending: boolean
+  private readonly onTool?: EngineSessionArgs['onTool']
   private outBuf = ''
   private sid: string | null
   private curModel: string | null = null
@@ -1470,6 +1480,7 @@ class ClaudeSession implements EngineSession {
     this.hops = new ClaudeHopTracker(opts.onHopUsage)
     this.resumePending = !!opts.resumeSessionId
     this.sid = opts.resumeSessionId ?? null
+    this.onTool = opts.onTool
     this.carriesStandingPrompt = carriesStandingPrompt
     // Cross-platform spawn: on Windows resolve the real claude(.cmd) + shell so a
     // .cmd shim runs (Node can't spawn it with shell:false). The prompt already
@@ -1561,6 +1572,8 @@ class ClaudeSession implements EngineSession {
       // pricing. A subagent may run another one, and the turn's usage excludes it.
       const evModel = typeof ev.message?.model === 'string' ? ev.message.model : (typeof ev.model === 'string' ? ev.model : null)
       if (evModel && typeof ev.parent_tool_use_id !== 'string') this.curModel = evModel
+      const tool = ev.type === 'assistant' ? toolKindIn(ev.message?.content) : undefined
+      if (tool !== undefined) this.onTool?.(tool)
       // Per-hop trajectory: one ledger row per outbound model call. The
       // terminating `result` event carries the SUM across hops (already used
       // for the turn's final cost), so it closes the hops and is not one.

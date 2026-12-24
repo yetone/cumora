@@ -1,6 +1,7 @@
 import type { AgentCreateInput, AgentInput } from '@/api/client'
 import { catalogTrust, resolveModelLabel } from '@/lib/engine-model-choices'
 import type { Computer, Conversation, EngineId, Participant, Status } from '@/types'
+import { mascotOf, sameMascot, type AvatarKind, type Mascot } from '../../../../shared/mascot'
 
 export type AgentState = Status | 'offline' | 'departed'
 
@@ -101,8 +102,7 @@ export interface AgentForm {
   role: string
   systemPrompt: string
   bio: string
-  avatarBg: string
-  avatarUrl: string | null
+  avatar: AvatarPick
   model: string
   fastModel: string
   /** What the form shows: on only where the engine and model support it. */
@@ -111,6 +111,27 @@ export interface AgentForm {
   engineChoice: string
   computerId: string
 }
+
+/** A server from before mascots has only portraits. It sends nobody's
+ *  `avatarKind`; a server with mascots sends it for everyone, null for a person. */
+export function hasMascots(people: Iterable<Participant>): boolean {
+  return [...people].some((p) => p.avatarKind !== undefined)
+}
+const kindOf = (agent: Participant | null): AvatarKind => agent?.avatarKind ?? 'portrait'
+
+/** What somebody picked in the avatar field. A teammate or the agent itself can
+ *  change the avatar while the form is open: the form follows them in what
+ *  nobody picked, and a save leaves that out. */
+export interface AvatarPick {
+  kind: AvatarKind | null
+  mascot: Mascot | null
+}
+const pickedKind = ({ kind, mascot }: AvatarPick): AvatarKind | null => kind ?? (mascot && 'mascot')
+
+export const avatarShown = (agent: Participant | null, pick: AvatarPick): { kind: AvatarKind; mascot: Mascot } => ({
+  kind: pickedKind(pick) ?? kindOf(agent),
+  mascot: pick.mascot ?? mascotOf(agent ?? { id: '' }),
+})
 
 /** Whether the form has unsaved edits relative to `agent`, or non-empty draft
  *  values when creating a new agent. */
@@ -135,13 +156,14 @@ export function isFormDirty(
   const host = agent.computerId ? computers[agent.computerId] : undefined
   const savedComputer = agent.computerId ?? defaultComputerId ?? ''
   const savedEngine = initialEngineChoice(agent, host)
+  const avatar = avatarShown(agent, form.avatar)
   return (
     form.name !== agent.name
     || form.role !== (agent.role ?? '')
     || form.systemPrompt !== (agent.systemPrompt ?? '')
     || form.bio !== (agent.bio ?? '')
-    || form.avatarBg !== agent.avatarBg
-    || form.avatarUrl !== (agent.avatarUrl ?? null)
+    || avatar.kind !== kindOf(agent)
+    || !sameMascot(avatar.mascot, mascotOf(agent))
     || form.computerId !== savedComputer
     || form.engineChoice !== savedEngine
     || form.providerProfile !== (agent.providerProfile ?? '')
@@ -193,7 +215,8 @@ export function savePlan(
     role: form.role,
     systemPrompt: form.systemPrompt,
     bio: form.bio,
-    avatarBg: form.avatarBg,
+    avatarKind: pickedKind(form.avatar) ?? undefined,
+    mascot: form.avatar.mascot ?? undefined,
     model,
     fastModel,
     nativeFastMode: form.nativeFastMode,
@@ -217,7 +240,6 @@ export function savePlan(
   const engineChanged = byoa && !inherit && pinned !== (agent.engine ?? null)
   const moved = Boolean(target && (target !== current || inheritChanged || engineChanged || form.providerProfile !== (agent.providerProfile ?? '')))
   const update: AgentInput = moved ? { ...payload, model: undefined, fastModel: undefined, nativeFastMode: undefined } : payload
-  if ((agent.avatarUrl ?? null) !== form.avatarUrl) update.avatarUrl = form.avatarUrl
   return {
     kind: 'edit',
     id: agent.id,

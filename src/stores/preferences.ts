@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { api, type ApiAutonomy } from '@/api/client'
-import { getAuthToken, useAuth } from '@/stores/auth'
+import { commitIfContextCurrent, getAuthToken, useAuth } from '@/stores/auth'
 import { createPrefsWriter, type Prefs } from '@/lib/prefsWriter'
 
 /** One sign-in's requests. Each carries the token of the moment and a write
@@ -49,11 +49,11 @@ export const usePrefs = create<PrefsState>((set, get) => ({
     // Separate requests: a failed autonomy fetch must not leave preferences read-only.
     await Promise.all([
       get().reload().catch((err) => console.warn('[prefs] load failed', err)),
-      session.own(() => api.getAllAutonomy()).then((auto) => {
+      commitIfContextCurrent(() => session.own(() => api.getAllAutonomy()), (auto) => {
         const map: Record<string, ApiAutonomy> = {}
         for (const a of auto) map[a.agentId] = a
         set({ autonomy: map })
-      }, (err) => console.warn('[prefs] autonomy load failed', err)),
+      }).catch((err) => console.warn('[prefs] autonomy load failed', err)),
     ])
   },
   async reload() {
