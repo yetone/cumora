@@ -8,7 +8,7 @@
  */
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
-import { avatarImgFailed, failAvatarImg, watchAvatarImg } from '../src/lib/avatarCache'
+import { avatarImgFailed, failAvatarImg, wakeAvatarImgs, watchAvatarImg } from '../src/lib/avatarCache'
 
 /** Every picture a retry asked for, in order. */
 const asked: string[] = []
@@ -84,6 +84,10 @@ test('it is tried again three times, later each time, and then left until the ap
 
   page.visibilityState = 'visible'
   listeners.visibilitychange()
+  tick(500)
+  assert.equal(askedFor(src), 4)
+  // The server answers again while that round of retries runs: no second round beside it.
+  wakeAvatarImgs()
   tick(500)
   assert.equal(askedFor(src), 4)
 

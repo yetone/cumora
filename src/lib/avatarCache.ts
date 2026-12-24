@@ -42,10 +42,12 @@ function retry(src: string) {
   }, 500 * failure.retries)
 }
 
-/** The app is back in front or back online: every failed picture gets its
- *  retries again. Those on screen use them now, the others once an avatar
- *  shows them (`watchAvatarImg`). */
-function wake() {
+/** Gives every failed picture its retries again. Those on screen use them
+ *  now, the others once an avatar shows them (`watchAvatarImg`). The app calls
+ *  this when it is back in front or back online, and the roster when the
+ *  server answers again (stores/participants.ts): a server that restarts is
+ *  away for longer than three retries last. */
+export function wakeAvatarImgs(): void {
   for (const [src, failure] of failures) {
     failure.retries = 0
     if (shown.has(src)) retry(src)
@@ -62,13 +64,14 @@ export const avatarImgFailed = (src: string): boolean => failures.has(src)
  *  iOS makes one-shot loading hopeless: the WebView resumes before the radio
  *  on cold start, and WKWebView kills in-flight image loads when the app
  *  backgrounds. So a failure is never final: it is retried now, and again
- *  whenever the app returns to the foreground or the network comes back. */
+ *  whenever the app returns to the foreground, the network comes back or the
+ *  server does. */
 export function failAvatarImg(src: string): void {
   if (failures.has(src)) return
   if (!listening) {
     listening = true
-    window.addEventListener('online', wake)
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake() })
+    window.addEventListener('online', wakeAvatarImgs)
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wakeAvatarImgs() })
   }
   failures.set(src, { retries: 0, waiting: false })
   tell(src)

@@ -21,6 +21,7 @@ import {
   type ClipboardEvent,
   type KeyboardEvent,
 } from 'react'
+import { failAvatarImg } from '@/lib/avatarCache'
 import { findSkypeByKey, findSkypeByShortcode, SKYPE_SHORTCODE_RE, skypeEmojiUrl } from '@/lib/skypeEmojis'
 import '@/app/rich/rich.css'
 
@@ -146,7 +147,11 @@ function makeMentionNode(id: string, info: MentionInfo): HTMLSpanElement {
     img.src = id === 'all' ? '/everyone.png' : info.avatarUrl ?? ''
     img.alt = ''
     img.className = 'nx-mention__face'
-    img.onerror = () => img.replaceWith(initial())
+    img.onerror = () => {
+      // The avatars of this picture give way too, and it is retried with them.
+      if (info.avatarUrl) failAvatarImg(info.avatarUrl)
+      img.replaceWith(initial())
+    }
     face = img
   } else {
     face = initial()

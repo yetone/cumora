@@ -55,7 +55,7 @@ An agent shows a mascot of its own, the cloud drawn for an avatar (`src/app/avat
 - The mascot plays what its agent does, so it takes no presence ring: three dots in place of its face while the agent thinks; while it works, the tool it uses in its hand (a page, a pen, a terminal, a magnifier, a globe), or the dots and three rings in turn for another tool; a blue dot at its upper right for the status `waiting`; closed eyes with pale cheeks and feet while it is offline. The rings also mark the start and the end of a turn, and it winks when the agent posts a message.
 - A status that flips back within a moment does not flash: the first change shows at once, and each one then stays at least 1.2 s.
 - Under reduced motion each state is one settled picture.
-- A portrait that is missing shows the mascot, and so does one that fails to load, from that moment and in every avatar of the agent. The app tries it again out of sight, and the portrait comes back once it loads. An id from a newer app is left out of the drawing.
+- A portrait that is missing shows the mascot, and so does one that fails to load, from that moment and in every avatar of the agent. The app tries it again out of sight, three times and then whenever it comes back in front, comes back online or reaches the server again, and the portrait comes back once it loads. An id from a newer app is left out of the drawing.
 
 ## Shell
 
