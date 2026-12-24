@@ -125,6 +125,16 @@ describe('Back after a room opens another', () => {
     assert.deepEqual([url(), depth()], ['/', 0])
   })
 
+  it('returns to the room from a meeting started in the room’s sheet', () => {
+    unfolded()
+    navigate('/c/a')
+    navigate('/c/a?room=1')
+    navigate('/convene?conversation=a', { replace: true })
+    assert.deepEqual([url(), depth()], ['/convene?conversation=a', 2])
+    history.back()
+    assert.equal(url(), '/c/a')
+  })
+
   it('stacks the open room picked again in one column', () => {
     folded()
     navigate('/c/a')

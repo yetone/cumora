@@ -249,13 +249,16 @@ export const swapsRoom = (from: Route, to: Route, split: boolean): boolean =>
  *  room steps back before it lands: a room, this one again or another, takes
  *  the room's entry, and a move that replaces the room with another screen (a
  *  tab, the list after leaving the room) takes the entry under it, as on a
- *  phone, where no tab shows over a room. */
+ *  phone, where no tab shows over a room. A move from the room's sheet to
+ *  another section (a meeting started there) replaces the sheet alone, so Back
+ *  returns to the room. */
 function stepsBack(from: Route, to: Route, s: NavState, replace: boolean): number {
   if (from.section !== 'chats' || from.id === null) return 0
   const opened = s.nxRoom ?? s.nxDepth
   const over = s.nxDepth - opened
+  if (to.section !== 'chats' && from.search.has(ROOM_SHEET)) return 0
   if (to.section !== 'chats' || to.id === null) return replace && opened > 0 ? over + 1 : 0
-  return to.id !== from.id || (to.stack.length === 0 && !to.search.has(ROOM_SHEET)) ? over : 0
+  return to.id !== from.id || chatLayer(to, true) === 'chat' ? over : 0
 }
 
 export function navigate(to: string, opts: { replace?: boolean; mark?: string } = {}): void {
