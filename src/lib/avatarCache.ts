@@ -1,65 +1,109 @@
 /**
- * How avatar <img>s load: a bounded retry that revives on wake, and the
- * `loading` attribute that suits the platform.
+ * How avatar <img>s load: a picture that fails gives way to what the avatar
+ * shows without one and is tried again out of sight, and the `loading`
+ * attribute that suits the platform.
  */
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useSyncExternalStore } from 'react'
 import { isNativePlatform } from './native'
 
 const AVATAR_MAX_RETRIES = 3
 
-/** Bounded-but-revivable retry for an avatar `<img>` load.
- *
- *  iOS makes one-shot loading hopeless: the WebView resumes before the radio on cold start, and WKWebView
- *  kills in-flight image loads when the app backgrounds. A single
- *  `onError` used to latch the initial-letter fallback PERMANENTLY —
- *  the URL rarely changes, so the reset-on-src-change never fired and
- *  every avatar in the session stayed a letter. That's the "iOS never
- *  fetches the real avatar" bug.
- *
- *  Strategy: retry the SAME url a few times with a short backoff by
- *  remounting the `<img>` (key bump). If all attempts fail, give up —
- *  but re-open a fresh retry epoch whenever the app returns to the
- *  foreground or the network comes back, instead of staying broken
- *  for the rest of the session. Resets cleanly whenever the resolved
- *  src changes (regenerated avatar / workspace switch). */
-export function useAvatarImg(src: string | null): {
-  showImg: boolean
-  imgKey: string
-  onError: () => void
-} {
-  const [key, setKey] = useState(0)
-  const [broke, setBroke] = useState(false)
-  const attemptsRef = useRef(0)
-  useEffect(() => {
-    attemptsRef.current = 0
-    setBroke(false)
-    setKey(0)
-  }, [src])
-  const reopen = useCallback(() => {
-    attemptsRef.current = 0
-    setBroke(false)
-    setKey((k) => k + 1)
-  }, [])
-  // Only latched-broken avatars listen for a wake signal, so a long
-  // virtualized list doesn't pay for listeners it doesn't need.
-  useEffect(() => {
-    if (!broke) return
-    const onVisible = () => { if (document.visibilityState === 'visible') reopen() }
-    window.addEventListener('online', reopen)
-    document.addEventListener('visibilitychange', onVisible)
-    return () => {
-      window.removeEventListener('online', reopen)
-      document.removeEventListener('visibilitychange', onVisible)
+/** A picture that failed to load: how often it was tried again since the app
+ *  last woke, and whether a retry is under way. */
+interface Failure { retries: number; waiting: boolean }
+
+/** The pictures that failed, by URL, until a retry loads them. One record for
+ *  every avatar of a picture: a row that scrolls into view, a second chip or
+ *  the next screen starts without it, and does not try it in sight again. */
+const failures = new Map<string, Failure>()
+/** The avatars on screen, by the picture they show. */
+const shown = new Map<string, Set<() => void>>()
+
+const tell = (src: string) => { for (const notify of shown.get(src) ?? []) notify() }
+
+/** Tries `src` again after a backoff (500ms, 1s, 1.5s), which gives a radio
+ *  that is still coming up a moment. Nothing on screen changes unless it loads. */
+function retry(src: string) {
+  const failure = failures.get(src)
+  if (!failure || failure.waiting || failure.retries >= AVATAR_MAX_RETRIES) return
+  failure.retries += 1
+  failure.waiting = true
+  setTimeout(() => {
+    const probe = new Image()
+    // A picture can come from another host, and a retry must not tell that
+    // host where the app runs when the <img> itself does not.
+    probe.referrerPolicy = 'no-referrer'
+    probe.onload = () => {
+      failures.delete(src)
+      tell(src)
     }
-  }, [broke, reopen])
-  const onError = useCallback(() => {
-    if (attemptsRef.current >= AVATAR_MAX_RETRIES) { setBroke(true); return }
-    attemptsRef.current += 1
-    // Backoff (500ms, 1s, 1.5s) gives a cold-start radio a beat to come
-    // up before we remount the <img> and re-request the same URL.
-    window.setTimeout(() => setKey((k) => k + 1), 500 * attemptsRef.current)
-  }, [])
-  return { showImg: Boolean(src) && !broke, imgKey: `${src ?? ''}#${key}`, onError }
+    probe.onerror = () => {
+      failure.waiting = false
+      retry(src)
+    }
+    probe.src = src
+  }, 500 * failure.retries)
+}
+
+/** Gives every failed picture its retries again. Those on screen use them
+ *  now, the others once an avatar shows them (`watchAvatarImg`). The app calls
+ *  this when it is back in front or back online, and the roster when the
+ *  server answers again (stores/participants.ts): a server that restarts is
+ *  away for longer than three retries last. */
+export function wakeAvatarImgs(): void {
+  for (const [src, failure] of failures) {
+    failure.retries = 0
+    if (shown.has(src)) retry(src)
+  }
+}
+
+let listening = false
+
+/** Whether `src` failed to load and no retry has loaded it since. */
+export const avatarImgFailed = (src: string): boolean => failures.has(src)
+
+/** Records that `src` failed to load, and starts its retries.
+ *
+ *  iOS makes one-shot loading hopeless: the WebView resumes before the radio
+ *  on cold start, and WKWebView kills in-flight image loads when the app
+ *  backgrounds. So a failure is never final: it is retried now, and again
+ *  whenever the app returns to the foreground, the network comes back or the
+ *  server does. */
+export function failAvatarImg(src: string): void {
+  if (failures.has(src)) return
+  if (!listening) {
+    listening = true
+    window.addEventListener('online', wakeAvatarImgs)
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wakeAvatarImgs() })
+  }
+  failures.set(src, { retries: 0, waiting: false })
+  tell(src)
+  retry(src)
+}
+
+/** An avatar shows `src` until the returned function runs: `notify` is called
+ *  when the picture fails or loads again, and a failed one uses the retries it
+ *  has left. */
+export function watchAvatarImg(src: string, notify: () => void): () => void {
+  const watchers = shown.get(src) ?? new Set()
+  shown.set(src, watchers.add(notify))
+  retry(src)
+  return () => {
+    watchers.delete(notify)
+    if (watchers.size === 0) shown.delete(src)
+  }
+}
+
+const unwatched = () => {}
+
+/** Whether an avatar shows `src` as its `<img>`, and what that `<img>` calls
+ *  when it fails. A failed `<img>` never stays on screen. */
+export function useAvatarImg(src: string | null): { showImg: boolean; onError: () => void } {
+  const watch = useCallback((notify: () => void) => (src === null ? unwatched : watchAvatarImg(src, notify)), [src])
+  const hasFailed = () => src !== null && avatarImgFailed(src)
+  const failed = useSyncExternalStore(watch, hasFailed, hasFailed)
+  const onError = useCallback(() => { if (src !== null) failAvatarImg(src) }, [src])
+  return { showImg: src !== null && !failed, onError }
 }
 
 /** `loading` attribute for avatar <img>s. WKWebView's lazy loader can
