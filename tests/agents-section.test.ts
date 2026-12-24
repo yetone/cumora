@@ -9,8 +9,9 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { describe, it } from 'node:test'
 import {
-  agentState, defaultModelLabelOf, departedAgentsOf, directRoomWith, engineOf, INHERIT_ENGINE, initialEngineChoice, isFormDirty, modelLabelOf, savePlan, type AgentForm,
+  agentState, avatarShown, defaultModelLabelOf, departedAgentsOf, directRoomWith, engineOf, hasMascots, INHERIT_ENGINE, initialEngineChoice, isFormDirty, modelLabelOf, savePlan, type AgentForm, type AvatarPick,
 } from '../src/app/sections/agents/model'
+import type { Mascot } from '../shared/mascot'
 import type { Computer, Conversation, Participant } from '../src/types'
 
 const person = (id: string, extra: Partial<Participant> = {}): Participant =>
@@ -22,8 +23,10 @@ const hosts: Record<string, Computer> = {
   mbp: computer('mbp'),
   vps: computer('vps', { kind: 'vps', status: 'offline' }),
 }
+const MASCOT: Mascot = { color: 'blue', props: ['tie'], weather: null }
+const RED: Mascot = { ...MASCOT, color: 'red' }
 const form = (extra: Partial<AgentForm> = {}): AgentForm => ({
-  name: 'Saga', role: '', systemPrompt: 'You write.', bio: '', avatarBg: '#FFB088', avatarUrl: null,
+  name: 'Saga', role: '', systemPrompt: 'You write.', bio: '', avatar: { kind: null, mascot: null },
   model: '', fastModel: '', nativeFastMode: false, providerProfile: '', engineChoice: INHERIT_ENGINE, computerId: 'cloud', ...extra,
 })
 
@@ -121,13 +124,14 @@ describe('engine', () => {
 })
 
 describe('save', () => {
-  it('creates a cloud agent with its placement in one request', () => {
-    const plan = savePlan(null, form({ model: '  gpt-5.5 ' }), hosts, 'cloud', 'req-1')
+  it('creates a cloud agent with its placement and its avatar in one request', () => {
+    const plan = savePlan(null, form({ model: '  gpt-5.5 ', avatar: { kind: 'portrait', mascot: MASCOT } }), hosts, 'cloud', 'req-1')
     assert.equal(plan.kind, 'create')
     if (plan.kind !== 'create') return
     assert.equal(plan.input.requestId, 'req-1')
     assert.equal(plan.input.computerId, 'cloud')
     assert.equal(plan.input.model, 'gpt-5.5')
+    assert.deepEqual([plan.input.avatarKind, plan.input.mascot], ['portrait', MASCOT])
     assert.equal(plan.input.engine, undefined)
     assert.equal(plan.input.inherit, false)
     assert.equal(plan.pin, null)
@@ -140,13 +144,44 @@ describe('save', () => {
   })
 
   it('keeps a plain edit to one request with the model pins in it', () => {
-    const agent = person('a', { computerId: 'mbp', engine: 'claude', model: 'opus', avatarUrl: 'u' })
-    const plan = savePlan(agent, form({ computerId: 'mbp', model: 'sonnet', avatarUrl: 'u' }), hosts, 'cloud', 'r')
+    const agent = person('a', { computerId: 'mbp', engine: 'claude', model: 'opus' })
+    const plan = savePlan(agent, form({ computerId: 'mbp', model: 'sonnet' }), hosts, 'cloud', 'r')
     assert.equal(plan.kind, 'edit')
     if (plan.kind !== 'edit') return
     assert.equal(plan.assign, null)
     assert.equal(plan.update.model, 'sonnet')
-    assert.equal('avatarUrl' in plan.update, false)
+  })
+
+  it('sends an avatar only when it was picked, so that a new name does not undo what a teammate chose', () => {
+    const sent = (avatar: AvatarPick) => {
+      const plan = savePlan(person('a', { avatarKind: 'mascot', mascot: MASCOT }), form({ name: 'Renamed', avatar }), hosts, 'cloud', 'r')
+      return plan.kind === 'edit' && [plan.update.avatarKind, plan.update.mascot]
+    }
+    assert.deepEqual(sent({ kind: null, mascot: null }), [undefined, undefined])
+    assert.deepEqual(sent({ kind: 'mascot', mascot: null }), ['mascot', undefined], 'a teammate may just have chosen the portrait')
+    assert.deepEqual(sent({ kind: null, mascot: RED }), ['mascot', RED])
+    assert.deepEqual(sent({ kind: 'portrait', mascot: RED }), ['portrait', RED])
+  })
+
+  it('follows an agent that draws itself a portrait meanwhile, until somebody picks an avatar', () => {
+    const agent = person('a', { avatarKind: 'portrait', mascot: MASCOT })
+    assert.deepEqual(avatarShown(agent, { kind: null, mascot: null }), { kind: 'portrait', mascot: MASCOT })
+    assert.deepEqual(avatarShown(agent, { kind: null, mascot: RED }), { kind: 'mascot', mascot: RED })
+    assert.deepEqual(avatarShown(agent, { kind: 'portrait', mascot: RED }), { kind: 'portrait', mascot: RED })
+  })
+
+  it('has a portrait drawn without showing it, which the save does', async () => {
+    // The server shows a new portrait to everyone unless it is told not to.
+    const source = await readFile(new URL('../src/api/client.ts', import.meta.url), 'utf8')
+    assert.match(source, /\/avatar\/generate`, \{ method: 'POST', body: JSON\.stringify\(\{ show: false \}\) \}/)
+  })
+
+  it('offers only portraits on a server from before mascots', () => {
+    const agent = person('a', { avatarUrl: 'u' })
+    const me = person('me', { kind: 'human' })
+    const rosters = [[agent, me], [me], [agent, person('b', { avatarKind: 'mascot' })], [{ ...me, avatarKind: null }]]
+    assert.deepEqual(rosters.map(hasMascots), [false, false, true, true])
+    assert.equal(avatarShown(agent, { kind: null, mascot: null }).kind, 'portrait')
   })
 
   it('moves the pins into the move request when the computer or engine changes', () => {
@@ -163,14 +198,13 @@ describe('save', () => {
     }
   })
 
-  it('moves the agent when only the provider changes, and sends a cleared portrait', () => {
-    const agent = person('a', { computerId: 'mbp', engine: 'claude', avatarUrl: 'u' })
+  it('moves the agent when only the provider changes', () => {
+    const agent = person('a', { computerId: 'mbp', engine: 'claude' })
     const plan = savePlan(agent, form({ computerId: 'mbp', providerProfile: 'p1', engineChoice: 'claude' }), hosts, 'cloud', 'r')
     assert.equal(plan.kind, 'edit')
     if (plan.kind !== 'edit') return
     assert.equal(plan.assign?.providerProfile, 'p1')
     assert.equal(plan.assign?.engine, 'claude')
-    assert.equal(plan.update.avatarUrl, null)
   })
 })
 
@@ -181,8 +215,8 @@ describe('inline edit dirty detection', () => {
       role: 'Product Manager',
       systemPrompt: 'You ship products.',
       bio: 'Sharp prioritization.',
-      avatarBg: '#FFB088',
-      avatarUrl: 'https://example.test/nova.png',
+      avatarKind: 'portrait',
+      mascot: MASCOT,
       computerId: 'mbp',
       engine: 'claude',
       providerProfile: '',
@@ -195,8 +229,6 @@ describe('inline edit dirty detection', () => {
       role: 'Product Manager',
       systemPrompt: 'You ship products.',
       bio: 'Sharp prioritization.',
-      avatarBg: '#FFB088',
-      avatarUrl: 'https://example.test/nova.png',
       computerId: 'mbp',
       engineChoice: INHERIT_ENGINE,
       providerProfile: '',
@@ -205,13 +237,15 @@ describe('inline edit dirty detection', () => {
       nativeFastMode: true,
     })
     assert.equal(isFormDirty(agent, baseline, hosts, 'cloud'), false)
+    assert.equal(isFormDirty(agent, { ...baseline, avatar: { kind: 'portrait', mascot: MASCOT } }, hosts, 'cloud'), false, 'picked what it has')
     const mutations: Array<Partial<AgentForm>> = [
       { name: 'Nova 2' },
       { role: 'PM' },
       { systemPrompt: 'You ship faster.' },
       { bio: 'Clear prioritization.' },
-      { avatarBg: '#7C5CFF' },
-      { avatarUrl: null },
+      { avatar: { kind: 'mascot', mascot: null } },
+      { avatar: { kind: 'portrait', mascot: RED } },
+      { avatar: { kind: 'portrait', mascot: { ...MASCOT, weather: 'sun' } } },
       { computerId: 'vps' },
       { engineChoice: 'codex' },
       { providerProfile: 'p1' },
@@ -225,7 +259,7 @@ describe('inline edit dirty detection', () => {
   })
 
   it('tracks cloud defaults without false dirty state and checks blank create drafts', () => {
-    const cloudAgent = person('saga', { name: 'Saga', systemPrompt: 'You write.', avatarBg: '#FFB088' })
+    const cloudAgent = person('saga', { name: 'Saga', systemPrompt: 'You write.' })
     assert.equal(isFormDirty(cloudAgent, form(), hosts, 'cloud'), false)
     assert.equal(isFormDirty(null, form({ name: '   ', systemPrompt: '' }), hosts, 'cloud'), false)
     assert.equal(isFormDirty(null, form({ name: 'Herald', systemPrompt: '' }), hosts, 'cloud'), true)

@@ -66,6 +66,7 @@ import { EngineSessionStore, sessionIdPreview } from './session-store.js'
 import { CODEX_LOGIN_COMMAND, CODEX_MIGRATE_COMMAND, CODEX_SESSION_SCOPE, codexRuntimeHome } from './codex-runtime.js'
 import { cachedCodexProvider } from './codex-provider.js'
 import { migrateCodexSession, migrateCodexSessions } from './codex-session-migration.js'
+import type { ToolKind } from '../../../../shared/toolKind.js'
 import { runWithSessionRecovery } from './session-recovery.js'
 import { ATTACHMENT_TEXT_EXCERPT_BYTES, normalizeAttachments, type AttachmentDescriptor } from '../../../../shared/attachments.js'
 import { AgentAttachmentCache, attachmentImageGuidance, isImageAttachment, renderCachedAttachments, type AttachmentCacheResult } from './attachment-cache.js'
@@ -1999,6 +2000,9 @@ export function resolveTriageModel(
   return resolveEngineFastModel(configured, engineOverride)?.trim() || computerDefault?.trim() || undefined
 }
 
+/** The statuses an AgentRunner posts for its agent. */
+type PostedStatus = 'avail' | 'thinking' | 'working'
+
 export class AgentRunner {
   /** Aborted once in stop(). Handed to every one-shot `adapter.run(...)` so the
    *  engine child dies with its runner, the way the persistent session already
@@ -2100,6 +2104,15 @@ export class AgentRunner {
   /** The last status POST that succeeded, and when — see AVAIL_REASSERT_MS. */
   private lastPostedStatus: string | null = null
   private lastPostedStatusAt = 0
+  /** The status (and tool kind) last asked for, whether or not it has landed. */
+  private requestedStatus: PostedStatus | null = null
+  private requestedTool: ToolKind | null = null
+  /** The newest status asked for and not sent yet; see postStatus. */
+  private pendingStatus: { token: TokenSource; status: PostedStatus; tool: ToolKind | null } | null = null
+  /** The pump sending pendingStatus while it runs; null once it has drained. */
+  private statusPump: Promise<void> | null = null
+  /** The runtime token of the turn in flight, while beatStatus runs; null between turns. */
+  private turnStatusToken: TokenSource | null = null
   private readonly adapter
   /** Per-agent attachment cache. A long-lived instance lets cleanup protect
    * paths used by the current turn and reap them when the runner stops. */
@@ -2182,6 +2195,8 @@ export class AgentRunner {
         status: 'ok',
         extras: Object.keys(extras).length ? extras : undefined,
       })
+      // An engine without onTool works from its first response that called tools.
+      if ((report.toolUses ?? 0) > 0 && this.requestedStatus !== 'working') this.onTool(null)
     } catch (err) {
       console.warn(`[computer] ${this.agent.id} hop report dropped:`, err instanceof Error ? err.message : err)
     }
@@ -2307,6 +2322,7 @@ export class AgentRunner {
           vision: this.visionCapability(),
           localImages: nativeImages,
           onLog: (line) => this.logEngineLine(line),
+          onTool: (kind) => this.onTool(kind),
           onHopUsage: (r) => this.onEngineHop(r, 'agent-turn'),
           signal: this.teardown.signal,
         }))
@@ -2323,6 +2339,7 @@ export class AgentRunner {
         vision: this.visionCapability(),
         localImages: nativeImages,
         onLog: (line) => this.logEngineLine(line),
+        onTool: (kind) => this.onTool(kind),
         onHopUsage: (r) => this.onEngineHop(r, 'agent-turn'),
         signal: this.teardown.signal,
       }))
@@ -2399,16 +2416,69 @@ export class AgentRunner {
   }
 
   /** POST /status, skipping an idle `avail` the server already holds. Any other
-   *  status (thinking, resting…) always posts, and the avail right after it
+   *  status (thinking, working) always posts, and the avail right after it
    *  posts too — only avail-after-avail is elided, and even that is re-asserted
    *  every AVAIL_REASSERT_MS. A failed post is not remembered, so the next tick
-   *  retries it. */
-  private async postStatus(token: TokenSource, status: 'avail' | 'thinking'): Promise<void> {
-    const now = Date.now()
-    if (status === 'avail' && this.lastPostedStatus === 'avail' && now - this.lastPostedStatusAt < AVAIL_REASSERT_MS) return
-    const ok = await runtimeBest(this.cfg.serverUrl, '/status', token, { status })
-    if (ok) { this.lastPostedStatus = status; this.lastPostedStatusAt = now }
-    else this.lastPostedStatus = null
+   *  retries it.
+   *
+   *  Posts go out one at a time, and only the newest status waits for its turn:
+   *  a call while a post is in flight replaces the one waiting. So the turn's
+   *  closing `avail` waits for at most the post in flight plus itself, and a
+   *  `working` asked for before it can never land after it. Every caller's
+   *  promise resolves once nothing is left to send. */
+  private postStatus(token: TokenSource, status: PostedStatus, tool: ToolKind | null = null): Promise<void> {
+    this.requestedStatus = status
+    this.requestedTool = tool
+    this.pendingStatus = { token, status, tool }
+    // The pump starts on a later microtask, so it is stored here before it can
+    // drain and clear statusPump, even when it has nothing to send.
+    this.statusPump ??= Promise.resolve().then(() => this.pumpStatus())
+    return this.statusPump
+  }
+
+  private async pumpStatus(): Promise<void> {
+    try {
+      while (this.pendingStatus) {
+        const next = this.pendingStatus
+        this.pendingStatus = null
+        const now = Date.now()
+        if (next.status === 'avail' && this.lastPostedStatus === 'avail' && now - this.lastPostedStatusAt < AVAIL_REASSERT_MS) continue
+        const ok = await runtimeBest(this.cfg.serverUrl, '/status', next.token, next.status === 'working' ? { status: next.status, tool: next.tool } : { status: next.status })
+        if (ok) { this.lastPostedStatus = next.status; this.lastPostedStatusAt = now }
+        else this.lastPostedStatus = null
+      }
+    } finally {
+      // In the same tick as the empty check above: a status asked for after it
+      // starts a new pump instead of waiting on this finished one.
+      this.statusPump = null
+    }
+  }
+
+  /** The engine called a tool, of this kind if it has one. The turn is working
+   *  from then on: Claude Code sends each block of a response on its own, so
+   *  going back to thinking for the text between two calls would flip the
+   *  status on every block. */
+  private onTool(kind: ToolKind | null): void {
+    // Compared with what was asked for last, not with what has landed: while
+    // `write` is in flight after a landed `read`, a `read` call must still be
+    // posted and another `write` call must not.
+    if (!this.turnStatusToken || (this.requestedStatus === 'working' && kind === this.requestedTool)) return
+    void this.postStatus(this.turnStatusToken, 'working', kind)
+  }
+
+  /** Keep the turn's busy status alive until the returned stop fn runs, and let
+   *  onTool switch it to working meanwhile. Each renewal names the tool again,
+   *  for apps that were opened since it was called. */
+  private beatStatus(token: TokenSource): () => void {
+    this.turnStatusToken = token
+    const timer = setInterval(() => {
+      const status = this.requestedStatus
+      if (status === 'thinking' || status === 'working') void this.postStatus(token, status, this.requestedTool)
+    }, STATUS_HEARTBEAT_MS)
+    return () => {
+      clearInterval(timer)
+      this.turnStatusToken = null
+    }
   }
 
   /** Phase 1 of shutdown: stop accepting NEW wakes/turns, but leave any in-flight
@@ -2601,6 +2671,7 @@ export class AgentRunner {
       standingPrompt: this.standingPrompt(),
       vision: this.visionCapability(),
       onLog: (line) => this.logEngineLine(line),
+      onTool: (kind) => this.onTool(kind),
       // Trajectory hook — every assistant hop (Claude) / turn-completed (Codex)
       // shows up here and gets batched to the universal ledger. Purpose is
       // 'agent-turn' for ALL session-issued hops; triage / agenda / etc. ride
@@ -3189,7 +3260,7 @@ export class AgentRunner {
     // in finally below alongside the heartbeat stop.
     this.currentRunId = run?.runId ?? null
     const stopRunBeat = this.beatRun(token, run?.runId)
-    const statusBeat = setInterval(() => { void runtimeBest(this.cfg.serverUrl, '/status/heartbeat', token, { status: 'thinking' }) }, STATUS_HEARTBEAT_MS)
+    const stopStatusBeat = this.beatStatus(token)
     let exitCode = 0
     let engineError: string | null = null
     let turnUsage: EngineUsage | undefined
@@ -3220,7 +3291,7 @@ export class AgentRunner {
       engineError = this.visibleEngineError(1, err instanceof Error ? (err.stack || err.message) : String(err))
     } finally {
       stopRunBeat()
-      clearInterval(statusBeat)
+      stopStatusBeat()
       this.lastTurnEndedAt = Date.now()
       // Per-turn ledger drain: turn just ended, push any queued hops promptly
       // instead of waiting for the 250ms timer. Fire-and-forget — the void
@@ -3585,7 +3656,7 @@ export class AgentRunner {
         // maybeAgendaTurn for the same hook).
         this.currentRunId = run?.runId ?? null
         const stopRunBeat = this.beatRun(token, run?.runId)
-        const statusBeat = setInterval(() => { void runtimeBest(this.cfg.serverUrl, '/status/heartbeat', token, { status: 'thinking' }) }, STATUS_HEARTBEAT_MS)
+        const stopStatusBeat = this.beatStatus(token)
         let exitCode = 0
         let engineError: string | null = null
         let turnUsage: EngineUsage | undefined
@@ -3637,7 +3708,7 @@ export class AgentRunner {
           engineError = this.visibleEngineError(exitCode, err instanceof Error ? (err.stack || err.message) : String(err))
         } finally {
           stopRunBeat()
-          clearInterval(statusBeat)
+          stopStatusBeat()
           if (typingTimer) clearInterval(typingTimer)
           // Per-turn ledger drain (mirrors the agenda finally above).
           this.currentRunId = null

@@ -481,7 +481,7 @@ function Agents({ rows, unit, onDrill }: { rows: LlmTopAgentRow[]; unit: Unit; o
             const cells = (
               <>
                 <span className="nx-adm-who">
-                  {a.agentId && <Avatar p={{ id: a.agentId, kind: 'agent', name: a.agentName ?? a.agentId, initial: a.agentInitial ?? '?', avatarBg: a.agentAvatarBg ?? 'var(--muted)', avatarUrl: a.agentAvatarUrl, status: 'resting' }} size={24} />}
+                  {a.agentId && <Avatar p={{ id: a.agentId, kind: 'agent', name: a.agentName ?? a.agentId, initial: a.agentInitial ?? '?', avatarBg: a.agentAvatarBg ?? 'var(--muted)', avatarUrl: a.agentAvatarUrl, avatarKind: a.agentAvatarKind, mascot: a.agentMascot, status: 'resting' }} size={24} />}
                   <span className="nx-adm-who__text">
                     <b>{a.agentName ?? (a.agentId ? <span className="nx-mono">{a.agentId.slice(0, 12)}</span> : t('admin.obs.anon'))}</b>
                     {a.agentId && <small className="nx-mono">{a.agentId}</small>}

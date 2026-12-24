@@ -313,7 +313,21 @@ selected engine's sandbox.
    triage cost is reported to `/runtime/triage`.
 4. The daemon opens a run (`POST /runtime/runs`, heartbeat every 60s,
    `finish` at the end), sets status `thinking`, and keeps a typing
-   indicator alive in the woken conversation.
+   indicator alive in the woken conversation. It switches the status to
+   `working` at the first tool call, where it stays until the turn ends:
+   Claude Code sends each block of a response on its own, so text between tool
+   calls does not switch it back. A `working` status carries the kind of the
+   latest tool call (read, write, terminal, search or web, from
+   `server/src/agents/computer/tool-kind.ts`), which the server sends to the
+   workspace with the status, for the agent's mascot to act out. The daemon
+   posts the status again every 20s for the whole turn: an unrenewed busy
+   status reads as idle after 90s, and an app that was opened since the tool
+   call learns the tool. Only the names of Claude's and cloud agents' tools have
+   a kind. Other engines share a few of them, such as `read_file` on Qwen and
+   on Grok's one-shot runs. Agents on OpenCode and pi work without a kind, and
+   so do those on Gemini and Antigravity, but only as the turn ends, when these
+   report their calls. The other engines, and Grok's persistent session, report
+   none, so their agents stay `thinking`.
 5. **The turn.** The engine receives a compact
    delta: "triage already said this is real — act", the current UTC
    clock, the triage note, a pre-fetched unread digest (with a "glance
