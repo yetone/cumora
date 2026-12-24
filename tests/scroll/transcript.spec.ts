@@ -588,14 +588,19 @@ const ENDINGS = {
   'a quote': 'Intro.\n\n> a quoted line',
   'a code block': 'Intro.\n\n```ts\nconst a = 1',
   'a table': 'Intro.\n\n| a | b |\n|---|---|\n| 1 | 2',
+  'a list in a list': 'Intro.\n\n- one\n  - two',
+  'a list in a quote': 'Intro.\n\n> - a quoted item',
+  'a code block in a list': 'Intro.\n\n1. one\n\n   ```ts\n   const a = 1',
+  'a code block in a quote': 'Intro.\n\n> ```ts\n> const a = 1',
+  'a list in a list of paragraphs': 'Intro.\n\n- one\n\n  - two\n\n- three\n\n  - four',
 }
 
 test('a streaming reply ends in one caret, whatever block its text ends in', async ({ room, page }) => {
   await room.open(ROOM)
   for (const [ending, text] of Object.entries(ENDINGS)) {
     const last = `end${ending.replace(/\W/g, '')}`
-    const reply = room.server.stream(ROOM, 'a-atlas', `${text} ${last}`, { intervalMs: 150 })
-    // Counted in the page, in the frame that draws the last word: the stream ends 150 ms later.
+    let read!: () => void
+    const reply = room.server.stream(ROOM, 'a-atlas', `${text} ${last}`, { endAfter: new Promise<void>((done) => { read = done }) })
     const live = await page.waitForFunction((word) => {
       const md = document.querySelector('.nx-msg--live .nx-md')
       if (!md?.textContent?.includes(word)) return null
@@ -604,6 +609,7 @@ test('a streaming reply ends in one caret, whatever block its text ends in', asy
         height: md.getBoundingClientRect().height,
       }
     }, last).then((found) => found.jsonValue())
+    read()
     expect(live?.carets, `carets after ${ending}`).toBe(1)
     await reply
     await expect(page.locator('.nx-msg--live')).toHaveCount(0)

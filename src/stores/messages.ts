@@ -292,7 +292,7 @@ function withAsk(s: MessagesState, ask: PublicAsk): Partial<MessagesState> {
   return { byConvo: { ...s.byConvo, [ask.conversationId]: next } }
 }
 
-export function sequenceOf(m: Message): number | null {
+function sequenceOf(m: Message): number | null {
   const raw = (m as Message & { sequence?: unknown }).sequence
   return typeof raw === 'number' && Number.isFinite(raw) ? raw : null
 }

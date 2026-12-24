@@ -9,7 +9,7 @@
  *  - Entrance motion is CSS on transform/opacity/clip-path and plays once per
  *    message per session, so scrolling back never replays it.
  */
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type MutableRefObject, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type MutableRefObject, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import {
   RichBody, SystemRow, artifactKey, artifactRefsForMessage,
@@ -647,6 +647,24 @@ function withLive(messages: readonly Message[], live: readonly Message[]): Messa
   return out
 }
 
+/** What a rendered body draws as a block: one that holds lines of text, or
+ *  the blocks that do. */
+const TEXT_BLOCKS = 'p, h1, h2, h3, h4, h5, h6, ul, ol, li, blockquote, .nx-md__table, table, thead, tbody, tr, th, td, .nx-code, pre, pre > code'
+
+/** The element that holds the last line of a rendered body's text: its last
+ *  block, and the last block in that. Null when the body ends in no text: a
+ *  rule, a diagram. */
+function lastLineOf(body: Element): Element | null {
+  let el = body
+  for (;;) {
+    let last = el.lastChild
+    while (last && last.nodeType === Node.TEXT_NODE && !last.textContent?.trim()) last = last.previousSibling
+    if (!(last instanceof Element) || !last.matches(TEXT_BLOCKS)) break
+    el = last
+  }
+  return el === body ? null : el
+}
+
 /** The streaming reply in the layout of the Bubble it becomes, its text drawn
  *  as that Bubble draws it, so the final row takes its place at its height. */
 const LiveBubble = memo(function LiveBubble({ id, author, pos, stamp, at, fresh }: { id: string; author: Participant; pos: Pos; stamp: Stamp; at: Date; fresh: boolean }) {
@@ -655,6 +673,15 @@ const LiveBubble = memo(function LiveBubble({ id, author, pos, stamp, at, fresh 
   const live = useMessages((s) => s.streaming[id])
   const turn = stamp === 'turn'
   const time = <TimeStamp at={at} shown={stamp !== 'hidden'} locale={locale} />
+  const text = useRef<HTMLDivElement>(null)
+  const body = live?.body
+  // The caret (chat.css) goes after the last line of the text drawn so far.
+  useLayoutEffect(() => {
+    const md = body === undefined ? null : text.current?.querySelector('.nx-md')
+    const line = md ? lastLineOf(md) : null
+    line?.setAttribute('data-caret', '')
+    return () => line?.removeAttribute('data-caret')
+  }, [body])
   return (
     <div className="nx-msg nx-msg--live" data-pos={pos} data-fresh={fresh ? 'reveal' : undefined}>
       <div className="nx-msg__gutter">
@@ -671,7 +698,7 @@ const LiveBubble = memo(function LiveBubble({ id, author, pos, stamp, at, fresh 
         <div className="nx-msg__row">
           {!turn && time}
           <div className="nx-bubble" data-kind="text">
-            <div className="nx-bubble__text"><RichBody body={live?.body ?? ''} conversationId={live?.conversationId} /></div>
+            <div ref={text} className="nx-bubble__text"><RichBody body={body ?? ''} conversationId={live?.conversationId} /></div>
           </div>
         </div>
       </div>
