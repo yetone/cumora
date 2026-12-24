@@ -9,7 +9,7 @@
  *  - Entrance motion is CSS on transform/opacity/clip-path and plays once per
  *    message per session, so scrolling back never replays it.
  */
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type MutableRefObject, type ReactNode } from 'react'
+import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type MouseEvent, type MutableRefObject, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import {
   RichBody, SystemRow, artifactKey, artifactRefsForMessage,
@@ -39,7 +39,7 @@ import { IconButton, INERT, Menu, Spinner, useCoarse, useMenu, useTooltip, type 
 import { IAlert, IArrowDown, IArrowUp, ICheck, ICode, ICopy, IDownload, IFile, IMore, IReply, ISpark, IThread, IWhisper, IChevronRight } from '../ui/icons'
 import { AskCard } from './AskCard'
 import { answerReplies, cardOf, isAnswer, NO_ANSWER_REPLIES, questionOf, roomPill, roomTalk, waitingQuestion } from './cardAnswers'
-import { ChatScroller, type ChatScrollerHandle } from './ChatScroller'
+import { ChatScroller, DrawnApart, type ChatScrollerHandle } from './ChatScroller'
 import { failureDetail, failureReason, failureText } from './failures'
 import { buildItems, floatingDay, hiddenFromTranscript, loadOlderUntilShown, rowMessages, TALK_KINDS, type DayPill, type Item, type Pos, type Stamp } from './model'
 import { NoticeRun, openedStarts } from './NoticeRun'
@@ -753,10 +753,13 @@ type DayFloat = ReturnType<typeof createDayFloat>
 /** A day separator. Its pill reports to the floating day, which takes its place under the header. */
 function DayChip({ day, prev, label, watch }: { day: number; prev: number | null; label: string; watch: DayFloat['watch'] }) {
   const pill = useRef<HTMLSpanElement>(null)
+  // The floating day reads `prev` as the day of the rows above this chip in
+  // the view, which it is not while the chip's row is drawn apart from them.
+  const apart = useContext(DrawnApart)
   useEffect(() => {
     const el = pill.current
-    return el ? watch(el, day, prev) : undefined
-  }, [watch, day, prev])
+    return el && !apart ? watch(el, day, prev) : undefined
+  }, [watch, day, prev, apart])
   return <div className="nx-day"><span ref={pill}>{label}</span></div>
 }
 

@@ -588,5 +588,66 @@ for (const motion of ['no-preference', 'reduce'] as const) {
       glide(m)
       expect(m.endDist, 'pixels left below the view').toBeLessThanOrEqual(1)
     })
+
+    // Less than a screen from the end, but farther than the list draws rows
+    // below the view: the sent row is not drawn when the jump starts.
+    test('sending from less than a screen above the end', async ({ room, page }) => {
+      await room.open(ROOM)
+      await room.userScroll(Math.round(room.screens(1) * 0.7))
+      await page.click('.nx-composer__input')
+      await page.keyboard.type('A message sent from just above the end.')
+      const m = note(await room.jump(() => page.keyboard.press('Enter')))
+      glide(m)
+      expect(m.endDist, 'pixels left below the view').toBeLessThanOrEqual(1)
+    })
+
+    test('sending a reply while scrolled up', async ({ room, page }) => {
+      await room.open(ROOM)
+      await room.userScroll(room.screens(2))
+      // The reply button of a row's toolbar, pressed without a pointer: the
+      // toolbar shows only under a mouse, and a phone opens the same reply
+      // from the row's menu.
+      await page.locator(`${CHAT.scroller} .nx-msg__tools [aria-label="Reply"]`).first().dispatchEvent('click')
+      await expect(page.locator('.nx-composer__chips'), 'the reply shown over the composer').toBeVisible()
+      await page.click('.nx-composer__input')
+      await page.keyboard.type('A reply sent while reading older ones.')
+      const m = note(await room.jump(() => page.keyboard.press('Enter')))
+      glide(m)
+      expect(m.endDist, 'pixels left below the view').toBeLessThanOrEqual(1)
+    })
+
+    // Without motion the jump has landed before the message comes, which is
+    // the view following at the end.
+    if (motion === 'no-preference') {
+      test('a message that arrives while the view goes to the newest message', async ({ room, page }) => {
+        await room.open(ROOM)
+        await room.userScroll(Math.round(room.screens(1) * 0.8))
+        await expect(page.locator('.nx-to-latest[data-show]')).toBeVisible()
+        const m = note(await room.jump(async () => {
+          await page.click('.nx-to-latest')
+          room.server.addMessage(ROOM, 'p-jordan', 'A message that arrives on the way.')
+        }))
+        glide(m)
+        expect(m.endDist, 'pixels left below the view').toBeLessThanOrEqual(1)
+      })
+    }
   })
 }
+
+// The newest row is drawn wherever the view is, so that it is measured as it
+// comes in. Its day chip is then not next to the rows in view.
+test('the floating day stays the day in view when the newest message starts a new day', async ({ room, page }) => {
+  await room.open(ROOM)
+  const chips = page.locator(`${CHAT.scroller} .nx-day`)
+  await room.userScroll(room.screens(6))
+  for (let i = 0; i < 10 && await chips.count() > 0; i++) await room.userScroll(room.screens(2))
+  await expect(chips, 'day chips drawn around the view').toHaveCount(0)
+  const float = page.locator('.nx-day-float span')
+  const day = await float.textContent()
+  expect(day, 'the day of the rows in view').toBeTruthy()
+  const tomorrow = new Date(Date.now() + 86_400_000).toISOString()
+  room.server.addMessage(ROOM, 'p-jordan', 'The first message of the next day.', { at: tomorrow, createdAt: tomorrow })
+  await expect(chips, 'the day chip of the newest row').toHaveCount(1)
+  await sleep(300)
+  expect(await float.textContent(), 'the floating day').toBe(day)
+})
