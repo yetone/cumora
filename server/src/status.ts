@@ -74,8 +74,9 @@ export async function setStatus(participantId: string, status: ParticipantStatus
   }
 }
 
-/** Renew a busy status lease without changing the semantic status. */
-export async function heartbeatStatus(participantId: string, status: Extract<ParticipantStatus, 'working' | 'thinking' | 'waiting'>): Promise<void> {
+/** Renew a busy status lease without changing the semantic status. `tool`
+ *  names the tool again, for apps that were opened since it was called. */
+export async function heartbeatStatus(participantId: string, status: Extract<ParticipantStatus, 'working' | 'thinking' | 'waiting'>, tool?: ToolKind | null): Promise<void> {
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
@@ -91,6 +92,7 @@ export async function heartbeatStatus(participantId: string, status: Extract<Par
         type: 'participants.status',
         participantId,
         status,
+        tool,
         statusUpdatedAt: toIso(rows[0].status_updated_at),
         companyId: rows[0].company_id,
       })

@@ -532,9 +532,10 @@ export class InProcRuntimeClient implements AgentRuntimeClient {
   async heartbeatStatus(
     agentId: string,
     status: 'working' | 'thinking' | 'waiting',
+    tool?: ToolKind | null,
   ): Promise<void> {
     try {
-      await heartbeatStatusImpl(agentId, status)
+      await heartbeatStatusImpl(agentId, status, tool)
     } catch (err) {
       console.warn(`[runtime] heartbeatStatus(${status}) failed — dropping`, err instanceof Error ? err.message : err)
     }

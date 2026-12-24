@@ -195,11 +195,12 @@ export class HttpRuntimeClient implements AgentRuntimeClient {
   async heartbeatStatus(
     _agentId: string,
     status: 'working' | 'thinking' | 'waiting',
+    tool?: ToolKind | null,
   ): Promise<void> {
     // Heartbeat is a TTL refresh on the status pill. Missing one is
     // harmless; failing the turn would be self-defeating.
     try {
-      await this.call<{ ok: true }>('POST', '/status/heartbeat', { status })
+      await this.call<{ ok: true }>('POST', '/status/heartbeat', { status, tool })
     } catch (err) {
       console.warn(`[runtime] heartbeatStatus(${status}) failed — dropping`, err instanceof Error ? err.message : err)
     }
