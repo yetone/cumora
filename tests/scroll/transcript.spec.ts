@@ -575,6 +575,73 @@ for (const motion of ['no-preference', 'reduce'] as const) {
       glide(m)
       expect(m.endDist, 'pixels left below the view').toBeLessThanOrEqual(1)
     })
+
+    // Less than a screen from the end, but farther than the list draws rows
+    // below the view: the sent row is not drawn when the jump starts.
+    test('sending from less than a screen above the end', async ({ room, page }) => {
+      await room.open(ROOM)
+      await room.userScroll(Math.round(room.screens(1) * 0.7))
+      await page.click('.nx-composer__input')
+      await page.keyboard.type('A message sent from just above the end.')
+      const m = note(await room.jump(() => page.keyboard.press('Enter')))
+      glide(m)
+      expect(m.endDist, 'pixels left below the view').toBeLessThanOrEqual(1)
+    })
+
+    test('sending a reply while scrolled up', async ({ room, page }) => {
+      await room.open(ROOM)
+      await room.userScroll(room.screens(2))
+      // The reply button of a row's toolbar, pressed without a pointer: the
+      // toolbar shows only under a mouse, and a phone opens the same reply
+      // from the row's menu.
+      await page.locator(`${CHAT.scroller} .nx-msg__tools [aria-label="Reply"]`).first().dispatchEvent('click')
+      await expect(page.locator('.nx-composer__chips'), 'the reply shown over the composer').toBeVisible()
+      await page.click('.nx-composer__input')
+      await page.keyboard.type('A reply sent while reading older ones.')
+      const m = note(await room.jump(() => page.keyboard.press('Enter')))
+      glide(m)
+      expect(m.endDist, 'pixels left below the view').toBeLessThanOrEqual(1)
+    })
+
+    // A file over the limit is left out with a notice, which stays for 4.5 s
+    // and which a send does not clear: the composer keeps its height.
+    test('sending while the notice of a file left out is up', async ({ room, page }) => {
+      await room.open(ROOM)
+      await page.evaluate((composer) => {
+        const input = document.querySelector<HTMLInputElement>(`${composer} input[type="file"]`)
+        if (!input) throw new Error('no file input')
+        const picked = new DataTransfer()
+        picked.items.add(new File([new Uint8Array(25 * 1024 * 1024 + 1)], 'big.bin'))
+        input.files = picked.files
+        input.dispatchEvent(new Event('change', { bubbles: true }))
+      }, CHAT.composer)
+      const notice = page.locator(`${CHAT.composer} .nx-composer__chip--error`)
+      await expect(notice, 'the notice over the composer').toBeVisible()
+      await page.click('.nx-composer__input')
+      await page.keyboard.type('A message sent under the notice.')
+      const m = note(await room.jump(() => page.keyboard.press('Enter'), 600))
+      glide(m)
+      await expect(notice, 'the notice after the send').toBeVisible()
+      const sent = await page.locator(`${CHAT.scroller} .nx-msg`, { hasText: 'A message sent under the notice.' }).last().boundingBox()
+      const composer = await page.locator(CHAT.composer).boundingBox()
+      expect(sent!.y + sent!.height - composer!.y, 'pixels of the sent message under the composer').toBeLessThanOrEqual(0)
+    })
+
+    // Without motion the jump has landed before the message comes, which is
+    // the view following at the end.
+    if (motion === 'no-preference') {
+      test('a message that arrives while the view goes to the newest message', async ({ room, page }) => {
+        await room.open(ROOM)
+        await room.userScroll(Math.round(room.screens(1) * 0.8))
+        await expect(page.locator('.nx-to-latest[data-show]')).toBeVisible()
+        const m = note(await room.jump(async () => {
+          await page.click('.nx-to-latest')
+          room.server.addMessage(ROOM, 'p-jordan', 'A message that arrives on the way.')
+        }))
+        glide(m)
+        expect(m.endDist, 'pixels left below the view').toBeLessThanOrEqual(1)
+      })
+    }
   })
 }
 
@@ -648,4 +715,38 @@ test('a streaming reply that ends in no line of text has no caret', async ({ roo
     expect(reply.carets, `carets after ${ending}`).toBe(0)
     expect(reply.final, `height of the reply after ${ending}`).toBeCloseTo(reply.height, 1)
   }
+})
+
+// The newest row is drawn wherever the view is, so that it is measured as it
+// comes in. It is not seen there: it enters when it comes into the view.
+test('a message that came while reading older ones enters when it comes into view', async ({ room, page }) => {
+  await room.open(ROOM)
+  await room.userScroll(room.screens(3))
+  room.server.addMessage(ROOM, 'p-jordan', 'A message that came while reading.')
+  await expect(page.locator('.nx-to-latest[data-count]'), 'the count of new messages').toBeVisible()
+  // Longer than the entrance takes.
+  await sleep(1200)
+  await page.click('.nx-to-latest')
+  await expect.poll(() => page.evaluate((scroller) => {
+    const row = [...document.querySelectorAll(`${scroller} .nx-msg`)].find((el) => el.textContent?.includes('A message that came while reading.'))
+    return !!row && row.getBoundingClientRect().top < window.innerHeight
+      && row.getAnimations({ subtree: true }).some((entrance) => entrance.playState === 'running')
+  }, CHAT.scroller), { message: 'the message entering, in the view', intervals: [50], timeout: 3000 }).toBe(true)
+})
+
+// Its day chip is then not next to the rows in view.
+test('the floating day stays the day in view when the newest message starts a new day', async ({ room, page }) => {
+  await room.open(ROOM)
+  const chips = page.locator(`${CHAT.scroller} .nx-day`)
+  await room.userScroll(room.screens(6))
+  for (let i = 0; i < 10 && await chips.count() > 0; i++) await room.userScroll(room.screens(2))
+  await expect(chips, 'day chips drawn around the view').toHaveCount(0)
+  const float = page.locator('.nx-day-float span')
+  const day = await float.textContent()
+  expect(day, 'the day of the rows in view').toBeTruthy()
+  const tomorrow = new Date(Date.now() + 86_400_000).toISOString()
+  room.server.addMessage(ROOM, 'p-jordan', 'The first message of the next day.', { at: tomorrow, createdAt: tomorrow })
+  await expect(chips, 'the day chip of the newest row').toHaveCount(1)
+  await sleep(300)
+  expect(await float.textContent(), 'the floating day').toBe(day)
 })

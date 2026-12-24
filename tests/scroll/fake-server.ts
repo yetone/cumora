@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
 import { WebSocketServer, type WebSocket } from 'ws'
-import { COMPANY, EVERYONE, ME, apiConversation, apiParticipants, chunks, makeHistory, nextId, svgImage, type FakeMessage, type FakeRoom } from './fake-data'
+import { COMPANY, EVERYONE, ME, apiConversation, apiParticipants, chunks, makeHistory, nextId, quoteOf, svgImage, type FakeMessage, type FakeRoom } from './fake-data'
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml',
@@ -165,7 +165,8 @@ export async function startFakeServer(distDir: string) {
           return json(res, 400, { error: 'refused' })
         }
         const msg = makeMessage(r.id, ME, String(body.body ?? ''), body.clientId ? { clientId: body.clientId } : {})
-        if (body.quotedMessageId) msg.quotedMessageId = body.quotedMessageId
+        const quoted = r.messages.find((x) => x.id === body.quotedMessageId)
+        if (quoted) Object.assign(msg, quoteOf(quoted))
         r.messages.push(msg)
         setTimeout(() => emit({ type: 'message.new', conversationId: r.id, message: msg }), 30)
         return json(res, 200, { id: msg.id, sequence: msg.sequence })

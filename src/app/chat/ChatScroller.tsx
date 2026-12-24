@@ -44,7 +44,9 @@ interface Props {
   className: string
   count: number
   rowKey: (index: number) => string
-  row: (index: number) => ReactNode
+  /** `apart`: the row is drawn away from the rows near the view, only to be
+   *  measured. It is not next to them, and nobody has seen it yet. */
+  row: (index: number, apart: boolean) => ReactNode
   /** Drawn above the rows. */
   head?: ReactNode
   /** Drawn under the rows, above `inset`. */
@@ -166,6 +168,7 @@ export const ChatScroller = forwardRef<ChatScrollerHandle, Props>(function ChatS
   }, [])
   const reportFrame = useRef(0)
 
+  const apart = useRef(-1)
   const rangeExtractor = useCallback((r: Range) => {
     let start = r.startIndex
     let last = r.endIndex
@@ -175,7 +178,14 @@ export const ChatScroller = forwardRef<ChatScrollerHandle, Props>(function ChatS
       for (let px = 0; last < r.count - 1 && px < OVERSCAN_DOWN;) px += rows[++last]?.size ?? ROW_ESTIMATE_PX
     }
     const kept = Array.from({ length: Math.min(keep, start) }, (_, i) => i)
-    return [...kept, ...Array.from({ length: last - start + 1 }, (_, i) => start + i)]
+    // The newest row is drawn wherever the view is, so it is measured as it
+    // comes in and as it grows. A jump to the end then knows where the end
+    // is: the library ends a glide at once when its end changes within one
+    // view of it, and an end counted with a row's estimate is off by the
+    // difference to the row's height.
+    const newest = r.count - 2
+    apart.current = newest > last ? newest : -1
+    return [...kept, ...Array.from({ length: last - start + 1 }, (_, i) => start + i), ...(newest > last ? [newest] : [])]
   }, [overscanUp, keep])
   // The inset is an item of its own after the rows, which is never drawn. The
   // library follows a new inset as it follows the newest row growing: in the
@@ -287,7 +297,7 @@ export const ChatScroller = forwardRef<ChatScrollerHandle, Props>(function ChatS
       if (!following || virtualizer.getDistanceFromEnd() > AT_END_PX) virtualizer.scrollToEnd({ behavior: latest.current.smooth })
     },
     toRow: (index, done) => {
-      const drawn = virtualizer.getVirtualItems().some((it) => it.index === index)
+      const drawn = index !== apart.current && virtualizer.getVirtualItems().some((it) => it.index === index)
       virtualizer.scrollToIndex(index, { align: 'center', behavior: drawn ? latest.current.smooth : 'auto', onSettled: () => done?.() })
     },
   }), [virtualizer])
@@ -350,7 +360,7 @@ export const ChatScroller = forwardRef<ChatScrollerHandle, Props>(function ChatS
         <div ref={headRef} className="nx-chat-scroller__head">{head}</div>
         {rows.map((it) => (
           <div key={it.key} data-index={it.index} ref={measureRow} className="nx-chat-scroller__row">
-            {row(it.index)}
+            {row(it.index, it.index === apart.current)}
           </div>
         ))}
         <div ref={endRef} className="nx-chat-scroller__end" style={{ bottom: inset }}>{end}</div>

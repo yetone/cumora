@@ -7,6 +7,7 @@
  * no poll and sends no typing signal.
  */
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { flushSync } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { api } from '@/api/client'
 import { RichInput, type RichInputHandle } from '@/components/RichInput'
@@ -104,6 +105,11 @@ export function Composer({ convoId, threadRootId = null, phone = false, onSent }
   const [poll, setPoll] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [emoji, setEmoji] = useState(false)
+  // Set for the render before a send clears the reply and the files. That
+  // render leaves their chips out, so the composer's box is what it will be
+  // when onSent measures it: the exit of the chips' row keeps it drawn for
+  // 0.15 s, and the transcript would move once more when it goes.
+  const [sending, setSending] = useState(false)
   const plus = useMenu()
   const finishTyping = useTypingSignal(convoId, draft.text, !isThread)
   // A file still uploading or one that failed holds the send: the message
@@ -205,6 +211,7 @@ export function Composer({ convoId, threadRootId = null, phone = false, onSent }
     if (!canSend) return
     haptic('sent')
     finishTyping()
+    flushSync(() => setSending(true))
     void sendUserMessage(convoId, text, files.ready, isThread ? threadRootId : replyingId)
     setDraft(() => EMPTY_DRAFT)
     files.clear()
@@ -212,6 +219,7 @@ export function Composer({ convoId, threadRootId = null, phone = false, onSent }
     setMention(null)
     setSlash(null)
     if (!isThread && replyingId) useApp.getState().setReplyingTo(convoId, null)
+    setSending(false)
     editor.current?.focus()
     onSent?.()
   }
@@ -297,10 +305,10 @@ export function Composer({ convoId, threadRootId = null, phone = false, onSent }
             exit={{ opacity: 0, y: 6 }}
             transition={T_QUICK}
           >
-            {files.items.length > 0 && (
+            {!sending && files.items.length > 0 && (
               <ComposerFiles items={files.items} onRemove={files.remove} onRetry={files.retry} />
             )}
-            {replying && (
+            {!sending && replying && (
               <span className="nx-composer__chip">
                 <span className="nx-composer__chip-label">{t('composer.replyingTo', { name: replyName ?? replying.authorId })}</span>
                 <span className="nx-composer__chip-text">{replying.body.slice(0, 140).replace(/\n/g, ' ')}</span>
