@@ -80,6 +80,18 @@ export function SwipeableRow({ actions, children, className }: SwipeableRowProps
     animate(x, fullReveal, { type: 'spring', stiffness: 380, damping: 36, mass: 0.8 })
   }
 
+  // An open row holds the offset of the width it had: a screen that folds or unfolds closes it.
+  useEffect(() => {
+    if (!revealed) return
+    const close = () => {
+      open.current = false
+      setRevealed(false)
+      x.set(0)
+    }
+    window.addEventListener('resize', close)
+    return () => window.removeEventListener('resize', close)
+  }, [revealed, x])
+
   return (
     <div className={className ? `nx-swiperow ${className}` : 'nx-swiperow'} onPointerDownCapture={(e) => setRoom(e.currentTarget.offsetWidth)}>
       {/* Action tiles — rendered first so they're underneath; the

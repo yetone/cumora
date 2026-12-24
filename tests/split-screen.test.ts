@@ -1,12 +1,56 @@
 /**
- * Which screens keep the chat list beside the room. Sizes are CSS pixels:
- * a display's pixels divided by its density (420 dpi is 2.625, 360 dpi 2.25).
+ * Which screens keep the chat list beside the room, and what a room opened
+ * there does to the history. Sizes are CSS pixels: a display's pixels divided
+ * by its density (420 dpi is 2.625, 360 dpi 2.25).
  */
 import assert from 'node:assert/strict'
-import { describe, it } from 'node:test'
-import { parseRoute, swapsRoom } from '../src/app/router'
-import { fitsSplit } from '../src/app/splitScreen'
-import { tabBarLimit } from '../src/app/tabBarLayout'
+import { beforeEach, describe, it } from 'node:test'
+
+const loc = { pathname: '/', search: '' }
+let entries: Array<{ url: string; state: unknown }> = []
+let index = 0
+const listeners: Record<string, Array<() => void>> = {}
+const fire = (type: string) => { for (const cb of listeners[type] ?? []) cb() }
+const setUrl = (url: string) => {
+  const [p, q] = url.split('?')
+  loc.pathname = p
+  loc.search = q ? `?${q}` : ''
+}
+const move = (n: number) => {
+  index = Math.max(0, Math.min(entries.length - 1, index + n))
+  setUrl(entries[index].url)
+  fire('popstate')
+}
+const win = {
+  innerWidth: 0,
+  screen: { width: 0, height: 0 },
+  addEventListener(type: string, cb: () => void) { (listeners[type] ??= []).push(cb) },
+  removeEventListener(type: string, cb: () => void) { listeners[type] = (listeners[type] ?? []).filter((x) => x !== cb) },
+  dispatchEvent() { return true },
+}
+const g = globalThis as Record<string, unknown>
+g.window = win
+g.document = { addEventListener() {}, visibilityState: 'visible' }
+g.location = loc
+g.history = {
+  get state() { return entries[index].state },
+  pushState(s: unknown, _t: string, url: string) {
+    entries = [...entries.slice(0, index + 1), { url, state: s }]
+    index += 1
+    setUrl(url)
+  },
+  replaceState(s: unknown, _t: string, url: string) {
+    entries[index] = { url, state: s }
+    setUrl(url)
+  },
+  back() { move(-1) },
+  go(n: number) { move(n) },
+}
+g.Event = class { constructor(public type: string) {} }
+
+const { getRoute, navigate, openPeek, parseRoute, swapsRoom } = await import('../src/app/router')
+const { fitsSplit } = await import('../src/app/splitScreen')
+const { tabBarLimit } = await import('../src/app/tabBarLayout')
 
 /** A full-screen window on a display of this size, upright and on its side. */
 const bothWays = (short: number, long: number) => [fitsSplit(short, short), fitsSplit(long, short)]
@@ -47,5 +91,65 @@ describe('a split screen', () => {
     // The room's own entries: its sheet and its panel.
     assert.equal(swapsRoom(at('/c/a'), parseRoute('/c/a', 'room=1'), true), false)
     assert.equal(swapsRoom(at('/c/a'), at('/mail/b'), true), false)
+  })
+})
+
+describe('Back after a room opens another', () => {
+  const url = () => loc.pathname + loc.search
+  /** A window this wide on a display of this size. */
+  const screen = (width: number, w: number, h: number) => {
+    win.innerWidth = width
+    win.screen = { width: w, height: h }
+    fire('resize')
+  }
+  const unfolded = () => screen(700, 821, 1088)
+  const folded = () => screen(555, 555, 876)
+  const thread = () => openPeek({ kind: 'thread', id: 'm1' })
+
+  beforeEach(() => {
+    entries = [{ url: '/', state: { nxDepth: 0 } }]
+    index = 0
+    setUrl('/')
+  })
+
+  it('leaves for the list on a split screen', () => {
+    unfolded()
+    navigate('/c/a')
+    navigate('/c/b')
+    history.back()
+    assert.equal(url(), '/')
+  })
+
+  it('leaves for the list when the room’s sheet and panel were open over it', () => {
+    unfolded()
+    navigate('/c/a')
+    navigate('/c/a?room=1')
+    thread()
+    assert.equal(getRoute().stack.length, 1)
+    navigate('/c/b')
+    assert.equal(url(), '/c/b')
+    history.back()
+    assert.equal(url(), '/')
+  })
+
+  it('leaves for the list when the screen unfolded over the room’s panel', () => {
+    folded()
+    navigate('/c/a')
+    thread()
+    unfolded()
+    navigate('/c/b')
+    assert.equal(url(), '/c/b')
+    history.back()
+    assert.equal(url(), '/')
+  })
+
+  it('returns to the room before, and its panel, in one column', () => {
+    folded()
+    navigate('/c/a')
+    thread()
+    navigate('/c/b')
+    history.back()
+    assert.equal(getRoute().id, 'a')
+    assert.equal(getRoute().stack.length, 1)
   })
 })

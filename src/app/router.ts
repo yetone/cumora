@@ -187,13 +187,14 @@ let cachedRoute: Route = parseRoute('/', '')
 
 /** What the app keeps in each history entry: how many entries it pushed
  *  before this one, and, while the panel is open, the depth of the entry the
- *  panel's own entries started from. History state survives a reload, which
- *  module state would not. */
-interface NavState { nxDepth: number; nxFrom?: number; nxMark?: string }
+ *  panel's own entries started from. An entry a room stacked on itself (its
+ *  sheet, its panel, a thread) also holds the depth of the entry that opened
+ *  the room. History state survives a reload, which module state would not. */
+interface NavState { nxDepth: number; nxFrom?: number; nxRoom?: number; nxMark?: string }
 
 function navState(): NavState {
   const s = history.state as Partial<NavState> | null
-  return { nxDepth: s?.nxDepth ?? 0, nxFrom: s?.nxFrom, nxMark: s?.nxMark }
+  return { nxDepth: s?.nxDepth ?? 0, nxFrom: s?.nxFrom, nxRoom: s?.nxRoom, nxMark: s?.nxMark }
 }
 
 /** The mark a screen left on the current history entry with `navigate(…, { mark })`. */
@@ -247,12 +248,24 @@ export function navigate(to: string, opts: { replace?: boolean; mark?: string } 
   if (to === location.pathname + location.search) return
   const cur = navState()
   const [path, query = ''] = to.split('?')
-  const replace = opts.replace || swapsRoom(getRoute(), parseRoute(path, query), splitScreen())
+  const from = getRoute()
+  const next = parseRoute(path, query)
+  const opened = cur.nxRoom ?? cur.nxDepth
+  const swap = swapsRoom(from, next, splitScreen())
+  if (swap && cur.nxDepth > opened) {
+    // The room's sheet or panel is over it: the next room takes the entry that opened this one, under them.
+    if (landing !== null) return
+    landing = to
+    history.go(opened - cur.nxDepth)
+    return
+  }
+  const replace = opts.replace || swap
   const nxDepth = replace ? cur.nxDepth : cur.nxDepth + 1
-  const panelled = new URLSearchParams(to.split('?')[1] ?? '').has('peek')
-  const nxFrom = !panelled ? undefined : getRoute().stack.length > 0 ? (cur.nxFrom ?? cur.nxDepth) : cur.nxDepth
+  const panelled = new URLSearchParams(query).has('peek')
+  const nxFrom = !panelled ? undefined : from.stack.length > 0 ? (cur.nxFrom ?? cur.nxDepth) : cur.nxDepth
   const state: NavState = { nxDepth }
   if (nxFrom !== undefined) state.nxFrom = nxFrom
+  if (from.section === 'chats' && next.section === 'chats' && next.id !== null && from.id === next.id) state.nxRoom = opened
   if (opts.mark !== undefined) state.nxMark = opts.mark
   if (replace) history.replaceState(state, '', to)
   else history.pushState(state, '', to)

@@ -1640,10 +1640,12 @@ html.nx .nx-find input:focus-visible { outline: none; }
 .nx-chat[data-phone] { padding-top: var(--safe-top); }
 .nx-chat[data-phone] > .nx-chat__head { top: var(--safe-top); }
 .nx-chat[data-phone] > .nx-find { top: calc(56px + var(--safe-top)); }
-/* Beside the chat list on a split screen (splitScreen.ts): the pill starts
-   the row, in line with the messages, and gives way to the buttons. */
-.nx-chat__head[data-split] { grid-template-columns: minmax(0, 1fr) auto; padding-left: 16px; }
-.nx-chat__head[data-split] > .nx-pill { justify-self: start; max-width: min(420px, 100%); }
+/* Beside the chat list on a split screen (PhoneShell.tsx) there is no list to
+   go back to: the pill starts the row, in line with the messages, and gives
+   way to the buttons. */
+.nx-phone[data-split] .nx-chat__head { grid-template-columns: minmax(0, 1fr) auto; padding-left: 16px; }
+.nx-phone[data-split] .nx-chat__head > .nx-chat__side:first-child { display: none; }
+.nx-phone[data-split] .nx-chat__head > .nx-pill { justify-self: start; max-width: min(420px, 100%); }
 /* A long press opens the message's sheet: the text under the finger is never
    selected, and iOS shows no callout over it. Copy is in the sheet. */
 @media (pointer: coarse) {
