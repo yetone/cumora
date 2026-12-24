@@ -1,4 +1,5 @@
 import {
+  ATTACHMENT_MAX_FILES,
   ATTACHMENT_TEXT_EXCERPT_BYTES,
   normalizeAttachments,
   type AttachmentDescriptor,
@@ -73,8 +74,9 @@ export function isTextLike(mime: string | undefined): boolean {
 }
 
 /** The text-like files whose excerpts go into one wake's prompt. An inbox
- *  holds up to 200 messages with 16 files each, so they share one file's
- *  allowance, newest message first (`items` is oldest first). */
+ *  holds up to 200 messages with 16 files each, so together they get one
+ *  message's number of files and one file's allowance, newest message first
+ *  (`items` is oldest first). The file that uses it up keeps its full excerpt. */
 export function excerptedFiles(
   items: ReadonlyArray<{ id: string; attachment?: unknown; attachments?: unknown }>,
 ): Array<{ messageId: string; index: number; attachment: AttachmentDescriptor }> {
@@ -82,7 +84,7 @@ export function excerptedFiles(
   let left = ATTACHMENT_TEXT_EXCERPT_BYTES
   for (const m of [...items].reverse()) {
     for (const [index, attachment] of normalizeAttachments(m.attachments ?? m.attachment).entries()) {
-      if (left <= 0) return picked
+      if (left <= 0 || picked.length === ATTACHMENT_MAX_FILES) return picked
       if (!isTextLike(attachment.mime)) continue
       left -= Math.min(attachment.size ?? ATTACHMENT_TEXT_EXCERPT_BYTES, ATTACHMENT_TEXT_EXCERPT_BYTES)
       picked.push({ messageId: m.id, index, attachment })

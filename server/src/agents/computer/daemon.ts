@@ -808,7 +808,11 @@ async function api<T>(serverUrl: string, path: string, init: RequestInit): Promi
 
 /** Gives the agent's current run token. A turn can outlast the token it began
  *  with, so a runtime call asks for one when it goes out and never keeps one. */
-type TokenSource = () => Promise<string>
+interface TokenSource {
+  (): Promise<string>
+  /** Drops a token that the server refused, so that the next call has a new one. */
+  refused?(token: string): void
+}
 
 /** Fire-and-forget runtime call (status / runs). Never throws — observability
  *  must never break the agent loop. The timeout is what makes that promise hold
@@ -818,12 +822,14 @@ async function runtimeBest(
   serverUrl: string, path: string, token: TokenSource, body: unknown,
 ): Promise<unknown> {
   try {
+    const sent = await token()
     const res = await fetch(`${serverUrl}/runtime${path}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await token()}` },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sent}` },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
     })
+    if (res.status === 401) token.refused?.(sent)
     return res.ok ? await res.json().catch(() => null) : null
   } catch { return null }
 }
@@ -832,11 +838,13 @@ async function runtimeGet<T>(
   serverUrl: string, path: string, token: TokenSource,
 ): Promise<T | null> {
   try {
+    const sent = await token()
     const res = await fetch(`${serverUrl}/runtime${path}`, {
       method: 'GET',
-      headers: { Authorization: `Bearer ${await token()}` },
+      headers: { Authorization: `Bearer ${sent}` },
       signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
     })
+    if (res.status === 401) token.refused?.(sent)
     return res.ok ? await res.json().catch(() => null) as T | null : null
   } catch { return null }
 }
@@ -2004,7 +2012,7 @@ export class AgentRunner {
   private readonly teardown = new AbortController()
   private token = ''
   private tokenExpiresAt = 0
-  private readonly currentToken: TokenSource = () => this.ensureToken()
+  private readonly currentToken: TokenSource = Object.assign(() => this.ensureToken(), { refused: (token: string) => this.invalidateToken(token) })
   private home: string
   private binDir: string
   private trustedCliDir: string
@@ -2526,12 +2534,17 @@ export class AgentRunner {
 
   private async ensureToken(signal?: AbortSignal): Promise<string> {
     if (this.token && Date.now() < this.tokenExpiresAt - TOKEN_REFRESH_SKEW_MS) return this.token
-    const minted = await api<{ token: string; expiresInSeconds: number }>(
-      this.cfg.serverUrl, `/api/agents/${this.agent.id}/runtime-token`,
-      { method: 'POST', headers: { Authorization: `Bearer ${this.cfg.deviceToken}` }, body: JSON.stringify({ providerProfile: this.agent.providerProfile ?? null }), signal },
-    )
-    this.token = minted.token
-    this.tokenExpiresAt = Date.now() + minted.expiresInSeconds * 1000
+    try {
+      const minted = await api<{ token: string; expiresInSeconds: number }>(
+        this.cfg.serverUrl, `/api/agents/${this.agent.id}/runtime-token`,
+        { method: 'POST', headers: { Authorization: `Bearer ${this.cfg.deviceToken}` }, body: JSON.stringify({ providerProfile: this.agent.providerProfile ?? null }), signal },
+      )
+      this.token = minted.token
+      this.tokenExpiresAt = Date.now() + minted.expiresInSeconds * 1000
+    } catch (err) {
+      // The renewal is early, so the old token serves until it runs out.
+      if (Date.now() >= this.tokenExpiresAt) throw err
+    }
     return this.token
   }
 
