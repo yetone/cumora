@@ -4,7 +4,7 @@
  * cover the done-column regex and the two render helpers, which are
  * the only places a mistake silently degrades the heartbeat path.
  */
-import { test, after, afterEach } from 'node:test'
+import { test, after, afterEach, beforeEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   renderAgendaBrief,
@@ -14,13 +14,30 @@ import {
   __test,
   type AgentAgenda,
 } from '../agents/agenda.js'
+import { env } from '../env.js'
 import { __setLlmClientOverrideForTesting } from '../llm.js'
 import { pool } from '../db/pool.js'
+import { redis } from '../redis.js'
 
 const { DONE_COLUMN_PATTERNS, renderAgendaForClassifier } = __test
 
+/** Stands in for Redis: a key and when it expires. */
+const remembered = new Map<string, number>()
+
+beforeEach(() => {
+  remembered.clear()
+  mock.method(redis, 'get', (async (key: string) => (
+    (remembered.get(key) ?? 0) > Date.now() ? '1' : null
+  )) as unknown as typeof redis.get)
+  mock.method(redis, 'set', (async (key: string, _value: string, unit: 'EX' | 'PX', time: number) => {
+    remembered.set(key, Date.now() + (unit === 'EX' ? time * 1000 : time))
+    return 'OK'
+  }) as unknown as typeof redis.set)
+})
+
 afterEach(() => {
   __setLlmClientOverrideForTesting(null)
+  mock.restoreAll()
 })
 
 after(async () => {
@@ -197,6 +214,7 @@ test('renderAgendaForClassifier keeps a stable prefix while preserving silence m
     lastBody: 'need a build',
     minutesSilent: 47,
     recentTail: 'storyicon: need a build\nLumi@Secretary: looking',
+    members: ['storyicon', 'lumi'],
   }
   const base: AgentAgenda = {
     cards: [{
@@ -237,6 +255,7 @@ test('renderAgendaForClassifier sorts cards and stalls by id, not recency', () =
     lastBody: 'hi',
     minutesSilent: 10,
     recentTail: 'x: hi',
+    members: ['x'],
   })
   const card = (id: string) => ({
     id, board_id: 'b1', board_title: 'Ops', column_id: 'col1',
@@ -319,18 +338,18 @@ test('parseAgendaVerdict accepts fenced strict JSON', () => {
 
 test('parseAgendaVerdict salvages unquoted keys and single-quoted strings', () => {
   const parsed = parseAgendaVerdict("{ actionable: false, focus: '', reason: 'already concluded' }")
-  assert.deepEqual(parsed, { actionable: false, focus: '', reason: 'already concluded' })
+  assert.deepEqual(parsed, { actionable: false, focus: '', reason: 'already concluded', salvaged: true })
 })
 
 test('parseAgendaVerdict salvages a truncated explicit negative', () => {
   const parsed = parseAgendaVerdict('{"actionable":false,"focus":"","reason":"already done"')
-  assert.deepEqual(parsed, { actionable: false, focus: '', reason: 'already done' })
+  assert.deepEqual(parsed, { actionable: false, focus: '', reason: 'already done', salvaged: true })
 })
 
 test('parseAgendaVerdict never salvages an unfocused malformed positive as actionable', () => {
   const parsed = parseAgendaVerdict('{ actionable: true, reason: "maybe" }')
   assert.deepEqual(parsed, {
-    actionable: false, focus: '', reason: 'malformed positive verdict without focus',
+    actionable: false, focus: '', reason: 'malformed positive verdict without focus', salvaged: true,
   })
 })
 
@@ -483,7 +502,7 @@ test('classifyAgendaActionable: empty output_text → classifier_error (model ga
   assert.equal(v.reason, AGENDA_CLASSIFIER_ERROR)
 })
 
-test('classifyAgendaActionable: identical content is re-evaluated on every heartbeat', async () => {
+test('classifyAgendaActionable: a yes is re-evaluated on every heartbeat', async () => {
   let calls = 0
   __setLlmClientOverrideForTesting((async () => ({
     responses: {
@@ -501,5 +520,81 @@ test('classifyAgendaActionable: identical content is re-evaluated on every heart
   assert.equal(v1.actionable, true)
   assert.equal(v1.focus, 'ship-1')
   assert.equal(v2.focus, 'ship-2')
-  assert.equal(calls, 2, 'time-sensitive agenda decisions must not reuse an old verdict')
+  assert.equal(calls, 2, 'time-sensitive agenda decisions must not reuse an old yes')
+})
+
+/** Answers with `output` and counts the calls. An Error is thrown instead. */
+function countingLlm(output: string | Error): () => number {
+  let calls = 0
+  __setLlmClientOverrideForTesting((async () => ({
+    responses: {
+      create: async () => {
+        calls += 1
+        if (output instanceof Error) throw output
+        return { output_text: output }
+      },
+    },
+  })) as unknown as Parameters<typeof __setLlmClientOverrideForTesting>[0])
+  return () => calls
+}
+
+const NO = JSON.stringify({ actionable: false, focus: '', reason: 'nothing waits' })
+const CARD_QUESTION = { persona: STUB_PERSONA, companyId: 'c1', agenda: SINGLE_CARD_AGENDA, agentId: 'agent-1' }
+
+test('classifyAgendaActionable: a no stands for 30 minutes, then the same agenda is asked about again', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 0 })
+  const calls = countingLlm(NO)
+  assert.equal((await classifyAgendaActionable(CARD_QUESTION)).actionable, false)
+  t.mock.timers.tick(29 * 60_000)
+  assert.equal((await classifyAgendaActionable(CARD_QUESTION)).actionable, false)
+  assert.equal(calls(), 1)
+  t.mock.timers.tick(60_000)
+  await classifyAgendaActionable(CARD_QUESTION)
+  assert.equal(calls(), 2)
+})
+
+test('classifyAgendaActionable: another support model is asked again', async (t) => {
+  const calls = countingLlm(NO)
+  await classifyAgendaActionable(CARD_QUESTION)
+  const model = env.OPENAI_MODEL_SUPPORT
+  t.after(() => { env.OPENAI_MODEL_SUPPORT = model })
+  env.OPENAI_MODEL_SUPPORT = `${model}-next`
+  await classifyAgendaActionable(CARD_QUESTION)
+  assert.equal(calls(), 2)
+})
+
+for (const no of [false, 'false', 0]) {
+  test(`classifyAgendaActionable: ${JSON.stringify(no)} is remembered as a no`, async () => {
+    const calls = countingLlm(JSON.stringify({ actionable: no, focus: '', reason: 'nothing waits' }))
+    await classifyAgendaActionable(CARD_QUESTION)
+    await classifyAgendaActionable(CARD_QUESTION)
+    assert.equal(calls(), 1)
+  })
+}
+
+for (const [what, output] of [
+  ['a failed call', new Error('503 no available accounts')],
+  ['a call that timed out', new Error('Request timed out.')],
+  ['output that is no verdict', 'I am not sure.'],
+  ['a verdict without a decision', '{"focus":"","reason":"unclear"}'],
+  ['a malformed yes without a focus', '{ actionable: true, reason: "maybe" }'],
+  ['a no that a yes corrects', '{"actionable":false} Wait: {"actionable":true,"focus":"Send it","reason":"the boss asks"}'],
+] as const) {
+  test(`classifyAgendaActionable: ${what} is not remembered as a no`, async () => {
+    const calls = countingLlm(output)
+    assert.equal((await classifyAgendaActionable(CARD_QUESTION)).actionable, false)
+    assert.equal((await classifyAgendaActionable(CARD_QUESTION)).actionable, false)
+    assert.equal(calls(), 2)
+  })
+}
+
+test('classifyAgendaActionable: without Redis every check asks, as if nothing was remembered', async () => {
+  const down = async () => { throw new Error('Connection is closed.') }
+  mock.method(redis, 'get', down)
+  mock.method(redis, 'set', down)
+  const calls = countingLlm(NO)
+  const verdict = { actionable: false, focus: '', reason: 'nothing waits' }
+  assert.deepEqual(await classifyAgendaActionable(CARD_QUESTION), verdict)
+  assert.deepEqual(await classifyAgendaActionable(CARD_QUESTION), verdict)
+  assert.equal(calls(), 2)
 })

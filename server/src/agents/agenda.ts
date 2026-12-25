@@ -27,6 +27,7 @@
  *   classifier is the cerebellum doing exactly what cerebellum is
  *   for: a fast yes/no on data, no real reasoning.
  */
+import { createHash } from 'node:crypto'
 import { pool } from '../db/pool.js'
 import { env } from '../env.js'
 import { getTrackedLlmClient } from './llm-ledger.js'
@@ -78,6 +79,8 @@ export interface StalledConvo {
    *  closed (a wrap-up flurry with no open ask). Without this it sees only the
    *  single last line and mistakes a finished activity for one still in motion. */
   recentTail: string
+  /** Participant ids. The classifier is not shown them, but a change of them asks it again. */
+  members: string[]
 }
 
 export interface AgentAgenda {
@@ -239,6 +242,7 @@ async function loadStalledConversations(agentId: string, companyId: string): Pro
     conversation_id: string; kind: string; title: string | null
     last_message_id: string; last_author_id: string; last_author_name: string
     last_author_is_self: boolean; last_body: string; minutes_silent: string; recent_tail: string | null
+    members: string[]
   }>(
     `WITH convos AS (
          SELECT c.id, c.kind, c.title
@@ -267,7 +271,12 @@ async function loadStalledConversations(agentId: string, companyId: string): Pro
                      ORDER BY tm.created_at DESC
                      LIMIT 6
                   ) t
-              ) AS recent_tail
+              ) AS recent_tail,
+              (
+                SELECT array_agg(cm.participant_id ORDER BY cm.participant_id)
+                  FROM conversation_members cm
+                 WHERE cm.conversation_id = co.id
+              ) AS members
          FROM convos co
          JOIN LATERAL (
            SELECT * FROM messages mm
@@ -293,6 +302,7 @@ async function loadStalledConversations(agentId: string, companyId: string): Pro
     lastBody: r.last_body,
     minutesSilent: Number(r.minutes_silent),
     recentTail: r.recent_tail ?? '',
+    members: r.members,
   }))
 }
 
@@ -399,6 +409,7 @@ export function parseAgendaVerdict(raw: string): {
   actionable?: unknown
   focus?: unknown
   reason?: unknown
+  salvaged?: true
 } | null {
   const unfenced = raw.trim()
     .replace(/^```(?:json)?\s*/i, '')
@@ -424,15 +435,24 @@ export function parseAgendaVerdict(raw: string): {
   const focus = stringField('focus')
   const reason = stringField('reason')
   if (actionable && !focus.trim()) {
-    return { actionable: false, focus: '', reason: 'malformed positive verdict without focus' }
+    return { actionable: false, focus: '', reason: 'malformed positive verdict without focus', salvaged: true }
   }
-  return { actionable, focus, reason }
+  return { actionable, focus, reason, salvaged: true }
 }
+
+const REMEMBERED_NO_SEC = 30 * 60
 
 /** Cerebellum classifier: given the agenda + persona, decide if a
  *  wake is justified. Strict JSON. Falls back to "actionable=false"
  *  on any error so a classifier outage doesn't burn brain calls on
- *  every heartbeat. */
+ *  every heartbeat.
+ *
+ *  A "no" is remembered for {@link REMEMBERED_NO_SEC} and answers the same
+ *  question without a model call. Any change of the model, the instructions,
+ *  the persona or the agenda makes it another question. The silence of a
+ *  stall grows on every heartbeat, so only the time limit covers it. A yes,
+ *  an error, a salvaged verdict and one without a decision are never
+ *  remembered. */
 export async function classifyAgendaActionable(args: {
   persona: { name: string; role: string; style: string; model: string | null }
   companyId: string
@@ -470,6 +490,12 @@ Current agenda for this agent:
 ${rendered}
 
 Reply as strict JSON.`
+  const stalls = agenda.stalls.map((s) => ({ ...s, minutesSilent: 0 }))
+  const question = JSON.stringify([env.OPENAI_MODEL_SUPPORT, instructions, { ...args, agenda: { ...agenda, stalls } }])
+  const rememberedNoKey = `cumora:agenda-no:${createHash('sha256').update(question).digest('hex')}`
+  if (await redis.get(rememberedNoKey).catch(() => null)) {
+    return { actionable: false, focus: '', reason: 'nothing changed since the last no' }
+  }
   try {
     const client = await getTrackedLlmClient({
       purpose: 'agenda',
@@ -503,6 +529,9 @@ Reply as strict JSON.`
     // even if the model returns a number or an array.
     const a = parsed.actionable
     const actionable = a === true || a === 'true' || a === 1
+    if (!parsed.salvaged && (a === false || a === 'false' || a === 0)) {
+      await redis.set(rememberedNoKey, '1', 'EX', REMEMBERED_NO_SEC).catch(() => null)
+    }
     return {
       actionable,
       focus: String(parsed.focus ?? '').slice(0, 240),
