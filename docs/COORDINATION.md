@@ -284,6 +284,16 @@ the classifier says yes AND the agent wins the `claimStallNudge` NX claim
 (Redis key `cumora:nudge:<convoId>`), the agent's big brain wakes with
 the stall as its focus. Exactly **one** member ever nudges per stall.
 
+**Remembered no**: a classifier "no" stays in Redis for 30 minutes
+(`cumora:agenda-no:<hash>`) and answers the same question without a model
+call. The hash covers the model, the instructions, the agent's persona and
+the whole agenda, conversation members included, so any change of these is a
+new question. How long a stall has been silent is the one exception: it grows
+on every heartbeat, and the 30 minutes bound it instead. A yes, an error, a
+verdict salvaged from broken JSON and one without a decision are never
+remembered. Without Redis every heartbeat asks. No call is made while a no is
+remembered, so an outage in that time does not start the fallback below.
+
 **Two-tier nudge cooldown** (commit `0fbfae5`):
 - `NUDGE_COOLDOWN_MS` = 45min — the cerebellum **said yes**; one nudge
   is enough.
@@ -843,7 +853,7 @@ fallback) and absent-member coverage (team-adapts principle).
 | `server/src/agents/triage-core.ts` | Small-brain triage instructions + parsing. The ▸YOU rule lives here. |
 | `server/src/agents/cli.ts` | `cmdReply` server-side: seen-cursor freshness preflight, pre-INSERT verbatim-dup, atomic in-transaction verbatim-dup + sequence-claim. Plus `doc create` / `calendar create` recently-created same-title dedup (HELD, `--force` hold-token-gated). |
 | `server/src/agents/seen-boundary.ts` | Redis monotonic SET for the per-(agent, convo) "seen seq" baseline. Also the hold token (`record/consume/clearHold`) that gates `--send-anyway` / `--force` on a prior server-shown HOLD — seq-bound, dies at turn end / ack / 2-min TTL (see 5d). Also the per-turn HELD counter (`recordHeldAttempt` / `heldEscalationNote`) that turns repeated holds into "conclude now" instead of another round-trip (see 5f). The retired compose-anchor helpers live here too (see 5a). |
-| `server/src/agents/agenda.ts` | `loadStalledConversations`, `classifyAgendaActionable` (with deterministic fallback when classifier 503's), `claimStallNudge` (45min for classified, 5min for fallback), decline cap + `resetStallNudgeDeclines`. |
+| `server/src/agents/agenda.ts` | `loadStalledConversations`, `classifyAgendaActionable` (remembers a "no" for 30min; deterministic fallback when classifier 503's), `claimStallNudge` (45min for classified, 5min for fallback), decline cap + `resetStallNudgeDeclines`. |
 | `server/src/agents/runtime/server.ts` | `/runtime/inbox` endpoint with `?probe=1` flag for non-advancing reads. `/thinking/mark` / `/thinking/unmark` bracket the turn (they also still stamp the vestigial compose-anchor — see 5a). `/agenda` routes the nudge `source` flag (classified vs fallback) into `claimStallNudge`. |
 | `server/src/agents/runtime/inproc-client.ts` | `loadInbox()` — must remain a PURE READ. No more recordSeen side-effect (that broke a6e69aa). `markThinking`/`peekThinking` for the ZSET-based "who's composing here" claim. |
 | `server/src/agents/computer/registry.ts` | `listAgentsForComputer` with per-engine `CUMORA_DEFAULT_*_MODEL` fallbacks. |
