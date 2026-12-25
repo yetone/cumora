@@ -1911,6 +1911,31 @@ async function cmdReply(
   const me = resolveAs(parsed)
   const convoId = parsed.positional[0]
   const resend = card?.usage ?? 'cumora reply <convoId> "<revised body>"'
+  // `--attach-text "<filename>" "<content>"`: move the content over to
+  // --attach-text-content, so that only the message is left as the body. A
+  // content without a message stays the body, as in the short form.
+  if (parsed.flags['attach-text'] && parsed.flags['attach-text-content'] === undefined) {
+    const { positional, attachTextFrom = 0, literalFrom = positional.length } = parsed
+    const contentFrom = Math.max(attachTextFrom, 1)
+    const before = positional.slice(0, contentFrom)
+    const [content, extra] = positional.slice(contentFrom, literalFrom)
+    const literal = positional.slice(literalFrom)
+    const hasInlineBody = before.slice(1).some(Boolean)
+    const hasFileBody = literal.length > 0
+    if (extra !== undefined || (content === undefined && hasInlineBody && hasFileBody)) {
+      return err(
+        '--attach-text cannot tell the message from the file. Put the file\'s content right after the filename, as one quoted argument; ' +
+        'all other text, --file included, is the message: reply <convo_id> "<body>" --attach-text "<filename>" "<content>"',
+      )
+    }
+    if (content !== undefined && (hasInlineBody || hasFileBody)) {
+      parsed = {
+        positional: [...before, ...literal],
+        flags: { ...parsed.flags, 'attach-text-content': unescapeChat(content) },
+        literalFrom: contentFrom,
+      }
+    }
+  }
   // Strip any hallucinated <tool_call> XML on the way in too — defense in depth.
   const body = joinBodyArgs(parsed, 1)
     .replace(/<tool_call>[\s\S]*?<\/tool_call>/gi, '')

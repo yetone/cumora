@@ -22,6 +22,11 @@ export interface ParsedArgs {
    *  they arrived: not re-read as flags, and not escape-expanded. Absent when
    *  no `--` was present. */
   literalFrom?: number
+  /** Index into `positional` of the first arg after `--attach-text <filename>`,
+   *  which `cumora reply` takes as the file's content. A count of positionals
+   *  cannot tell that content from the last word of an unquoted body. Absent
+   *  when the flag was not given. */
+  attachTextFrom?: number
 }
 
 /**
@@ -47,17 +52,20 @@ export interface ParsedArgs {
 export function parseArgs(args: string[]): ParsedArgs {
   const positional: string[] = []
   const flags: Record<string, string | boolean> = {}
-  let literalFrom: number | undefined
+  // Carries an index only once its `--` or `--attach-text` was actually seen, so
+  // the parsed shape is byte-for-byte what it always was for every other call.
+  const parsed: ParsedArgs = { positional, flags }
   for (let i = 0; i < args.length; i++) {
     const a = args[i]
     if (a === '--') {
-      literalFrom = positional.length
+      parsed.literalFrom = positional.length
       for (let j = i + 1; j < args.length; j++) positional.push(args[j])
       break
     }
     if (isFlag(a)) {
       const key = a.slice(2)
       const eq = key.indexOf('=')
+      if (a === '--attach-text' || a.startsWith('--attach-text=')) parsed.attachTextFrom ??= positional.length
       if (eq >= 0) {
         flags[key.slice(0, eq)] = key.slice(eq + 1)
       } else {
@@ -73,9 +81,7 @@ export function parseArgs(args: string[]): ParsedArgs {
       positional.push(a)
     }
   }
-  // Only carry `literalFrom` when a `--` was actually seen, so the parsed shape
-  // is byte-for-byte what it always was for every existing call.
-  return literalFrom === undefined ? { positional, flags } : { positional, flags, literalFrom }
+  return parsed
 }
 
 function isFlag(token: string): boolean {
