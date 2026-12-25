@@ -4,6 +4,8 @@
  *
  *   - image generation through `cumora reply --generate-image` (b64_json
  *     happy path; upstream image-API error path)
+ *   - every form of `cumora reply --attach-text`: which text becomes the
+ *     message and which becomes the file
  *   - representative CLI tools driven directly via `runCli`: react,
  *     reply with --quote, kanban ls
  *   - parallel function_call items in a single hop — both run, both
@@ -23,6 +25,7 @@ import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { ResponseStreamEvent } from 'openai/resources/responses/responses'
 import { pool } from '../db/pool.js'
+import { storage } from '../storage.js'
 import { ensureSchemaOnce, resetAllTables, teardownAll } from './_helpers.js'
 import { __setLlmClientOverrideForTesting } from '../llm.js'
 import { __setPodToolOverrideForTesting } from '../agents/runtime/pod-tools.js'
@@ -279,6 +282,65 @@ test('[integration] reply --generate-image surfaces upstream errors as a CliResu
     [conversationId, agentId],
   )
   assert.equal(rowCount, 0)
+})
+
+// ────────────────────────────────────────────────────────────────────────────
+// A2. Text files through cmdReply
+// ────────────────────────────────────────────────────────────────────────────
+
+const PLAN_FILE = ['--attach-text', 'plan.md']
+
+const ATTACH_TEXT_CALLS: Array<{ form: string; args: string[]; message: string; file?: string }> = [
+  { form: 'body and content', args: ['the plan', ...PLAN_FILE, '# Plan\\nship it'], message: 'the plan', file: '# Plan\nship it' },
+  { form: 'unquoted body and content', args: ['the', 'plan', ...PLAN_FILE, '# Plan'], message: 'the plan', file: '# Plan' },
+  { form: 'body and content with an = filename', args: ['the plan', '--attach-text=plan.md', '# Plan'], message: 'the plan', file: '# Plan' },
+  { form: 'empty body and content', args: ['', ...PLAN_FILE, '# Plan'], message: '', file: '# Plan' },
+  // The shim sends the text of --file last, behind a bare `--`.
+  { form: '--file body and content', args: [...PLAN_FILE, '# Plan', '--', 'run "a\\nb"'], message: 'run "a\\nb"', file: '# Plan' },
+  { form: 'body without content', args: ['# Plan', ...PLAN_FILE], message: '', file: '# Plan' },
+  { form: 'unquoted body without content', args: ['ship', 'it', ...PLAN_FILE], message: '', file: 'ship it' },
+  { form: '--file body without content', args: [...PLAN_FILE, '--', '# Plan'], message: '', file: '# Plan' },
+  { form: '--attach-text-content', args: ['the plan', ...PLAN_FILE, '--attach-text-content', '# Plan'], message: 'the plan', file: '# Plan' },
+  { form: '--attach-text-content before the body', args: [...PLAN_FILE, 'the', 'plan', '--attach-text-content', '# Plan'], message: 'the plan', file: '# Plan' },
+  { form: 'unquoted body and no file', args: ['the', 'plan'], message: 'the plan' },
+]
+
+for (const { form, args, message, file } of ATTACH_TEXT_CALLS) {
+  test(`[integration] reply --attach-text: ${form}`, async (t) => {
+    const { agentId, conversationId } = await seedDirect()
+    const put = t.mock.method(storage, 'put', async (key: string) => `/uploads/${key}`)
+
+    const res = await runCli(['--as', agentId, 'reply', conversationId, ...args])
+
+    assert.equal(res.ok, true, res.text)
+    const { rows } = await pool.query<{ body: string; name: string | null }>(
+      `SELECT body, attachment->>'name' AS name FROM messages WHERE conversation_id = $1`,
+      [conversationId],
+    )
+    assert.deepEqual(rows, [{ body: message, name: file === undefined ? null : 'plan.md' }])
+    assert.deepEqual(put.mock.calls.map((call) => String(call.arguments[1])), file === undefined ? [] : [file])
+  })
+}
+
+test('[integration] reply --attach-text posts nothing when it cannot tell the message from the file', async (t) => {
+  const { agentId, conversationId } = await seedDirect()
+  const put = t.mock.method(storage, 'put', async (key: string) => `/uploads/${key}`)
+
+  for (const args of [
+    ['the plan', ...PLAN_FILE, '#', 'Plan'],
+    ['the plan', ...PLAN_FILE, '# Plan', '--attach-text', 'notes.md', '# Notes'],
+    ['the plan', ...PLAN_FILE, '--', '# Plan'],
+    ['the plan', ...PLAN_FILE, '--', ''],
+    ['the plan', ...PLAN_FILE, ''],
+  ]) {
+    const res = await runCli(['--as', agentId, 'reply', conversationId, ...args])
+    assert.equal(res.ok, false, res.text)
+    assert.match(res.text, /--attach-text/)
+  }
+
+  const { rowCount } = await pool.query('SELECT 1 FROM messages WHERE conversation_id = $1', [conversationId])
+  assert.equal(rowCount, 0)
+  assert.equal(put.mock.callCount(), 0)
 })
 
 // ────────────────────────────────────────────────────────────────────────────
