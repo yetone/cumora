@@ -148,6 +148,7 @@
       "dist/**/*",
       "electron/**/*",
       "build/icon.png",
+      "build/icon-mac.png",
       "build/tray-template*.png",
       "package.json"
     ],
