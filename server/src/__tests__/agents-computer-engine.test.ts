@@ -10,6 +10,7 @@ import { delimiter, dirname, join } from 'node:path'
 import { afterEach, test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { type EngineHopReport, type EngineRunResult, getAdapter, headlessSpawnOptions, resolveSpawn, runnableEngineIds, secureEngineCapabilityReason } from '../agents/computer/engine.js'
+import { shouldFallbackPersistentSession } from '../agents/computer/daemon.js'
 import { type ProviderProfile, providerProfileEnv } from '../agents/computer/provider-profiles.js'
 import { CLAUDE_CORE_ENV_KEYS, CLAUDE_TURN_ENV_KEYS } from '../agents/computer/claude-user-settings.js'
 
@@ -76,6 +77,15 @@ afterEach(async () => {
   if (ORIGINAL_UNSANDBOXED === undefined) delete process.env.CUMORA_BYOA_ALLOW_UNSANDBOXED
   else process.env.CUMORA_BYOA_ALLOW_UNSANDBOXED = ORIGINAL_UNSANDBOXED
   await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))
+})
+
+test('persistent fallback replays only explicit startup failures, never mid-turn death', () => {
+  const startup = { kind: 'startup', message: 'spawn ENOENT', diagnostic: 'spawn ENOENT' } as const
+  const transport = { kind: 'transport', message: 'process exited with code 17', diagnostic: 'process exited with code 17' } as const
+  assert.equal(shouldFallbackPersistentSession(startup, false), true)
+  assert.equal(shouldFallbackPersistentSession(transport, false), false)
+  assert.equal(shouldFallbackPersistentSession(startup, true), false)
+  assert.equal(shouldFallbackPersistentSession(undefined, false), false)
 })
 
 test('secure inventory exposes only engines with a verified boundary', () => {
@@ -537,6 +547,33 @@ test('persistent Claude startup failure keeps stderr for first send', async () =
   assert.equal(logs.length, 2)
   assert.match(logs[1] ?? '', /\[session\] engine process died .*exit 1/)
   })
+
+test('persistent Claude death after a prompt without stdout is not a startup retry', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'cumora-engine-session-'))
+  tempDirs.push(root)
+  const binDir = join(root, 'bin')
+  const home = join(root, 'home')
+  await mkdir(binDir)
+  await mkdir(home)
+  await writeFakeCli(
+    binDir,
+    'claude',
+    "process.stdin.once('data', () => process.exit(17))\n",
+  )
+  useFakeCliPath(binDir)
+
+  const session = getAdapter('claude').startSession?.({
+    home,
+    env: secureClaudeEnv(root),
+    model: null,
+    fastModel: null,
+    onLog: () => {},
+  })
+  assert.ok(session)
+  const result = await session.send('wake')
+  assert.notEqual(result.failure?.kind, 'startup')
+  assert.equal(shouldFallbackPersistentSession(result.failure, false), false)
+})
 
 test('persistent Claude classifies a rejected resume from its result event', async () => {
   const root = await mkdtemp(join(tmpdir(), 'cumora-claude-stale-resume-'))
@@ -1648,3 +1685,275 @@ if (argv.includes('--input-format')) {
     assert.equal(triageArgv[triageArgv.indexOf('--model') + 1], profile.fastModel)
   }))
 })
+
+test('persistent ClaudeSession, CodexSession, and GrokSession decode split multi-byte UTF-8 chunks without U+FFFD', { skip: IS_WIN }, async () => {
+  const splitWriteHelper = `
+function writeSplitUtf8(stream, text, done) {
+  const buf = Buffer.from(text, 'utf8')
+  const cut1 = buf.indexOf(0xe4) >= 0 ? buf.indexOf(0xe4) + 1 : Math.floor(buf.length / 3)
+  const cut2 = buf.indexOf(0xf0) >= 0 ? buf.indexOf(0xf0) + 2 : Math.floor((buf.length * 2) / 3)
+  stream.write(buf.subarray(0, cut1))
+  setTimeout(() => {
+    stream.write(buf.subarray(cut1, cut2))
+    setTimeout(() => {
+      stream.write(buf.subarray(cut2))
+      if (done) done()
+    }, 10)
+  }, 10)
+}
+`
+
+  // 1. ClaudeSession
+  {
+    const root = await mkdtemp(join(tmpdir(), 'cumora-claude-split-utf8-'))
+    tempDirs.push(root)
+    const binDir = join(root, 'bin')
+    const home = join(root, 'home')
+    await Promise.all([mkdir(binDir), mkdir(home)])
+    await writeFakeCli(binDir, 'claude', `
+${splitWriteHelper}
+require('node:readline').createInterface({ input: process.stdin }).on('line', () => {
+  const assistant = JSON.stringify({
+    type: 'assistant',
+    session_id: 'claude-utf8-sess',
+    message: {
+      id: 'msg-utf8',
+      model: 'claude-sonnet-4-6',
+      usage: { input_tokens: 5, output_tokens: 4 },
+      content: [{ type: 'text', text: '你好🚀世界' }],
+    },
+  }) + '\\n'
+  const result = JSON.stringify({
+    type: 'result',
+    session_id: 'claude-utf8-sess',
+    usage: { input_tokens: 5, output_tokens: 4 },
+    model: 'claude-sonnet-4-6',
+  }) + '\\n'
+  writeSplitUtf8(process.stderr, 'stderr: 你好🚀警告\\n', () => {
+    writeSplitUtf8(process.stdout, assistant, () => {
+      process.stdout.write(result)
+    })
+  })
+})
+`)
+    useFakeCliPath(binDir)
+    const logs: string[] = []
+    const hops: EngineHopReport[] = []
+    const session = getAdapter('claude').startSession?.({
+      home,
+      env: secureClaudeEnv(root),
+      onLog: (line) => logs.push(line),
+      onHopUsage: (hop) => hops.push(hop),
+    })
+    assert.ok(session)
+    liveSessions.push(session)
+    const res = await session.send('hello')
+    assert.equal(res.exitCode, 0)
+    assert.equal(logs.join('\n').includes('\uFFFD'), false, 'ClaudeSession logs must not contain U+FFFD')
+    assert.ok(logs.includes('stderr: 你好🚀警告'))
+    const assistantLine = logs.find((l) => l.startsWith('{') && l.includes('"assistant"'))
+    assert.ok(assistantLine)
+    assert.equal(JSON.parse(assistantLine).message.content[0].text, '你好🚀世界')
+    assert.equal(hops[0]?.textChars, '你好🚀世界'.length)
+    await session.stop()
+  }
+
+  // 2. CodexSession
+  {
+    const { session, logs } = await startFakeCodexSession({
+      source: `
+${splitWriteHelper}
+const send = (msg) => process.stdout.write(JSON.stringify(msg) + '\\n')
+require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+  const msg = JSON.parse(line)
+  if (msg.method === 'initialize') send({ id: msg.id, result: {} })
+  if (msg.method === 'thread/start') send({ id: msg.id, result: { thread: { id: 'codex-utf8-thread' } } })
+  if (msg.method === 'turn/start') {
+    send({ id: msg.id, result: { turn: { id: 'turn-utf8' } } })
+    const itemCompleted = JSON.stringify({
+      method: 'item/completed',
+      params: { item: { type: 'agentMessage', text: '你好🚀世界' } },
+    }) + '\\n'
+    writeSplitUtf8(process.stderr, 'stderr: 你好🚀警告\\n', () => {
+      writeSplitUtf8(process.stdout, itemCompleted, () => {
+        send({ method: 'turn/completed', params: { turn: { id: 'turn-utf8', status: 'completed' } } })
+      })
+    })
+  }
+})
+`,
+    })
+    const res = await session.send('hello')
+    assert.equal(res.exitCode, 0)
+    assert.equal(logs.join('\n').includes('\uFFFD'), false, 'CodexSession logs must not contain U+FFFD')
+    assert.ok(logs.includes('stderr: 你好🚀警告'))
+    assert.ok(logs.some((line) => line.includes('[codex] » 你好🚀世界')))
+    await session.stop()
+  }
+
+  // 3. GrokSession
+  {
+    const root = await mkdtemp(join(tmpdir(), 'cumora-grok-split-utf8-'))
+    tempDirs.push(root)
+    const binDir = join(root, 'bin')
+    const home = join(root, 'home')
+    await Promise.all([mkdir(binDir), mkdir(home)])
+    await writeFakeCli(binDir, 'grok', `
+${splitWriteHelper}
+const send = (msg) => process.stdout.write(JSON.stringify(msg) + '\\n')
+require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+  const msg = JSON.parse(line)
+  if (msg.method === 'initialize') send({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1 } })
+  else if (msg.method === 'session/new') send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 'grok-utf8-sess' } })
+  else if (msg.method === 'session/prompt') {
+    const chunkNotif = JSON.stringify({
+      jsonrpc: '2.0',
+      method: 'session/update',
+      params: { update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '你好🚀世界' } } },
+    }) + '\\n'
+    writeSplitUtf8(process.stderr, 'stderr: 你好🚀警告\\n', () => {
+      writeSplitUtf8(process.stdout, chunkNotif, () => {
+        send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } })
+      })
+    })
+  }
+})
+`)
+    const logs: string[] = []
+    const session = getAdapter('grok').startSession?.({
+      home,
+      env: { ...process.env, PATH: `${binDir}${delimiter}${process.env.PATH ?? ''}` },
+      onLog: (line) => logs.push(line),
+    })
+    assert.ok(session)
+    liveSessions.push(session)
+    const res = await session.send('hello')
+    assert.equal(res.exitCode, 0)
+    assert.equal(logs.join('\n').includes('\uFFFD'), false, 'GrokSession logs must not contain U+FFFD')
+    assert.ok(logs.includes('stderr: 你好🚀警告'))
+    assert.ok(logs.some((line) => line.includes('[grok] » 你好🚀世界')))
+    await session.stop()
+  }
+})
+
+test('mid-turn clean exit (code 0 without terminal event) fails across Claude, Grok, Kimi, ZCode, omp, and Pi sessions', { skip: IS_WIN }, async () => {
+  const root = await mkdtemp(join(tmpdir(), 'cumora-clean-exit-mid-turn-'))
+  tempDirs.push(root)
+  const binDir = join(root, 'bin')
+  const home = join(root, 'home')
+  await Promise.all([mkdir(binDir), mkdir(home)])
+
+  // ClaudeSession: exits 0 on first prompt without emitting `result`.
+  await writeFakeCli(binDir, 'claude', "process.stdin.once('data', () => process.exit(0))\n")
+
+  // GrokSession: completes ACP handshake, then exits 0 on session/prompt.
+  await writeFakeCli(binDir, 'grok', `
+const send = (msg) => process.stdout.write(JSON.stringify(msg) + '\\n')
+require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+  const msg = JSON.parse(line)
+  if (msg.method === 'initialize') send({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1 } })
+  else if (msg.method === 'session/new') send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 'grok-eof' } })
+  else if (msg.method === 'session/prompt') process.exit(0)
+})
+`)
+
+  // PiSession: answers get_state, then exits 0 on prompt without emitting agent_end.
+  await writeFakeCli(binDir, 'pi', `
+const send = (msg) => process.stdout.write(JSON.stringify(msg) + '\\n')
+require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+  const msg = JSON.parse(line)
+  if (msg.type === 'get_state') send({ id: msg.id, type: 'response', command: 'get_state', success: true, data: { sessionId: 'pi-eof' } })
+  else if (msg.type === 'prompt') process.exit(0)
+})
+`)
+
+  // Shared ACP peer script for KimiSession, ZcodeSession, and OmpSession:
+  // completes initialize + session/new (+ optional set_config_option), then exits 0 on session/prompt.
+  const acpPeer = join(root, 'acp-exit-zero.mjs')
+  await writeFile(acpPeer, `
+import { createInterface } from 'node:readline'
+const send = (msg) => process.stdout.write(JSON.stringify(msg) + '\\n')
+createInterface({ input: process.stdin }).on('line', (line) => {
+  const msg = JSON.parse(line)
+  if (msg.method === 'initialize') send({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1 } })
+  else if (msg.method === 'session/new') send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 'acp-eof' } })
+  else if (msg.method === 'session/set_config_option') send({ jsonrpc: '2.0', id: msg.id, result: {} })
+  else if (msg.method === 'session/prompt') process.exit(0)
+})
+`, 'utf8')
+
+  useFakeCliPath(binDir)
+  const env = secureClaudeEnv(root, {
+    PATH: `${binDir}${delimiter}${process.env.PATH ?? ''}`,
+    CUMORA_KIMI_BIN: acpPeer,
+    CUMORA_ZCODE_ACP_BIN: acpPeer,
+    CUMORA_OMP_BIN: acpPeer,
+  })
+
+  for (const engine of ['claude', 'grok', 'kimi', 'zcode', 'omp', 'pi'] as const) {
+    const session = getAdapter(engine).startSession?.({
+      home,
+      env,
+      onLog: () => {},
+    })
+    assert.ok(session, `${engine} must create a persistent session`)
+    liveSessions.push(session)
+    const result = await session.send('unfinished prompt')
+    assert.notEqual(result.exitCode, 0, `${engine} mid-turn exit(0) must not resolve exitCode 0`)
+    assert.ok(result.error && result.error.length > 0, `${engine} mid-turn exit(0) must populate error`)
+    assert.equal(session.alive, false, `${engine} session must report dead after process exit`)
+  }
+})
+
+test('CodexSession treats interrupted or cancelled turn/completed statuses as failed turns', { skip: IS_WIN, timeout: 5000 }, async () => {
+  process.env.CUMORA_BYOA_ALLOW_UNSANDBOXED = '1'
+  const root = await mkdtemp(join(tmpdir(), 'cumora-codex-interrupted-'))
+  tempDirs.push(root)
+  const binDir = join(root, 'bin')
+  const home = join(root, 'home')
+  await Promise.all([mkdir(binDir), mkdir(home)])
+  await writeFakeCli(binDir, 'codex', `
+const send = (msg) => process.stdout.write(JSON.stringify(msg) + '\\n')
+let turnCount = 0
+require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+  const msg = JSON.parse(line)
+  if (msg.method === 'initialize') send({ id: msg.id, result: {} })
+  if (msg.method === 'thread/start') send({ id: msg.id, result: { thread: { id: 'codex-thread-int' } } })
+  if (msg.method === 'turn/start') {
+    const status = ++turnCount === 1 ? 'interrupted' : 'cancelled'
+    send({ id: msg.id, result: { turn: { id: 'turn-' + turnCount } } })
+    send({
+      method: 'thread/tokenUsage/updated',
+      params: {
+        threadId: 'codex-thread-int',
+        turnId: 'turn-' + turnCount,
+        tokenUsage: { total: { inputTokens: 100, cachedInputTokens: 0, outputTokens: 25 } },
+      },
+    })
+    send({ method: 'turn/completed', params: { turn: { id: 'turn-' + turnCount, status } } })
+  }
+})
+`)
+  useFakeCliPath(binDir)
+  const hops: EngineHopReport[] = []
+  const session = getAdapter('codex').startSession?.({
+    home,
+    env: secureClaudeEnv(root),
+    model: 'gpt-5.4',
+    onLog: () => {},
+    onHopUsage: (hop) => hops.push(hop),
+  })
+  assert.ok(session)
+  liveSessions.push(session)
+
+  const first = await session.send('interrupt me')
+  assert.notEqual(first.exitCode, 0)
+  assert.match(first.error ?? '', /interrupted/i)
+  assert.equal(hops.length, 0, 'interrupted Codex turns must not emit completed hop usage')
+
+  const second = await session.send('cancel me')
+  assert.notEqual(second.exitCode, 0)
+  assert.match(second.error ?? '', /cancelled/i)
+  assert.equal(hops.length, 0, 'cancelled Codex turns must not emit completed hop usage')
+})
+

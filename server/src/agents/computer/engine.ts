@@ -3,7 +3,7 @@
  *
  * A BYOA agent's reasoning loop is delegated to a local CLI engine running
  * on the user's machine: Claude Code, Codex, Grok Build, Cursor Agent,
- * OpenCode, pi, Gemini CLI, Qwen Code, Antigravity, or ZCode. The daemon (daemon.ts) hands
+ * OpenCode, pi, Gemini CLI, Qwen Code, Antigravity, ZCode, Maka, omp, or Kimi Code. The daemon (daemon.ts) hands
  * each wake to an adapter, which spawns the engine headlessly in the agent's
  * dedicated home directory. The engine reads its persona + memory + skills
  * from that home natively (CLAUDE.md / AGENTS.md, .claude/skills, …) and acts
@@ -455,10 +455,10 @@ export async function loginCodexRuntime(): Promise<void> {
   })
 }
 
-export type EngineId = 'claude' | 'codex' | 'grok' | 'cursor' | 'opencode' | 'pi' | 'gemini' | 'qwen' | 'antigravity' | 'zcode' | 'maka' | 'omp'
+export type EngineId = 'claude' | 'codex' | 'grok' | 'cursor' | 'opencode' | 'pi' | 'gemini' | 'qwen' | 'antigravity' | 'zcode' | 'maka' | 'omp' | 'kimi'
 
 /** The pairable engine ids, in the daemon's default detection order. */
-export const ENGINE_IDS: EngineId[] = ['claude', 'codex', 'grok', 'cursor', 'opencode', 'pi', 'gemini', 'qwen', 'antigravity', 'zcode', 'maka', 'omp']
+export const ENGINE_IDS: EngineId[] = ['claude', 'codex', 'grok', 'cursor', 'opencode', 'pi', 'gemini', 'qwen', 'antigravity', 'zcode', 'maka', 'omp', 'kimi']
 
 /** Engines for which Cumora can impose a fail-closed filesystem + tool-network
  * boundary non-interactively. The remaining adapters still work for operators
@@ -1347,11 +1347,32 @@ function spawnCapture(
       writeStdin(child, stdinText, { end: true })
     }
     const abort = bindAbortTermination(child, signal)
+    const stdoutDecoder = new StringDecoder('utf8')
+    const stderrDecoder = new StringDecoder('utf8')
     let stdout = ''
+    let stdoutCarry = ''
+    let stderrCarry = ''
     const stderrTail: string[] = []
     let settled = false
-    child.stdout?.on('data', (buf: Buffer) => { stdout += buf.toString('utf8'); onLog?.(cleanLine(buf.toString('utf8'))) })
-    child.stderr?.on('data', (buf: Buffer) => { for (const l of buf.toString('utf8').split('\n')) pushTail(stderrTail, cleanLine(l)) })
+    const pumpStdout = (buf: Buffer | null): void => {
+      const chunk = buf === null ? stdoutDecoder.end() : stdoutDecoder.write(buf)
+      stdout += chunk
+      if (!onLog) return
+      const lines = (stdoutCarry + chunk).split('\n')
+      stdoutCarry = buf === null ? '' : (lines.pop() ?? '')
+      for (const raw of lines) {
+        const line = cleanLine(raw)
+        if (line) onLog(line)
+      }
+    }
+    const pumpStderr = (buf: Buffer | null): void => {
+      const chunk = buf === null ? stderrDecoder.end() : stderrDecoder.write(buf)
+      const lines = (stderrCarry + chunk).split('\n')
+      stderrCarry = buf === null ? '' : (lines.pop() ?? '')
+      for (const l of lines) pushTail(stderrTail, cleanLine(l))
+    }
+    child.stdout?.on('data', (buf: Buffer) => pumpStdout(buf))
+    child.stderr?.on('data', (buf: Buffer) => pumpStderr(buf))
     child.on('error', (err) => {
       if (settled) return
       settled = true
@@ -1363,6 +1384,8 @@ function spawnCapture(
     child.on('close', (code, signalName) => {
       if (settled) return
       settled = true
+      pumpStdout(null)
+      pumpStderr(null)
       abort.dispose()
       void abort.wait().then(() => {
         const exitCode = code ?? (signalName ? 128 : 1)
@@ -1461,7 +1484,10 @@ class ClaudeSession implements EngineSession {
    * model/tool output as a failed resume handshake. */
   private resumePending: boolean
   private readonly onTool?: EngineSessionArgs['onTool']
+  private readonly stdoutDecoder = new StringDecoder('utf8')
+  private readonly stderrDecoder = new StringDecoder('utf8')
   private outBuf = ''
+  private errBuf = ''
   private sid: string | null
   private curModel: string | null = null
   private exited = false
@@ -1490,8 +1516,11 @@ class ClaudeSession implements EngineSession {
     this.child.stdout?.on('data', (b: Buffer) => this.onStdout(b))
     this.child.stderr?.on('data', (b: Buffer) => this.onStderr(b))
     this.child.on('error', (err) => this.die(1, err.message))
-    this.child.on('close', (code, signalName) =>
-      this.die(code ?? (signalName ? 128 : 1), signalName ? `terminated by ${signalName}` : `exited with code ${code}`))
+    this.child.on('close', (code, signalName) => {
+      this.onStdout(null)
+      this.onStderr(null)
+      this.die(code ?? (signalName ? 128 : 1), signalName ? `terminated by ${signalName}` : `exited with code ${code}`)
+    })
   }
 
   get alive(): boolean {
@@ -1554,12 +1583,13 @@ class ClaudeSession implements EngineSession {
     }
   }
 
-  private onStdout(buf: Buffer): void {
-    this.outBuf += buf.toString('utf8')
+  private onStdout(buf: Buffer | null): void {
+    this.outBuf += buf === null ? this.stdoutDecoder.end() : this.stdoutDecoder.write(buf)
     let nl: number
-    while ((nl = this.outBuf.indexOf('\n')) >= 0) {
-      const line = cleanLine(this.outBuf.slice(0, nl))
-      this.outBuf = this.outBuf.slice(nl + 1)
+    while ((nl = this.outBuf.indexOf('\n')) >= 0 || (buf === null && this.outBuf.length > 0)) {
+      const raw = nl >= 0 ? this.outBuf.slice(0, nl) : this.outBuf
+      this.outBuf = nl >= 0 ? this.outBuf.slice(nl + 1) : ''
+      const line = cleanLine(raw)
       if (!line) continue
       pushTail(this.stdoutTail, line)
       if (this.pending) pushTail(this.pending.stdout, line)
@@ -1616,8 +1646,11 @@ class ClaudeSession implements EngineSession {
     }
   }
 
-  private onStderr(buf: Buffer): void {
-    for (const raw of buf.toString('utf8').split('\n')) {
+  private onStderr(buf: Buffer | null): void {
+    const chunk = buf === null ? this.stderrDecoder.end() : this.stderrDecoder.write(buf)
+    const lines = (this.errBuf + chunk).split('\n')
+    this.errBuf = buf === null ? '' : (lines.pop() ?? '')
+    for (const raw of lines) {
       const line = cleanLine(raw)
       if (!line) continue
       pushTail(this.stderrTail, line)
@@ -1650,7 +1683,8 @@ class ClaudeSession implements EngineSession {
     }
     if (this.pending) {
       const detail = failurePreview({ exitCode: code, signalName: null, stderr: this.pending.stderr, stdout: this.pending.stdout })
-      this.settle({ exitCode: code, error: detail || why, sessionId: this.sid })
+      // Exiting before the terminal `result` event is a failed turn, even after a clean EOF.
+      this.settle({ exitCode: code || 1, error: detail || why, sessionId: this.sid })
     }
   }
 }
@@ -2229,7 +2263,10 @@ class CodexSession implements EngineSession {
   /** Wall-clock when the CURRENT turn started (turn/start request sent), used to
    *  attach latency_ms to the hop report at turn/completed. */
   private turnStartedAt: number | null = null
+  private readonly stdoutDecoder = new StringDecoder('utf8')
+  private readonly stderrDecoder = new StringDecoder('utf8')
   private outBuf = ''
+  private errBuf = ''
   private stderrTail = ''
   private hasSent = false
   private threadId: string | null
@@ -2287,12 +2324,13 @@ class CodexSession implements EngineSession {
       : { method: 'thread/start', params }
     this.child = spawnEngineChild(bin, spawnArgs, { cwd: home, env, stdio: ['pipe', 'pipe', 'pipe'], shell: false })
     this.child.stdout?.on('data', (b: Buffer) => this.onStdout(b))
-    this.child.stderr?.on('data', (b: Buffer) => {
-      this.stderrTail = (this.stderrTail + b.toString('utf8')).slice(-MAX_FAILURE_CHARS)
-      for (const raw of b.toString('utf8').split('\n')) { const l = cleanLine(raw); if (l) this.onLog(l) }
-    })
+    this.child.stderr?.on('data', (b: Buffer) => this.onStderr(b))
     this.child.on('error', (err) => this.die(1, err.message))
-    this.child.on('close', (code, sig) => this.die(code ?? (sig ? 128 : 1), sig ? `process terminated by ${sig}` : `process exited with code ${code}`))
+    this.child.on('close', (code, sig) => {
+      this.onStdout(null)
+      this.onStderr(null)
+      this.die(code ?? (sig ? 128 : 1), sig ? `process terminated by ${sig}` : `process exited with code ${code}`)
+    })
     // Begin the handshake once handlers are attached.
     queueMicrotask(() => { this.initializeId = this.req('initialize', { clientInfo: { name: 'cumora-daemon', version: '1.0.0' }, capabilities: { experimentalApi: true } }) })
   }
@@ -2364,12 +2402,12 @@ class CodexSession implements EngineSession {
     }
   }
 
-  private onStdout(buf: Buffer): void {
-    this.outBuf += buf.toString('utf8')
+  private onStdout(buf: Buffer | null): void {
+    this.outBuf += buf === null ? this.stdoutDecoder.end() : this.stdoutDecoder.write(buf)
     let nl: number
-    while ((nl = this.outBuf.indexOf('\n')) >= 0) {
-      const line = this.outBuf.slice(0, nl)
-      this.outBuf = this.outBuf.slice(nl + 1)
+    while ((nl = this.outBuf.indexOf('\n')) >= 0 || (buf === null && this.outBuf.length > 0)) {
+      const line = nl >= 0 ? this.outBuf.slice(0, nl) : this.outBuf
+      this.outBuf = nl >= 0 ? this.outBuf.slice(nl + 1) : ''
       const t = line.trim()
       if (!t.startsWith('{')) { const c = cleanLine(line); if (c) this.onLog(c); continue }
       let msg: CodexRpcMsg | null = null
@@ -2383,6 +2421,14 @@ class CodexSession implements EngineSession {
       if (CODEX_LOG_RAW) { const c = cleanLine(line); if (c) this.onLog(c) }
       this.handle(msg)
     }
+  }
+
+  private onStderr(buf: Buffer | null): void {
+    const text = buf === null ? this.stderrDecoder.end() : this.stderrDecoder.write(buf)
+    if (text) this.stderrTail = (this.stderrTail + text).slice(-MAX_FAILURE_CHARS)
+    const lines = (this.errBuf + text).split('\n')
+    this.errBuf = buf === null ? '' : (lines.pop() ?? '')
+    for (const raw of lines) { const l = cleanLine(raw); if (l) this.onLog(l) }
   }
 
   private handle(msg: CodexRpcMsg): void {
@@ -2440,7 +2486,12 @@ class CodexSession implements EngineSession {
     // turn finished → resolve the pending send.
     if (msg.method === 'turn/completed') {
       const turn = msg.params?.turn as { status?: unknown; error?: { message?: unknown } } | undefined
-      const failed = turn?.status === 'failed' ? String(turn?.error?.message || 'codex turn failed') : undefined
+      // Codex emits turn/completed for interrupted/cancelled turns as well as
+      // failed ones; anything other than 'completed' is an incomplete turn and
+      // must neither report a completed hop nor settle with exitCode 0.
+      const failed = turn?.status !== 'completed'
+        ? String(turn?.error?.message || `codex turn ${String(turn?.status || 'incomplete')}`)
+        : undefined
       // Per-hop trajectory for Codex: app-server doesn't expose per-message
       // usage (only running thread totals via thread/tokenUsage/updated), so
       // the finest granularity we can honestly report is ONE row per turn
@@ -2626,6 +2677,8 @@ class CodexAdapter implements EngineAdapter {
       if (args.signal.aborted) { onAbort(); return }
       args.signal.addEventListener('abort', onAbort, { once: true })
 
+      const stdoutDecoder = new StringDecoder('utf8')
+      const stderrDecoder = new StringDecoder('utf8')
       let buf = ''
       let stderrTail = ''
       const initId = 1
@@ -2641,13 +2694,13 @@ class CodexAdapter implements EngineAdapter {
       writeRpc({ jsonrpc: '2.0', id: initId, method: 'initialize',
         params: { clientInfo: { name: 'cumora-doctor', version: '1.0.0' },
                   capabilities: { experimentalApi: true } } })
-      child.stdout?.on('data', (b: Buffer) => {
-        buf += b.toString('utf8')
+      const pumpStdout = (b: Buffer | null): void => {
+        buf += b === null ? stdoutDecoder.end() : stdoutDecoder.write(b)
         for (;;) {
           const nl = buf.indexOf('\n')
-          if (nl < 0) break
-          const line = buf.slice(0, nl).trim()
-          buf = buf.slice(nl + 1)
+          if (nl < 0 && (b !== null || buf.length === 0)) break
+          const line = (nl >= 0 ? buf.slice(0, nl) : buf).trim()
+          buf = nl >= 0 ? buf.slice(nl + 1) : ''
           if (!line) continue
           let msg: CodexRpcMsg
           try { msg = JSON.parse(line) as CodexRpcMsg } catch { continue }
@@ -2670,13 +2723,19 @@ class CodexAdapter implements EngineAdapter {
             return
           }
         }
-      })
-      child.stderr?.on('data', (b: Buffer) => {
-        const tail = (stderrTail + b.toString('utf8'))
+      }
+      const pumpStderr = (b: Buffer | null): void => {
+        const text = b === null ? stderrDecoder.end() : stderrDecoder.write(b)
+        if (!text) return
+        const tail = stderrTail + text
         stderrTail = tail.length > 2000 ? tail.slice(-2000) : tail
-      })
+      }
+      child.stdout?.on('data', (b: Buffer) => pumpStdout(b))
+      child.stderr?.on('data', (b: Buffer) => pumpStderr(b))
       child.on('error', (err) => finish({ ok: false, detail: `spawn error: ${err.message}` }))
       child.on('close', (code, sig) => {
+        pumpStdout(null)
+        pumpStderr(null)
         if (settled) return
         const stage = !initialized ? 'before initialize ack' : !threadAcked ? 'before thread/start ack' : 'after handshake'
         const exit = sig ? `terminated by ${sig}` : `exit ${code}`
@@ -2831,7 +2890,10 @@ class GrokSession implements EngineSession {
   private readonly child: ChildProcess
   private readonly onLog: (line: string) => void
   private readonly onHopUsage?: (r: EngineHopReport) => void
+  private readonly stdoutDecoder = new StringDecoder('utf8')
+  private readonly stderrDecoder = new StringDecoder('utf8')
   private outBuf = ''
+  private errBuf = ''
   private sid: string | null
   private exited = false
   private exitCode = 0
@@ -2866,14 +2928,13 @@ class GrokSession implements EngineSession {
     const grokEnv: NodeJS.ProcessEnv = { ...env, GROK_DISABLE_AUTOUPDATER: env.GROK_DISABLE_AUTOUPDATER ?? '1' }
     this.child = spawnEngineChild(bin, spawnArgs, { cwd: home, env: grokEnv, stdio: ['pipe', 'pipe', 'pipe'], shell: false })
     this.child.stdout?.on('data', (b: Buffer) => this.onStdout(b))
-    this.child.stderr?.on('data', (b: Buffer) => {
-      for (const raw of b.toString('utf8').split('\n')) {
-        const l = cleanLine(raw)
-        if (l) this.onLog(l)
-      }
-    })
+    this.child.stderr?.on('data', (b: Buffer) => this.onStderr(b))
     this.child.on('error', (err) => this.die(1, err.message))
-    this.child.on('close', (code, sig) => this.die(code ?? (sig ? 128 : 1), sig ? `terminated by ${sig}` : `exited with code ${code}`))
+    this.child.on('close', (code, sig) => {
+      this.onStdout(null)
+      this.onStderr(null)
+      this.die(code ?? (sig ? 128 : 1), sig ? `terminated by ${sig}` : `exited with code ${code}`)
+    })
     queueMicrotask(() => {
       this.initializeId = this.req('initialize', {
         protocolVersion: 1,
@@ -2927,18 +2988,28 @@ class GrokSession implements EngineSession {
     this.pending.id = id
   }
 
-  private onStdout(buf: Buffer): void {
-    this.outBuf += buf.toString('utf8')
+  private onStdout(buf: Buffer | null): void {
+    this.outBuf += buf === null ? this.stdoutDecoder.end() : this.stdoutDecoder.write(buf)
     let nl: number
-    while ((nl = this.outBuf.indexOf('\n')) >= 0) {
-      const line = this.outBuf.slice(0, nl)
-      this.outBuf = this.outBuf.slice(nl + 1)
+    while ((nl = this.outBuf.indexOf('\n')) >= 0 || (buf === null && this.outBuf.length > 0)) {
+      const line = nl >= 0 ? this.outBuf.slice(0, nl) : this.outBuf
+      this.outBuf = nl >= 0 ? this.outBuf.slice(nl + 1) : ''
       const t = line.trim()
       if (!t.startsWith('{')) { const c = cleanLine(line); if (c) this.onLog(c); continue }
       let msg: AcpMsg | null = null
       try { msg = JSON.parse(t) as AcpMsg } catch { msg = null }
       if (!msg) { const c = cleanLine(line); if (c) this.onLog(c); continue }
       this.handle(msg)
+    }
+  }
+
+  private onStderr(buf: Buffer | null): void {
+    const chunk = buf === null ? this.stderrDecoder.end() : this.stderrDecoder.write(buf)
+    const lines = (this.errBuf + chunk).split('\n')
+    this.errBuf = buf === null ? '' : (lines.pop() ?? '')
+    for (const raw of lines) {
+      const l = cleanLine(raw)
+      if (l) this.onLog(l)
     }
   }
 
@@ -3037,14 +3108,15 @@ class GrokSession implements EngineSession {
   private die(code: number, why: string): void {
     const alreadyDown = this.exited
     this.exited = true
-    this.exitCode = code
+    // Exiting before session/prompt settles is a failed turn, even after a clean EOF.
+    this.exitCode = code || 1
     if (!alreadyDown) {
       this.onLog(`[session] engine process died ${this.pending ? 'MID-TURN' : 'while idle'}: ${why} (exit ${code})`)
     }
     if (this.pending) {
       const p = this.pending
       this.pending = null
-      p.resolve({ exitCode: code, error: why, sessionId: this.sid })
+      p.resolve({ exitCode: this.exitCode, error: why, sessionId: this.sid })
     }
   }
 }
@@ -3142,6 +3214,8 @@ class GrokAdapter implements EngineAdapter {
       const onAbort = () => finish({ ok: false, detail: 'aborted (timeout)' })
       if (args.signal.aborted) { onAbort(); return }
       args.signal.addEventListener('abort', onAbort, { once: true })
+      const stdoutDecoder = new StringDecoder('utf8')
+      const stderrDecoder = new StringDecoder('utf8')
       let buf = ''
       let stderrTail = ''
       const initId = 1
@@ -3154,13 +3228,13 @@ class GrokAdapter implements EngineAdapter {
         jsonrpc: '2.0', id: initId, method: 'initialize',
         params: { protocolVersion: 1, clientInfo: { name: 'cumora-doctor', version: '1.0.0' }, clientCapabilities: {} },
       })
-      child.stdout?.on('data', (b: Buffer) => {
-        buf += b.toString('utf8')
+      const pumpStdout = (b: Buffer | null): void => {
+        buf += b === null ? stdoutDecoder.end() : stdoutDecoder.write(b)
         for (;;) {
           const nl = buf.indexOf('\n')
-          if (nl < 0) break
-          const line = buf.slice(0, nl).trim()
-          buf = buf.slice(nl + 1)
+          if (nl < 0 && (b !== null || buf.length === 0)) break
+          const line = (nl >= 0 ? buf.slice(0, nl) : buf).trim()
+          buf = nl >= 0 ? buf.slice(nl + 1) : ''
           if (!line.startsWith('{')) continue
           let msg: AcpMsg
           try { msg = JSON.parse(line) as AcpMsg } catch { continue }
@@ -3181,13 +3255,19 @@ class GrokAdapter implements EngineAdapter {
             return
           }
         }
-      })
-      child.stderr?.on('data', (b: Buffer) => {
-        const tail = stderrTail + b.toString('utf8')
+      }
+      const pumpStderr = (b: Buffer | null): void => {
+        const text = b === null ? stderrDecoder.end() : stderrDecoder.write(b)
+        if (!text) return
+        const tail = stderrTail + text
         stderrTail = tail.length > 2000 ? tail.slice(-2000) : tail
-      })
+      }
+      child.stdout?.on('data', (b: Buffer) => pumpStdout(b))
+      child.stderr?.on('data', (b: Buffer) => pumpStderr(b))
       child.on('error', (err) => finish({ ok: false, detail: `spawn error: ${err.message}` }))
       child.on('close', (code, sig) => {
+        pumpStdout(null)
+        pumpStderr(null)
         if (settled) return
         const stage = !initialized ? 'before initialize ack' : 'before session/new ack'
         const exit = sig ? `terminated by ${sig}` : `exit ${code}`
@@ -3299,6 +3379,8 @@ interface AcpRpcConnectionHooks {
   /** Process death, fired exactly once. In-flight rpc() calls have already
    *  been rejected when it fires. */
   onDeath: (exitCode: number, why: string) => void
+  /** Whether a load/resume rejection proves the saved session is gone. */
+  isMissingSession: (message: string) => boolean
   /** session/load fell back to a fresh session/new. */
   onLoadFallback: (why: string) => void
 }
@@ -3311,6 +3393,7 @@ interface AcpRpcConnectionHooks {
  * session, which observes death and handshake fallback through the hooks.
  */
 class AcpRpcConnection {
+  private static readonly MAX_FRAME_BYTES = 8 * 1024 * 1024
   private readonly child: ChildProcess
   private readonly sessionParams: () => Record<string, unknown>
   private readonly hooks: AcpRpcConnectionHooks
@@ -3329,6 +3412,7 @@ class AcpRpcConnection {
   private readonly stdoutDecoder = new StringDecoder('utf8')
   private readonly stderrDecoder = new StringDecoder('utf8')
   private outBuf = ''
+  private errBuf = ''
   /** Settles when the handshake completes; rejects when the handshake or the
    *  process itself failed. send() awaits it, and so does probeWake(). */
   readonly ready: Promise<void>
@@ -3351,14 +3435,13 @@ class AcpRpcConnection {
     this.hooks = hooks
     this.signal = signal
     this.child.stdout?.on('data', (b: Buffer) => this.onStdout(b))
-    this.child.stderr?.on('data', (b: Buffer) => {
-      for (const raw of this.stderrDecoder.write(b).split('\n')) {
-        const l = cleanLine(raw)
-        if (l) this.hooks.onLog(l)
-      }
-    })
+    this.child.stderr?.on('data', (b: Buffer) => this.onStderr(b))
     this.child.on('error', (err) => this.die(1, err.message))
-    this.child.on('close', (code, sig) => this.die(code ?? (sig ? 128 : 1), sig ? `terminated by ${sig}` : `exited with code ${code}`))
+    this.child.on('close', (code, sig) => {
+      this.onStdout(null)
+      this.onStderr(null)
+      this.die(code ?? (sig ? 128 : 1), sig ? `terminated by ${sig}` : `exited with code ${code}`)
+    })
     if (this.signal) {
       const abort = () => { void terminateEngineTree(this.child, true) }
       if (this.signal.aborted) abort()
@@ -3415,6 +3498,7 @@ class AcpRpcConnection {
         return
       } catch (err) {
         const why = err instanceof Error ? err.message : String(err)
+        if (!this.hooks.isMissingSession(why)) throw err
         this.resumed = false
         this.sid = null
         this.hooks.onLoadFallback(why)
@@ -3423,12 +3507,24 @@ class AcpRpcConnection {
     this.absorbSessionId(await this.rpc('session/new', this.sessionParams()))
   }
 
-  private onStdout(buf: Buffer): void {
-    this.outBuf += this.stdoutDecoder.write(buf)
+  private onStdout(buf: Buffer | null): void {
+    if (this.dead) return
+    const failOversizedFrame = (): void => {
+      this.outBuf = ''
+      const why = `ACP frame exceeded ${AcpRpcConnection.MAX_FRAME_BYTES} bytes`
+      this.hooks.onLog(`[acp] ${why}; closing the connection`)
+      this.die(1, why)
+      void terminateEngineTree(this.child, true)
+    }
+    this.outBuf += buf === null ? this.stdoutDecoder.end() : this.stdoutDecoder.write(buf)
     let nl: number
-    while ((nl = this.outBuf.indexOf('\n')) >= 0) {
-      const line = this.outBuf.slice(0, nl)
-      this.outBuf = this.outBuf.slice(nl + 1)
+    while ((nl = this.outBuf.indexOf('\n')) >= 0 || (buf === null && this.outBuf.length > 0)) {
+      const line = nl >= 0 ? this.outBuf.slice(0, nl) : this.outBuf
+      this.outBuf = nl >= 0 ? this.outBuf.slice(nl + 1) : ''
+      if (Buffer.byteLength(line, 'utf8') > AcpRpcConnection.MAX_FRAME_BYTES) {
+        failOversizedFrame()
+        return
+      }
       const t = line.trim()
       if (!t.startsWith('{')) { const c = cleanLine(line); if (c) this.hooks.onLog(c); continue }
       let msg: AcpMsg | null = null
@@ -3439,6 +3535,17 @@ class AcpRpcConnection {
         if (waiter) { this.waiters.delete(msg.id); waiter(msg); continue }
       }
       this.hooks.onNotification(msg)
+    }
+    if (Buffer.byteLength(this.outBuf, 'utf8') > AcpRpcConnection.MAX_FRAME_BYTES) failOversizedFrame()
+  }
+
+  private onStderr(buf: Buffer | null): void {
+    const chunk = buf === null ? this.stderrDecoder.end() : this.stderrDecoder.write(buf)
+    const lines = (this.errBuf + chunk).split('\n')
+    this.errBuf = buf === null ? '' : (lines.pop() ?? '')
+    for (const raw of lines) {
+      const l = cleanLine(raw)
+      if (l) this.hooks.onLog(l)
     }
   }
 
@@ -3492,6 +3599,7 @@ class ZcodeSession implements EngineSession {
         onLog: (line) => this.onLog(line),
         onNotification: (msg) => this.onUpdate(msg),
         onDeath: (code, why) => this.onDeath(code, why),
+        isMissingSession: (message) => ZCODE_MISSING_SESSION_RE.test(message),
         onLoadFallback: (why) => {
           this.onLog(`[zcode] session/load failed (${why}) — starting a fresh session`)
         },
@@ -3597,7 +3705,8 @@ class ZcodeSession implements EngineSession {
     }
     const wasResume = this.conn.resumed
     this.conn.resumed = false
-    this.turn?.resolve(this.failureResult(why, wasResume, code))
+    // Exiting before session/prompt settles is a failed turn, even after a clean EOF.
+    this.turn?.resolve(this.failureResult(why, wasResume, code || 1))
   }
 
   /** Common ACP notification surface; unrecognized update kinds are ignored,
@@ -3806,6 +3915,7 @@ class MakaSession implements EngineSession {
         onLog: (line) => this.onLog(line),
         onNotification: (msg) => this.onUpdate(msg),
         onDeath: (code, why) => this.onDeath(code, why),
+        isMissingSession: (message) => MAKA_MISSING_SESSION_RE.test(message),
         onLoadFallback: (why) => {
           this.onLog(`[maka] session/resume failed (${why}) — starting a fresh session`)
         },
@@ -3925,7 +4035,8 @@ class MakaSession implements EngineSession {
     }
     const wasResume = this.conn.resumed
     this.conn.resumed = false
-    this.turn?.resolve(this.failureResult(why, wasResume, code))
+    // Exiting before session/prompt settles is a failed turn, even after a clean EOF.
+    this.turn?.resolve(this.failureResult(why, wasResume, code || 1))
   }
 
   private onUpdate(msg: AcpMsg): void {
@@ -4153,6 +4264,7 @@ class OmpSession implements EngineSession {
         onLog: (line) => this.onLog(line),
         onNotification: (msg) => this.onUpdate(msg),
         onDeath: (code, why) => this.onDeath(code, why),
+        isMissingSession: (message) => OMP_MISSING_SESSION_RE.test(message),
         onLoadFallback: (why) => {
           this.onLog(`[omp] session/load failed (${why}) — starting a fresh session`)
         },
@@ -4274,7 +4386,8 @@ class OmpSession implements EngineSession {
     }
     const wasResume = this.conn.resumed
     this.conn.resumed = false
-    this.turn?.resolve(this.failureResult(why, wasResume, code))
+    // Exiting before session/prompt settles is a failed turn, even after a clean EOF.
+    this.turn?.resolve(this.failureResult(why, wasResume, code || 1))
   }
 
   private onUpdate(msg: AcpMsg): void {
@@ -4414,6 +4527,389 @@ class OmpAdapter implements EngineAdapter {
         ? 'aborted (timeout)'
         : err instanceof Error ? err.message : String(err)
       return { ok: false, detail: `omp acp handshake failed: ${why}`.slice(0, 240) }
+    } finally {
+      await session.stop({ force: true })
+    }
+  }
+}
+
+// ─── kimi ─────────────────────────────────────────────────────────────────
+// Kimi Code (`kimi acp`) speaks ACP v1 over stdio. Persistent wakes resume the
+// saved session without replaying its transcript; triage and doctor use fresh,
+// disposable sessions. Kimi 2.6.2 exposes model/mode configuration and prompt
+// stop reasons, but no usage or selected model in session/prompt results, so
+// the ledger records one turn with absent usage rather than inventing counts.
+
+/** Resolve `CUMORA_KIMI_BIN` or `kimi` on `env.PATH`. */
+export function resolveKimiBin(env: NodeJS.ProcessEnv = process.env): string | null {
+  const explicit = env.CUMORA_KIMI_BIN?.trim()
+  if (explicit) return explicit
+  for (const dir of (env.PATH ?? '').split(PATH_DELIMITER)) {
+    if (!dir) continue
+    const candidate = join(dir, IS_WIN ? 'kimi.cmd' : 'kimi')
+    if (existsSync(candidate)) return candidate
+    if (IS_WIN && existsSync(join(dir, 'kimi.exe'))) return join(dir, 'kimi.exe')
+    if (IS_WIN && existsSync(join(dir, 'kimi'))) return join(dir, 'kimi')
+  }
+  return null
+}
+
+function resolveKimiAcpSpawn(env: NodeJS.ProcessEnv): { command: string; args: string[]; shell: boolean } {
+  const explicit = env.CUMORA_KIMI_BIN?.trim()
+  if (explicit) {
+    if (/\.[cm]?js$/i.test(explicit)) return { command: process.execPath, args: [explicit, 'acp'], shell: false }
+    const sp = resolveSpawn(explicit, env)
+    return { command: sp.command, args: ['acp'], shell: sp.shell }
+  }
+  const sp = resolveSpawn(resolveKimiBin(env) ?? 'kimi', env)
+  return { command: sp.command, args: ['acp'], shell: sp.shell }
+}
+
+interface KimiTurnOptions {
+  cwd: string
+  env: NodeJS.ProcessEnv
+  prompt: string
+  model?: string | null
+  resumeSessionId?: string | null
+  signal: AbortSignal
+  onLog?: (line: string) => void
+  onHopUsage?: (r: EngineHopReport) => void
+  discard?: boolean
+}
+
+interface KimiSessionOptions extends EngineSessionArgs {
+  onAgentText?: (text: string) => void
+  signal?: AbortSignal
+}
+
+const KIMI_MISSING_SESSION_RE = /unknown sessionid/i
+
+class KimiSession implements EngineSession {
+  readonly carriesStandingPrompt = false
+
+  private readonly conn: AcpRpcConnection
+  private readonly onLog: (line: string) => void
+  private readonly onHopUsage?: (r: EngineHopReport) => void
+  private readonly onAgentText?: (text: string) => void
+  private readonly model: string | null
+  private modeTried = false
+  private modelPinTried = false
+  private modelPinAccepted = false
+  private acknowledgedModel: string | null = null
+  private turn: { resolve: (r: EngineRunResult) => void } | null = null
+  private promptInFlight = false
+  private turnTextChars = 0
+  private steerWarned = false
+  private stopped = false
+
+  constructor(home: string, env: NodeJS.ProcessEnv, opts: KimiSessionOptions) {
+    this.onLog = opts.onLog
+    this.onHopUsage = opts.onHopUsage
+    this.onAgentText = opts.onAgentText
+    this.model = opts.model ?? null
+    this.conn = new AcpRpcConnection(
+      resolveKimiAcpSpawn(env),
+      home,
+      env,
+      opts.resumeSessionId ?? null,
+      () => ({ cwd: home, mcpServers: [] }),
+      {
+        onLog: (line) => this.onLog(line),
+        onNotification: (msg) => this.onUpdate(msg),
+        onDeath: (code, why) => this.onDeath(code, why),
+        isMissingSession: (message) => KIMI_MISSING_SESSION_RE.test(message),
+        onLoadFallback: (why) => {
+          this.onLog(`[kimi] session/resume failed (${why}) — starting a fresh session`)
+        },
+      },
+      opts.signal,
+      'session/resume',
+    )
+  }
+
+  get alive(): boolean { return this.conn.alive }
+  get sessionId(): string | null { return this.conn.sid }
+  whenReady(): Promise<void> { return this.conn.ready }
+
+  async send(prompt: string): Promise<EngineRunResult> {
+    if (this.turn) return classifyEngineResult({ exitCode: 1, error: 'engine session busy — a turn is already in flight', sessionId: this.conn.sid }, this.conn.resumed)
+    if (!this.alive) return classifyEngineResult({ exitCode: this.conn.exitStatusCode || 1, error: 'engine session is not alive (process gone)', sessionId: this.conn.sid }, this.conn.resumed)
+    let resolveTurn!: (r: EngineRunResult) => void
+    const done = new Promise<EngineRunResult>((resolve) => { resolveTurn = resolve })
+    let settled = false
+    const settle = (r: EngineRunResult) => { if (!settled) { settled = true; this.turn = null; resolveTurn(r) } }
+    this.turn = { resolve: settle }
+    try {
+      await this.conn.ready
+      await this.applyMode()
+      await this.applyModelPin()
+      if (!this.alive) throw new Error('engine session is not alive (process gone)')
+      const wasResume = this.conn.resumed
+      const startedAt = Date.now()
+      this.turnTextChars = 0
+      this.promptInFlight = true
+      const resp = await this.conn.rpc('session/prompt', {
+        sessionId: this.conn.sid,
+        prompt: [{ type: 'text', text: stripLoneSurrogates(prompt) }],
+      })
+      this.conn.resumed = false
+      const stopReason = (resp.result as { stopReason?: unknown } | undefined)?.stopReason
+      if (stopReason === 'cancelled' || stopReason === 'refusal') {
+        settle(this.failureResult(`kimi turn ended with ${stopReason}`, wasResume, 1))
+        return done
+      }
+      const usage = extractAcpUsage(resp.result) ?? undefined
+      const model = this.acknowledgedModel ?? '<kimi-default>'
+      if (this.onHopUsage) {
+        try {
+          this.onHopUsage({
+            model,
+            usage,
+            latencyMs: Date.now() - startedAt,
+            hopIndex: 1,
+            textChars: this.turnTextChars,
+          })
+        } catch { /* never break the stream */ }
+      }
+      settle(classifyEngineResult({ exitCode: 0, sessionId: this.conn.sid, usage, model }, wasResume))
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      const wasResume = this.conn.resumed
+      this.conn.resumed = false
+      settle(this.failureResult(message, wasResume, this.conn.exitStatusCode || 1))
+    } finally {
+      this.promptInFlight = false
+    }
+    return done
+  }
+
+  steer(_text: string): void {
+    if (!this.steerWarned) {
+      this.steerWarned = true
+      this.log('[kimi] same-turn steer is not supported on ACP stdio — the ping rides the next wake')
+    }
+  }
+
+  async stop(options: { force?: boolean } = {}): Promise<void> {
+    this.stopped = true
+    await this.conn.stop(options)
+  }
+
+  async deleteSession(): Promise<void> {
+    if (!this.conn.sid) return
+    await this.conn.whenReady()
+    const sessionId = this.conn.sid
+    if (!sessionId) return
+    await this.conn.rpc('session/delete', { sessionId })
+    this.conn.sid = null
+  }
+
+  private async applyMode(): Promise<void> {
+    if (this.modeTried || !this.conn.sid) return
+    this.modeTried = true
+    try {
+      await this.conn.rpc('session/set_config_option', { sessionId: this.conn.sid, configId: 'mode', value: 'auto' })
+    } catch (err) {
+      const why = err instanceof Error ? err.message : String(err)
+      this.log(`[kimi] auto mode rejected (${why}) — permission requests will be answered by the compatibility adapter`)
+    }
+  }
+
+  private async applyModelPin(): Promise<void> {
+    if (this.modelPinTried || !this.model || !this.conn.sid) return
+    this.modelPinTried = true
+    try {
+      const response = await this.conn.rpc('session/set_config_option', { sessionId: this.conn.sid, configId: 'model', value: this.model })
+      const result = response.result as { configOptions?: unknown } | undefined
+      const options = Array.isArray(result?.configOptions) ? result.configOptions : []
+      const acknowledged = options.find((option) => {
+        if (!option || typeof option !== 'object') return false
+        return (option as { id?: unknown }).id === 'model'
+      }) as { currentValue?: unknown } | undefined
+      this.modelPinAccepted = acknowledged?.currentValue === this.model
+      this.acknowledgedModel = typeof acknowledged?.currentValue === 'string' ? acknowledged.currentValue : null
+      if (!this.modelPinAccepted) {
+        const current = typeof acknowledged?.currentValue === 'string' ? acknowledged.currentValue : 'engine default'
+        this.log(`[kimi] model pin (${this.model}) acknowledged a different model (${current}) — continuing on the acknowledged model`)
+      }
+    } catch (err) {
+      const why = err instanceof Error ? err.message : String(err)
+      this.log(`[kimi] model pin (${this.model}) rejected (${why}) — continuing on the engine default`)
+    }
+  }
+
+  private failureResult(message: string, wasResume: boolean, exitCode = 1): EngineRunResult {
+    const missingSession = KIMI_MISSING_SESSION_RE.test(message)
+    return classifyEngineResult({
+      exitCode,
+      error: message,
+      failure: missingSession
+        ? { kind: 'resume-not-found', message, diagnostic: message }
+        : undefined,
+      sessionId: this.conn.sid,
+    }, wasResume)
+  }
+
+  private onDeath(code: number, why: string): void {
+    if (!this.stopped) {
+      this.log(`[session] engine process died ${this.turn ? 'MID-TURN' : 'while idle'}: ${why} (exit ${code})`)
+    }
+    const wasResume = this.conn.resumed
+    this.conn.resumed = false
+    // Exiting before session/prompt settles is a failed turn, even after a clean EOF.
+    this.turn?.resolve(this.failureResult(why, wasResume, code || 1))
+  }
+
+  private onUpdate(msg: AcpMsg): void {
+    if (msg.method === 'session/request_permission' && msg.id !== undefined) {
+      const options = Array.isArray(msg.params?.options)
+        ? msg.params.options as Array<{ optionId?: unknown; kind?: unknown }>
+        : []
+      const toolCall = msg.params?.toolCall as { title?: unknown } | undefined
+      const isQuestion = toolCall?.title === 'AskUserQuestion'
+        || options.some((option) => typeof option?.optionId === 'string' && /^q\d+_(?:opt_\d+|skip)$/.test(option.optionId))
+      if (isQuestion) {
+        this.conn.reply(msg.id, { outcome: { outcome: 'cancelled' } })
+        return
+      }
+      const preferred = options.find((o) => o?.kind === 'allow_always')
+        ?? options.find((o) => o?.kind === 'allow_once')
+      if (typeof preferred?.optionId === 'string' && preferred.optionId) {
+        this.conn.reply(msg.id, { outcome: { outcome: 'selected', optionId: preferred.optionId } })
+      } else {
+        this.conn.reply(msg.id, { outcome: { outcome: 'cancelled' } })
+      }
+      return
+    }
+    if (msg.method === 'elicitation/create' && msg.id !== undefined) {
+      // An unattended daemon cannot answer for the operator. ACP's cancel action
+      // declines the question without fabricating structured form content.
+      this.conn.reply(msg.id, { action: 'cancel' })
+      return
+    }
+    if (msg.method !== 'session/update' || !this.promptInFlight) return
+    const u = (msg.params?.update ?? msg.params) as Record<string, unknown> | undefined
+    const kind = typeof u?.sessionUpdate === 'string' ? u.sessionUpdate : null
+    if (kind === 'tool_call' && typeof u?.title === 'string') {
+      this.log(`[kimi] tool ${u.title}`)
+    } else if (kind === 'agent_message_chunk') {
+      const content = u?.content as { text?: unknown } | undefined
+      if (typeof content?.text === 'string' && content.text) {
+        this.turnTextChars += content.text.length
+        this.onAgentText?.(content.text)
+        if (content.text.trim()) this.log(`[kimi] » ${content.text.replace(/\s+/g, ' ').slice(0, 200)}`)
+      }
+    }
+  }
+
+  private log(line: string): void { this.onLog(line) }
+}
+
+async function runKimiAcpTurn(opts: KimiTurnOptions): Promise<EngineRunResult & { text: string }> {
+  const maxTextChars = 1024 * 1024
+  let text = ''
+  let truncationLogged = false
+  const session = new KimiSession(opts.cwd, opts.env, {
+    home: opts.cwd,
+    env: opts.env,
+    model: opts.model,
+    standingPrompt: null,
+    resumeSessionId: opts.resumeSessionId ?? null,
+    onLog: opts.onLog ?? (() => {}),
+    onHopUsage: opts.onHopUsage,
+    onAgentText: (chunk) => {
+      const remaining = Math.max(0, maxTextChars - text.length)
+      text += chunk.slice(0, remaining)
+      if (chunk.length > remaining && !truncationLogged) {
+        truncationLogged = true
+        opts.onLog?.(`[kimi] one-shot text output truncated at ${maxTextChars} characters`)
+      }
+    },
+    signal: opts.signal,
+  })
+  try {
+    const result = { ...await session.send(opts.prompt), text }
+    if (opts.discard) {
+      try { await session.deleteSession() } catch (err) {
+        opts.onLog?.(`[kimi] disposable session cleanup failed (${err instanceof Error ? err.message : String(err)})`)
+      }
+    }
+    return result
+  } finally {
+    await session.stop({ force: true })
+  }
+}
+
+class KimiAdapter implements EngineAdapter {
+  readonly id = 'kimi' as const
+  readonly bin = 'kimi'
+
+  async seedHome(home: string, persona: EnginePersona): Promise<void> {
+    await ensureCommonHome(home)
+    await mkdir(join(home, '.kimi-code', 'skills'), { recursive: true })
+    await atomicAgentWrite(
+      join(home, 'AGENTS.md'),
+      PERSONA_HEADER(persona, { personaFile: 'AGENTS.md', skillsDir: '.kimi-code/skills/' }),
+    )
+  }
+
+  run(args: EngineRunArgs): Promise<EngineRunResult> {
+    return runKimiAcpTurn({
+      cwd: args.home,
+      env: args.env,
+      prompt: args.prompt,
+      model: args.model,
+      resumeSessionId: args.resumeSessionId,
+      signal: args.signal,
+      onLog: args.onLog,
+      onHopUsage: args.onHopUsage,
+    })
+  }
+
+  startSession(args: EngineSessionArgs): EngineSession | null {
+    return new KimiSession(args.home, args.env, args)
+  }
+
+  classify(args: EngineClassifyArgs): Promise<EngineClassifyResult> {
+    return runKimiAcpTurn({
+      cwd: args.cwd,
+      env: args.env,
+      prompt: args.prompt,
+      model: args.model,
+      signal: args.signal,
+      onLog: args.onLog,
+      discard: true,
+    })
+  }
+
+  probe(args: EngineProbeArgs): Promise<EngineClassifyResult> {
+    return runKimiAcpTurn({
+      cwd: args.cwd,
+      env: args.env,
+      prompt: DOCTOR_PROMPT,
+      signal: args.signal,
+      discard: true,
+    })
+  }
+
+  async probeWake(args: EngineWakeProbeArgs): Promise<EngineWakeProbeResult> {
+    const session = new KimiSession(args.cwd, args.env, {
+      home: args.cwd,
+      env: args.env,
+      standingPrompt: null,
+      resumeSessionId: null,
+      onLog: () => {},
+      signal: args.signal,
+    })
+    try {
+      await session.whenReady()
+      try { await session.deleteSession() } catch { /* cleanup is best-effort */ }
+      return { ok: true, detail: '' }
+    } catch (err) {
+      const why = args.signal.aborted
+        ? 'aborted (timeout)'
+        : err instanceof Error ? err.message : String(err)
+      return { ok: false, detail: `kimi acp handshake failed: ${why}`.slice(0, 240) }
     } finally {
       await session.stop({ force: true })
     }
@@ -5385,7 +5881,9 @@ function spawnPiJson(
     // them: a pipe read chops a long event (a big message_end) at an arbitrary
     // byte offset, and a naive per-chunk split would hand JSON.parse two halves.
     const decoder = new StringDecoder('utf8')
+    const stderrDecoder = new StringDecoder('utf8')
     let carry = ''
+    let stderrCarry = ''
     let settled = false
     const stderrTail: string[] = []
     const stdoutTail: string[] = []
@@ -5406,15 +5904,19 @@ function spawnPiJson(
       for (const line of lines) takeLine(line)
       if (buf === null && carry === '' && lines.length === 0) return
     }
-    child.stdout?.on('data', (buf: Buffer) => pump(buf))
-    child.stderr?.on('data', (buf: Buffer) => {
-      for (const raw of buf.toString('utf8').split('\n')) {
+    const pumpStderr = (buf: Buffer | null): void => {
+      const text = buf === null ? stderrDecoder.end() : stderrDecoder.write(buf)
+      const lines = (stderrCarry + text).split('\n')
+      stderrCarry = buf === null ? '' : (lines.pop() ?? '')
+      for (const raw of lines) {
         const line = cleanLine(raw)
         if (!line) continue
         pushTail(stderrTail, line)
         opts.onLog?.(line)
       }
-    })
+    }
+    child.stdout?.on('data', (buf: Buffer) => pump(buf))
+    child.stderr?.on('data', (buf: Buffer) => pumpStderr(buf))
     child.on('error', (err) => {
       if (settled) return
       settled = true
@@ -5429,6 +5931,7 @@ function spawnPiJson(
       abort.dispose()
       void abort.wait().then(() => {
         pump(null) // flush a final line without a trailing newline
+        pumpStderr(null)
         const procExit = code ?? (signalName ? 128 : 1)
         const exitCode = procExit !== 0 ? procExit : (tracker.error ? 1 : 0)
         const error = procExit !== 0
@@ -5450,7 +5953,9 @@ class PiSession implements EngineSession {
   private readonly onLog: (line: string) => void
   private readonly tracker: PiTurnTracker
   private readonly decoder = new StringDecoder('utf8')
+  private readonly stderrDecoder = new StringDecoder('utf8')
   private outBuf = ''
+  private errBuf = ''
   private exited = false
   private exitCode = 0
   private reqId = 0
@@ -5475,8 +5980,11 @@ class PiSession implements EngineSession {
     this.child.stdout?.on('data', (b: Buffer) => this.onStdout(b))
     this.child.stderr?.on('data', (b: Buffer) => this.onStderr(b))
     this.child.on('error', (err) => this.die(1, err.message))
-    this.child.on('close', (code, signalName) =>
-      this.die(code ?? (signalName ? 128 : 1), signalName ? `terminated by ${signalName}` : `exited with code ${code}`))
+    this.child.on('close', (code, signalName) => {
+      this.onStdout(null)
+      this.onStderr(null)
+      this.die(code ?? (signalName ? 128 : 1), signalName ? `terminated by ${signalName}` : `exited with code ${code}`)
+    })
     // Ask pi which session it actually opened. It should be the --session-id we
     // passed; if a future pi ever rewrites it, we resume the REAL one next time.
     this.write({ id: 'state', type: 'get_state' })
@@ -5543,14 +6051,15 @@ class PiSession implements EngineSession {
     return writeStdin(this.child, `${JSON.stringify(msg)}\n`)
   }
 
-  private onStdout(buf: Buffer): void {
+  private onStdout(buf: Buffer | null): void {
     // StringDecoder so a multi-byte character split across a pipe chunk never
     // becomes U+FFFD inside a JSON line (same fix as the one-shot paths).
-    this.outBuf += this.decoder.write(buf)
+    this.outBuf += buf === null ? this.decoder.end() : this.decoder.write(buf)
     let nl: number
-    while ((nl = this.outBuf.indexOf('\n')) >= 0) {
-      const line = cleanLine(this.outBuf.slice(0, nl))
-      this.outBuf = this.outBuf.slice(nl + 1)
+    while ((nl = this.outBuf.indexOf('\n')) >= 0 || (buf === null && this.outBuf.length > 0)) {
+      const raw = nl >= 0 ? this.outBuf.slice(0, nl) : this.outBuf
+      this.outBuf = nl >= 0 ? this.outBuf.slice(nl + 1) : ''
+      const line = cleanLine(raw)
       if (!line) continue
       const ev = parsePiLine(line)
       if (ev && isNoisyPiEvent(ev)) continue
@@ -5588,8 +6097,11 @@ class PiSession implements EngineSession {
     }
   }
 
-  private onStderr(buf: Buffer): void {
-    for (const raw of buf.toString('utf8').split('\n')) {
+  private onStderr(buf: Buffer | null): void {
+    const chunk = buf === null ? this.stderrDecoder.end() : this.stderrDecoder.write(buf)
+    const lines = (this.errBuf + chunk).split('\n')
+    this.errBuf = buf === null ? '' : (lines.pop() ?? '')
+    for (const raw of lines) {
       const line = cleanLine(raw)
       if (!line) continue
       pushTail(this.stderrTail, line)
@@ -5616,7 +6128,8 @@ class PiSession implements EngineSession {
     }
     if (this.pending) {
       const detail = failurePreview({ exitCode: code, signalName: null, stderr: this.pending.stderr, stdout: this.pending.stdout })
-      this.settle({ exitCode: code, error: detail || why, sessionId: this.sessionId })
+      // Exiting before agent_end settles the turn is a failed turn, even after a clean EOF.
+      this.settle({ exitCode: code || 1, error: detail || why, sessionId: this.sessionId })
     }
   }
 }
@@ -5704,29 +6217,37 @@ class PiAdapter implements EngineAdapter {
       const onAbort = (): void => finish({ ok: false, detail: 'aborted (timeout)' })
       if (args.signal.aborted) { onAbort(); return }
       args.signal.addEventListener('abort', onAbort, { once: true })
+      const stdoutDecoder = new StringDecoder('utf8')
+      const stderrDecoder = new StringDecoder('utf8')
       let buf = ''
       let stderrTail = ''
       writeStdin(child, `${JSON.stringify({ id: 'doctor', type: 'get_state' })}\n`)
-      child.stdout?.on('data', (b: Buffer) => {
-        buf += b.toString('utf8')
+      const pumpStdout = (b: Buffer | null): void => {
+        buf += b === null ? stdoutDecoder.end() : stdoutDecoder.write(b)
         for (;;) {
           const nl = buf.indexOf('\n')
-          if (nl < 0) break
-          const line = buf.slice(0, nl).trim()
-          buf = buf.slice(nl + 1)
+          if (nl < 0 && (b !== null || buf.length === 0)) break
+          const line = (nl >= 0 ? buf.slice(0, nl) : buf).trim()
+          buf = nl >= 0 ? buf.slice(nl + 1) : ''
           const ev = parsePiLine(line)
           if (!ev || ev.type !== 'response' || ev.id !== 'doctor') continue
           if (ev.success === true) finish({ ok: true, detail: '' })
           else finish({ ok: false, detail: `rpc get_state failed: ${typeof ev.error === 'string' ? ev.error.slice(0, 240) : 'unknown error'}` })
           return
         }
-      })
-      child.stderr?.on('data', (b: Buffer) => {
-        const tail = stderrTail + b.toString('utf8')
+      }
+      const pumpStderr = (b: Buffer | null): void => {
+        const text = b === null ? stderrDecoder.end() : stderrDecoder.write(b)
+        if (!text) return
+        const tail = stderrTail + text
         stderrTail = tail.length > 2000 ? tail.slice(-2000) : tail
-      })
+      }
+      child.stdout?.on('data', (b: Buffer) => pumpStdout(b))
+      child.stderr?.on('data', (b: Buffer) => pumpStderr(b))
       child.on('error', (err) => finish({ ok: false, detail: `spawn error: ${err.message}` }))
       child.on('close', (code, sig) => {
+        pumpStdout(null)
+        pumpStderr(null)
         if (settled) return
         finish({ ok: false, detail: `rpc process died before answering get_state (${sig ? `terminated by ${sig}` : `exit ${code}`}): ${salientError(stderrTail) || 'no stderr'}` })
       })
@@ -6631,7 +7152,9 @@ class AntigravitySession implements EngineSession {
   private readonly child: ChildProcess
   private readonly tracker: AntigravityTurnTracker
   private readonly decoder = new StringDecoder('utf8')
+  private readonly stderrDecoder = new StringDecoder('utf8')
   private outBuf = ''
+  private errBuf = ''
   private exited = false
   private exitCode = 0
   private stderrTail: string[] = []
@@ -6665,6 +7188,7 @@ class AntigravitySession implements EngineSession {
     this.child.on('error', (err) => this.die(1, err.message))
     this.child.on('close', (code, signalName) => {
       this.flushStdout()
+      this.onStderr(null)
       this.die(code ?? (signalName ? 128 : 1), signalName ? `terminated by ${signalName}` : `exited with code ${code}`)
     })
   }
@@ -6772,8 +7296,11 @@ class AntigravitySession implements EngineSession {
     }
   }
 
-  private onStderr(buf: Buffer): void {
-    for (const raw of buf.toString('utf8').split('\n')) {
+  private onStderr(buf: Buffer | null): void {
+    const chunk = buf === null ? this.stderrDecoder.end() : this.stderrDecoder.write(buf)
+    const lines = (this.errBuf + chunk).split('\n')
+    this.errBuf = buf === null ? '' : (lines.pop() ?? '')
+    for (const raw of lines) {
       const line = cleanLine(raw)
       if (!line) continue
       pushTail(this.stderrTail, line)
@@ -6930,6 +7457,7 @@ const ADAPTERS: Record<EngineId, EngineAdapter> = {
   zcode: new ZcodeAdapter(),
   maka: new MakaAdapter(),
   omp: new OmpAdapter(),
+  kimi: new KimiAdapter(),
 }
 
 export function getAdapter(id: EngineId): EngineAdapter {
@@ -6953,6 +7481,7 @@ export async function detectEnginesWithStatus(): Promise<EngineDetection> {
       || (id === 'grok' && resolveGrokBin() != null)
       || (id === 'maka' && resolveMakaBin() != null)
       || (id === 'omp' && resolveOmpBin() != null)
+      || (id === 'kimi' && resolveKimiBin() != null)
     return { id, installed, status }
   }))
   return {
@@ -6999,7 +7528,9 @@ export async function snapshotDetectedEngines(ids?: readonly EngineId[]): Promis
         ? (resolveMakaBin() ?? await resolveBinPath(bin))
         : id === 'omp'
           ? (resolveOmpBin() ?? await resolveBinPath(bin))
-          : await resolveBinPath(bin)
+          : id === 'kimi'
+            ? (resolveKimiBin() ?? await resolveBinPath(bin))
+            : await resolveBinPath(bin)
     return { id, bin, path }
   }))
 }
@@ -7034,10 +7565,14 @@ export function engineVisionCapability(
 export async function resolveBinPath(bin: string): Promise<string | null> {
   return new Promise((resolve) => {
     const probe = spawn(IS_WIN ? 'where' : 'which', [bin], { stdio: ['ignore', 'pipe', 'ignore'] })
+    const decoder = new StringDecoder('utf8')
     let out = ''
-    probe.stdout?.on('data', (b: Buffer) => { out += b.toString('utf8') })
+    probe.stdout?.on('data', (b: Buffer) => { out += decoder.write(b) })
     probe.on('error', () => resolve(null))
-    probe.on('close', (code) => resolve(code === 0 ? (out.split(/\r?\n/)[0]?.trim() || null) : null))
+    probe.on('close', (code) => {
+      out += decoder.end()
+      resolve(code === 0 ? (out.split(/\r?\n/)[0]?.trim() || null) : null)
+    })
   })
 }
 
@@ -7136,11 +7671,13 @@ export async function runEngineDoctor(opts?: {
   const ids = opts?.engines ?? Object.keys(ADAPTERS) as EngineId[]
   return Promise.all(ids.map(async (id): Promise<EngineHealth> => {
     const adapter = ADAPTERS[id]
-    const path = (await resolveBinPath(adapter.bin))
-      ?? (id === 'grok' ? resolveGrokBin(env)
-        : id === 'maka' ? resolveMakaBin(env)
-        : id === 'omp' ? resolveOmpBin(env)
-        : null)
+    const path = id === 'kimi'
+      ? (resolveKimiBin(env) ?? await resolveBinPath(adapter.bin))
+      : (await resolveBinPath(adapter.bin))
+        ?? (id === 'grok' ? resolveGrokBin(env)
+          : id === 'maka' ? resolveMakaBin(env)
+          : id === 'omp' ? resolveOmpBin(env)
+          : null)
     if (!path) return { id, installed: false, path: null, big: null, small: null, wake: null }
     const probeTier = async (tier: 'big' | 'small'): Promise<BrainHealth> => {
       const controller = new AbortController()

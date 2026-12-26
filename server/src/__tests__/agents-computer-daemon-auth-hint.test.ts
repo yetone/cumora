@@ -26,6 +26,8 @@ test('authFailureHint correctly mentions the relevant CLI/tool for each engine',
   assert.match(authFailureHint('antigravity', 'quota exceeded'), /agy/)
   assert.match(authFailureHint('zcode', 'quota exceeded'), /zcode/)
   assert.match(authFailureHint('maka', 'quota exceeded'), /maka/)
+  assert.match(authFailureHint('omp', 'quota exceeded'), /omp/)
+  assert.match(authFailureHint('kimi', 'quota exceeded'), /kimi login/)
 })
 
 test('Codex authentication guidance signs in to the isolated runtime', () => {
