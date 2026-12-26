@@ -2,30 +2,32 @@
  * In-process Y.Doc room manager.
  *
  * One Y.Doc per opened document is held in memory while at least one
- * local subscriber (a WS client or an agent loop) is attached. When the
- * last subscriber detaches we keep the room around for a short grace
- * window so a refresh / quick re-open doesn't pay the cold-load cost.
+ * local subscriber (a WS client) is attached. When the last subscriber
+ * detaches we keep the room around for a short grace window so a refresh
+ * or quick re-open doesn't pay the cold-load cost.
  *
- * Persistence is append-only: every Y.Doc 'update' event is written to
- * `document_updates`. A periodic compaction merges the log into a single
- * `document_snapshots` row; the next cold load reads the snapshot + any
- * tail updates. The room manager subscribes to a Redis channel so two
- * different server instances can fan an update out to each other and
- * stay convergent — Yjs updates are CRDTs, applying the same update
- * twice is a no-op.
+ * Commit-before-broadcast invariant: edits are NEVER applied to an open
+ * room or fanned out to peers until their PostgreSQL transaction commits
+ * (`document_updates` + `document_update_receipts` + transactional outbox
+ * `CH_DOC_UPDATE`). After COMMIT, the committing instance applies the
+ * update locally for immediate fan-out, and every instance also receives
+ * it via Redis (Yjs deduplicates already-applied updates as a no-op).
+ * Opening or reading a document never writes to `document_updates`.
  */
+import { createHash } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
 import * as Y from 'yjs'
 import type { PoolClient } from 'pg'
-import { grantedAttachmentKeys, isGrantableAttachmentKey } from '../attachments/grants.js'
 import { pool } from '../db/pool.js'
 import { compactDocument, readDocumentState } from './persistence.js'
+import { enqueueBroadcast, withOutboxTransaction } from '../realtime-outbox.js'
 import {
   redis, sub, publish,
   CH_DOC_UPDATE, CH_DOC_AWARENESS,
   type DocUpdateEvent, type DocAwarenessEvent,
 } from '../redis.js'
 import { env } from '../env.js'
-import { normalizeStorageKey, signedUrlExpiresSoon, storage, storageKeyFromPublicUrl } from '../storage.js'
+import { normalizeStorageKey, storageKeyFromPublicUrl } from '../storage.js'
 import {
   markdownToYXml,
   parseMarkdownImageBlock,
@@ -38,10 +40,37 @@ import {
  *  matches — that's the originator's own echo. */
 export interface DocSubscriber {
   originId: string
-  /** Called for every Yjs update applied to the room — local or remote. */
+  /** Called for every committed Yjs update applied to the room. */
   onUpdate: (update: Uint8Array, originId: string) => void
   /** Called for every awareness update (cursors etc.) — never persisted. */
   onAwareness: (update: Uint8Array, originId: string) => void
+}
+
+export type DocumentUpdateErrorCode =
+  | 'invalid_update_id'
+  | 'invalid_update'
+  | 'update_id_conflict'
+  | 'not_found'
+
+export class DocumentUpdateError extends Error {
+  readonly code: DocumentUpdateErrorCode
+
+  constructor(code: DocumentUpdateErrorCode, message: string) {
+    super(message)
+    this.name = 'DocumentUpdateError'
+    this.code = code
+  }
+}
+
+export interface PersistUpdateOptions {
+  companyId?: string
+  originId?: string
+  updateId?: string
+}
+
+export interface PersistUpdateResult {
+  inserted: boolean
+  event: DocUpdateEvent | null
 }
 
 interface Room {
@@ -54,58 +83,109 @@ interface Room {
   compacting: boolean
   /** Set during cold-load to coalesce concurrent waiters. */
   loaded: Promise<void>
-  /** Marked true after the doc is hydrated from DB; flips OFF doc.on('update')
-   *  persistence to skip writing replays back into the log. */
-  hydrated: boolean
 }
 
 const COMPACT_AFTER_UPDATES = 200
 const ROOM_GRACE_MS = 60_000
+const CLIENT_UPDATE_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/
 
 const rooms = new Map<string, Room>()
 /** Pending eviction timers, keyed by documentId — cleared when a fresh
  *  subscriber re-attaches inside the grace window. */
 const evictions = new Map<string, NodeJS.Timeout>()
+const reloadingRooms = new WeakSet<Room>()
 
-/** Stable per-process id so cross-instance Redis events can be
- *  echo-suppressed when they originated here. */
+/** Stable per-process id used as fallback origin when none is provided. */
 const INSTANCE_ORIGIN = `instance:${env.INSTANCE_ID}`
 
-/** Persist one update through an explicit client, so it lands inside the
- *  caller's transaction. `doc create --body` seeds the body while its own
- *  `INSERT INTO documents` is still uncommitted; going out on the global pool
- *  means a different connection, where the FK to documents(id) cannot see the
- *  parent row and fails instantly (it does not wait — there is no row to lock).
- *  That failure was swallowed by a console.warn while the CLI reported success,
- *  so the body never reached the database and every later edit became a Yjs
- *  struct whose parent is missing: appended work persisted as a row and still
- *  rendered as nothing on the next cold load. Measured on the project's own
- *  PG 16: 11 of 20 `doc create --body` runs lost the body this way. */
+export function validateClientUpdateId(updateId: unknown): string | undefined {
+  if (updateId === undefined) return undefined
+  if (typeof updateId !== 'string' || !CLIENT_UPDATE_ID_RE.test(updateId)) {
+    throw new DocumentUpdateError('invalid_update_id', 'invalid document update ID')
+  }
+  return updateId
+}
+
+export function validateYjsUpdate(bytes: Uint8Array): void {
+  if (bytes.byteLength === 0) {
+    throw new DocumentUpdateError('invalid_update', 'empty document update payload')
+  }
+  const probe = new Y.Doc()
+  try {
+    Y.applyUpdate(probe, bytes)
+  } catch {
+    throw new DocumentUpdateError('invalid_update', 'invalid document update payload')
+  } finally {
+    probe.destroy()
+  }
+}
+
+/** Persist one update and enqueue its transactional `CH_DOC_UPDATE` outbox
+ *  event inside the caller's PostgreSQL transaction. When `updateId` is set,
+ *  `document_update_receipts` deduplicates retries across reconnects and
+ *  compactions, and rejects conflicting payload reuse under the same ID. */
 export async function persistUpdateWith(
   client: PoolClient,
   documentId: string,
   authorId: string,
   bytes: Uint8Array,
-): Promise<void> {
-  await client.query(
-    `INSERT INTO document_updates (document_id, author_id, update_bytes)
-     VALUES ($1, $2, $3)`,
-    [documentId, authorId, Buffer.from(bytes)],
-  )
-}
+  options: PersistUpdateOptions = {},
+): Promise<PersistUpdateResult> {
+  const updateId = validateClientUpdateId(options.updateId)
+  if (updateId) {
+    const checksum = createHash('sha256').update(bytes).digest('hex')
+    const accepted = await client.query(
+      `INSERT INTO document_update_receipts
+         (document_id, author_id, client_update_id, update_sha256)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (document_id, author_id, client_update_id) DO NOTHING`,
+      [documentId, authorId, updateId, checksum],
+    )
+    if (!accepted.rowCount) {
+      const { rows } = await client.query<{ update_sha256: string }>(
+        `SELECT update_sha256
+           FROM document_update_receipts
+          WHERE document_id = $1 AND author_id = $2 AND client_update_id = $3`,
+        [documentId, authorId, updateId],
+      )
+      if (rows[0]?.update_sha256 !== checksum) {
+        throw new DocumentUpdateError(
+          'update_id_conflict',
+          'document update ID reused with different bytes',
+        )
+      }
+      return { inserted: false, event: null }
+    }
+  }
 
-async function persistUpdate(documentId: string, authorId: string, bytes: Uint8Array): Promise<void> {
-  await pool.query(
-    `INSERT INTO document_updates (document_id, author_id, update_bytes)
-     VALUES ($1, $2, $3)`,
-    [documentId, authorId, Buffer.from(bytes)],
+  let companyId = options.companyId
+  if (!companyId) {
+    const { rows } = await client.query<{ company_id: string }>(
+      `SELECT company_id FROM documents WHERE id = $1`,
+      [documentId],
+    )
+    if (!rows[0]) {
+      throw new DocumentUpdateError('not_found', 'document is no longer available')
+    }
+    companyId = rows[0].company_id
+  }
+
+  await client.query(
+    `INSERT INTO document_updates (document_id, author_id, update_bytes, client_update_id)
+     VALUES ($1, $2, $3, $4)`,
+    [documentId, authorId, Buffer.from(bytes), updateId ?? null],
   )
-  // Bump the parent doc's updated_at so the listing API sorts the
-  // freshly-edited doc to the top without a separate write.
-  await pool.query(
-    `UPDATE documents SET updated_at = NOW() WHERE id = $1`,
-    [documentId],
-  ).catch(() => { /* swallow — list ordering is best-effort */ })
+
+  const event: DocUpdateEvent = {
+    type: 'doc.update',
+    companyId,
+    documentId,
+    updateB64: Buffer.from(bytes).toString('base64'),
+    originId: options.originId ?? `agent:${authorId}`,
+    authorId,
+  }
+  await enqueueBroadcast(client, CH_DOC_UPDATE, event)
+  return { inserted: true, event }
 }
 
 async function maybeCompact(room: Room): Promise<void> {
@@ -124,25 +204,27 @@ async function maybeCompact(room: Room): Promise<void> {
 
 async function hydrateDoc(documentId: string, doc: Y.Doc, dbClient?: PoolClient): Promise<void> {
   const rows = await readDocumentState(dbClient ?? pool, documentId)
-  for (const row of rows) Y.applyUpdate(doc, new Uint8Array(row.bytes), 'hydrate')
+  if (doc.isDestroyed || rows.length === 0) return
+  doc.transact(() => {
+    for (const row of rows) Y.applyUpdate(doc, new Uint8Array(row.bytes))
+  }, 'hydrate')
 }
 
 function roomKey(documentId: string): string {
   return documentId
 }
 
-async function getOrCreateRoom(
-  documentId: string,
-  companyId: string,
-  dbClient?: PoolClient,
-): Promise<Room> {
+function openRoom(documentId: string, companyId: string): Room {
   // Clear any pending eviction — we're reusing the warm room.
   const pending = evictions.get(documentId)
   if (pending) { clearTimeout(pending); evictions.delete(documentId) }
 
-  const existing = rooms.get(roomKey(documentId))
+  const key = roomKey(documentId)
+  const existing = rooms.get(key)
   if (existing) {
-    await existing.loaded
+    if (existing.companyId !== companyId) {
+      throw new Error('document workspace mismatch for open room')
+    }
     return existing
   }
 
@@ -154,91 +236,66 @@ async function getOrCreateRoom(
     subs: new Set(),
     updatesSinceSnapshot: 0,
     compacting: false,
-    hydrated: false,
     loaded: Promise.resolve(),
   }
-  const key = roomKey(documentId)
   rooms.set(key, room)
 
-  room.loaded = (async () => {
-    await hydrateDoc(documentId, doc, dbClient)
-    room.hydrated = true
-    doc.on('update', (update: Uint8Array, origin: unknown) => {
-      // Hydration replays are tagged 'hydrate' to skip persistence + fan-out.
-      if (origin === 'hydrate') return
-      const isRemote = typeof origin === 'object' && origin !== null && 'remote' in origin
-      const originId = (() => {
-        if (typeof origin === 'string') return origin
-        if (isRemote) return (origin as { remote: string }).remote
-        return INSTANCE_ORIGIN
-      })()
-      const authorId = (() => {
-        if (typeof origin === 'object' && origin !== null && 'authorId' in origin) {
-          return String((origin as { authorId: string }).authorId)
-        }
-        return originId
-      })()
+  // Attached before hydration finishes:
+  // - Committed updates arriving while `hydrateDoc` is in flight merge into
+  //   `room.doc` instead of being dropped; waiting subscribers receive the
+  //   merged state in `initialState`.
+  // - Post-reconnect reloads emit only the delta of missed committed rows to
+  //   already-attached subscribers without incrementing the compaction count.
+  // - Persistence never runs here: every update reaching `room.doc` is already
+  //   committed to PostgreSQL.
+  doc.on('update', (update: Uint8Array, origin: unknown) => {
+    const originId = typeof origin === 'string' ? origin : INSTANCE_ORIGIN
+    if (originId !== 'hydrate') {
+      room.updatesSinceSnapshot += 1
+      void maybeCompact(room).catch((e) => console.warn('[docs] compact failed', e))
+    }
+    for (const s of room.subs) {
+      if (s.originId === originId) continue
+      try { s.onUpdate(update, originId) } catch (e) { console.warn('[docs] sub error', e) }
+    }
+  })
 
-      // Local subscribers get the binary update directly.
-      for (const s of room.subs) {
-        if (s.originId === originId) continue
-        try { s.onUpdate(update, originId) } catch (e) { console.warn('[docs] sub error', e) }
-      }
-
-      // A caller editing inside its own transaction takes the update instead:
-      // it writes it on its own client so the row is atomic with whatever else
-      // that transaction is doing (see persistUpdateWith). Fan-out is unchanged.
-      const collectInto = (typeof origin === 'object' && origin !== null && 'collectInto' in origin)
-        ? (origin as { collectInto: Uint8Array[] }).collectInto
-        : null
-
-      // Persist + fan-out unless this update arrived FROM another instance
-      // (it's already persisted there + already on the bus).
-      if (!isRemote && collectInto) {
-        collectInto.push(update)
-      } else if (!isRemote) {
-        void persistUpdate(documentId, authorId, update).then(() => {
-          room.updatesSinceSnapshot += 1
-          void maybeCompact(room).catch((e) => console.warn('[docs] compact failed', e))
-        }).catch((e) => {
-          console.warn('[docs] persistUpdate failed', e)
-        })
-      }
-      if (!isRemote) {
-        void publish(CH_DOC_UPDATE, {
-          type: 'doc.update',
-          companyId: room.companyId,
-          documentId,
-          updateB64: Buffer.from(update).toString('base64'),
-          originId,
-          authorId,
-        }).catch(() => { /* swallow */ })
-      }
-    })
-    normalizeMarkdownImageParagraphs(doc, pmFragment(doc), { originId: 'system:doc-image-normalize', authorId: 'system' })
-    await refreshDocumentImageUrls(room, dbClient)
-  })().catch((error) => {
+  room.loaded = hydrateDoc(documentId, doc).catch((error) => {
     // Never cache a rejected hydration promise. A transient DB timeout or a
     // corrupt row must fail the current waiters, but a later request should be
     // able to build a fresh room after the underlying problem is corrected.
+    const timer = evictions.get(documentId)
+    if (timer) { clearTimeout(timer); evictions.delete(documentId) }
     if (rooms.get(key) === room) rooms.delete(key)
-    room.doc.destroy()
+    room.subs.clear()
+    if (!room.doc.isDestroyed) room.doc.destroy()
     throw error
   })
 
-  await room.loaded
   return room
 }
 
+/** Apply an already-committed `doc.update` event to the in-memory room (if open).
+ *  Safe to call while a room is still loading or multiple times for the same
+ *  update: Yjs CRDTs merge out-of-order updates and ignore duplicates. */
+export function applyCommittedUpdate(event: DocUpdateEvent): void {
+  const room = rooms.get(roomKey(event.documentId))
+  if (!room || room.doc.isDestroyed) return
+  if (event.companyId && room.companyId !== event.companyId) return
+  const bytes = Buffer.from(event.updateB64, 'base64')
+  const update = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  Y.applyUpdate(room.doc, update, event.originId)
+}
+
 /** Subscribe to live updates for a doc; returns the current encoded
- *  state so the caller can sync immediately. */
+ *  state so the caller can sync immediately. Strictly read-only. */
 export async function subscribe(
   documentId: string,
   companyId: string,
   sub: DocSubscriber,
 ): Promise<{ initialState: Uint8Array }> {
-  const room = await getOrCreateRoom(documentId, companyId)
-  await refreshDocumentImageUrls(room)
+  const room = openRoom(documentId, companyId)
+  await room.loaded
   room.subs.add(sub)
   return { initialState: Y.encodeStateAsUpdate(room.doc) }
 }
@@ -250,18 +307,23 @@ export function unsubscribe(documentId: string, sub: DocSubscriber): void {
   if (room.subs.size === 0) {
     // Schedule an eviction so flapping reconnects don't churn cold loads.
     const t = setTimeout(() => {
-      const stillEmpty = (rooms.get(roomKey(documentId))?.subs.size ?? 0) === 0
-      if (stillEmpty) {
+      const current = rooms.get(roomKey(documentId))
+      if (current === room && current.subs.size === 0) {
         rooms.delete(roomKey(documentId))
         evictions.delete(documentId)
+        if (!current.doc.isDestroyed) current.doc.destroy()
       }
     }, ROOM_GRACE_MS)
+    t.unref()
     evictions.set(documentId, t)
   }
 }
 
-/** Apply a Yjs update produced by a local subscriber. The room's
- *  doc.on('update') hook is responsible for persistence + fan-out. */
+/** Persist a client-originated Yjs update. When `dbClient` is provided, writes
+ *  stay strictly inside the caller's transaction and the caller MUST invoke
+ *  `applyCommittedUpdate(result.event)` only after `COMMIT` succeeds. When
+ *  `dbClient` is omitted, this helper commits its own transaction before
+ *  applying the update to the live room. */
 export async function applyLocalUpdate(
   documentId: string,
   companyId: string,
@@ -269,20 +331,27 @@ export async function applyLocalUpdate(
   authorId: string,
   update: Uint8Array,
   dbClient?: PoolClient,
-): Promise<void> {
-  const room = await getOrCreateRoom(documentId, companyId, dbClient)
-  // origin carries everything the persistence hook needs to route the
-  // event correctly. Plain object so the `remote` discriminator is absent
-  // (i.e. it's a LOCAL update — must persist + fan-out).
-  Y.applyUpdate(room.doc, update, { originId, authorId } as never)
-}
+  options?: { updateId?: string },
+): Promise<PersistUpdateResult> {
+  const updateId = validateClientUpdateId(options?.updateId)
+  validateYjsUpdate(update)
 
-/** Apply a Yjs update that came FROM another server instance via Redis.
- *  Tagged with `remote` so the persistence hook skips re-writing it. */
-function applyRemoteUpdate(documentId: string, originId: string, update: Uint8Array): void {
-  const room = rooms.get(roomKey(documentId))
-  if (!room || !room.hydrated) return  // nobody's listening locally
-  Y.applyUpdate(room.doc, update, { remote: originId } as never)
+  if (dbClient) {
+    return persistUpdateWith(dbClient, documentId, authorId, update, {
+      companyId,
+      originId,
+      updateId,
+    })
+  }
+
+  const result = await withOutboxTransaction((client) =>
+    persistUpdateWith(client, documentId, authorId, update, {
+      companyId,
+      originId,
+      updateId,
+    }))
+  if (result.event) applyCommittedUpdate(result.event)
+  return result
 }
 
 /** Awareness is ephemeral — no DB, just fan-out. */
@@ -319,8 +388,6 @@ const PM_FRAGMENT_KEY = 'default'
 function pmFragment(doc: Y.Doc): Y.XmlFragment {
   return doc.getXmlFragment(PM_FRAGMENT_KEY)
 }
-
-type ImageNormalizeOrigin = { originId: string; authorId: string }
 
 function imageElementFromNode(node: ProseMirrorJsonNode): Y.XmlElement | null {
   const yNode = proseMirrorNodeToYXml(node)
@@ -402,70 +469,9 @@ function normalizeMarkdownImageParagraphChildren(parent: Y.XmlFragment | Y.XmlEl
   return changed
 }
 
-function normalizeMarkdownImageParagraphs(
-  doc: Y.Doc,
-  fragment: Y.XmlFragment,
-  origin: ImageNormalizeOrigin,
-): number {
-  let changed = 0
-  doc.transact(() => {
-    changed = normalizeMarkdownImageParagraphChildren(fragment)
-  }, origin as never)
-  return changed
-}
-
 function imageStorageKey(el: Y.XmlElement): string | null {
   return normalizeStorageKey(xmlAttrString(el, 'storageKey')) ??
     storageKeyFromPublicUrl(xmlAttrString(el, 'src'))
-}
-
-function shouldRefreshDocumentImageUrl(src: string, key: string): boolean {
-  if (!src) return true
-  const srcKey = storageKeyFromPublicUrl(src)
-  if (!srcKey) return true
-  if (srcKey !== key) return true
-  if (src.startsWith('/uploads/')) return storage.mode === 'r2'
-  if (!src.includes('exp=') && !src.includes('sig=')) return storage.mode === 'r2' && key.startsWith('attachments/')
-  return signedUrlExpiresSoon(src)
-}
-
-function collectImageElements(parent: Y.XmlFragment | Y.XmlElement, out: Y.XmlElement[]): void {
-  for (let i = 0; i < parent.length; i++) {
-    const child = parent.get(i) as Y.AbstractType<unknown>
-    if (!(child instanceof Y.XmlElement)) continue
-    if (child.nodeName === 'image') out.push(child)
-    collectImageElements(child, out)
-  }
-}
-
-/** Give each stored image that this workspace holds a working `src`. */
-async function refreshDocumentImageUrls(room: Room, dbClient?: PoolClient): Promise<void> {
-  const images: Y.XmlElement[] = []
-  collectImageElements(pmFragment(room.doc), images)
-  const stale: Array<{ el: Y.XmlElement; key: string; src: string; hasKey: boolean; shouldRefresh: boolean }> = []
-  for (const el of images) {
-    const key = imageStorageKey(el)
-    if (!key) continue
-    const src = xmlAttrString(el, 'src')
-    const hasKey = normalizeStorageKey(xmlAttrString(el, 'storageKey')) !== null
-    const shouldRefresh = shouldRefreshDocumentImageUrl(src, key)
-    if (shouldRefresh || !hasKey) stale.push({ el, key, src, hasKey, shouldRefresh })
-  }
-  if (stale.length === 0) return
-  const granted = await grantedAttachmentKeys(dbClient ?? pool, room.companyId, stale.map((image) => image.key))
-  const updates: Array<{ el: Y.XmlElement; key: string; url: string | null }> = []
-  for (const { el, key, src, hasKey, shouldRefresh } of stale) {
-    if (isGrantableAttachmentKey(key) && !granted.has(key)) continue
-    const url = shouldRefresh ? await storage.publicUrl(key) : null
-    if (!hasKey || (url && url !== src)) updates.push({ el, key, url })
-  }
-  if (updates.length === 0) return
-  room.doc.transact(() => {
-    for (const update of updates) {
-      update.el.setAttribute('storageKey', update.key)
-      if (update.url) update.el.setAttribute('src', update.url)
-    }
-  }, { originId: 'system:doc-image-refresh', authorId: 'system' } as never)
 }
 
 /** Walk a ProseMirror Y.XmlFragment depth-first, yielding every Y.XmlText
@@ -706,15 +712,20 @@ function fragmentToPlainText(fragment: Y.XmlFragment): string {
 
 /** Read-only access to the doc's current plain-text body. Used by REST
  *  bootstrap responses + agent tools that don't want to hold a WS
- *  session. Extracted by walking the ProseMirror fragment. */
+ *  session. Hydrates an isolated temporary Y.Doc so reads never mutate
+ *  `document_updates` or leak an un-evicted room into memory. */
 export async function readDocumentText(
   documentId: string,
-  companyId: string,
+  _companyId: string,
   dbClient?: PoolClient,
 ): Promise<string> {
-  const room = await getOrCreateRoom(documentId, companyId, dbClient)
-  await refreshDocumentImageUrls(room, dbClient)
-  return fragmentToPlainText(pmFragment(room.doc))
+  const doc = new Y.Doc()
+  try {
+    await hydrateDoc(documentId, doc, dbClient)
+    return fragmentToPlainText(pmFragment(doc))
+  } finally {
+    doc.destroy()
+  }
 }
 
 /** Append agent-authored prose to the document as native ProseMirror nodes.
@@ -817,6 +828,7 @@ export async function applyAgentEdit(
     | { kind: 'imageDelete'; match: AgentImageDeleteMatch }
   >,
   dbClient?: PoolClient,
+  options?: { onCommit?: (fn: () => void) => void },
 ): Promise<{
   replaced: number
   imagePlaced: 'absolute' | 'anchor' | 'anchor-missed' | null
@@ -824,169 +836,239 @@ export async function applyAgentEdit(
   blocksReplaced: number
   deletedStorageKeys: string[]
 }> {
-  const room = await getOrCreateRoom(documentId, companyId, dbClient)
-  const fragment = pmFragment(room.doc)
+  if (!dbClient) {
+    const committed: Array<() => void> = []
+    const result = await withOutboxTransaction((client) =>
+      applyAgentEdit(documentId, companyId, agentId, ops, client, {
+        onCommit: (fn) => committed.push(fn),
+      }))
+    for (const fn of committed) fn()
+    return result
+  }
+
+  // Build the edit on an isolated scratch Y.Doc hydrated from the caller's
+  // transaction so a rollback NEVER poisons an open in-memory room or leaks
+  // uncommitted ghost text to connected peers.
+  const scratch = new Y.Doc()
   let replaced = 0
   let imagePlaced: 'absolute' | 'anchor' | 'anchor-missed' | null = null
   let imagesDeleted = 0
   let blocksReplaced = 0
   const deletedStorageKeys: string[] = []
-  // When the caller is inside a transaction, take the update out of the room's
-  // fire-and-forget persist path and write it on the caller's own client below.
-  // `doc create --body` needs this: its `INSERT INTO documents` is still
-  // uncommitted, so the global pool cannot see the parent row.
   const collected: Uint8Array[] = []
-  const origin = (dbClient
-    ? { originId: `agent:${agentId}`, authorId: agentId, collectInto: collected }
-    : { originId: `agent:${agentId}`, authorId: agentId }) as never
-  room.doc.transact(() => {
-    for (const op of ops) {
-      if (op.kind === 'append') {
-        insertAgentMarkdown(fragment, op.text)
-      } else if (op.kind === 'insertParagraph') {
-        if (op.at === 'end') {
+  try {
+    await hydrateDoc(documentId, scratch, dbClient)
+    scratch.on('update', (update: Uint8Array, origin: unknown) => {
+      if (origin !== 'hydrate') collected.push(update)
+    })
+    const fragment = pmFragment(scratch)
+    let mutated = false
+    scratch.transact(() => {
+      for (const op of ops) {
+        if (op.kind === 'append') {
           insertAgentMarkdown(fragment, op.text)
-        } else {
-          insertAgentMarkdown(fragment, op.text, 0)
-        }
-      } else if (op.kind === 'replaceBlock') {
-        // Structural swap: replace ONE whole block (the first containing
-        // anchorText) with freshly-parsed markdown blocks. This is what
-        // `replace` can't do — that op only edits text inside a block, so
-        // e.g. a flattened markdown table stuck in a paragraph could never
-        // be turned back into a real table without this. Anchor miss is a
-        // no-op (mirrors the image-replace rule: never fall back to append).
-        const hit = findFirstBlockContaining(fragment, op.anchorText)
-        if (hit) {
-          fragment.delete(hit.index, 1)
-          insertAgentMarkdown(fragment, op.text, hit.index)
-          blocksReplaced++
-        }
-      } else if (op.kind === 'image') {
-        // Direct image-block insert — bypasses the markdown parser
-        // entirely so agents get a deterministic insert regardless of
-        // how their model formatter wrapped the URL. Same Y.XmlElement
-        // shape the markdown image branch emits, so the human's editor
-        // doesn't care which path produced it.
-        const yImage = imageElementFromNode({
-          type: 'image',
-          attrs: { src: op.src, alt: op.alt, title: null },
-        })
-        if (!yImage) continue
-        const p = op.placement
-        if (isAnchoredImagePlacement(p)) {
-          const hit = findFirstBlockContaining(fragment, p.anchorText)
-          if (!hit) {
-            // Anchor not found — DO NOT fall back to end. Falling back
-            // would mean every `--replace` miss silently re-appends a
-            // duplicate image, which is how the doc collected the mess
-            // it has now. Skip the op and let the CLI return an error
-            // so the agent retries with a different snippet or fixes
-            // the doc by hand.
-            imagePlaced = 'anchor-missed'
-          } else if (p.mode === 'replace') {
-            fragment.delete(hit.index, 1)
-            fragment.insert(hit.index, [yImage])
-            imagePlaced = 'anchor'
-          } else if (p.mode === 'after') {
-            fragment.insert(hit.index + 1, [yImage])
-            imagePlaced = 'anchor'
-          } else /* before */ {
-            fragment.insert(hit.index, [yImage])
-            imagePlaced = 'anchor'
+          mutated = true
+        } else if (op.kind === 'insertParagraph') {
+          if (op.at === 'end') {
+            insertAgentMarkdown(fragment, op.text)
+          } else {
+            insertAgentMarkdown(fragment, op.text, 0)
           }
-        } else {
-          // Absolute placement (start / end).
-          if (p.mode === 'start') fragment.insert(0, [yImage])
-          else fragment.push([yImage])
-          imagePlaced = 'absolute'
-        }
-      } else if (op.kind === 'imageDelete') {
-        // Walk every image node in the fragment and delete those whose
-        // src / alt matches the supplied criterion. Iterate from end →
-        // start to keep indices stable as we splice. Collected via
-        // collectImageBlocks above (which recurses through container
-        // blocks like blockquote / list) so we can also reach nested
-        // illustrations.
-        const all = collectImageBlocks(fragment)
-        const matches = all.filter(({ element }) => {
-          const src = xmlAttrString(element, 'src')
-          const alt = xmlAttrString(element, 'alt')
-          if (op.match.by === 'src') return src === op.match.src
-          if (op.match.by === 'src-contains') return src.includes(op.match.substring)
-          /* by alt */ return alt === op.match.alt
-        })
-        // Sort descending by index so we can delete in place without
-        // shifting earlier indices. Group by container (rare for nested
-        // images but possible).
-        matches.sort((a, b) => b.index - a.index)
-        for (const m of matches) {
-          const key = imageStorageKey(m.element)
-          if (key) deletedStorageKeys.push(key)
-          m.container.delete(m.index, 1)
-          imagesDeleted++
-        }
-      } else if (op.kind === 'replace') {
-        for (const t of iterXmlText(fragment)) {
-          const s = t.toString()
-          const idx = s.indexOf(op.find)
-          if (idx >= 0) {
-            t.delete(idx, op.find.length)
-            if (op.replace.length > 0) t.insert(idx, op.replace)
-            replaced++
-            break
+          mutated = true
+        } else if (op.kind === 'replaceBlock') {
+          // Structural swap: replace ONE whole block (the first containing
+          // anchorText) with freshly-parsed markdown blocks. This is what
+          // `replace` can't do — that op only edits text inside a block, so
+          // e.g. a flattened markdown table stuck in a paragraph could never
+          // be turned back into a real table without this. Anchor miss is a
+          // no-op (mirrors the image-replace rule: never fall back to append).
+          const hit = findFirstBlockContaining(fragment, op.anchorText)
+          if (hit) {
+            fragment.delete(hit.index, 1)
+            insertAgentMarkdown(fragment, op.text, hit.index)
+            blocksReplaced++
+            mutated = true
+          }
+        } else if (op.kind === 'image') {
+          // Direct image-block insert — bypasses the markdown parser
+          // entirely so agents get a deterministic insert regardless of
+          // how their model formatter wrapped the URL. Same Y.XmlElement
+          // shape the markdown image branch emits, so the human's editor
+          // doesn't care which path produced it.
+          const yImage = imageElementFromNode({
+            type: 'image',
+            attrs: { src: op.src, alt: op.alt, title: null },
+          })
+          if (!yImage) continue
+          const p = op.placement
+          if (isAnchoredImagePlacement(p)) {
+            const hit = findFirstBlockContaining(fragment, p.anchorText)
+            if (!hit) {
+              // Anchor not found — DO NOT fall back to end. Falling back
+              // would mean every `--replace` miss silently re-appends a
+              // duplicate image, which is how the doc collected the mess
+              // it has now. Skip the op and let the CLI return an error
+              // so the agent retries with a different snippet or fixes
+              // the doc by hand.
+              imagePlaced = 'anchor-missed'
+            } else if (p.mode === 'replace') {
+              fragment.delete(hit.index, 1)
+              fragment.insert(hit.index, [yImage])
+              imagePlaced = 'anchor'
+              mutated = true
+            } else if (p.mode === 'after') {
+              fragment.insert(hit.index + 1, [yImage])
+              imagePlaced = 'anchor'
+              mutated = true
+            } else /* before */ {
+              fragment.insert(hit.index, [yImage])
+              imagePlaced = 'anchor'
+              mutated = true
+            }
+          } else {
+            // Absolute placement (start / end).
+            if (p.mode === 'start') fragment.insert(0, [yImage])
+            else fragment.push([yImage])
+            imagePlaced = 'absolute'
+            mutated = true
+          }
+        } else if (op.kind === 'imageDelete') {
+          // Walk every image node in the fragment and delete those whose
+          // src / alt matches the supplied criterion. Iterate from end →
+          // start to keep indices stable as we splice. Collected via
+          // collectImageBlocks above (which recurses through container
+          // blocks like blockquote / list) so we can also reach nested
+          // illustrations.
+          const all = collectImageBlocks(fragment)
+          const matches = all.filter(({ element }) => {
+            const src = xmlAttrString(element, 'src')
+            const alt = xmlAttrString(element, 'alt')
+            if (op.match.by === 'src') return src === op.match.src
+            if (op.match.by === 'src-contains') return src.includes(op.match.substring)
+            /* by alt */ return alt === op.match.alt
+          })
+          // Sort descending by index so we can delete in place without
+          // shifting earlier indices. Group by container (rare for nested
+          // images but possible).
+          matches.sort((a, b) => b.index - a.index)
+          for (const m of matches) {
+            const key = imageStorageKey(m.element)
+            if (key) deletedStorageKeys.push(key)
+            m.container.delete(m.index, 1)
+            imagesDeleted++
+            mutated = true
+          }
+        } else if (op.kind === 'replace') {
+          for (const t of iterXmlText(fragment)) {
+            const s = t.toString()
+            const idx = s.indexOf(op.find)
+            if (idx >= 0) {
+              t.delete(idx, op.find.length)
+              if (op.replace.length > 0) t.insert(idx, op.replace)
+              replaced++
+              mutated = true
+              break
+            }
           }
         }
       }
-    }
-    normalizeMarkdownImageParagraphChildren(fragment)
-  }, origin)
-  // Awaited, on the caller's client, and NOT swallowed: if this write fails the
-  // command fails, instead of reporting success over a body that never landed.
-  for (const update of collected) {
-    if (!dbClient) break
-    await persistUpdateWith(dbClient, documentId, agentId, update)
-    room.updatesSinceSnapshot += 1
+      if (mutated) normalizeMarkdownImageParagraphChildren(fragment)
+    }, 'agent-edit')
+  } finally {
+    scratch.destroy()
   }
+
+  // Persist inside the caller's transaction alongside the transactional
+  // CH_DOC_UPDATE outbox row. Local live-room delivery runs only once the
+  // caller commits (or via Redis when the outbox drains post-commit).
   if (collected.length > 0) {
-    void maybeCompact(room).catch((e) => console.warn('[docs] compact failed', e))
+    const merged = collected.length === 1 ? collected[0] : Y.mergeUpdates(collected)
+    const { event } = await persistUpdateWith(dbClient, documentId, agentId, merged, {
+      companyId,
+      originId: `agent:${agentId}`,
+    })
+    if (event && options?.onCommit) {
+      options.onCommit(() => applyCommittedUpdate(event))
+    }
   }
 
   return { replaced, imagePlaced, imagesDeleted, blocksReplaced, deletedStorageKeys }
 }
 
+async function reloadRoomWithBackoff(room: Room): Promise<void> {
+  if (reloadingRooms.has(room)) return
+  reloadingRooms.add(room)
+  try {
+    for (
+      let wait = 1_000;
+      rooms.get(roomKey(room.documentId)) === room && !room.doc.isDestroyed;
+      wait = Math.min(30_000, wait * 2)
+    ) {
+      try {
+        await room.loaded
+        if (rooms.get(roomKey(room.documentId)) !== room || room.doc.isDestroyed) return
+        await hydrateDoc(room.documentId, room.doc)
+        return
+      } catch (error) {
+        console.warn(`[docs] could not reload room ${room.documentId} after redis reconnect`, error)
+        await delay(wait, undefined, { ref: false })
+      }
+    }
+  } finally {
+    reloadingRooms.delete(room)
+  }
+}
+
+/** Re-read committed state for every open room and fan out any delta missed
+ *  while disconnected from Redis pub/sub. */
+export async function reloadOpenDocumentRooms(): Promise<void> {
+  await Promise.all([...rooms.values()].map(async (room) => {
+    try {
+      await room.loaded
+      if (rooms.get(roomKey(room.documentId)) !== room || room.doc.isDestroyed) return
+      await hydrateDoc(room.documentId, room.doc)
+    } catch (error) {
+      console.warn(`[docs] reload failed for ${room.documentId}`, error)
+    }
+  }))
+}
+
 /** Cross-instance bus bootstrap. Idempotent — safe to call from index.ts
- *  alongside the regular Redis subscriber. */
+ *  alongside the regular Redis subscriber. Re-subscribes on Redis reconnect
+ *  and reloads open rooms so edits committed during an outage are never lost. */
 let busBootstrapped = false
 export function bootDocumentBus(): void {
   if (busBootstrapped) return
   busBootstrapped = true
 
-  void sub.subscribe(CH_DOC_UPDATE, CH_DOC_AWARENESS).then(() => {
-    console.log('[docs] subscribed to doc redis channels')
-  }).catch((e) => console.warn('[docs] redis subscribe failed', e))
-
   sub.on('message', (channel, payload) => {
     if (channel !== CH_DOC_UPDATE && channel !== CH_DOC_AWARENESS) return
     let parsed: DocUpdateEvent | DocAwarenessEvent
     try { parsed = JSON.parse(payload) } catch { return }
-    // Drop our own loop-back so we don't double-apply locally-originated updates.
-    if (parsed.originId === INSTANCE_ORIGIN) return
 
-    const bytes = Buffer.from(parsed.updateB64, 'base64')
-    const update = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-    if (channel === CH_DOC_UPDATE) {
-      applyRemoteUpdate(parsed.documentId, parsed.originId, update)
-    } else {
+    if (channel === CH_DOC_UPDATE && parsed.type === 'doc.update') {
+      applyCommittedUpdate(parsed)
+    } else if (channel === CH_DOC_AWARENESS && parsed.type === 'doc.awareness') {
       // For awareness, just fan out to local subs — no Y.Doc mutation.
       const room = rooms.get(roomKey(parsed.documentId))
-      if (!room) return
+      if (!room || (parsed.companyId && room.companyId !== parsed.companyId)) return
+      const bytes = Buffer.from(parsed.updateB64, 'base64')
+      const update = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
       for (const s of room.subs) {
         if (s.originId === parsed.originId) continue
         try { s.onAwareness(update, parsed.originId) } catch { /* ignore */ }
       }
     }
   })
+
+  const listen = () => {
+    void sub.subscribe(CH_DOC_UPDATE, CH_DOC_AWARENESS).then(() => {
+      console.log('[docs] subscribed to doc redis channels')
+      for (const room of rooms.values()) void reloadRoomWithBackoff(room)
+    }).catch((e) => console.warn('[docs] redis subscribe failed', e))
+  }
+  sub.on('ready', listen)
+  if (sub.status === 'ready' || sub.status === 'wait') listen()
 }
 
 /** Expose the per-process origin so the WS bridge can stamp it on

@@ -1774,10 +1774,11 @@ export type WsEvent =
         | 'comment.created' | 'comment.deleted'
       boardId: string; cardId?: string; columnId?: string; commentId?: string
       mentions?: string[]; actorId?: string }
-  | { type: 'doc.sync'; documentId: string; stateB64: string; originId: string }
+  | { type: 'doc.sync'; documentId: string; stateB64: string; originId: string; durableAckSupported?: boolean }
   | { type: 'doc.update'; documentId: string; updateB64: string; originId: string }
   | { type: 'doc.awareness'; documentId: string; updateB64: string; originId: string }
-  | { type: 'doc.error'; documentId?: string; error: string }
+  | { type: 'doc.ack'; documentId: string; updateId: string; durable?: boolean }
+  | { type: 'doc.error'; documentId?: string; error: string; code?: string; updateId?: string }
   | { type: 'doc.changed'; kind: 'document.created' | 'document.updated' | 'document.deleted'; documentId: string; actorId?: string }
   | { type: 'doc.mention'; documentId: string; documentTitle: string; mentionerId: string; mentionerName: string; mentionedIds: string[] }
   | {

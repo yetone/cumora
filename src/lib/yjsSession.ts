@@ -3,18 +3,23 @@
  *
  * One YDocSession per opened document. It owns a Y.Doc + Awareness
  * instance and bridges them to the existing WsClient: outbound updates
- * are emitted as `doc.update` envelopes, inbound `doc.update` /
- * `doc.sync` / `doc.awareness` frames are applied locally.
+ * carry an idempotency `updateId` and stay pending until the server
+ * confirms PostgreSQL persistence with `doc.ack` (falling back to
+ * send-confirmed semantics only when talking to an older server whose
+ * `doc.sync` omits `durableAckSupported: true`).
  *
- * We deliberately don't use y-websocket — the existing Cumora WS path
- * already handles auth + reconnect + tenant scoping, so an extra socket
- * would just duplicate state. Yjs binary updates are b64-wrapped so
- * they fit the JSON envelope the rest of the app speaks.
+ * New `@mention` notifications are authored exclusively by the session
+ * that inserted them and are emitted only after the frame containing
+ * the mention is durably acknowledged.
  */
 import * as Y from 'yjs'
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate, removeAwarenessStates } from 'y-protocols/awareness'
 import type { WsEvent } from '@/api/client'
-import { applyServerSyncAndGetLocalReplay, replayFitsDocFrame } from './yjsSync'
+import {
+  applyServerSyncAndDiffPending,
+  applyServerSyncAndGetLocalReplay,
+  replayFitsDocFrame,
+} from './yjsSync'
 
 function bytesToB64(bytes: Uint8Array): string {
   let binary = ''
@@ -32,13 +37,23 @@ function b64ToBytes(b64: string): Uint8Array {
   return out
 }
 
+const SEND_RETRY_MS = 500
+const ACK_RETRY_MS = 5_000
+const TERMINAL_DOC_ERROR_CODES = new Set([
+  'access_denied',
+  'update_id_conflict',
+  'invalid_update',
+  'invalid_update_id',
+])
+
 export interface YDocSession {
   doc: Y.Doc
   awareness: Awareness
-  /** True after the server has sent its initial state. The UI can wait
-   *  on this to avoid showing an empty editor for a brief moment before
-   *  the doc loads. */
+  /** Resolves after the server has sent its initial state and any local
+   *  edits queued up to that point have been durably acknowledged. */
   synced: Promise<void>
+  /** True while local edits have not yet been durably acknowledged. */
+  hasPendingUpdates: () => boolean
   /** Tear down listeners + flush an awareness-clear so other clients
    *  drop the local cursor immediately. */
   destroy: () => void
@@ -49,9 +64,13 @@ export interface OpenDocumentOptions {
   /** Free-form identity stamped on awareness so peers can render
    *  "<name> is editing". Typically the user's display name. */
   user: { id: string; name: string; color: string }
-  /** Called when pending local state exceeds the frame limit, and with null
-   *  after local state has been handed to the socket (not a persistence ACK). */
+  /** Called with an Error when sync or persistence fails, and with null
+   *  once all pending local edits are confirmed saved. */
   onSyncState?: (error: Error | null) => void
+  /** Called whenever whether local edits are awaiting durable confirmation changes. */
+  onPendingChange?: (pending: boolean) => void
+  /** Called if a post-ack `@mention` notification frame could not be sent. */
+  onMentionError?: () => void
 }
 
 export interface DocumentTransport {
@@ -61,11 +80,19 @@ export interface DocumentTransport {
   on(listener: (event: WsEvent) => void): () => void
 }
 
+interface InFlightUpdate {
+  type: 'doc.update'
+  documentId: string
+  updateId: string
+  updateB64: string
+}
+
 export function createDocumentSession(opts: OpenDocumentOptions, ws: DocumentTransport): YDocSession {
   const { documentId, user } = opts
   const doc = new Y.Doc()
-  // The default top-level Y.Text used by the editor binding. Same key
-  // the server-side agent tools use so an agent edit shows up here.
+  // The default ProseMirror fragment TipTap binds to, plus the legacy plain
+  // Y.Text key used in unit tests.
+  const content = doc.getXmlFragment('default')
   doc.getText('content')
 
   const awareness = new Awareness(doc)
@@ -74,44 +101,141 @@ export function createDocumentSession(opts: OpenDocumentOptions, ws: DocumentTra
   let resolveSynced: () => void = () => { /* assigned below */ }
   const synced = new Promise<void>((r) => { resolveSynced = r })
 
+  const seenMentions = new Set<string>()
+  const pendingMentions = new Map<string, Y.XmlElement>()
+  let sentMentions: Array<[string, Y.XmlElement]> = []
+
   let destroyed = false
+  let blocked = false
   let receivedSnapshot = false
+  let durableAck = false
+  let dirty = false
   let pendingUpdate: Uint8Array | null = null
+  let inFlight: InFlightUpdate | null = null
   let retryTimer: ReturnType<typeof setTimeout> | undefined
 
-  const retry = () => {
-    if (destroyed || retryTimer !== undefined) return
-    retryTimer = setTimeout(() => {
-      retryTimer = undefined
-      if (!ws.isOpen()) return // hello will replay the Y.Doc after reconnect.
-      if (receivedSnapshot) flushPending()
-      else subscribe()
-    }, 500)
+  const warnOnUnload = (event: BeforeUnloadEvent) => {
+    event.preventDefault()
+    event.returnValue = ''
   }
 
-  const flushPending = () => {
-    if (destroyed || !receivedSnapshot || !pendingUpdate) return
-    if (!replayFitsDocFrame(pendingUpdate, documentId)) {
-      opts.onSyncState?.(new Error('document replay exceeds the sync frame limit'))
-      return
+  const setDirty = (value: boolean) => {
+    if (dirty === value) return
+    dirty = value
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      if (value) window.addEventListener('beforeunload', warnOnUnload)
+      else window.removeEventListener('beforeunload', warnOnUnload)
     }
-    if (!ws.send({ type: 'doc.update', documentId, updateB64: bytesToB64(pendingUpdate) })) {
-      retry()
-      return
+    opts.onPendingChange?.(value)
+  }
+
+  const cancelRetry = () => {
+    if (retryTimer !== undefined) {
+      clearTimeout(retryTimer)
+      retryTimer = undefined
     }
-    pendingUpdate = null
+  }
+
+  const scheduleRetry = (delayMs: number) => {
+    if (destroyed || blocked || retryTimer !== undefined) return
+    retryTimer = setTimeout(() => {
+      retryTimer = undefined
+      if (destroyed || blocked || !ws.isOpen()) return // hello resumes after reconnect.
+      if (receivedSnapshot) flushPending()
+      else subscribe()
+    }, delayMs)
+  }
+
+  const markSaved = () => {
+    setDirty(false)
     opts.onSyncState?.(null)
     resolveSynced()
   }
 
-  // Outbound: any local update goes upstream. Origin `remote` means the
-  // update came in via the WS path — skip echoing it back.
-  const handleUpdate = (update: Uint8Array, origin: unknown) => {
-    if (origin === 'remote') return
-    // While subscribing, the Y.Doc retains edits for the snapshot diff.
-    if (!receivedSnapshot) return
+  const flushConfirmedMentions = () => {
+    const mentionedIds: string[] = []
+    for (const [id, node] of sentMentions) {
+      if (pendingMentions.get(id) !== node) continue // replaced by a later edit
+      pendingMentions.delete(id)
+      if (node.getAttribute('id') !== id) continue // deleted before commit
+      seenMentions.add(id)
+      mentionedIds.push(id)
+    }
+    sentMentions = []
+    if (mentionedIds.length > 0 && !ws.send({ type: 'doc.mention.notify', documentId, mentionedIds })) {
+      opts.onMentionError?.()
+    }
+  }
+
+  const flushPending = () => {
+    if (destroyed || blocked || !receivedSnapshot) return
+    const retrying = inFlight !== null
+    if (!inFlight && pendingUpdate) {
+      const updateId = crypto.randomUUID()
+      if (!replayFitsDocFrame(pendingUpdate, documentId, updateId)) {
+        opts.onSyncState?.(new Error('document replay exceeds the sync frame limit'))
+        return
+      }
+      inFlight = {
+        type: 'doc.update',
+        documentId,
+        updateId,
+        updateB64: bytesToB64(pendingUpdate),
+      }
+      pendingUpdate = null
+      sentMentions = [...pendingMentions]
+    }
+    if (!inFlight) return
+
+    // Once accepted by the socket in durable-ack mode, keep the exact frame
+    // (updateId + updateB64) until `doc.ack` confirms PostgreSQL COMMIT so
+    // retries across reconnects hit `document_update_receipts` idempotently.
+    if (!ws.send(inFlight)) {
+      if (!retrying) {
+        const unsent = b64ToBytes(inFlight.updateB64)
+        inFlight = null
+        sentMentions = []
+        pendingUpdate = pendingUpdate ? Y.mergeUpdates([unsent, pendingUpdate]) : unsent
+      }
+      scheduleRetry(SEND_RETRY_MS)
+      return
+    }
+
+    if (durableAck) {
+      scheduleRetry(ACK_RETRY_MS)
+      return
+    }
+
+    // Legacy server fallback (no `durableAckSupported` on `doc.sync`).
+    inFlight = null
+    flushConfirmedMentions()
+    if (pendingUpdate) flushPending()
+    else markSaved()
+  }
+
+  // Outbound: capture local edits and XML mention insertions. Origin `remote`
+  // means the update came from the server — never echo it or notify mentions.
+  const handleUpdate = (
+    update: Uint8Array,
+    origin: unknown,
+    _doc: Y.Doc,
+    transaction: Y.Transaction,
+  ) => {
+    if ([...transaction.changed.keys()].some((target) => target instanceof Y.XmlFragment)) {
+      for (const node of content.querySelectorAll('mention')) {
+        if (!(node instanceof Y.XmlElement)) continue
+        const id = node.getAttribute('id')
+        if (typeof id !== 'string' || !id) continue
+        if (seenMentions.has(id) || pendingMentions.get(id)?.getAttribute('id') === id) continue
+        if (origin === 'remote' || origin instanceof Y.UndoManager) seenMentions.add(id)
+        else pendingMentions.set(id, node)
+      }
+    }
+    if (origin === 'remote' || blocked) return
     pendingUpdate = pendingUpdate ? Y.mergeUpdates([pendingUpdate, update]) : update
-    flushPending()
+    setDirty(true)
+    if (!receivedSnapshot) return
+    if (!inFlight) flushPending()
   }
   doc.on('update', handleUpdate)
 
@@ -119,7 +243,7 @@ export function createDocumentSession(opts: OpenDocumentOptions, ws: DocumentTra
     changes: { added: number[]; updated: number[]; removed: number[] },
     origin: unknown,
   ) => {
-    if (origin === 'remote') return
+    if (origin === 'remote' || blocked) return
     const clients = [...changes.added, ...changes.updated, ...changes.removed]
     if (!clients.length) return
     const update = encodeAwarenessUpdate(awareness, clients)
@@ -132,15 +256,18 @@ export function createDocumentSession(opts: OpenDocumentOptions, ws: DocumentTra
   awareness.on('update', handleAwarenessChange)
 
   const subscribe = () => {
-    if (destroyed) return
-    // The server replies with `doc.sync` carrying the encoded state.
+    if (destroyed || blocked) return
     if (ws.isOpen()) {
-      if (!ws.send({ type: 'doc.subscribe', documentId, replaySupported: true })) retry()
+      if (!ws.send({ type: 'doc.subscribe', documentId, replaySupported: true })) {
+        scheduleRetry(SEND_RETRY_MS)
+      }
     }
   }
 
   const onWsEvent = (e: WsEvent) => {
+    if (destroyed || blocked) return
     if (e.type === 'hello') {
+      cancelRetry()
       receivedSnapshot = false
       // Reconnected — re-subscribe and re-broadcast our awareness so
       // peers refresh our cursor on the new socket.
@@ -154,12 +281,54 @@ export function createDocumentSession(opts: OpenDocumentOptions, ws: DocumentTra
       })
       return
     }
+    if (e.type === 'doc.error' && e.documentId === documentId) {
+      if (e.updateId !== undefined && e.updateId !== inFlight?.updateId) return
+      cancelRetry()
+      const terminal = e.code !== undefined && TERMINAL_DOC_ERROR_CODES.has(e.code)
+      if (terminal) {
+        receivedSnapshot = false
+        blocked = true
+      } else if (e.updateId !== undefined) {
+        // The server keeps the socket open and subscribed for transient save
+        // errors on modern clients. Surface the error immediately and retry
+        // the exact same updateId automatically without waiting for reconnect.
+        scheduleRetry(ACK_RETRY_MS)
+      } else {
+        receivedSnapshot = false
+      }
+      opts.onSyncState?.(new Error(e.error))
+      return
+    }
     if (e.type === 'doc.sync' && e.documentId === documentId) {
-      const replay = applyServerSyncAndGetLocalReplay(doc, b64ToBytes(e.stateB64))
-      receivedSnapshot = true
-      // Include even edits accepted by the old socket but lost in transit.
-      pendingUpdate = replay
-      flushPending()
+      cancelRetry()
+      durableAck = e.durableAckSupported === true
+      const serverState = b64ToBytes(e.stateB64)
+      if (durableAck) {
+        pendingUpdate = applyServerSyncAndDiffPending(doc, serverState, pendingUpdate)
+        receivedSnapshot = true
+        if (inFlight || pendingUpdate) flushPending()
+        else markSaved()
+      } else {
+        const replay = applyServerSyncAndGetLocalReplay(doc, serverState)
+        receivedSnapshot = true
+        pendingUpdate = replay
+        flushPending()
+      }
+      return
+    }
+    if (
+      e.type === 'doc.ack'
+      && e.documentId === documentId
+      && receivedSnapshot
+      && e.durable === true
+      && inFlight
+      && inFlight.updateId === e.updateId
+    ) {
+      cancelRetry()
+      inFlight = null
+      flushConfirmedMentions()
+      if (pendingUpdate) flushPending()
+      else markSaved()
       return
     }
     if (e.type === 'doc.update' && e.documentId === documentId) {
@@ -180,10 +349,12 @@ export function createDocumentSession(opts: OpenDocumentOptions, ws: DocumentTra
     doc,
     awareness,
     synced,
+    hasPendingUpdates: () => dirty,
     destroy() {
       if (destroyed) return
       destroyed = true
-      if (retryTimer !== undefined) clearTimeout(retryTimer)
+      cancelRetry()
+      setDirty(false)
       off()
       doc.off('update', handleUpdate)
       awareness.off('update', handleAwarenessChange)

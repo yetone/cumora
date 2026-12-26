@@ -106,9 +106,10 @@ async function withActiveParticipantLock<T>(args: {
   participantId: string
   companyId: string
   kind?: 'agent' | 'human'
-  run: (client: PoolClient) => Promise<T>
+  run: (client: PoolClient, onCommit: (fn: () => void) => void) => Promise<T>
 }): Promise<T | null> {
   const client = await pool.connect()
+  const afterCommit: Array<() => void> = []
   try {
     await client.query('BEGIN')
     const params: unknown[] = [args.participantId, args.companyId]
@@ -125,8 +126,11 @@ async function withActiveParticipantLock<T>(args: {
       await client.query('ROLLBACK')
       return null
     }
-    const result = await args.run(client)
+    const result = await args.run(client, (fn) => afterCommit.push(fn))
     await client.query('COMMIT')
+    for (const fn of afterCommit) {
+      try { fn() } catch (error) { console.warn('[cli] post-commit hook failed', error) }
+    }
     return result
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {})
@@ -6645,14 +6649,18 @@ async function cmdDoc(parsed: ParsedArgs): Promise<CliResult> {
       participantId: me,
       companyId,
       kind: 'agent',
-      run: async (client) => cmdDocAsActiveAgent(
+      run: async (client, onCommit) => cmdDocAsActiveAgent(
         parsed,
         op,
         me,
         companyId,
         client,
-        (kind, documentId) => enqueueDocChanged(client, companyId, documentId, kind, me),
+        async (kind, documentId) => {
+          await enqueueDocChanged(client, companyId, documentId, kind, me)
+          onCommit(() => nudgeRealtimeOutbox())
+        },
         (finalizer) => finalizers.push(finalizer),
+        onCommit,
       ),
     })
   } finally {
@@ -6677,6 +6685,7 @@ async function cmdDocAsActiveAgent(
     documentId: string,
   ) => Promise<void>,
   onFinally: (finalizer: () => Promise<void>) => void,
+  onCommit: (fn: () => void) => void,
 ): Promise<CliResult> {
   if (op === 'ls' || op === 'list') {
     const { rows } = await dbClient.query<{
@@ -6757,7 +6766,7 @@ async function cmdDocAsActiveAgent(
       const body = typeof parsed.flags.body === 'string' ? unescapeChat(parsed.flags.body) : ''
       if (body) {
         const { applyAgentEdit } = await import('../documents/rooms.js')
-        await applyAgentEdit(id, companyId, me, [{ kind: 'append', text: body }], dbClient)
+        await applyAgentEdit(id, companyId, me, [{ kind: 'append', text: body }], dbClient, { onCommit })
       }
       await onChanged('document.created', id)
       return ok(`created document ${id}: ${title}`, [{
@@ -6800,7 +6809,7 @@ async function cmdDocAsActiveAgent(
     )
     if (rows.length === 0 || rows[0].company_id !== companyId) return err(`document ${docId} not found`)
     const { applyAgentEdit } = await import('../documents/rooms.js')
-    await applyAgentEdit(docId, companyId, me, [{ kind: 'append', text }], dbClient)
+    await applyAgentEdit(docId, companyId, me, [{ kind: 'append', text }], dbClient, { onCommit })
     await onChanged('document.updated', docId)
     return ok(`appended ${text.length} chars to ${docId}`, [{
       event: 'document.updated',
@@ -6824,7 +6833,7 @@ async function cmdDocAsActiveAgent(
     )
     if (rows.length === 0 || rows[0].company_id !== companyId) return err(`document ${docId} not found`)
     const { applyAgentEdit } = await import('../documents/rooms.js')
-    await applyAgentEdit(docId, companyId, me, [{ kind: 'insertParagraph', at: 'start', text }], dbClient)
+    await applyAgentEdit(docId, companyId, me, [{ kind: 'insertParagraph', at: 'start', text }], dbClient, { onCommit })
     await onChanged('document.updated', docId)
     return ok(`prepended ${text.length} chars to ${docId}`, [{
       event: 'document.updated',
@@ -6887,7 +6896,7 @@ async function cmdDocAsActiveAgent(
     )
     if (rows.length === 0 || rows[0].company_id !== companyId) return err(`document ${docId} not found`)
     const { applyAgentEdit, isAnchoredImagePlacement } = await import('../documents/rooms.js')
-    const result = await applyAgentEdit(docId, companyId, me, [{ kind: 'image', src, alt: alt || null, placement }], dbClient)
+    const result = await applyAgentEdit(docId, companyId, me, [{ kind: 'image', src, alt: alt || null, placement }], dbClient, { onCommit })
 
     // Anchor miss is a HARD error now — falling back to end-of-doc on a
     // missed snippet is how the doc collected duplicate inert images
@@ -6942,7 +6951,7 @@ async function cmdDocAsActiveAgent(
         : srcContains ? { by: 'src-contains', substring: srcContains }
           : { by: 'alt', alt: altMatch }
     const { applyAgentEdit } = await import('../documents/rooms.js')
-    const result = await applyAgentEdit(docId, companyId, me, [{ kind: 'imageDelete', match }], dbClient)
+    const result = await applyAgentEdit(docId, companyId, me, [{ kind: 'imageDelete', match }], dbClient, { onCommit })
     if (result.imagesDeleted === 0) {
       return err(`no images in ${docId} matched the criterion`)
     }
@@ -6977,7 +6986,7 @@ async function cmdDocAsActiveAgent(
     )
     if (rows.length === 0 || rows[0].company_id !== companyId) return err(`document ${docId} not found`)
     const { applyAgentEdit } = await import('../documents/rooms.js')
-    const r = await applyAgentEdit(docId, companyId, me, [{ kind: 'replace', find, replace }], dbClient)
+    const r = await applyAgentEdit(docId, companyId, me, [{ kind: 'replace', find, replace }], dbClient, { onCommit })
     if (r.replaced === 0) return err(`text not found in ${docId}: ${JSON.stringify(find).slice(0, 80)}`)
     await onChanged('document.updated', docId)
     return ok(`replaced ${r.replaced} occurrence in ${docId}`, [{
@@ -7003,7 +7012,7 @@ async function cmdDocAsActiveAgent(
     )
     if (rows.length === 0 || rows[0].company_id !== companyId) return err(`document ${docId} not found`)
     const { applyAgentEdit } = await import('../documents/rooms.js')
-    const r = await applyAgentEdit(docId, companyId, me, [{ kind: 'replaceBlock', anchorText: anchor, text }], dbClient)
+    const r = await applyAgentEdit(docId, companyId, me, [{ kind: 'replaceBlock', anchorText: anchor, text }], dbClient, { onCommit })
     if (r.blocksReplaced === 0) return err(`no block containing ${JSON.stringify(anchor).slice(0, 80)} in ${docId}`)
     await onChanged('document.updated', docId)
     return ok(`replaced 1 block in ${docId}`, [{
@@ -7061,7 +7070,7 @@ async function cmdDocAsActiveAgent(
         return Promise.resolve()
       })
     }
-    evictDocumentRoom(docId)
+    onCommit(() => evictDocumentRoom(docId))
     await onChanged('document.deleted', docId)
     return ok(`deleted document ${docId}`, [{
       event: 'document.deleted',

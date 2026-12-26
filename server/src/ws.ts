@@ -18,7 +18,11 @@ import {
   subscribe as docSubscribe,
   unsubscribe as docUnsubscribe,
   applyLocalUpdate as docApplyLocalUpdate,
+  applyCommittedUpdate as docApplyCommittedUpdate,
   broadcastAwareness as docBroadcastAwareness,
+  DocumentUpdateError,
+  validateClientUpdateId,
+  validateYjsUpdate,
   type DocSubscriber,
 } from './documents/rooms.js'
 import { Semaphore } from './concurrency.js'
@@ -723,26 +727,30 @@ function enqueueAuthorizedDocFrame(
   scheduleDocFanout(documentId)
 }
 
-async function withAuthorizedDocOperation(
+type AuthorizedDocOpOutcome<T> =
+  | { authorized: false }
+  | { authorized: true; value: T }
+
+async function withAuthorizedDocOperation<T>(
   c: AuthedSocket,
   documentId: string,
   subRec: DocSubscriber,
-  task: (companyId: string, client: import('pg').PoolClient) => Promise<void>,
-): Promise<boolean> {
+  task: (companyId: string, client: import('pg').PoolClient) => Promise<T>,
+): Promise<AuthorizedDocOpOutcome<T>> {
   const replaySupported = docReplaySupport.get(subRec) === true
   const deadline = Date.now() + (replaySupported
     ? DOC_AUTH_RETRY_DELAY_MS * (DOC_AUTH_LOCK_RETRY_LIMIT + 1)
     : DOC_AUTH_LEGACY_DEADLINE_MS)
   let attempt = 0
   while (true) {
-    if (c.closed || c.docSubs.get(documentId) !== subRec) return false
+    if (c.closed || c.docSubs.get(documentId) !== subRec) return { authorized: false }
     let taskStarted = false
     try {
-      return await docAuthSemaphore.run(async () => {
-        if (c.closed || c.docSubs.get(documentId) !== subRec) return false
+      return await docAuthSemaphore.run(async (): Promise<AuthorizedDocOpOutcome<T>> => {
+        if (c.closed || c.docSubs.get(documentId) !== subRec) return { authorized: false }
         const client = await pool.connect()
         try {
-          if (c.closed || c.docSubs.get(documentId) !== subRec) return false
+          if (c.closed || c.docSubs.get(documentId) !== subRec) return { authorized: false }
           await client.query('BEGIN')
           const { rows } = await client.query<{ company_id: string }>(
             `SELECT d.company_id
@@ -761,12 +769,12 @@ async function withAuthorizedDocOperation(
           if (!rows[0] || c.closed || c.docSubs.get(documentId) !== subRec) {
             await client.query('ROLLBACK')
             detachDocSubscription(c, documentId, subRec)
-            return false
+            return { authorized: false }
           }
           taskStarted = true
-          await task(rows[0].company_id, client)
+          const value = await task(rows[0].company_id, client)
           await client.query('COMMIT')
-          return true
+          return { authorized: true, value }
         } catch (error) {
           await client.query('ROLLBACK').catch(() => {})
           throw error
@@ -892,6 +900,7 @@ async function handleDocFrame(c: AuthedSocket, msg: Record<string, unknown>): Pr
       documentId,
       stateB64: Buffer.from(initialState).toString('base64'),
       originId: c.originId,
+      durableAckSupported: true,
     }, initialState.byteLength, Math.ceil(DOC_SYNC_MAX_BYTES * 4 / 3) + 256)
     return
   }
@@ -906,13 +915,83 @@ async function handleDocFrame(c: AuthedSocket, msg: Record<string, unknown>): Pr
   if (type === 'doc.update') {
     if (c.closed) return
     const subRec = c.docSubs.get(documentId)
-    if (!subRec) return  // must subscribe first
-    const updateB64 = typeof msg.updateB64 === 'string' ? msg.updateB64 : ''
-    if (!updateB64) return
-    const buf = Buffer.from(updateB64, 'base64')
-    const update = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)
-    await withAuthorizedDocOperation(c, documentId, subRec, (companyId, client) =>
-      docApplyLocalUpdate(documentId, companyId, c.originId, c.userId, update, client))
+    const rawUpdateId = msg.updateId
+    const replyUpdateId = typeof rawUpdateId === 'string' ? rawUpdateId : undefined
+    if (!subRec) {
+      if (replyUpdateId !== undefined) {
+        sendJson(c.ws, {
+          type: 'doc.error',
+          documentId,
+          updateId: replyUpdateId,
+          code: 'access_denied',
+          error: 'not subscribed to document',
+        })
+      }
+      return
+    }
+    let updateId: string | undefined
+    let update: Uint8Array
+    try {
+      updateId = validateClientUpdateId(rawUpdateId)
+      const updateB64 = typeof msg.updateB64 === 'string' ? msg.updateB64 : ''
+      if (!updateB64) {
+        throw new DocumentUpdateError('invalid_update', 'empty document update payload')
+      }
+      const buf = Buffer.from(updateB64, 'base64')
+      update = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)
+      validateYjsUpdate(update)
+    } catch (error) {
+      const code = error instanceof DocumentUpdateError ? error.code : 'invalid_update'
+      const message = error instanceof Error ? error.message : 'invalid document update'
+      sendJson(c.ws, {
+        type: 'doc.error',
+        documentId,
+        ...(replyUpdateId !== undefined ? { updateId: replyUpdateId } : {}),
+        code,
+        error: message,
+      })
+      return
+    }
+
+    let outcome: AuthorizedDocOpOutcome<Awaited<ReturnType<typeof docApplyLocalUpdate>>>
+    try {
+      outcome = await withAuthorizedDocOperation(c, documentId, subRec, (companyId, client) =>
+        docApplyLocalUpdate(documentId, companyId, c.originId, c.userId, update, client, { updateId }))
+    } catch (error) {
+      console.warn(`[ws] document update save failed for ${documentId}`, error)
+      const code = error instanceof DocumentUpdateError ? error.code : 'save_failed'
+      const message = error instanceof DocumentUpdateError
+        ? error.message
+        : 'failed to save document update'
+      sendJson(c.ws, {
+        type: 'doc.error',
+        documentId,
+        ...(updateId !== undefined ? { updateId } : {}),
+        code,
+        error: message,
+      })
+      if (!updateId && code === 'save_failed') {
+        try { c.ws.close(1011, 'document save failed') } catch { /* ignore */ }
+      }
+      return
+    }
+    if (!outcome.authorized) {
+      sendJson(c.ws, {
+        type: 'doc.error',
+        documentId,
+        ...(updateId !== undefined ? { updateId } : {}),
+        code: 'access_denied',
+        error: 'document access denied',
+      })
+      return
+    }
+    // PostgreSQL COMMIT has succeeded: fan out to local peers, wake the
+    // transactional outbox for other instances, and acknowledge durability.
+    if (outcome.value.inserted) nudgeRealtimeOutbox()
+    if (outcome.value.event) docApplyCommittedUpdate(outcome.value.event)
+    if (updateId !== undefined) {
+      sendJson(c.ws, { type: 'doc.ack', documentId, updateId, durable: true })
+    }
     return
   }
 

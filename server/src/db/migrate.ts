@@ -77,6 +77,10 @@ import {
 } from './migrations/0022-coding-session-control.js'
 import { ATTACHMENT_OWNERSHIP_SQL, attachmentOwnershipChecksum } from './migrations/0023-attachment-ownership.js'
 import { AGENT_MASCOT_SQL, agentMascotChecksum } from './migrations/0024-agent-mascot.js'
+import {
+  DOCUMENT_UPDATE_RECEIPTS_SQL,
+  documentUpdateReceiptsChecksum,
+} from './migrations/0025-document-update-receipts.js'
 
 /** Frozen data backfill embedded in migration 0001. Exported so its behavior
  * can be exercised against PostgreSQL without replaying the whole migration. */
@@ -2746,6 +2750,12 @@ const VERSIONED_MIGRATIONS: readonly VersionedMigration[] = [
     sourceChecksum: agentMascotChecksum(),
     transactional: true,
     up: async (client) => { await client.query(AGENT_MASCOT_SQL) },
+  },
+  {
+    ...SCHEMA_MIGRATIONS[24],
+    sourceChecksum: documentUpdateReceiptsChecksum(),
+    transactional: true,
+    up: async (client) => { await client.query(DOCUMENT_UPDATE_RECEIPTS_SQL) },
   },
 ]
 
