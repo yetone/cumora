@@ -712,13 +712,14 @@ export class InProcRuntimeClient implements AgentRuntimeClient {
         [args.conversationId],
       )
       sequence = seqRes.rows[0]?.seq ?? 1
-      await client.query(
+      const { rows: [{ created_at: createdAt }] } = await client.query<{ created_at: Date | string }>(
         `INSERT INTO messages
-          (id, conversation_id, author_id, kind, body, sequence, company_id, client_id)
-         VALUES ($1,$2,$3,'system',$4,$5,$6,$7)`,
+          (id, conversation_id, author_id, kind, body, sequence, company_id, client_id, created_at)
+         VALUES ($1,$2,$3,'system',$4,$5,$6,$7,clock_timestamp())
+         RETURNING created_at`,
         [messageId, args.conversationId, args.agentId, body, sequence, companyId, clientId],
       )
-      await client.query(`UPDATE conversations SET updated_at = NOW() WHERE id = $1`, [args.conversationId])
+      await client.query(`UPDATE conversations SET updated_at = clock_timestamp() WHERE id = $1`, [args.conversationId])
       await enqueueBroadcast(client, CH_MESSAGE_NEW, {
         type: 'message.new',
         conversationId: args.conversationId,
@@ -730,7 +731,7 @@ export class InProcRuntimeClient implements AgentRuntimeClient {
           kind: 'system',
           body,
           sequence,
-          at: new Date().toISOString(),
+          at: new Date(createdAt).toISOString(),
         },
       })
       await client.query('COMMIT')

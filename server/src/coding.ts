@@ -898,7 +898,7 @@ async function postRoomMessage(
   const fullDraft = { ...draft, attachments: [], quotedMessageId: null, clientId: null }
   const written = await insertTextMessage(client, fullDraft)
   await client.query(
-    'UPDATE conversations SET updated_at = NOW() WHERE id = $1 AND company_id = $2',
+    'UPDATE conversations SET updated_at = clock_timestamp() WHERE id = $1 AND company_id = $2',
     [draft.conversationId, draft.companyId],
   )
   // Embed `ask` directly on `message.new` (matching cli.ts:2499) so live clients never lose
@@ -914,7 +914,7 @@ async function postRoomMessage(
       kind: 'text',
       body: draft.body,
       sequence: written.persisted.sequence,
-      at: new Date().toISOString(),
+      at: new Date(written.persisted.created_at).toISOString(),
       attachments: [],
       ask,
     },
@@ -1086,7 +1086,7 @@ async function requestPublish(actor: Agent, id: string, action: CodingPublishAct
       agentId: s.agent_id, kind: 'choice', question, options: codingApprovalOptions(action),
     })
     await client.query(
-      'UPDATE conversations SET updated_at = NOW() WHERE id = $1 AND company_id = $2',
+      'UPDATE conversations SET updated_at = clock_timestamp() WHERE id = $1 AND company_id = $2',
       [s.conversation_id, s.company_id],
     )
     await enqueueBroadcast(client, CH_MESSAGE_NEW, {
@@ -1100,7 +1100,7 @@ async function requestPublish(actor: Agent, id: string, action: CodingPublishAct
         kind: 'text',
         body: question,
         sequence: written.persisted.sequence,
-        at: new Date().toISOString(),
+        at: new Date(written.persisted.created_at).toISOString(),
         attachments: [],
         ask,
       },

@@ -141,13 +141,14 @@ export async function createPoll(input: CreatePollInput): Promise<CreatedPoll> {
       [input.conversationId],
     )
     sequence = seqResult.rows[0]?.seq ?? 1
-    await client.query(
-      `INSERT INTO messages (id, conversation_id, author_id, kind, body, sequence, poll, company_id)
-       VALUES ($1,$2,$3,'poll',$4,$5,$6::jsonb,$7)`,
+    const { rows: [{ created_at: createdAt }] } = await client.query<{ created_at: Date | string }>(
+      `INSERT INTO messages (id, conversation_id, author_id, kind, body, sequence, poll, company_id, created_at)
+       VALUES ($1,$2,$3,'poll',$4,$5,$6::jsonb,$7,clock_timestamp())
+       RETURNING created_at`,
       [messageId, input.conversationId, input.authorId, body, sequence, JSON.stringify(payload), input.companyId],
     )
     await client.query(
-      `UPDATE conversations SET updated_at = NOW() WHERE id = $1 AND company_id = $2`,
+      `UPDATE conversations SET updated_at = clock_timestamp() WHERE id = $1 AND company_id = $2`,
       [input.conversationId, input.companyId],
     )
     await enqueueBroadcast(client, CH_MESSAGE_NEW, {
@@ -161,7 +162,7 @@ export async function createPoll(input: CreatePollInput): Promise<CreatedPoll> {
         kind: 'poll',
         body,
         sequence,
-        at: new Date().toISOString(),
+        at: new Date(createdAt).toISOString(),
         poll: payload,
         pollTallies: [],
       },

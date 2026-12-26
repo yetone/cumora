@@ -1215,12 +1215,13 @@ async function postDocMentionWake(args: {
     )
     sequence = seqRes.rows[0]?.seq ?? 1
     body = `@${agentId} heads-up — I @-mentioned you in the doc "${documentTitle}". Take a look with \`cumora doc read ${documentId}\`, then either reply here or edit the doc directly (\`cumora doc append/replace ${documentId} …\`).`
-    await client.query(
-      `INSERT INTO messages (id, conversation_id, author_id, kind, body, sequence, company_id)
-       VALUES ($1, $2, $3, 'text', $4, $5, $6)`,
+    const { rows: [{ created_at: createdAt }] } = await client.query<{ created_at: Date | string }>(
+      `INSERT INTO messages (id, conversation_id, author_id, kind, body, sequence, company_id, created_at)
+       VALUES ($1, $2, $3, 'text', $4, $5, $6, clock_timestamp())
+       RETURNING created_at`,
       [messageId, conversationId, mentionerId, body, sequence, companyId],
     )
-    await client.query(`UPDATE conversations SET updated_at = NOW() WHERE id = $1`, [conversationId])
+    await client.query(`UPDATE conversations SET updated_at = clock_timestamp() WHERE id = $1`, [conversationId])
     // Same transaction as the message row. A Redis blip used to leave this
     // wake committed and unpublished, and nothing scanned for it later.
     await enqueueBroadcast(client, CH_MESSAGE_NEW, {
@@ -1234,7 +1235,7 @@ async function postDocMentionWake(args: {
         kind: 'text',
         body,
         sequence,
-        at: new Date().toISOString(),
+        at: new Date(createdAt).toISOString(),
       },
     })
     await client.query('COMMIT')

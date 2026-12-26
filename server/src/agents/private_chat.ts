@@ -211,13 +211,14 @@ export async function startPrivateChat(args: {
       null,
     )
     sequence = await nextConversationSequence(client, conversationId)
-    await client.query(
+    const { rows: [{ created_at: createdAt }] } = await client.query<{ created_at: Date | string }>(
       `INSERT INTO messages
-         (id, conversation_id, author_id, kind, body, sequence, company_id)
-       VALUES ($1, $2, $3, 'text', $4, $5, $6)`,
+         (id, conversation_id, author_id, kind, body, sequence, company_id, created_at)
+       VALUES ($1, $2, $3, 'text', $4, $5, $6, clock_timestamp())
+       RETURNING created_at`,
       [messageId, conversationId, instigatorId, opening, sequence, companyId],
     )
-    await client.query(`UPDATE conversations SET updated_at = NOW() WHERE id = $1`, [conversationId])
+    await client.query(`UPDATE conversations SET updated_at = clock_timestamp() WHERE id = $1`, [conversationId])
     await client.query(
       `INSERT INTO conversation_reads (user_id, conversation_id, last_read_at)
        VALUES ($1, $2, NOW())
@@ -235,7 +236,7 @@ export async function startPrivateChat(args: {
         kind: 'text',
         body: opening,
         sequence,
-        at: new Date().toISOString(),
+        at: new Date(createdAt).toISOString(),
       },
     })
     await client.query('COMMIT')

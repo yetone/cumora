@@ -3880,17 +3880,31 @@ api.get('/conversations', async (req, res) => {
       -- System rows are JSON payloads, never shown as text with mentions.
       -- strpos lets a body without an @ skip the regex, which measured about
       -- 2x faster over 74,000 unread rows, a third of them TOASTed.
+      -- Keep the sequence and legacy timestamp range scans in separate UNION ALL
+      -- arms so each stays independently indexable; only one arm runs per room,
+      -- including when no conversation_reads row exists yet.
       LEFT JOIN LATERAL (
         SELECT COUNT(*)::int AS n,
-               COUNT(*) FILTER (
-                 WHERE m.kind <> 'system' AND strpos(m.body, '@') > 0 AND m.body ~* $3
-               )::int AS mentions
-          FROM messages m
-         WHERE m.conversation_id = c.id
-           AND m.author_id <> $1
-           AND m.created_at > COALESCE(cr.last_read_at, '1970-01-01T00:00:00Z'::timestamptz)
-           AND NOT (${ASK_AGAIN_WAKE})
-           AND NOT ${SECRET_SENT_REPLY}
+               COUNT(*) FILTER (WHERE unseen.mentioned)::int AS mentions
+          FROM (
+            SELECT (m.kind <> 'system' AND strpos(m.body, '@') > 0 AND m.body ~* $3) AS mentioned
+              FROM messages m
+             WHERE cr.last_read_sequence IS NOT NULL
+               AND m.conversation_id = c.id
+               AND m.sequence > cr.last_read_sequence
+               AND m.author_id <> $1
+               AND NOT (${ASK_AGAIN_WAKE})
+               AND NOT ${SECRET_SENT_REPLY}
+            UNION ALL
+            SELECT (m.kind <> 'system' AND strpos(m.body, '@') > 0 AND m.body ~* $3) AS mentioned
+              FROM messages m
+             WHERE cr.last_read_sequence IS NULL
+               AND m.conversation_id = c.id
+               AND m.created_at > COALESCE(cr.last_read_at, 'epoch'::timestamptz)
+               AND m.author_id <> $1
+               AND NOT (${ASK_AGAIN_WAKE})
+               AND NOT ${SECRET_SENT_REPLY}
+          ) unseen
       ) unread ON true
       WHERE c.company_id = $2
         -- Only conversations the caller is actually in. Without this,
@@ -4341,6 +4355,19 @@ api.post('/conversations/:id/typing', async (req, res) => {
   }
 })
 
+// Human activity also drives triage supervision, even in old or empty
+// rooms. Keep it separate from the newest message visible to this read.
+async function markHumanConversationRead(userId: string, conversationId: string) {
+  await pool.query(
+    `INSERT INTO conversation_reads (user_id, conversation_id, last_read_at, last_read_sequence)
+     VALUES ($1, $2, NOW(), COALESCE((SELECT MAX(sequence) FROM messages WHERE conversation_id = $2), 0))
+     ON CONFLICT (user_id, conversation_id) DO UPDATE SET
+       last_read_at = GREATEST(conversation_reads.last_read_at, EXCLUDED.last_read_at),
+       last_read_sequence = GREATEST(conversation_reads.last_read_sequence, EXCLUDED.last_read_sequence)`,
+    [userId, conversationId],
+  )
+}
+
 api.post('/conversations/:id/read', async (req, res) => {
   const { id } = req.params
   // Membership-gated: only members can record a read receipt on a convo.
@@ -4348,12 +4375,7 @@ api.post('/conversations/:id/read', async (req, res) => {
   // at conversations they're not in (low impact, but the same audit-trail
   // concern as marking phantom reads).
   const { userId: me } = await requireConversationMember(req, id)
-  await pool.query(
-    `INSERT INTO conversation_reads (user_id, conversation_id, last_read_at)
-     VALUES ($1, $2, NOW())
-     ON CONFLICT (user_id, conversation_id) DO UPDATE SET last_read_at = NOW()`,
-    [me, id],
-  )
+  await markHumanConversationRead(me, id)
   res.json({ ok: true })
 })
 
@@ -5409,12 +5431,7 @@ api.post('/email/reply/:messageId', async (req, res) => {
       console.warn(`[email/reply] post-send status update failed for ${persisted.messageId}`, error)
     })
     // Auto-ack — replying definitionally means I read the original.
-    await pool.query(
-      `INSERT INTO conversation_reads (user_id, conversation_id, last_read_at)
-       VALUES ($1, $2, NOW())
-       ON CONFLICT (user_id, conversation_id) DO UPDATE SET last_read_at = NOW()`,
-      [me, o.conversation_id],
-    )
+    await markHumanConversationRead(me, o.conversation_id)
     res.status(sendRes.ok ? 200 : 502).json({
       messageId: persisted.messageId,
       conversationId: o.conversation_id,

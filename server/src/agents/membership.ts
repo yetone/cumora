@@ -87,11 +87,12 @@ async function insertMembershipSystemMessage(args: {
     actorId: args.actorId,
   })
   const deliveryRecipientId = args.kind === 'joined' ? null : args.participantId
-  await args.client.query(
+  const { rows: [{ created_at: createdAt }] } = await args.client.query<{ created_at: Date | string }>(
     `INSERT INTO messages (
        id, conversation_id, author_id, kind, body, sequence, company_id,
-       delivery_recipient_id
-     ) VALUES ($1,$2,$3,'system',$4,$5,$6,$7)`,
+       delivery_recipient_id, created_at
+     ) VALUES ($1,$2,$3,'system',$4,$5,$6,$7,clock_timestamp())
+     RETURNING created_at`,
     [
       messageId, args.conversationId, args.actorId, body, sequence,
       args.companyId, deliveryRecipientId,
@@ -108,7 +109,7 @@ async function insertMembershipSystemMessage(args: {
       kind: 'system',
       body,
       sequence,
-      at: new Date().toISOString(),
+      at: new Date(createdAt).toISOString(),
       ...(deliveryRecipientId ? { deliveryRecipientId } : {}),
     },
   }

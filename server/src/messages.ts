@@ -112,14 +112,18 @@ export async function insertTextMessage(
     [id],
   )
   const sequence = seqResult.rows[0]?.seq ?? 1
-  const inserted = await client.query<{ id: string; sequence: number }>(
+  // Stamp created_at with clock_timestamp() rather than transaction-start NOW()
+  // so a writer that waited behind lockAuthorAndRoom / conversation_counters
+  // never commits a message dated before rows that committed while it waited
+  // (which would invert ROW(created_at, id) inbox cursor ordering).
+  const inserted = await client.query<{ id: string; sequence: number; created_at: Date | string }>(
     `INSERT INTO messages
        (id, conversation_id, author_id, kind, body, sequence, attachment, attachments,
-        quoted_message_id, company_id, client_id)
-     VALUES ($1,$2,$3,'text',$4,$5,$6::jsonb,$7::jsonb,$8,$9,$10)
+        quoted_message_id, company_id, client_id, created_at)
+     VALUES ($1,$2,$3,'text',$4,$5,$6::jsonb,$7::jsonb,$8,$9,$10,clock_timestamp())
      ON CONFLICT (conversation_id, author_id, client_id) WHERE client_id IS NOT NULL
      DO NOTHING
-     RETURNING id, sequence`,
+     RETURNING id, sequence, created_at`,
     [
       proposedMessageId, id, me, body, sequence,
       attachment ? JSON.stringify(attachment) : null,
@@ -128,8 +132,8 @@ export async function insertTextMessage(
     ],
   )
   const persisted = inserted.rows[0] ?? (clientId
-    ? (await client.query<{ id: string; sequence: number }>(
-        `SELECT id, sequence FROM messages
+    ? (await client.query<{ id: string; sequence: number; created_at: Date | string }>(
+        `SELECT id, sequence, created_at FROM messages
           WHERE conversation_id = $1 AND author_id = $2 AND client_id = $3`,
         [id, me, clientId],
       )).rows[0]
@@ -150,7 +154,7 @@ export async function announceTextMessage(
   const attachment = attachments[0] ?? null
   if (answersAsk?.kind !== 'secret') {
     await client.query(
-      `UPDATE conversations SET updated_at = NOW() WHERE id = $1 AND company_id = $2`,
+      `UPDATE conversations SET updated_at = clock_timestamp() WHERE id = $1 AND company_id = $2`,
       [id, tenant],
     )
   }
@@ -160,7 +164,8 @@ export async function announceTextMessage(
     companyId: tenant,
     message: {
       id: persisted.id, conversationId: id, authorId: me,
-      kind: 'text', body, sequence: persisted.sequence, at: new Date().toISOString(),
+      kind: 'text', body, sequence: persisted.sequence,
+      at: new Date(persisted.created_at).toISOString(),
       attachment: attachment ?? undefined,
       attachments,
       quotedMessageId: resolvedQuotedId ?? undefined,
