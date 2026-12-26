@@ -48,7 +48,7 @@ export function WorkspaceSessionBridge() {
 
     return ws.on((event) => {
       if (event.type !== 'workspace.membership' || !meId || !event.recipientUserIds.includes(meId)) return
-      if (event.kind === 'workspace_deleted' || event.userId === meId) {
+      if (event.kind === 'workspace_deleted' || event.kind === 'settings_changed' || event.userId === meId) {
         void refreshMembership()
         return
       }

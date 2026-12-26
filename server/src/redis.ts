@@ -417,7 +417,7 @@ export interface CalendarEventChangedEvent extends TenantTagged {
 
 export interface WorkspaceMembershipEvent extends TenantTagged {
   type: 'workspace.membership'
-  kind: 'role_changed' | 'removed' | 'workspace_deleted'
+  kind: 'role_changed' | 'removed' | 'workspace_deleted' | 'settings_changed'
   recipientUserIds: string[]
   actorId: string
   userId?: string

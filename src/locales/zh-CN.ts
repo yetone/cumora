@@ -2407,6 +2407,8 @@ export const zhCN: Record<keyof typeof en, string> = {
   'me.workspace.firedAgentsHint': '被解雇的智能体会保留记忆、工作区和聊天记录。重新雇佣后，它会从上次停下的地方继续。',
   'me.workspace.firedNone': '没有已解雇的智能体。',
   'me.workspace.memberActions': '{name} 的操作',
+  'me.workspace.memberAgents': '允许成员管理智能体',
+  'me.workspace.memberAgentsHint': '允许普通成员在此工作区创建、编辑、解雇和重新雇佣智能体。工作区管理与电脑安全设置仍仅限所有者和管理员。',
   'me.workspace.members': '成员',
   'me.workspace.membersHint': '谁可以进入这个工作区，以及他们能修改什么。',
   'me.workspace.newButton': '创建…',

@@ -16,7 +16,7 @@ import { useCalendar } from '@/stores/calendar'
 import { useConversations } from '@/stores/conversations'
 import { useParticipants } from '@/stores/participants'
 import type { Conversation } from '@/types'
-import { useAdmin } from '../hooks'
+import { useCanManageAgents } from '../hooks'
 import { ROOM_SHEET, closePanel, getRoute, goBack, navigate, openPeek, useRoute, withRoute, type Route } from '../router'
 import { Avatar } from '../ui/Avatar'
 import { Dialog, IconButton, Segmented, dialogOpen } from '../ui/primitives'
@@ -72,7 +72,7 @@ export function openRoomSheet(): void {
 function Identity({ c, onEditTopic }: { c: Conversation; onEditTopic: () => void }) {
   const t = useT()
   const me = useMe()
-  const admin = useAdmin()
+  const admin = useCanManageAgents()
   const peer = useParticipants((s) => (c.kind === 'direct' ? s.byId[c.members.find((m) => m !== me) ?? ''] : undefined))
   const agents = useParticipants((s) => c.members.filter((m) => s.byId[m]?.kind === 'agent').length)
   const people = useParticipants((s) => c.members.filter((m) => s.byId[m]?.kind === 'human').length)

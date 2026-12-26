@@ -649,7 +649,7 @@ export interface ApiAgentWorkspaceFileContent extends ApiAgentWorkspaceFile {
 
 interface MeResponse {
   user: { id: string; email: string; name: string; emailVerified: boolean; providers: string[] }
-  companies: Array<{ id: string; name: string; slug: string; role: string; tier?: string }>
+  companies: Array<{ id: string; name: string; slug: string; role: string; tier?: string; membersCanManageAgents?: boolean }>
   activeCompanyId: string | null
   serverCapabilities: ServerCapabilities
 }
@@ -1027,8 +1027,12 @@ export const api = {
       method: 'POST', body: JSON.stringify({ projectId }),
     }),
   createCompany: (name: string) =>
-    http<{ id: string; name: string; slug: string; role: string }>('/companies', {
+    http<{ id: string; name: string; slug: string; role: string; membersCanManageAgents?: boolean }>('/companies', {
       method: 'POST', body: JSON.stringify({ name }),
+    }),
+  updateCompanySettings: (companyId: string, patch: { membersCanManageAgents: boolean }) =>
+    http<{ ok: true; membersCanManageAgents: boolean }>(`/companies/${encodeURIComponent(companyId)}`, {
+      method: 'PATCH', body: JSON.stringify(patch),
     }),
   listWorkspaceMembers: (companyId: string) =>
     http<ApiWorkspaceMember[]>(`/companies/${encodeURIComponent(companyId)}/members`),
@@ -1824,7 +1828,7 @@ export type WsEvent =
     }
   | {
       type: 'workspace.membership'
-      kind: 'role_changed' | 'removed' | 'workspace_deleted'
+      kind: 'role_changed' | 'removed' | 'workspace_deleted' | 'settings_changed'
       companyId: string
       recipientUserIds: string[]
       actorId: string

@@ -26,7 +26,7 @@ import type { Conversation, Participant } from '@/types'
 import { dateFormatter, dateTime, listStamp } from '../format'
 import { claimHardwareBack } from '../hardwareBack'
 import { haptic } from '../haptics'
-import { openPalette, useAdmin, useHold, useLastPresent } from '../hooks'
+import { openPalette, useAdmin, useCanManageAgents, useHold, useLastPresent } from '../hooks'
 import { getRoute, href, linkClick, navigate, useRoomOpen, useRoute } from '../router'
 import { unreadBadge, useDepartedIds, useIsOwner } from '../shellState'
 import { useSplitScreen } from '../splitScreen'
@@ -508,10 +508,10 @@ function ListMenu({ phone }: { phone: boolean }) {
   const peerId = room?.kind === 'direct' ? room.members.find((m) => m !== me) ?? null : null
   const peer = useParticipants((s) => (peerId ? s.byId[peerId] : undefined))
   const kind = useParticipants((s) => (room ? listedKind(room, s.byId) : null))
-  const admin = useAdmin()
+  const canManageAgents = useCanManageAgents()
   const owner = useIsOwner()
   const activeAgentPeer = peer?.kind === 'agent' && !peer.departedAt ? peer : null
-  const firable = admin ? activeAgentPeer : null
+  const firable = canManageAgents ? activeAgentPeer : null
   const whisperTarget = owner ? activeAgentPeer : null
   const company = useAuth((s) => s.companies.find((c) => c.id === s.activeCompanyId) ?? null)
   const close = useCallback(() => useListMenu.setState({ anchor: null }), [])
@@ -641,7 +641,7 @@ function ListMenu({ phone }: { phone: boolean }) {
         onDone={refreshRoster}
       />
       <HireAgentDialog
-        open={dialog === 'hireAgent' && admin}
+        open={dialog === 'hireAgent' && canManageAgents}
         onClose={closeDialog}
         onSaved={async (id) => {
           await refreshRoster()
@@ -1429,6 +1429,7 @@ function Header({ phone, filter, setFilter, projects, add }: {
   const rooms = useListedRooms()
   const unread = useMemo(() => unreadOf(rooms), [rooms])
   const admin = useAdmin()
+  const canManageAgents = useCanManageAgents()
   const viewEntry = (f: ListFilter, label: string, icon?: ReactNode, count?: number): MenuEntry => ({
     key: f,
     label,
@@ -1468,8 +1469,10 @@ function Header({ phone, filter, setFilter, projects, add }: {
         onClose={add.close}
         entries={[
           { key: 'mail', label: t('chats.newEmail'), icon: <IMail />, onSelect: () => useApp.getState().openComposeNew() },
-          ...(admin ? [
+          ...(canManageAgents ? [
             { key: 'agent', label: t('chats.hireAgent'), icon: <IAgents />, onSelect: () => openDialog('hireAgent', null) },
+          ] : []),
+          ...(admin ? [
             { key: 'invite', label: t('chats.invite'), icon: <IPlus />, onSelect: () => openDialog('invite', null) },
           ] : []),
         ]}

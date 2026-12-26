@@ -13,7 +13,7 @@ import type { Participant } from '@/types'
 import { dateFormatter, relative } from '../../format'
 import { ConfirmDialog } from '../../chat/RoomDialogs'
 import { haptic } from '../../haptics'
-import { useLastPresent } from '../../hooks'
+import { useCanManageAgents, useLastPresent } from '../../hooks'
 import type { Route } from '../../router'
 import { departedAgentsOf } from '../agents/model'
 import { refreshRoster } from '../agents/shared'
@@ -637,6 +637,43 @@ function DeleteWorkspaceForm({ company }: { company: AuthCompany }) {
   )
 }
 
+function MemberAgentManagement({ company }: { company: AuthCompany }) {
+  const t = useT()
+  const setCompanySettings = useAuth((s) => s.setCompanySettings)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const on = company.membersCanManageAgents === true
+
+  const toggle = async (next: boolean) => {
+    setBusy(true)
+    setError(null)
+    setCompanySettings(company.id, { membersCanManageAgents: next })
+    try {
+      const saved = await api.updateCompanySettings(company.id, { membersCanManageAgents: next })
+      setCompanySettings(company.id, { membersCanManageAgents: saved.membersCanManageAgents })
+    } catch (e) {
+      setCompanySettings(company.id, { membersCanManageAgents: on })
+      setError(errorText(e))
+      haptic('error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <List>
+      <OffOnRow
+        label={t('me.workspace.memberAgents')}
+        hint={t('me.workspace.memberAgentsHint')}
+        on={on}
+        busy={busy}
+        error={error}
+        onChange={(next) => { void toggle(next) }}
+      />
+    </List>
+  )
+}
+
 export function WorkspacePage({ route }: { route: Route }) {
   const t = useT()
   const companies = useAuth((s) => s.companies)
@@ -644,6 +681,7 @@ export function WorkspacePage({ route }: { route: Route }) {
   const setActive = useAuth((s) => s.setActiveCompany)
   const active = companies.find((c) => c.id === activeId) ?? null
   const admin = active?.role === 'owner' || active?.role === 'admin'
+  const canManageAgents = useCanManageAgents()
   const sheet = route.search.get('sheet')
   return (
     <>
@@ -666,9 +704,10 @@ export function WorkspacePage({ route }: { route: Route }) {
           </button>
         </Row>
       </List>
+      {active && admin && <MemberAgentManagement key={`a-${active.id}`} company={active} />}
       {active && admin && <Members key={`m-${active.id}`} company={active} />}
       {active && admin && <Invitations key={`i-${active.id}`} company={active} route={route} />}
-      {active && admin && <FiredAgents key={`f-${active.id}`} />}
+      {active && canManageAgents && <FiredAgents key={`f-${active.id}`} />}
       {active?.role === 'owner' && (
         <List>
           <Row

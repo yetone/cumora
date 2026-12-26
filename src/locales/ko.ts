@@ -1685,6 +1685,8 @@ export const ko: Record<keyof typeof en, string> = {
   'me.workspace.firedAgentsHint': '해고된 에이전트의 메모리, 작업 공간, 메시지 기록은 그대로 남아 있어요. 다시 채용하면 하던 일을 이어서 해요.',
   'me.workspace.firedNone': '해고된 에이전트가 없어요.',
   'me.workspace.memberActions': '{name} 메뉴',
+  'me.workspace.memberAgents': '멤버의 에이전트 관리 허용',
+  'me.workspace.memberAgentsHint': '멤버가 이 워크스페이스에서 에이전트를 채용, 편집, 해고 및 재채용할 수 있게 해요. 워크스페이스 설정과 컴퓨터 보안은 소유자와 관리자에게만 유지돼요.',
   'me.workspace.members': '멤버',
   'me.workspace.membersHint': '이 워크스페이스를 열 수 있는 사람과 각자 바꿀 수 있는 범위예요.',
   'me.workspace.newButton': '만들기…',

@@ -4,7 +4,7 @@ import { useT } from '@/lib/i18n'
 import { useMe } from '@/stores/auth'
 import { useParticipants } from '@/stores/participants'
 import type { Computer, Participant } from '@/types'
-import { useAdmin, useCopy } from '../../hooks'
+import { useCanManageAgents, useCopy } from '../../hooks'
 import type { AgentTab } from '../../router'
 import { Avatar } from '../../ui/Avatar'
 import { Segmented, Spinner } from '../../ui/primitives'
@@ -201,7 +201,7 @@ export function AgentProfile({ id, tab = 'profile', onTab, roster, actions, onRe
   guard?: MutableRefObject<LeaveGuard | null>
 }) {
   const t = useT()
-  const admin = useAdmin()
+  const admin = useCanManageAgents()
   const p = useParticipants((s) => s.byId[id])
   const editorGuard = useRef<LeaveGuard | null>(null)
   const editable = admin && p?.kind === 'agent' && !p.departedAt

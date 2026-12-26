@@ -10,7 +10,7 @@ import { agentChangeState } from '../../../shared/agentChange'
 import { MAX_SECRET_BYTES, secretState } from '../../../shared/askSecret'
 import { clock, exactTime, fullDate } from '../format'
 import { haptic } from '../haptics'
-import { useAdmin, useNow } from '../hooks'
+import { useAdmin, useCanManageAgents, useNow } from '../hooks'
 import { Avatar } from '../ui/Avatar'
 import { IconButton, Spinner, useCoarse } from '../ui/primitives'
 import { IBan, ICheck, IChevronDown, IEye, IEyeOff, ILock, IX } from '../ui/icons'
@@ -405,7 +405,7 @@ function AgentRequest({ card: row }: { card: PublicAsk }) {
   const t = useT()
   const locale = useLocale()
   const me = useMe()
-  const admin = useAdmin()
+  const admin = useCanManageAgents()
   const [returned, setReturned] = useState<PublicAsk>()
   const card = newerAsk(row, returned) ?? row
   const [busy, setBusy] = useState<'approve' | 'reject' | null>(null)

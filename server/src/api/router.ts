@@ -337,12 +337,27 @@ function requestedDevMode(req: Request): boolean {
   return h === '1' || h === 'true'
 }
 
-async function companyRole(companyId: string, userId: string): Promise<string> {
-  const { rows } = await pool.query<{ role: string }>(
-    `SELECT role FROM company_members WHERE company_id = $1 AND user_id = $2 LIMIT 1`,
+async function companyAccess(
+  companyId: string,
+  userId: string,
+): Promise<{ role: string; membersCanManageAgents: boolean }> {
+  const { rows } = await pool.query<{ role: string; members_can_manage_agents: boolean }>(
+    `SELECT cm.role,
+            COALESCE(c.members_can_manage_agents, FALSE) AS members_can_manage_agents
+       FROM company_members cm
+       JOIN companies c ON c.id = cm.company_id
+      WHERE cm.company_id = $1 AND cm.user_id = $2
+      LIMIT 1`,
     [companyId, userId],
   )
-  return rows[0]?.role ?? 'member'
+  return {
+    role: rows[0]?.role ?? 'member',
+    membersCanManageAgents: rows[0]?.members_can_manage_agents === true,
+  }
+}
+
+async function companyRole(companyId: string, userId: string): Promise<string> {
+  return (await companyAccess(companyId, userId)).role
 }
 
 /**
@@ -351,19 +366,33 @@ async function companyRole(companyId: string, userId: string): Promise<string> {
  * role is in `allowedRoles`. Used for owner/admin-only mutations (agent
  * CRUD, project edit/archive) — by default `PRIVILEGED_ROLES` = owner+admin.
  *
+ * When `options.allowMembersWhenAgentManagementEnabled` is set, regular
+ * workspace members (`role === 'member'`) are also admitted if the workspace
+ * has opted into `companies.members_can_manage_agents`.
+ *
  * Throws 403 with a stable message string; the frontend matches on it to
  * surface the "ask an owner" affordance.
  */
 async function requireCompanyRole(
   req: Request & AuthedRequest,
   allowedRoles: ReadonlySet<string> = PRIVILEGED_ROLES,
+  options?: { allowMembersWhenAgentManagementEnabled?: boolean },
 ): Promise<{ userId: string; companyId: string; role: string }> {
   const { userId, companyId } = await requireCompany(req)
-  const role = await companyRole(companyId, userId)
-  if (!allowedRoles.has(role)) {
+  const { role, membersCanManageAgents } = await companyAccess(companyId, userId)
+  if (
+    !allowedRoles.has(role)
+    && !(options?.allowMembersWhenAgentManagementEnabled && role === 'member' && membersCanManageAgents)
+  ) {
     throw new HttpError(403, 'this action requires an owner or admin of the workspace')
   }
   return { userId, companyId, role }
+}
+
+async function requireAgentManager(
+  req: Request & AuthedRequest,
+): Promise<{ userId: string; companyId: string; role: string }> {
+  return requireCompanyRole(req, PRIVILEGED_ROLES, { allowMembersWhenAgentManagementEnabled: true })
 }
 
 /**
@@ -1020,8 +1049,16 @@ api.get('/auth/me', safe(async (req, res) => {
     `SELECT id, email, display_name, email_verified_at, is_admin FROM users WHERE id = $1`, [userId],
   )
   if (!rows[0]) { res.status(401).json({ error: 'session points to missing user' }); return }
-  const { rows: companies } = await pool.query<{ id: string; name: string; slug: string; role: string; tier: string }>(
-    `SELECT c.id, c.name, c.slug, cm.role, COALESCE(owner.tier, 'free') AS tier
+  const { rows: companies } = await pool.query<{
+    id: string
+    name: string
+    slug: string
+    role: string
+    tier: string
+    membersCanManageAgents: boolean
+  }>(
+    `SELECT c.id, c.name, c.slug, cm.role, COALESCE(owner.tier, 'free') AS tier,
+            c.members_can_manage_agents AS "membersCanManageAgents"
        FROM company_members cm
        JOIN companies c ON c.id = cm.company_id
        LEFT JOIN users owner ON owner.id = c.owner_user_id
@@ -1103,7 +1140,8 @@ api.get('/me', safe(async (req, res) => {
 api.get('/companies', async (req, res) => {
   const me = userId(req)
   const { rows } = await pool.query(
-    `SELECT c.id, c.name, c.slug, c.created_at AS "createdAt", cm.role
+    `SELECT c.id, c.name, c.slug, c.created_at AS "createdAt", cm.role,
+            c.members_can_manage_agents AS "membersCanManageAgents"
        FROM companies c
        JOIN company_members cm ON cm.company_id = c.id AND cm.user_id = $1
       ORDER BY cm.joined_at ASC`,
@@ -1163,7 +1201,7 @@ api.post('/companies', async (req, res) => {
       const ip = req.socket.remoteAddress ?? null
       const ua = (req.headers['user-agent'] as string | undefined) ?? null
       await audit({ kind: 'company_create', userId: me, companyId: id, ip, userAgent: ua, detail: { name, slug } })
-      res.status(201).json({ id, name, slug, role: 'owner' })
+      res.status(201).json({ id, name, slug, role: 'owner', membersCanManageAgents: false })
       return
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
@@ -1243,9 +1281,10 @@ function readProviderProfile(value: unknown): string | null {
   return value
 }
 // Assign an agent to a computer (move between Cumora Cloud and a paired
-// machine), choosing its engine (owner/admin).
+// machine), choosing its engine (owner/admin, or workspace members when
+// members_can_manage_agents is enabled).
 api.post('/agents/:id/computer', safe(async (req, res) => {
-  const { companyId } = await requireCompanyRole(req)
+  const { companyId } = await requireAgentManager(req)
   const computerId = String(req.body?.computerId ?? '').trim()
   if (!computerId) throw new HttpError(400, 'computerId required')
   // Free tier is BYOA-only — it can't put agents on the managed Cumora Cloud.
@@ -1854,7 +1893,7 @@ function serializeWorkspaceMember(row: WorkspaceMemberRow) {
 
 async function enqueueWorkspaceMembership(client: PoolClient, event: {
   companyId: string
-  kind: 'role_changed' | 'removed' | 'workspace_deleted'
+  kind: 'role_changed' | 'removed' | 'workspace_deleted' | 'settings_changed'
   recipientUserIds: string[]
   actorId: string
   userId?: string
@@ -1862,6 +1901,48 @@ async function enqueueWorkspaceMembership(client: PoolClient, event: {
 }): Promise<void> {
   await enqueueBroadcast(client, CH_WORKSPACES, { type: 'workspace.membership', ...event })
 }
+
+/** Update workspace-wide policy flags (owners and admins only). Broadcasts a
+ *  membership refresh so active member sessions gain or lose agent-management
+ *  controls immediately without reloading. */
+api.patch('/companies/:id', safe(async (req, res) => {
+  const companyId = String(req.params.id)
+  const { userId: actorId } = await requireCompanyAdmin(req, companyId)
+  if (typeof req.body?.membersCanManageAgents !== 'boolean') {
+    throw new HttpError(400, 'membersCanManageAgents must be a boolean')
+  }
+  const membersCanManageAgents = req.body.membersCanManageAgents
+  await withOutboxTransaction(async (client) => {
+    const updated = await client.query(
+      `UPDATE companies
+          SET members_can_manage_agents = $2
+        WHERE id = $1`,
+      [companyId, membersCanManageAgents],
+    )
+    if (!updated.rowCount) throw new HttpError(404, 'workspace not found')
+    const { rows: members } = await client.query<{ user_id: string }>(
+      `SELECT user_id FROM company_members WHERE company_id = $1`,
+      [companyId],
+    )
+    await enqueueWorkspaceMembership(client, {
+      companyId,
+      kind: 'settings_changed',
+      recipientUserIds: members.map((m) => m.user_id),
+      actorId,
+    })
+  })
+  const ip = req.socket.remoteAddress ?? null
+  const ua = (req.headers['user-agent'] as string | undefined) ?? null
+  await audit({
+    kind: 'company_settings_update',
+    userId: actorId,
+    companyId,
+    ip,
+    userAgent: ua,
+    detail: { membersCanManageAgents },
+  })
+  res.json({ ok: true, membersCanManageAgents })
+}))
 
 /** List the human membership roster and its actual company_members role.
  * `/participants` deliberately exposes an agent's job role instead, so it is
@@ -2559,8 +2640,9 @@ api.post('/invitations/:token/accept', safe(async (req, res) => {
     )
     if (existingMembership[0]) {
       await client.query('ROLLBACK')
-      const { rows: meta } = await pool.query<{ name: string; slug: string; role: string }>(
-        `SELECT c.name, c.slug, cm.role
+      const { rows: meta } = await pool.query<{ name: string; slug: string; role: string; membersCanManageAgents: boolean }>(
+        `SELECT c.name, c.slug, cm.role,
+                c.members_can_manage_agents AS "membersCanManageAgents"
            FROM companies c JOIN company_members cm
              ON cm.company_id = c.id AND cm.user_id = $2
           WHERE c.id = $1`,
@@ -2574,6 +2656,7 @@ api.post('/invitations/:token/accept', safe(async (req, res) => {
           name: meta[0]?.name ?? '',
           slug: meta[0]?.slug ?? '',
           role: meta[0]?.role ?? 'member',
+          membersCanManageAgents: meta[0]?.membersCanManageAgents ?? false,
         },
       })
       return
@@ -2638,8 +2721,9 @@ api.post('/invitations/:token/accept', safe(async (req, res) => {
     catch (e) { console.warn('[invite] seed member DMs failed', e) }
   }
 
-  const { rows: companyRow } = await pool.query<{ name: string; slug: string; role: string }>(
-    `SELECT c.name, c.slug, cm.role
+  const { rows: companyRow } = await pool.query<{ name: string; slug: string; role: string; membersCanManageAgents: boolean }>(
+    `SELECT c.name, c.slug, cm.role,
+            c.members_can_manage_agents AS "membersCanManageAgents"
        FROM companies c JOIN company_members cm
          ON cm.company_id = c.id AND cm.user_id = $2
       WHERE c.id = $1`,
@@ -2660,6 +2744,7 @@ api.post('/invitations/:token/accept', safe(async (req, res) => {
       name: companyRow[0]?.name ?? '',
       slug: companyRow[0]?.slug ?? '',
       role: companyRow[0]?.role ?? 'member',
+      membersCanManageAgents: companyRow[0]?.membersCanManageAgents ?? false,
     },
   })
 }))
@@ -3302,10 +3387,10 @@ async function announceAvatar(client: PoolClient, companyId: string, participant
 
 api.post('/agents', async (req, res) => {
   // Agents are shared workspace identities — they speak on behalf of the
-  // company, hold their own LLM budget, and can email out. Restricting
-  // create to owners/admins matches every other "shared workspace
-  // configuration" path (invites, project archive).
-  const { userId: me, companyId: tenant } = await requireCompanyRole(req)
+  // company, hold their own LLM budget, and can email out. Restricted to
+  // owners/admins by default, or any workspace member when the workspace
+  // enables `members_can_manage_agents`.
+  const { userId: me, companyId: tenant } = await requireAgentManager(req)
   const data = readAgentBody(req.body ?? {})
   if (!data.name || !data.name.trim()) { res.status(400).json({ error: 'name required' }); return }
   if (!data.systemPrompt || data.systemPrompt.trim().length < 10) {
@@ -3451,8 +3536,9 @@ api.post('/agents', async (req, res) => {
 
 api.put('/agents/:id', async (req, res) => {
   // Editing agent system_prompt / model / tools changes a shared resource
-  // every member talks to. Gate to owner/admin — same bar as creation.
-  const { companyId: tenant } = await requireCompanyRole(req)
+  // every member talks to. Gate to owner/admin, or workspace members when
+  // `members_can_manage_agents` is enabled.
+  const { companyId: tenant } = await requireAgentManager(req)
   const id = req.params.id
   const { rows: existing } = await pool.query<{ kind: string }>(
     `SELECT kind FROM participants WHERE id = $1 AND company_id = $2`, [id, tenant],
@@ -3502,7 +3588,7 @@ api.put('/agents/:id', async (req, res) => {
  * /agents/:id/rehire to bring them back.
  */
 api.delete('/agents/:id', async (req, res) => {
-  const { companyId: tenant } = await requireCompanyRole(req)
+  const { companyId: tenant } = await requireAgentManager(req)
   const id = req.params.id
   const { rows: existing } = await pool.query<{ kind: string; departed_at: string | null }>(
     `SELECT kind, departed_at FROM participants WHERE id = $1 AND company_id = $2`, [id, tenant],
@@ -3733,10 +3819,9 @@ export async function generateAndPersistAvatar(args: {
 }
 
 api.post('/agents/:id/avatar/generate', async (req, res) => {
-  // Hits the image API — burns real money. Owner/admin only, otherwise any
-  // member could re-roll every agent's portrait in a loop and run up the
-  // bill / consume the per-tenant image quota.
-  const { companyId: tenant } = await requireCompanyRole(req)
+  // Hits the image API — burns real money. Owner/admin by default, or members
+  // when the workspace enables `members_can_manage_agents`.
+  const { companyId: tenant } = await requireAgentManager(req)
   try {
     // An app that does not say is from before mascots, when every new portrait showed.
     const { url } = await generateAndPersistAvatar({ agentId: req.params.id, tenant, show: req.body?.show !== false })
@@ -3750,8 +3835,8 @@ api.post('/agents/:id/avatar/generate', async (req, res) => {
 
 /** Re-hire an off-boarded agent — their memory and log come right back. */
 api.post('/agents/:id/rehire', async (req, res) => {
-  // Same gate as off-boarding (DELETE /agents/:id) — owner/admin only.
-  const { companyId: tenant } = await requireCompanyRole(req)
+  // Same gate as off-boarding (DELETE /agents/:id).
+  const { companyId: tenant } = await requireAgentManager(req)
   const id = req.params.id
   const { rows: existing } = await pool.query<{ kind: string; departed_at: string | null }>(
     `SELECT kind, departed_at FROM participants WHERE id = $1 AND company_id = $2`, [id, tenant],
@@ -4915,8 +5000,12 @@ api.post('/conversations/:id/asks/close', async (req, res) => {
   const { userId, companyId } = await requireConversationMember(req, id)
   const through = new Date(typeof req.body?.through === 'string' ? req.body.through : NaN)
   if (Number.isNaN(through.getTime())) throw new HttpError(400, 'through must be the time the newest card to close was asked')
-  const decides = PRIVILEGED_ROLES.has(await companyRole(companyId, userId))
-  const mine = async () => (await openCards(pool, companyId, id, through)).filter((card) => decides || !card.request)
+  const { role, membersCanManageAgents } = await companyAccess(companyId, userId)
+  const decides = PRIVILEGED_ROLES.has(role)
+  const canDecideAgentChange = decides || (role === 'member' && membersCanManageAgents)
+  const mine = async () => (await openCards(pool, companyId, id, through)).filter(
+    (card) => !card.request || decides || (canDecideAgentChange && !card.coding),
+  )
   for (const card of await mine()) {
     const action = { messageId: card.messageId, companyId, personId: userId }
     try {
@@ -4945,11 +5034,8 @@ async function requireAskDecider(req: Request & AuthedRequest): Promise<Decider>
   const { userId, companyId } = await requireCompany(req).catch((e: unknown) => {
     throw e instanceof HttpError && e.status === 403 ? new HttpError(404, 'not found') : e
   })
-  const { rows } = await pool.query<{ role: string }>(
-    `SELECT role FROM company_members WHERE company_id = $1 AND user_id = $2`,
-    [companyId, userId],
-  )
-  if (!PRIVILEGED_ROLES.has(rows[0]?.role ?? 'member')) {
+  const { role, membersCanManageAgents } = await companyAccess(companyId, userId)
+  if (!PRIVILEGED_ROLES.has(role) && !(role === 'member' && membersCanManageAgents)) {
     throw new DecisionError(403, 'not_decider', 'only a workspace owner or admin can read, approve or reject an agent request')
   }
   return { userId, companyId }
