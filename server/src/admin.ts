@@ -678,11 +678,10 @@ export async function suspendUser(args: {
       throw new HttpError(409, 'user is already suspended')
     }
     // Revoke every live session inside the same TX so there's no window
-    // where suspended_at is set but a stale token still resolves. WS
-    // connections drop on next message because their authenticated socket
-    // doesn't re-check the DB, but the WS handshake itself requires a
-    // fresh ws-ticket (which goes through resolveSession) so reconnects
-    // are blocked too.
+    // where suspended_at is set but a stale token still resolves. Open WS
+    // connections are closed below (and re-checked against suspended_at on
+    // every broadcast, doc operation, and heartbeat sweep), while reconnects
+    // require a fresh ws-ticket through resolveSession.
     await client.query(`DELETE FROM sessions WHERE user_id = $1`, [args.userId])
     await client.query('COMMIT')
   } catch (e) {
@@ -691,6 +690,10 @@ export async function suspendUser(args: {
   } finally {
     client.release()
   }
+  const { evictInactiveWsClients } = await import('./ws.js')
+  await evictInactiveWsClients([args.userId]).catch((e) => {
+    console.warn(`[admin] failed to evict open WebSockets for suspended user ${args.userId}`, e)
+  })
   // Audit row is outside the TX — audit is fire-and-forget by design and
   // we don't want a logging hiccup to roll back a real security action.
   await audit({

@@ -44,7 +44,9 @@ public class WebAuthPlugin: CAPPlugin, CAPBridgedPlugin, ASWebAuthenticationPres
             call.reject("Missing 'callbackScheme'")
             return
         }
-        NSLog("[Cumora] WebAuth.start url=%@ scheme=%@", url.absoluteString, scheme)
+        // Never log start/callback URLs: query params can carry invite/state
+        // tokens and the callback fragment carries the live session token.
+        NSLog("[Cumora] WebAuth.start scheme=%@", scheme)
 
         DispatchQueue.main.async {
             let session = ASWebAuthenticationSession(
@@ -64,7 +66,6 @@ public class WebAuthPlugin: CAPPlugin, CAPBridgedPlugin, ASWebAuthenticationPres
                     call.reject("auth session returned no callback URL", "NO_CALLBACK")
                     return
                 }
-                NSLog("[Cumora] WebAuth.start callbackUrl=%@", callbackUrl.absoluteString)
                 call.resolve(["callbackUrl": callbackUrl.absoluteString])
             }
             // iOS 13+ requires a presentation context provider for the

@@ -112,9 +112,17 @@ export class ApiError extends Error {
   }
 }
 
+function hasExplicitAuthorizationHeader(headers: HeadersInit | undefined): boolean {
+  if (!headers) return false
+  if (headers instanceof Headers) return headers.has('authorization')
+  if (Array.isArray(headers)) return headers.some(([key]) => key.toLowerCase() === 'authorization')
+  return Object.keys(headers).some((key) => key.toLowerCase() === 'authorization')
+}
+
 export async function http<T>(path: string, init?: RequestInit): Promise<T> {
   const headers: Record<string, string> = { 'content-type': 'application/json' }
   const token = getAuthToken()
+  const usedStoreToken = token !== null && !hasExplicitAuthorizationHeader(init?.headers)
   if (token) headers.authorization = `Bearer ${token}`
   const company = getActiveCompanyId()
   if (company) headers['x-company-id'] = company
@@ -123,8 +131,10 @@ export async function http<T>(path: string, init?: RequestInit): Promise<T> {
     headers: { ...headers, ...(init?.headers ?? {}) },
     ...init,
   })
-  // Auto-clear session on 401 so the AuthGate boots back to the login screen.
-  if (res.status === 401 && !path.startsWith('/auth/')) {
+  // Auto-clear session on 401 only when this request carried the token that is
+  // STILL active; a late 401 from an older or unauthenticated request must not
+  // sign out a newer session established while fetch was in flight.
+  if (res.status === 401 && !path.startsWith('/auth/') && usedStoreToken && getAuthToken() === token) {
     useAuth.getState().clear()
   }
   if (!res.ok) {

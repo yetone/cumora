@@ -28,16 +28,24 @@ export class AdminHttpError extends Error {
   }
 }
 
+function hasExplicitAuthorizationHeader(headers: HeadersInit | undefined): boolean {
+  if (!headers) return false
+  if (headers instanceof Headers) return headers.has('authorization')
+  if (Array.isArray(headers)) return headers.some(([key]) => key.toLowerCase() === 'authorization')
+  return Object.keys(headers).some((key) => key.toLowerCase() === 'authorization')
+}
+
 async function http<T>(path: string, init?: RequestInit): Promise<T> {
   const headers: Record<string, string> = { 'content-type': 'application/json' }
   const token = getAuthToken()
+  const usedStoreToken = token !== null && !hasExplicitAuthorizationHeader(init?.headers)
   if (token) headers.authorization = `Bearer ${token}`
   const res = await fetch(`${origin()}/api/admin${path}`, {
     headers: { ...headers, ...(init?.headers ?? {}) },
     ...init,
   })
   if (res.status === 401) {
-    useAuth.getState().clear()
+    if (usedStoreToken && getAuthToken() === token) useAuth.getState().clear()
     throw new Error('signed out')
   }
   if (!res.ok) {

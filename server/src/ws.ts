@@ -161,12 +161,72 @@ async function onHumanDisconnect(userId: string): Promise<void> {
   }
 }
 
-async function loadMemberships(userId: string): Promise<Set<string>> {
-  const { rows } = await pool.query<{ company_id: string }>(
-    `SELECT company_id FROM company_members WHERE user_id = $1`,
+async function loadActiveUserMemberships(userId: string): Promise<Set<string> | null> {
+  const { rows } = await pool.query<{ active: boolean; company_id: string | null }>(
+    `SELECT TRUE AS active, cm.company_id
+       FROM users u
+       LEFT JOIN company_members cm ON cm.user_id = u.id
+      WHERE u.id = $1 AND u.deleted_at IS NULL AND u.suspended_at IS NULL`,
     [userId],
   )
-  return new Set(rows.map((r) => r.company_id))
+  if (rows.length === 0) return null
+  const companies = new Set<string>()
+  for (const r of rows) {
+    if (r.company_id) companies.add(r.company_id)
+  }
+  return companies
+}
+
+function closeRevokedSocket(c: AuthedSocket): void {
+  if (c.closed) return
+  try {
+    c.ws.close(4403, 'account unavailable')
+  } catch {
+    try { c.ws.terminate() } catch { /* ignore */ }
+  }
+}
+
+/** Close open WebSockets belonging to accounts that have been suspended or
+ *  deleted since their handshake. Safe to call after an admin suspension, an
+ *  authorization miss, or on the periodic heartbeat sweep. */
+export async function evictInactiveWsClients(candidateUserIds?: Iterable<string>): Promise<number> {
+  const filter = candidateUserIds ? new Set(candidateUserIds) : null
+  const activeUserIds = new Set<string>()
+  for (const c of clients) {
+    if (c.closed) continue
+    if (filter && !filter.has(c.userId)) continue
+    activeUserIds.add(c.userId)
+  }
+  if (activeUserIds.size === 0) return 0
+  const { rows } = await pool.query<{ id: string }>(
+    `SELECT id
+       FROM users
+      WHERE id = ANY($1::text[])
+        AND (deleted_at IS NOT NULL OR suspended_at IS NOT NULL)`,
+    [[...activeUserIds]],
+  )
+  const wanted = [...activeUserIds]
+  const existingRevoked = new Set(rows.map((row) => row.id))
+  // Also evict sockets whose user row was hard-deleted altogether.
+  if (existingRevoked.size < wanted.length) {
+    const { rows: liveRows } = await pool.query<{ id: string }>(
+      `SELECT id FROM users WHERE id = ANY($1::text[]) AND deleted_at IS NULL AND suspended_at IS NULL`,
+      [wanted],
+    )
+    const liveIds = new Set(liveRows.map((row) => row.id))
+    for (const id of wanted) {
+      if (!liveIds.has(id)) existingRevoked.add(id)
+    }
+  }
+  if (existingRevoked.size === 0) return 0
+  let closedCount = 0
+  for (const c of clients) {
+    if (!c.closed && existingRevoked.has(c.userId)) {
+      closedCount++
+      closeRevokedSocket(c)
+    }
+  }
+  return closedCount
 }
 
 interface RoutedRedisEvent {
@@ -196,7 +256,7 @@ export async function resolveWsEventRecipientUserIds(
     const requested = [...new Set((event.recipientUserIds ?? []).filter((id) => typeof id === 'string'))]
     if (requested.length === 0) return new Set()
     const { rows } = await pool.query<{ id: string }>(
-      `SELECT id FROM users WHERE id = ANY($1::text[]) AND deleted_at IS NULL`,
+      `SELECT id FROM users WHERE id = ANY($1::text[]) AND deleted_at IS NULL AND suspended_at IS NULL`,
       [requested],
     )
     return new Set(rows.map((row) => row.id))
@@ -212,7 +272,7 @@ export async function resolveWsEventRecipientUserIds(
     const { rows } = await pool.query<{ user_id: string }>(
       `SELECT cm.user_id
          FROM company_members cm
-         JOIN users u ON u.id = cm.user_id AND u.deleted_at IS NULL
+         JOIN users u ON u.id = cm.user_id AND u.deleted_at IS NULL AND u.suspended_at IS NULL
          JOIN participants p
            ON p.id = cm.user_id
           AND p.company_id = cm.company_id
@@ -228,7 +288,7 @@ export async function resolveWsEventRecipientUserIds(
     const { rows } = await pool.query<{ user_id: string }>(
       `SELECT cm.user_id
          FROM company_members cm
-         JOIN users u ON u.id = cm.user_id AND u.deleted_at IS NULL
+         JOIN users u ON u.id = cm.user_id AND u.deleted_at IS NULL AND u.suspended_at IS NULL
          JOIN participants p
            ON p.id = cm.user_id
           AND p.company_id = cm.company_id
@@ -262,6 +322,10 @@ export async function resolveWsEventRecipientUserIds(
          JOIN company_members company_member
            ON company_member.user_id = p.id
           AND company_member.company_id = c.company_id
+         JOIN users u
+           ON u.id = company_member.user_id
+          AND u.deleted_at IS NULL
+          AND u.suspended_at IS NULL
      ), durable_recipient AS (
        SELECT cm.user_id
          FROM scoped_conversation c
@@ -279,6 +343,10 @@ export async function resolveWsEventRecipientUserIds(
          JOIN company_members cm
            ON cm.user_id = p.id
           AND cm.company_id = c.company_id
+         JOIN users u
+           ON u.id = cm.user_id
+          AND u.deleted_at IS NULL
+          AND u.suspended_at IS NULL
      )
      SELECT user_id FROM current_members
      UNION
@@ -309,7 +377,7 @@ export async function resolveWhisperFrame(
     pool.query<{ user_id: string }>(
       `SELECT cm.user_id
          FROM company_members cm
-         JOIN users u ON u.id = cm.user_id AND u.deleted_at IS NULL
+         JOIN users u ON u.id = cm.user_id AND u.deleted_at IS NULL AND u.suspended_at IS NULL
          JOIN participants p
            ON p.id = cm.user_id
           AND p.company_id = cm.company_id
@@ -357,7 +425,7 @@ async function docCompanyFor(documentId: string, userId: string): Promise<string
       `SELECT d.company_id
          FROM documents d
          JOIN company_members m ON m.company_id = d.company_id AND m.user_id = $2
-         JOIN users u ON u.id = m.user_id AND u.deleted_at IS NULL
+         JOIN users u ON u.id = m.user_id AND u.deleted_at IS NULL AND u.suspended_at IS NULL
          JOIN participants p
            ON p.id = m.user_id
           AND p.company_id = d.company_id
@@ -454,7 +522,7 @@ async function sendAuthorizedDocFrame(item: DocFanoutItem): Promise<SingleDocAut
         `SELECT d.id
            FROM documents d
            JOIN company_members cm ON cm.company_id = d.company_id AND cm.user_id = $2
-           JOIN users u ON u.id = cm.user_id AND u.deleted_at IS NULL
+           JOIN users u ON u.id = cm.user_id AND u.deleted_at IS NULL AND u.suspended_at IS NULL
            JOIN participants p
              ON p.id = cm.user_id
             AND p.company_id = d.company_id
@@ -467,6 +535,7 @@ async function sendAuthorizedDocFrame(item: DocFanoutItem): Promise<SingleDocAut
       if (!authorized.rowCount) {
         await client.query('ROLLBACK')
         detachDocSubscription(item.c, item.documentId, item.subRec)
+        void evictInactiveWsClients([item.c.userId]).catch(() => {})
         return 'revoked'
       }
       if (!itemIsLive(item)) {
@@ -529,7 +598,7 @@ async function authorizeDocBatch(items: DocFanoutItem[]): Promise<DocBatchResult
            JOIN company_members cm
              ON cm.company_id = d.company_id
             AND cm.user_id = ANY($2::text[])
-           JOIN users u ON u.id = cm.user_id AND u.deleted_at IS NULL
+           JOIN users u ON u.id = cm.user_id AND u.deleted_at IS NULL AND u.suspended_at IS NULL
            JOIN participants p
              ON p.id = cm.user_id
             AND p.company_id = d.company_id
@@ -540,9 +609,11 @@ async function authorizeDocBatch(items: DocFanoutItem[]): Promise<DocBatchResult
         [eligible[0]?.documentId, userIds],
       )
       const authorized = new Set(rows.map((row) => row.user_id))
+      const unauthorizedUsers = new Set<string>()
       for (const item of eligible) {
         if (!authorized.has(item.c.userId)) {
           detachDocSubscription(item.c, item.documentId, item.subRec)
+          unauthorizedUsers.add(item.c.userId)
           continue
         }
         if (!itemIsLive(item)) {
@@ -555,6 +626,9 @@ async function authorizeDocBatch(items: DocFanoutItem[]): Promise<DocBatchResult
         if (!sendSerialized(item.c.ws, item.payload)) detachAndTerminate(item)
       }
       await client.query('COMMIT')
+      if (unauthorizedUsers.size > 0) {
+        void evictInactiveWsClients(unauthorizedUsers).catch(() => {})
+      }
       return { contended: false, fallback: [] }
     } catch (error) {
       await client.query('ROLLBACK').catch(() => {})
@@ -748,7 +822,7 @@ async function withAuthorizedDocOperation(
             `SELECT d.company_id
                FROM documents d
                JOIN company_members cm ON cm.company_id = d.company_id AND cm.user_id = $2
-               JOIN users u ON u.id = cm.user_id AND u.deleted_at IS NULL
+               JOIN users u ON u.id = cm.user_id AND u.deleted_at IS NULL AND u.suspended_at IS NULL
                JOIN participants p
                  ON p.id = cm.user_id
                 AND p.company_id = d.company_id
@@ -761,6 +835,7 @@ async function withAuthorizedDocOperation(
           if (!rows[0] || c.closed || c.docSubs.get(documentId) !== subRec) {
             await client.query('ROLLBACK')
             detachDocSubscription(c, documentId, subRec)
+            void evictInactiveWsClients([c.userId]).catch(() => {})
             return false
           }
           taskStarted = true
@@ -817,6 +892,7 @@ async function handleDocFrame(c: AuthedSocket, msg: Record<string, unknown>): Pr
     if (c.closed) return
     if (!companyId) {
       sendJson(c.ws, { type: 'doc.error', documentId, error: 'not found' })
+      void evictInactiveWsClients([c.userId]).catch(() => {})
       return
     }
     let subRec: DocSubscriber
@@ -978,7 +1054,7 @@ export async function processDocMention(args: {
             OR EXISTS (
               SELECT 1 FROM users u
               JOIN company_members cm ON cm.user_id = u.id AND cm.company_id = p.company_id
-              WHERE u.id = p.id AND u.deleted_at IS NULL
+              WHERE u.id = p.id AND u.deleted_at IS NULL AND u.suspended_at IS NULL
             )
           )
         ORDER BY p.id FOR SHARE`,
@@ -1124,7 +1200,7 @@ async function postDocMentionWake(args: {
             OR EXISTS (
               SELECT 1 FROM users u
               JOIN company_members cm ON cm.user_id = u.id AND cm.company_id = p.company_id
-              WHERE u.id = p.id AND u.deleted_at IS NULL
+              WHERE u.id = p.id AND u.deleted_at IS NULL AND u.suspended_at IS NULL
             )
           )
         ORDER BY p.id FOR SHARE`,
@@ -1291,12 +1367,17 @@ export function attachWebSocket(httpServer: Server) {
     }
 
     if (earlyClosed) return
-    let companies: Set<string>
+    let companies: Set<string> | null
     try {
-      companies = await loadMemberships(session.userId)
+      companies = await loadActiveUserMemberships(session.userId)
     } catch (error) {
       console.warn(`[ws] membership lookup failed (${ip})`, error)
       try { ws.close(1011, 'membership lookup failed') } catch { /* ignore */ }
+      return
+    }
+    if (!companies) {
+      console.log(`[ws] rejecting suspended/deleted user (${ip}, user=${session.userId})`)
+      try { ws.close(4403, 'account unavailable') } catch { /* ignore */ }
       return
     }
     if (earlyClosed) return
@@ -1466,6 +1547,9 @@ export function attachWebSocket(httpServer: Server) {
   // of a real disconnect.
   const HEARTBEAT_MS = 30_000
   const heartbeat = setInterval(() => {
+    void evictInactiveWsClients().catch((error) => {
+      console.warn('[ws] inactive client sweep failed', error)
+    })
     for (const c of clients) {
       if (!c.isAlive) {
         // Missed two ticks in a row — kill it. terminate() bypasses the
