@@ -38,12 +38,14 @@ function alive(pid: number): boolean {
 }
 
 /** Run the real `--stop` in a child, so it reads OUR sandbox HOME rather than
- *  the developer's — CONFIG_DIR is resolved once, at module load. */
+ *  the developer's — CONFIG_DIR is resolved once, at module load. Also bound
+ *  candidate sweeps to direct children of this test runner so `npm test` on a
+ *  developer machine can never touch a real paired daemon outside this test. */
 async function runStop(home: string): Promise<string> {
   const script = `const { runComputerDaemon } = await import(${JSON.stringify(DAEMON)}); await runComputerDaemon(['--stop'])`
   const child = spawn(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], {
     cwd: REPO_ROOT,
-    env: { ...process.env, HOME: home },
+    env: { ...process.env, HOME: home, CUMORA_STOP_SCOPE_PPID: String(process.pid) },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   let out = ''
@@ -119,5 +121,21 @@ test('a recycled pid in running.json is not killed', { skip: isWindows }, async 
     assert.equal(alive(stranger.pid), true, `--stop killed an unrelated process. Output:\n${out}`)
   } finally {
     try { stranger.kill('SIGKILL') } catch { /* gone */ }
+  }
+})
+
+test('--stop in a sandbox HOME spares a live daemon running under another HOME', { skip: isWindows }, async () => {
+  const sandboxHome = await sandbox()
+  const devHome = await sandbox()
+  const sandboxDaemon = spawnDecoy(sandboxHome, ['--server', 'https://api.cumora.ai'])
+  const devDaemon = spawnDecoy(devHome, ['--server', 'https://api.cumora.ai'])
+  try {
+    const out = await runStop(sandboxHome)
+    await settle()
+    assert.equal(alive(sandboxDaemon.pid), false, `sandbox daemon survived --stop. Output:\n${out}`)
+    assert.equal(alive(devDaemon.pid), true, `--stop killed a daemon running under another HOME. Output:\n${out}`)
+  } finally {
+    sandboxDaemon.kill()
+    devDaemon.kill()
   }
 })

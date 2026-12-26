@@ -2,7 +2,13 @@ import { createServer, type Server } from 'node:http'
 import { after, before, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { pool } from '../db/pool.js'
-import { drainRealtimeOutbox, enqueueBroadcast } from '../realtime-outbox.js'
+import {
+  drainRealtimeOutbox,
+  enqueueBroadcast,
+  nudgeRealtimeOutbox,
+  startRealtimeOutboxWorker,
+  stopRealtimeOutboxWorker,
+} from '../realtime-outbox.js'
 import { CH_DOC_MENTION, type BroadcastEvent, type DocMentionEvent } from '../redis.js'
 import { processDocMention } from '../ws.js'
 import {
@@ -292,4 +298,61 @@ test('[integration] a well-formed emoji is untouched', async () => {
     [id],
   )
   assert.equal(rows[0].body, 'ship it \u{1F680} done')
+})
+
+test('[integration] nudges arriving mid-drain and full batches trigger immediate re-drain without waiting for the 1s poll interval', async () => {
+  const delivered: string[] = []
+  let releaseFirstPublish!: () => void
+  const firstPublishStarted = new Promise<void>((resolve) => {
+    startRealtimeOutboxWorker({
+      // Long poll interval proves only the immediate re-drain latch can deliver
+      // events 2 and 3 within the 500ms test budget.
+      intervalMs: 10_000,
+      batchSize: 2,
+      publishFn: async (_channel, event) => {
+        const id = String((event as { seq?: number }).seq ?? '')
+        if (id === '1') {
+          resolve()
+          await new Promise<void>((open) => { releaseFirstPublish = open })
+        }
+        delivered.push(id)
+      },
+    })
+  })
+
+  try {
+    await enqueueBroadcast(pool, 'message:new', {
+      type: 'message.new',
+      companyId: COMPANY_ID,
+      conversationId: 'c-redrain',
+      seq: 1,
+    } as unknown as BroadcastEvent)
+    nudgeRealtimeOutbox()
+
+    await firstPublishStarted
+
+    // While batch 1 is in flight, commit 3 more rows (> batchSize=2) and nudge.
+    // Unpatched workerRunning dropped this nudge and stalled until the interval.
+    for (const seq of [2, 3, 4]) {
+      await enqueueBroadcast(pool, 'message:new', {
+        type: 'message.new',
+        companyId: COMPANY_ID,
+        conversationId: 'c-redrain',
+        seq,
+      } as unknown as BroadcastEvent)
+    }
+    nudgeRealtimeOutbox()
+
+    const startedWait = Date.now()
+    releaseFirstPublish()
+
+    while (delivered.length < 4 && Date.now() - startedWait < 800) {
+      await new Promise((r) => setTimeout(r, 15))
+    }
+
+    assert.deepEqual(delivered, ['1', '2', '3', '4'], 'all mid-drain and overflow rows must drain immediately')
+    assert.ok(Date.now() - startedWait < 800, 're-drain must not wait for the periodic timer')
+  } finally {
+    stopRealtimeOutboxWorker()
+  }
 })
