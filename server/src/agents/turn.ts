@@ -70,6 +70,7 @@ import {
   SUMMARIZE_THRESHOLD as STEER_SUMMARIZE_THRESHOLD,
   type SteerItem,
 } from './steer.js'
+import { recordSeen } from './seen-boundary.js'
 
 interface InboxAttachment {
   url: string
@@ -2158,6 +2159,25 @@ export async function runAgentTurn(agentId: string, options: AgentTurnOptions = 
     } catch {
       // Best-effort visibility — Redis trouble shouldn't fail the
       // whole wake. Just skip the section.
+    }
+  }
+
+  // Record the high-water sequence per conversation actually rendered into the
+  // big-brain wake prompt (matching `/runtime/inbox` on the BYOA path). Placed
+  // after every skip/triage/synthetic gate so skipped wakes never advance the
+  // agent's seen boundary or read cursor.
+  const showsConversationContext =
+    !isBackgroundScanWake && !isIdleWake && (!isBriefedManualWake || inbox.length > 0)
+  if (showsConversationContext) {
+    const perConvoMaxSeq = new Map<string, number>()
+    for (const row of [...inbox, ...context]) {
+      const cur = perConvoMaxSeq.get(row.conversation_id) ?? 0
+      if (row.sequence > cur) perConvoMaxSeq.set(row.conversation_id, row.sequence)
+    }
+    if (perConvoMaxSeq.size > 0) {
+      await Promise.all(
+        [...perConvoMaxSeq.entries()].map(([cid, maxSeq]) => recordSeen(agentId, cid, maxSeq)),
+      )
     }
   }
 

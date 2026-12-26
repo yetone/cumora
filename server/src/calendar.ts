@@ -182,12 +182,13 @@ export async function postDispatchMessage(args: {
     // Author: Calendar itself. The creator is preserved in the payload, but the
     // agent should read this as a scheduled Calendar event, not as the creator
     // manually sending a generic system row.
-    await client.query(
-      `INSERT INTO messages (id, conversation_id, author_id, kind, body, sequence, company_id)
-       VALUES ($1,$2,$3,'system',$4,$5,$6)`,
+    const { rows: [{ created_at: createdAt }] } = await client.query<{ created_at: Date | string }>(
+      `INSERT INTO messages (id, conversation_id, author_id, kind, body, sequence, company_id, created_at)
+       VALUES ($1,$2,$3,'system',$4,$5,$6,clock_timestamp())
+       RETURNING created_at`,
       [messageId, conversationId, CALENDAR_SYSTEM_AUTHOR_ID, body, sequence, event.company_id],
     )
-    if (bumpRoom) await client.query(`UPDATE conversations SET updated_at = NOW() WHERE id = $1`, [conversationId])
+    if (bumpRoom) await client.query(`UPDATE conversations SET updated_at = clock_timestamp() WHERE id = $1`, [conversationId])
     await enqueueBroadcast(client, CH_MESSAGE_NEW, {
       type: 'message.new',
       conversationId,
@@ -199,7 +200,7 @@ export async function postDispatchMessage(args: {
         kind: 'system',
         body,
         sequence,
-        at: new Date().toISOString(),
+        at: new Date(createdAt).toISOString(),
       },
     })
     return messageId

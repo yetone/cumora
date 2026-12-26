@@ -2427,18 +2427,20 @@ async function cmdReply(
     parsed.flags['attach-text'] && !parsed.flags['attach-text-content']
   const finalBody = consumedAsTextContent ? '' : body
 
-  // Atomically claim next sequence + check verbatim-dup + INSERT, all in
-  // ONE transaction. The conversation_counters UPSERT takes a row-level
-  // lock (ON CONFLICT DO UPDATE), and that lock stays held until COMMIT —
-  // serializing every concurrent cumora-reply to the same convo through
-  // this critical section. While we hold the lock, we re-check the last
-  // peer message body against our draft (committed visibility — we'll
-  // see any peer INSERT that committed before our sequence claim).
-  // If verbatim-dup, ROLLBACK and return HELD. This closes the TOCTOU
-  // race that the pre-INSERT verbatim check has — two agents 2s apart
-  // both passing read-phase, then both writing.
+  // Atomically lock participant + conversation + claim next sequence + check
+  // verbatim-dup + INSERT, all in ONE transaction. Locking `conversations`
+  // FOR UPDATE OF c up front (matching lockAuthorAndRoom / withLockedConversationMember
+  // in participant -> conversation -> conversation_counters order) prevents two
+  // agents replying concurrently in the same room from both taking FOR SHARE OF c
+  // and deadlocking (40P01) when the first upgrades c via UPDATE conversations
+  // while the second waits on conversation_counters. While we hold the lock, we
+  // re-check the last peer message body against our draft (committed visibility —
+  // we see any peer INSERT that committed before our lock). If verbatim-dup,
+  // ROLLBACK and return HELD.
+  const seenSeq = await getSeen(me, convoId)
   const messageId = `m-${randomUUID()}`
   let sequence: number
+  let hasUnseenPeerBeforeReply = false
   const txClient = await pool.connect()
   try {
     await txClient.query('BEGIN')
@@ -2453,7 +2455,7 @@ async function cmdReply(
       ? await txClient.query(
         `SELECT c.id FROM conversations c
           WHERE c.id = $1 AND c.company_id = $2
-          FOR SHARE OF c`,
+          FOR UPDATE OF c`,
         [convoId, companyId],
       )
       : null
@@ -2525,19 +2527,88 @@ async function cmdReply(
         }
       }
     }
-    await txClient.query(
-      `INSERT INTO messages (id, conversation_id, author_id, kind, body, sequence, attachment, attachments, quoted_message_id, company_id)
-       VALUES ($1,$2,$3,'text',$4,$5,$6::jsonb,$7::jsonb,$8,$9)`,
+    // Stamp created_at with clock_timestamp() rather than transaction-start
+    // NOW() so a reply that waited on the room lock never commits with a
+    // timestamp earlier than peer messages committed while it waited.
+    const { rows: [{ created_at: createdAt }] } = await txClient.query<{ created_at: Date | string }>(
+      `INSERT INTO messages (id, conversation_id, author_id, kind, body, sequence, attachment, attachments, quoted_message_id, company_id, created_at)
+       VALUES ($1,$2,$3,'text',$4,$5,$6::jsonb,$7::jsonb,$8,$9,clock_timestamp())
+       RETURNING created_at`,
       [messageId, convoId, me, finalBody, sequence, attachment ? JSON.stringify(attachment) : null,
         attachment ? JSON.stringify([attachment]) : '[]', resolvedQuotedId, companyId],
     )
-    await txClient.query(`UPDATE conversations SET updated_at = NOW() WHERE id = $1`, [convoId])
-    await txClient.query(
-      `INSERT INTO conversation_reads (user_id, conversation_id, last_read_at)
-       VALUES ($1, $2, NOW())
-       ON CONFLICT (user_id, conversation_id) DO UPDATE SET last_read_at = NOW()`,
-      [me, convoId],
-    )
+    await txClient.query(`UPDATE conversations SET updated_at = clock_timestamp() WHERE id = $1`, [convoId])
+    // Advance conversation_reads monotonically ONLY to the highest message in
+    // this room that the agent was actually shown (via seenSeq or --quote),
+    // never to NOW() — stamping NOW() silently buries peer/human messages that
+    // arrived mid-turn (e.g. in a 2-member DM or before --continue) without
+    // ever surfacing them to loadInbox. Exclude our just-inserted `messageId`
+    // by `id <> ...` (rather than `sequence < ...`) so rooms whose opening row
+    // was inserted before `conversation_counters` was seeded still match `seq=1`.
+    // When seenSeq === 0 and no message was quoted, fall back to the latest
+    // pre-existing row, inserting nothing if the room had no prior messages.
+    const monotonicReadUpsert = `
+      INSERT INTO conversation_reads (user_id, conversation_id, last_read_at, last_read_message_id)
+      SELECT $1, $2, seen_msg.created_at, seen_msg.id FROM seen_msg
+      ON CONFLICT (user_id, conversation_id) DO UPDATE SET
+        last_read_at = CASE
+          WHEN ROW(EXCLUDED.last_read_at, EXCLUDED.last_read_message_id)
+             > ROW(conversation_reads.last_read_at, conversation_reads.last_read_message_id)
+          THEN EXCLUDED.last_read_at ELSE conversation_reads.last_read_at END,
+        last_read_message_id = CASE
+          WHEN ROW(EXCLUDED.last_read_at, EXCLUDED.last_read_message_id)
+             > ROW(conversation_reads.last_read_at, conversation_reads.last_read_message_id)
+          THEN EXCLUDED.last_read_message_id ELSE conversation_reads.last_read_message_id END`
+    if (seenSeq > 0) {
+      await txClient.query(
+        `WITH seen_msg AS (
+           SELECT created_at, id
+             FROM messages
+            WHERE conversation_id = $2
+              AND id <> $5
+              AND (sequence <= $3 OR id = $4)
+            ORDER BY created_at DESC, id DESC
+            LIMIT 1
+         )
+         ${monotonicReadUpsert}`,
+        [me, convoId, seenSeq, resolvedQuotedId, messageId],
+      )
+      const unseenPeers = await txClient.query(
+        `SELECT 1 FROM messages
+          WHERE conversation_id = $1
+            AND author_id <> $2
+            AND id <> $3
+            AND sequence > $4
+            AND ($5::text IS NULL OR id <> $5)
+          LIMIT 1`,
+        [convoId, me, messageId, seenSeq, resolvedQuotedId],
+      )
+      hasUnseenPeerBeforeReply = Boolean(unseenPeers.rowCount)
+    } else if (resolvedQuotedId !== null) {
+      await txClient.query(
+        `WITH seen_msg AS (
+           SELECT created_at, id
+             FROM messages
+            WHERE conversation_id = $2
+              AND id = $3
+         )
+         ${monotonicReadUpsert}`,
+        [me, convoId, resolvedQuotedId],
+      )
+    } else {
+      await txClient.query(
+        `WITH seen_msg AS (
+           SELECT created_at, id
+             FROM messages
+            WHERE conversation_id = $2
+              AND id <> $3
+            ORDER BY created_at DESC, id DESC
+            LIMIT 1
+         )
+         ${monotonicReadUpsert}`,
+        [me, convoId, messageId],
+      )
+    }
     const ask = await card?.attach(txClient, { id: messageId, companyId })
     await enqueueBroadcast(txClient, CH_MESSAGE_NEW, {
       type: 'message.new',
@@ -2550,7 +2621,7 @@ async function cmdReply(
         kind: 'text',
         body: finalBody,
         sequence,
-        at: new Date().toISOString(),
+        at: new Date(createdAt).toISOString(),
         attachment: attachment ?? undefined,
         attachments: attachment ? [attachment] : [],
         quotedMessageId: resolvedQuotedId ?? undefined,
@@ -2589,15 +2660,20 @@ async function cmdReply(
     body: finalBody,
     companyId,
   })
-  // Advance the Redis "seen" boundary to my own just-inserted seq, so the
-  // freshness preflight on my NEXT cumora reply compares against the post-
-  // insertion state (peer messages with seq <= mine are "things I obviously
-  // saw"; only seq > mine would trip a HOLD). Pure Redis side-effect — does
-  // NOT touch conversation_reads.last_read_at or anything else loadInbox
-  // depends on.
-  await recordSeen(me, convoId, sequence).catch((error) => {
-    console.warn(`[reply] message ${messageId} committed but seen-boundary update failed`, error)
-  })
+  // Advance the Redis "seen" boundary to my own just-inserted seq when no
+  // unshown peer message sits between seenSeq and sequence, so the freshness
+  // preflight on my next cumora reply compares against the post-insertion
+  // state. When an unseen peer message arrived mid-turn (e.g. in a 2-member DM
+  // or before --continue), keep the lower boundary so a second reply in the
+  // same turn cannot mark that unshown peer message as seen or read.
+  const nextSeenSeq = hasUnseenPeerBeforeReply
+    ? Math.max(seenSeq, quotedSummary?.sequence ?? 0)
+    : sequence
+  if (nextSeenSeq > 0) {
+    await recordSeen(me, convoId, nextSeenSeq).catch((error) => {
+      console.warn(`[reply] message ${messageId} committed but seen-boundary update failed`, error)
+    })
+  }
   // Remember which run posted this, so the announce-then-deliver exemption
   // above can recognise the delivery that follows an intent message — and
   // stop recognising it after the second post.

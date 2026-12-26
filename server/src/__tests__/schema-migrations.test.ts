@@ -36,6 +36,7 @@ const { codingSessionTelemetryChecksum } = await import('../db/migrations/0021-c
 const { codingSessionControlChecksum } = await import('../db/migrations/0022-coding-session-control.js')
 const { attachmentOwnershipChecksum } = await import('../db/migrations/0023-attachment-ownership.js')
 const { agentMascotChecksum } = await import('../db/migrations/0024-agent-mascot.js')
+const { humanReadSequenceChecksum } = await import('../db/migrations/0025-human-read-sequence.js')
 const { verifySchemaCompatibility } = await import('../db/schema-version.js')
 type SchemaVersionQueryable = import('../db/schema-version.js').SchemaVersionQueryable
 
@@ -137,6 +138,11 @@ test('the attachment ownership migration matches its immutable manifest checksum
 test('the agent mascot migration matches its immutable manifest checksum', () => {
   assert.equal(SCHEMA_MIGRATIONS[23].name, '0024_agent_mascot')
   assert.equal(agentMascotChecksum(), SCHEMA_MIGRATIONS[23].checksum)
+})
+
+test('the human read sequence migration matches its immutable manifest checksum', () => {
+  assert.equal(SCHEMA_MIGRATIONS[24].name, '0025_human_read_sequence')
+  assert.equal(humanReadSequenceChecksum(), SCHEMA_MIGRATIONS[24].checksum)
 })
 
 test('the migration owner accepts an exact prefix and reports its pending suffix', () => {
