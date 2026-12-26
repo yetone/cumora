@@ -169,7 +169,6 @@ export async function bootNative(): Promise<void> {
   try {
     App.addListener('appUrlOpen', (event: URLOpenListenerEvent) => {
       if (!event.url) return
-      console.log('[native] appUrlOpen', event.url)
       void handleDeepLink(event.url)
     })
   } catch (err) {
@@ -204,7 +203,6 @@ async function handleDeepLink(rawUrl: string): Promise<void> {
       const hash = hashIdx >= 0
         ? rawUrl.slice(hashIdx)
         : (qIdx >= 0 ? `#${rawUrl.slice(qIdx + 1)}` : '')
-      console.log('[native] OAuth deep link, hash=', hash)
       if (hash) {
         history.replaceState(null, '', location.pathname + location.search + hash)
         window.dispatchEvent(new CustomEvent('cumora:oauth-token', { detail: hash }))
@@ -214,7 +212,8 @@ async function handleDeepLink(rawUrl: string): Promise<void> {
     }
     window.dispatchEvent(new CustomEvent('cumora:deep-link', { detail: rawUrl }))
   } catch (err) {
-    console.warn('[native] deep-link parse failed', rawUrl, err)
+    // Never log rawUrl — OAuth callback links carry a live session token.
+    console.warn('[native] deep-link parse failed', err)
   }
 }
 

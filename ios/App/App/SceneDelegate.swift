@@ -12,8 +12,8 @@ import Capacitor
  * Without this class, cumora:// URLs fired while the WebView is in
  * the foreground (e.g. the OAuth redirect from SFSafariViewController)
  * are silently dropped by iOS and our `@capacitor/app` listener never
- * fires. The Swift NSLog below makes the bridge easy to verify in
- * `xcrun simctl spawn booted log stream`.
+ * fires. The Swift NSLog below logs only the scheme (never the raw URL,
+ * whose fragment carries the OAuth session token).
  */
 class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
@@ -24,7 +24,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         // to do anything here besides accept the scene — Capacitor's
         // bridge controller is already wired into the storyboard.
         if let urlContext = connectionOptions.urlContexts.first {
-            NSLog("[Cumora] SceneDelegate willConnect url=%@", urlContext.url.absoluteString)
+            NSLog("[Cumora] SceneDelegate willConnect scheme=%@", urlContext.url.scheme ?? "<none>")
             ApplicationDelegateProxy.shared.application(UIApplication.shared, open: urlContext.url, options: [:])
         }
     }
@@ -36,7 +36,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         // `capacitorOpenURLNotification` that @capacitor/app subscribes
         // to, which becomes the `appUrlOpen` event in JS.
         guard let urlContext = URLContexts.first else { return }
-        NSLog("[Cumora] SceneDelegate openURLContexts url=%@", urlContext.url.absoluteString)
+        NSLog("[Cumora] SceneDelegate openURLContexts scheme=%@", urlContext.url.scheme ?? "<none>")
         ApplicationDelegateProxy.shared.application(UIApplication.shared, open: urlContext.url, options: [:])
     }
 
