@@ -34,7 +34,7 @@ import {
 import type { GithubAuthJob } from '../../../../shared/github-auth'
 
 /** The order people look for engines in; anything unknown goes last. */
-const CLI_ORDER = ['claude', 'cursor', 'codex', 'grok', 'opencode', 'pi', 'gemini', 'qwen', 'zcode', 'maka', 'omp', 'hermes']
+const CLI_ORDER = ['claude', 'cursor', 'codex', 'grok', 'opencode', 'pi', 'gemini', 'qwen', 'zcode', 'maka', 'omp', 'kimi', 'hermes']
 
 const STATUS: Record<string, { tone: Tone; label: MessageKey }> = {
   online: { tone: 'ok', label: 'me.computers.status.online' },
