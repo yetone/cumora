@@ -15,6 +15,8 @@ export interface AuthCompany {
   role: string
   /** plan tier of the company (owner's tier). 'free' agents are BYOA-only. */
   tier?: 'free' | 'pro' | 'max' | string
+  /** Whether regular workspace members may create, edit, fire, and re-hire agents. */
+  membersCanManageAgents?: boolean
 }
 
 export interface AuthUser {
@@ -45,6 +47,7 @@ interface AuthState {
   setServerCapabilities: (caps: ServerCapabilities) => void
   setActiveCompany: (id: string) => void
   addCompany: (c: AuthCompany) => void
+  setCompanySettings: (id: string, patch: Pick<AuthCompany, 'membersCanManageAgents'>) => void
   removeCompany: (id: string, nextCompanyId: string | null) => boolean
   clear: () => void
   markReady: () => void
@@ -143,6 +146,11 @@ export const useAuth = create<AuthState>((set) => ({
     if (prevId && prevId !== c.id) {
       resetWorkspaceStores()
     }
+  },
+  setCompanySettings(id, patch) {
+    set((s) => ({
+      companies: s.companies.map((c) => (c.id === id ? { ...c, ...patch } : c)),
+    }))
   },
   /** Apply the authoritative result of deleting a workspace immediately.
    * The realtime bridge still reconciles with /auth/me, but no longer needs

@@ -189,6 +189,17 @@ export function useAdmin(): boolean {
   })
 }
 
+/** Whether the viewer can create, edit, fire, and re-hire agents in the active
+ *  workspace: owners and admins always, and regular members when the workspace
+ *  enables `membersCanManageAgents`. */
+export function useCanManageAgents(): boolean {
+  return useAuth((s) => {
+    const active = s.companies.find((c) => c.id === s.activeCompanyId)
+    if (!active) return false
+    return active.role === 'owner' || active.role === 'admin' || active.membersCanManageAgents === true
+  })
+}
+
 /** Open the ⌘K palette (chat/Palette.tsx). */
 export function openPalette(): void {
   window.dispatchEvent(new CustomEvent('nx:palette'))

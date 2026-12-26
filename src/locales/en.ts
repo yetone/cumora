@@ -2403,6 +2403,8 @@ export const en = {
   'me.workspace.firedAgentsHint': 'Fired agents keep their memory, workspace, and message history. Re-hire one and it picks up where it left off.',
   'me.workspace.firedNone': 'No fired agents.',
   'me.workspace.memberActions': 'Actions for {name}',
+  'me.workspace.memberAgents': 'Members can manage agents',
+  'me.workspace.memberAgentsHint': 'Let members hire, edit, fire, and re-hire agents in this workspace. Workspace settings and computer security stay with owners and admins.',
   'me.workspace.members': 'Members',
   'me.workspace.membersHint': 'Who can open this workspace and what they can change.',
   'me.workspace.newButton': 'Create…',
