@@ -4,15 +4,23 @@ from the full-bleed 1024×1024 app icon master (`build/icon.png`), and the
 standalone transparent logos (public/logo.png, website/assets/logo.png) from
 the transparent mascot master (`build/icon.src.png`). The favicons and the
 menu-bar templates are drawn as SVG; scripts-gen-small-icons.mjs renders them.
+The macOS icons, icon.icns and the Dock's build/icon-mac.png, have the shape of
+a Mac app icon drawn in; every other icon is the full square.
 """
 from pathlib import Path
 import os
 import shutil
 import subprocess
 import tempfile
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFilter
 
 SIZE = 1024
+# The tile and the shadow macOS 26 draws for an app icon on a 1024px canvas.
+MAC_TILE = 824
+MAC_RADIUS = 216
+MAC_SHADOW_OFFSET = 8
+MAC_SHADOW_BLUR = 16
+MAC_SHADOW_ALPHA = 61
 LOGO_SIZE = 512
 LOGO_PADDING = 24
 
@@ -46,7 +54,22 @@ if master.size != (SIZE, SIZE):
     master = master.resize((SIZE, SIZE), Image.LANCZOS)
     master.save('build/icon.png', optimize=True)
 
-# 3. Desktop multi-size PNGs, Windows ICO, and macOS ICNS.
+# 3. The master in the shape of a Mac app icon, for the images macOS shows as they
+# are: the one the running app gives the Dock and, before macOS 26, the ICNS.
+inset = (SIZE - MAC_TILE) // 2
+corners = Image.new('L', (MAC_TILE * 4, MAC_TILE * 4), 0)
+ImageDraw.Draw(corners).rounded_rectangle((0, 0, MAC_TILE * 4 - 1, MAC_TILE * 4 - 1), MAC_RADIUS * 4, fill=255)
+corners = corners.resize((MAC_TILE, MAC_TILE), Image.LANCZOS)
+tile = master.resize((MAC_TILE, MAC_TILE), Image.LANCZOS)
+tile.putalpha(corners)
+shadow = Image.new('L', (SIZE, SIZE), 0)
+shadow.paste(corners.point(lambda a: a * MAC_SHADOW_ALPHA // 255), (inset, inset + MAC_SHADOW_OFFSET))
+mac_icon = Image.new('RGBA', (SIZE, SIZE), (0, 0, 0, 0))
+mac_icon.putalpha(shadow.filter(ImageFilter.GaussianBlur(MAC_SHADOW_BLUR)))
+mac_icon.alpha_composite(tile, (inset, inset))
+mac_icon.save('build/icon-mac.png', optimize=True)
+
+# 4. Desktop multi-size PNGs, Windows ICO, and macOS ICNS.
 icons_dir = Path('build/icons')
 icons_dir.mkdir(parents=True, exist_ok=True)
 for sz in (16, 24, 32, 48, 64, 128, 256, 512, 1024):
@@ -75,13 +98,13 @@ if shutil.which('iconutil'):
             ('icon_512x512@2x.png', 1024),
         ]
         for fname, px in slots:
-            master.resize((px, px), Image.LANCZOS).save(iconset / fname)
+            mac_icon.resize((px, px), Image.LANCZOS).save(iconset / fname)
         subprocess.run(['iconutil', '-c', 'icns', str(iconset), '-o', str(icons_dir / 'icon.icns')], check=True)
     print('[mac-icon] built build/icons/*.png, icon.ico, and icon.icns')
 else:
     print('[mac-icon] built build/icons/*.png and icon.ico (iconutil unavailable outside macOS)')
 
-# 4. Web/PWA icon derivatives from the full-bleed master.
+# 5. Web/PWA icon derivatives from the full-bleed master.
 master.resize((512, 512), Image.LANCZOS).save('public/icon.png', optimize=True)
 icon_192 = master.resize((192, 192), Image.LANCZOS)
 icon_192.save('public/icon-192.png', optimize=True)

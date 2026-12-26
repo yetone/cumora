@@ -598,10 +598,11 @@ function startAuthLoopback() {
   authLoopbackServer = server
 }
 
-// Resolve once — used for `BrowserWindow.icon` (Win/Linux taskbar) and for
-// `app.dock.setIcon` on macOS so the dock / cmd-tab in dev mode show the
-// cumora cloud instead of Electron's default.
+// Resolve once — used for `BrowserWindow.icon` (Win/Linux taskbar).
 const ICON_PATH = path.join(app.getAppPath(), 'build', 'icon.png')
+// Used for `app.dock.setIcon`. macOS shows an image from there exactly as it is,
+// so this file has the rounded tile and the margin of a Mac app icon drawn in.
+const DOCK_ICON_PATH = path.join(app.getAppPath(), 'build', 'icon-mac.png')
 const DOCK_ICON_SIZE = 1024
 const DOCK_UNREAD_DOT = {
   cx: 770,
@@ -743,12 +744,12 @@ function positionNotificationWindow() {
 let pendingPushes = []
 let notificationReady = false
 let dockUnreadDotVisible = false
-let dockCleanIcon = null
 let dockUnreadIcon = null
 
+/** `null` gives the Dock back the icon of the app bundle, which macOS draws
+ *  like every other app's. In dev that bundle is Electron's, not Cumora's. */
 function getDockCleanIcon() {
-  if (!dockCleanIcon) dockCleanIcon = nativeImage.createFromPath(ICON_PATH)
-  return dockCleanIcon
+  return isDev ? nativeImage.createFromPath(DOCK_ICON_PATH) : null
 }
 
 /** Paint the unread dot straight into an app-icon bitmap, in place.
@@ -812,7 +813,7 @@ function paintDockUnreadDot(buf, width, height) {
 
 function getDockUnreadIcon() {
   if (dockUnreadIcon) return dockUnreadIcon
-  const base = nativeImage.createFromPath(ICON_PATH)
+  const base = nativeImage.createFromPath(DOCK_ICON_PATH)
   const { width, height } = base.getSize()
   // No icon on disk (or an undecodable one) — hand back the empty image and let
   // setDockUnreadDot's isEmpty() guard skip the update, exactly as before.
@@ -837,7 +838,7 @@ function setDockUnreadDot(visible) {
   try {
     app.dock.setBadge('')
     const img = dockUnreadDotVisible ? getDockUnreadIcon() : getDockCleanIcon()
-    if (!img.isEmpty()) app.dock.setIcon(img)
+    if (!img?.isEmpty()) app.dock.setIcon(img)
   } catch { /* swallow — Dock is macOS-only and not critical path */ }
   scheduleRegularDockRepair()
 }
@@ -1680,10 +1681,6 @@ app.whenReady().then(() => {
     // BrowserWindow we should never lose the regular activation policy,
     // but the call is cheap so we keep it as a defensive measure.
     scheduleRegularDockRepair()
-    try {
-      const img = nativeImage.createFromPath(ICON_PATH)
-      if (!img.isEmpty()) app.dock.setIcon(img)
-    } catch (_) { /* swallow — dev convenience only */ }
     setDockUnreadDot(dockUnreadDotVisible)
   }
 
