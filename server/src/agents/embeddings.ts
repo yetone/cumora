@@ -24,7 +24,18 @@ const EMBED_DIM = 1536
  *  recent inbox messages. */
 const MAX_INPUT_CHARS = 8000
 
-const client = new OpenAI({ apiKey: env.OPENAI_API_KEY })
+let client: OpenAI | null = null
+let clientApiKey: string | null = null
+
+function getEmbeddingsClient(): OpenAI | null {
+  const apiKey = env.OPENAI_API_KEY?.trim() ?? ''
+  if (!apiKey) return null
+  if (!client || clientApiKey !== apiKey) {
+    client = new OpenAI({ apiKey })
+    clientApiKey = apiKey
+  }
+  return client
+}
 
 /** Test-only override. When set, every {@link embedText} call returns
  *  whatever this function produces — bypassing the real OpenAI
@@ -43,8 +54,10 @@ export async function embedText(text: string): Promise<string | null> {
   const trimmed = (text ?? '').trim()
   if (!trimmed) return null
   if (testEmbedOverride) return testEmbedOverride(trimmed)
+  const openai = getEmbeddingsClient()
+  if (!openai) return null
   try {
-    const resp = await client.embeddings.create({
+    const resp = await openai.embeddings.create({
       model: EMBED_MODEL,
       input: trimmed.length > MAX_INPUT_CHARS ? trimmed.slice(0, MAX_INPUT_CHARS) : trimmed,
     })
@@ -80,6 +93,7 @@ export async function hasPgVector(): Promise<boolean> {
 export async function backfillMemoryEmbeddings(opts: { batchSize?: number; delayMs?: number } = {}): Promise<void> {
   const batchSize = opts.batchSize ?? 50
   const delayMs = opts.delayMs ?? 80
+  if (!testEmbedOverride && !(env.OPENAI_API_KEY?.trim())) return
   if (!(await hasPgVector())) return
   let processed = 0
   let failed = 0

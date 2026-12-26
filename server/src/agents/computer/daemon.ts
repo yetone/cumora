@@ -5058,6 +5058,45 @@ async function stopWindowsWatchdog(taskName: string): Promise<void> {
   }
 }
 
+async function parentPidForPid(pid: number): Promise<number | null> {
+  if (process.platform === 'win32') {
+    const command = `(Get-CimInstance Win32_Process -Filter "ProcessId = ${pid}" -ErrorAction SilentlyContinue).ParentProcessId`
+    const out = (await execFileP('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command])).stdout.trim()
+    const parsed = Number.parseInt(out, 10)
+    return Number.isInteger(parsed) && parsed > 0 ? parsed : null
+  }
+  const out = (await execFileP('ps', ['-p', String(pid), '-o', 'ppid='])).stdout.trim()
+  const parsed = Number.parseInt(out, 10)
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : null
+}
+
+/** Best-effort check that a `pgrep`-discovered process belongs to THIS daemon
+ *  home (`homedir()`), not a developer's live paired daemon in `~/.cumora`
+ *  while a test or second checkout runs `--stop` inside a sandbox `HOME`. */
+async function pidBelongsToCurrentHome(pid: number, targetHome: string): Promise<boolean> {
+  if (process.platform === 'linux') {
+    try {
+      const raw = await readFile(`/proc/${pid}/environ`, 'utf8')
+      for (const entry of raw.split('\0')) {
+        if (entry.startsWith('HOME=')) return resolve(entry.slice(5)) === resolve(targetHome)
+      }
+    } catch {
+      return true
+    }
+    return true
+  }
+  if (process.platform === 'darwin') {
+    try {
+      const { stdout } = await execFileP('ps', ['eww', '-p', String(pid), '-o', 'command='])
+      const match = stdout.match(/(?:^|\s)HOME=(\S+)/)
+      if (match?.[1]) return resolve(match[1]) === resolve(targetHome)
+    } catch {
+      return true
+    }
+  }
+  return true
+}
+
 /** Stop any RUNNING daemon process — the supervised one (after the service is
  *  uninstalled), a foreground one, or a stray/orphaned one. Sources: the pid the
  *  daemon records in running.json, plus an OS process sweep for "agent computer". We
@@ -5083,6 +5122,10 @@ async function killRunningDaemons(): Promise<void> {
   candidates.delete(process.pid)
   if (typeof process.ppid === 'number') candidates.delete(process.ppid)
 
+  const targetHome = homedir()
+  const rawScopePpid = process.env.CUMORA_STOP_SCOPE_PPID?.trim()
+  const scopePpid = rawScopePpid ? Number.parseInt(rawScopePpid, 10) : null
+
   // running.json is written by `doRun` itself, so a pid recorded there HAS
   // become the long-running daemon whatever its flags say. That matters because
   // one real daemon's command line does carry a one-shot flag: `--pair` on a
@@ -5094,13 +5137,17 @@ async function killRunningDaemons(): Promise<void> {
   // stale file whose pid the OS has recycled cannot make us kill a stranger.
   //
   // Every other candidate comes from a bare pgrep and carries no such evidence,
-  // so it keeps the strict rule — a sibling one-shot CLI must never be killed.
+  // so it keeps the strict rule — a sibling one-shot CLI must never be killed,
+  // and daemons running under a different HOME (or outside an explicit test
+  // parent-PID scope) are left untouched.
   const isVictimCommand = (pid: number, cmd: string): boolean =>
     pid === recordedPid ? isCumoraAgentCommand(cmd) : isStoppableDaemonCommand(cmd)
 
   const victims: number[] = []
   for (const pid of candidates) {
     try {
+      if (scopePpid && scopePpid > 0 && (await parentPidForPid(pid)) !== scopePpid) continue
+      if (pid !== recordedPid && !(await pidBelongsToCurrentHome(pid, targetHome))) continue
       if (isVictimCommand(pid, await commandLineForPid(pid))) victims.push(pid)
     } catch { /* gone */ }
   }

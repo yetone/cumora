@@ -54,3 +54,28 @@ test('backfillMemoryEmbeddings advances past a full batch of failed embeddings',
   assert.equal(pageQueries, 2)
   assert.deepEqual([...attempts], [['first', 1], ['second', 1]])
 })
+
+test('embeddings module loads cleanly when env.OPENAI_API_KEY is empty and degrades embedText to null', async () => {
+  const { spawnSync } = await import('node:child_process')
+  const envUrl = new URL('../env.ts', import.meta.url).href
+  const embeddingsUrl = new URL('../agents/embeddings.ts', import.meta.url).href
+  const script = [
+    `const { env } = await import(${JSON.stringify(envUrl)})`,
+    `env.OPENAI_API_KEY = ''`,
+    `const { embedText, __setEmbedTextOverrideForTesting } = await import(${JSON.stringify(embeddingsUrl)})`,
+    `const withoutKey = await embedText('remember this note')`,
+    `if (withoutKey !== null) throw new Error('expected null without OPENAI_API_KEY, got ' + withoutKey)`,
+    `__setEmbedTextOverrideForTesting(() => '[0.5]')`,
+    `const overridden = await embedText('remember this note')`,
+    `if (overridden !== '[0.5]') throw new Error('expected override to run without OPENAI_API_KEY, got ' + overridden)`,
+  ].join('; ')
+  const res = spawnSync(
+    process.execPath,
+    ['--import', 'tsx', '--input-type=module', '-e', script],
+    {
+      env: { ...process.env, OPENAI_API_KEY: 'boot-placeholder' },
+      encoding: 'utf8',
+    },
+  )
+  assert.equal(res.status, 0, `expected zero-key embeddings import to succeed:\n${res.stderr}`)
+})

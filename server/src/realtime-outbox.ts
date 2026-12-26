@@ -49,6 +49,12 @@ const workerId = `outbox-${process.pid}-${randomUUID().slice(0, 8)}`
 
 let workerTimer: NodeJS.Timeout | null = null
 let workerRunning = false
+let workerPending = false
+let workerScheduled = false
+let workerDrainOptions: {
+  publishFn?: (channel: string, event: BroadcastEvent) => Promise<void>
+  batchSize?: number
+} = {}
 let lastCleanupAt = 0
 
 export async function enqueueBroadcast(
@@ -249,10 +255,24 @@ export async function drainRealtimeOutbox(options: {
 }
 
 function runWorkerTick(): void {
-  if (workerRunning) return
+  if (!workerTimer) return
+  if (workerRunning) {
+    workerPending = true
+    return
+  }
   workerRunning = true
-  void drainRealtimeOutbox()
+  workerPending = false
+  const batchCap = Math.max(1, Math.min(workerDrainOptions.batchSize ?? BATCH_SIZE, 100))
+  void drainRealtimeOutbox(workerDrainOptions)
     .then((result) => {
+      // A full batch with no Redis failures means additional committed rows may
+      // already be waiting behind it. After a failure, wait for the interval so
+      // a degraded Redis gets a pause instead of spinning.
+      if (result.claimed >= batchCap && result.failed === 0) {
+        workerPending = true
+      } else if (result.failed > 0) {
+        workerPending = false
+      }
       if (result.failed > 0) {
         console.warn(`[outbox] ${result.failed} realtime event(s) delayed; Redis delivery will retry`)
       }
@@ -261,26 +281,54 @@ function runWorkerTick(): void {
       }
     })
     .catch((error) => {
+      workerPending = false
       console.warn('[outbox] drain failed', error instanceof Error ? error.message : error)
     })
-    .finally(() => { workerRunning = false })
+    .finally(() => {
+      workerRunning = false
+      if (workerPending && workerTimer) {
+        workerPending = false
+        nudgeRealtimeOutbox()
+      }
+    })
 }
 
 export function nudgeRealtimeOutbox(): void {
   if (!workerTimer) return
-  setImmediate(runWorkerTick)
+  if (workerRunning) {
+    workerPending = true
+    return
+  }
+  if (workerScheduled) return
+  workerScheduled = true
+  setImmediate(() => {
+    workerScheduled = false
+    runWorkerTick()
+  })
 }
 
-export function startRealtimeOutboxWorker(): NodeJS.Timeout {
+export function startRealtimeOutboxWorker(options: {
+  publishFn?: (channel: string, event: BroadcastEvent) => Promise<void>
+  batchSize?: number
+  intervalMs?: number
+} = {}): NodeJS.Timeout {
   if (workerTimer) return workerTimer
-  runWorkerTick()
-  workerTimer = setInterval(runWorkerTick, WORKER_INTERVAL_MS)
+  workerDrainOptions = {
+    publishFn: options.publishFn,
+    batchSize: options.batchSize,
+  }
+  const intervalMs = Math.max(10, options.intervalMs ?? WORKER_INTERVAL_MS)
+  workerTimer = setInterval(runWorkerTick, intervalMs)
   workerTimer.unref()
-  console.log(`[boot] realtime outbox running every ${WORKER_INTERVAL_MS}ms`)
+  runWorkerTick()
+  console.log(`[boot] realtime outbox running every ${intervalMs}ms`)
   return workerTimer
 }
 
 export function stopRealtimeOutboxWorker(): void {
   if (workerTimer) clearInterval(workerTimer)
   workerTimer = null
+  workerPending = false
+  workerScheduled = false
+  workerDrainOptions = {}
 }
