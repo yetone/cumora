@@ -32,6 +32,7 @@
       "doc.sync",
       "doc.update",
       "doc.awareness",
+      "doc.ack",
       "doc.error",
       "doc.changed",
       "doc.mention",

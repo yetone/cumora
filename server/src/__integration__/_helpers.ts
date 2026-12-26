@@ -45,6 +45,7 @@ const TABLES_TO_WIPE: readonly string[] = [
   'shipping_features',
   'document_mentions',
   'document_snapshots',
+  'document_update_receipts',
   'document_updates',
   'documents',
   'board_mention_reads',

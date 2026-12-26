@@ -95,18 +95,6 @@ const DocumentImage = ImageExtension.extend({
   },
 })
 
-function collectMentionIds(editor: Editor): string[] {
-  const out = new Set<string>()
-  editor.state.doc.descendants((node) => {
-    if (node.type.name === 'mention') {
-      const id = (node.attrs as { id?: string }).id
-      if (id) out.add(id)
-    }
-    return true
-  })
-  return Array.from(out)
-}
-
 function editorView(editor: Editor): Editor['view'] | null {
   try {
     return editor.view
@@ -185,9 +173,10 @@ function asParticipant(p: AwarenessPeer): Participant {
 }
 
 /** Who else has the document open, and whether this copy is in step with the server. */
-const Presence = memo(function Presence({ session, synced, online, failed }: {
+const Presence = memo(function Presence({ session, synced, pending, online, failed }: {
   session: YDocSession
   synced: boolean
+  pending: boolean
   online: boolean
   failed: boolean
 }) {
@@ -220,6 +209,7 @@ const Presence = memo(function Presence({ session, synced, online, failed }: {
   if (failed) state = <><span className="nx-doc__dot" data-s="warn" />{t('docEdit.notSynced')}</>
   else if (!online) state = <><span className="nx-doc__dot" data-s="warn" />{t('docEdit.offline')}</>
   else if (!synced) state = <><Spinner />{t('docEdit.syncing')}</>
+  else if (pending) state = <><Spinner />{t('docEdit.saving')}</>
   else if (peers.length > 0) state = <><span className="nx-doc__dot" />{t('docEdit.synced')}</>
   else state = t('docEdit.onlyYou')
   return (
@@ -255,15 +245,18 @@ export function DocEditor({ doc, panel = false, onDeleted }: { doc: ApiDocument;
   const [attempt, setAttempt] = useState(0)
   const [session, setSession] = useState<YDocSession | null>(null)
   const [synced, setSynced] = useState(false)
-  const [syncError, setSyncError] = useState(false)
+  const [pending, setPending] = useState(false)
+  const [syncError, setSyncError] = useState<string | null>(null)
   const [refused, setRefused] = useState<string | null>(null)
   const online = useSocketOpen()
-  const slow = useSlow(!synced && !syncError && refused === null && online, session)
+  const slow = useSlow(!synced && syncError === null && refused === null && online, session)
 
   useEffect(() => {
     setRefused(null)
     return ws.on((e) => {
-      if (e.type === 'doc.error' && e.documentId === doc.id) setRefused(e.error)
+      if (e.type === 'doc.error' && e.documentId === doc.id && e.updateId === undefined) {
+        setRefused(e.error)
+      }
     })
   }, [doc.id, attempt])
 
@@ -272,25 +265,28 @@ export function DocEditor({ doc, panel = false, onDeleted }: { doc: ApiDocument;
     const s = openDocument({
       documentId: doc.id,
       user: { id: user.id, name: user.name, color: colorForId(user.id) },
+      onPendingChange: setPending,
       onSyncState: (error) => {
-        setSyncError(Boolean(error))
-        setSynced(!error)
+        setSyncError(error ? error.message : null)
+        if (!error) setRefused(null)
       },
     })
     setSession(s)
     setSynced(false)
-    setSyncError(false)
+    setPending(false)
+    setSyncError(null)
     void s.synced.then(() => setSynced(true))
     return () => {
       s.destroy()
       setSession(null)
       setSynced(false)
-      setSyncError(false)
+      setPending(false)
+      setSyncError(null)
     }
   }, [doc.id, user, attempt])
 
   if (!user || !session) return <Waiting label={t('docEdit.loadingDoc')} />
-  const presence = <Presence session={session} synced={synced} online={online} failed={syncError || refused !== null} />
+  const presence = <Presence session={session} synced={synced} pending={pending} online={online} failed={syncError !== null || refused !== null} />
   return (
     <section className="nx-doc" data-panel={panel || undefined}>
       {panel ? (
@@ -304,7 +300,6 @@ export function DocEditor({ doc, panel = false, onDeleted }: { doc: ApiDocument;
       )}
       <Body
         session={session}
-        documentId={doc.id}
         user={{ id: user.id, name: user.name, color: colorForId(user.id) }}
         synced={synced}
         syncError={syncError}
@@ -496,12 +491,11 @@ function ImageUrlDialog({ open, initialSrc, initialAlt, onClose, onInsert }: {
   )
 }
 
-function Body({ session, documentId, user, synced, syncError, online, slow, refused, onRetry }: {
+function Body({ session, user, synced, syncError, online, slow, refused, onRetry }: {
   session: YDocSession
-  documentId: string
   user: { id: string; name: string; color: string }
   synced: boolean
-  syncError: boolean
+  syncError: string | null
   online: boolean
   slow: boolean
   refused: string | null
@@ -544,20 +538,6 @@ function Body({ session, documentId, user, synced, syncError, online, slow, refu
   useEffect(() => {
     if (editor) editor.setEditable(synced)
   }, [editor, synced])
-
-  // A mention notifies once per id per session; ids already in the document at the first sync do not.
-  useEffect(() => {
-    if (!editor || !synced) return
-    const seen = new Set<string>(collectMentionIds(editor))
-    const onUpdate = () => {
-      const fresh = collectMentionIds(editor).filter((id) => !seen.has(id))
-      if (fresh.length === 0) return
-      for (const id of fresh) seen.add(id)
-      ws.send({ type: 'doc.mention.notify', documentId, mentionedIds: fresh })
-    }
-    editor.on('update', onUpdate)
-    return () => { editor.off('update', onUpdate) }
-  }, [editor, synced, documentId])
 
   useEffect(() => {
     if (!editor) return
@@ -648,7 +628,7 @@ function Body({ session, documentId, user, synced, syncError, online, slow, refu
     }
   }
 
-  const waiting = !synced && !syncError
+  const waiting = !synced && (refused !== null || syncError === null)
   const toolbar = (
     <Toolbar
       editor={editor}
@@ -666,7 +646,13 @@ function Body({ session, documentId, user, synced, syncError, online, slow, refu
   return (
     <>
       {!coarse && toolbar}
-      {syncError && <p className="nx-doc__banner" role="alert">{t('docEdit.syncError')}</p>}
+      {syncError !== null && !waiting && (
+        <p className="nx-doc__banner" role="alert">
+          {syncError === 'document replay exceeds the sync frame limit'
+            ? t('docEdit.syncError')
+            : t('docEdit.saveError', { msg: syncError })}
+        </p>
+      )}
       {synced && !online && <p className="nx-doc__note"><span className="nx-doc__dot" data-s="warn" />{t('docEdit.offlineNote')}</p>}
       {uploading && <p className="nx-doc__note" aria-live="polite"><Spinner />{t('docEdit.uploadingImage')}</p>}
       {errors.map((msg, i) => (
