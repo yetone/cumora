@@ -108,7 +108,7 @@ function runMacApp(): (unread: boolean) => Bitmap | null {
     nativeImage: {
       // Like Electron, gives an empty image for a file that is not in the package.
       createFromPath: (file: string) =>
-        image(build.files.includes(relative(ROOT, file)) ? decodePng(readFileSync(file)) : null),
+        image(build.files.includes(relative(ROOT, file).replaceAll('\\', '/')) ? decodePng(readFileSync(file)) : null),
       createFromBitmap: (bgra: Buffer, size: { width: number; height: number }) => image({ ...size, bgra }),
     },
   })
@@ -120,10 +120,8 @@ function runMacApp(): (unread: boolean) => Bitmap | null {
   }
 }
 
-const bundleIcon = () => largestInIcns(readFileSync(join(ROOT, build.mac.icon)))
-
 test('the icon of the app bundle has the shape of other Mac apps', () => {
-  assertMacShape(bundleIcon())
+  assertMacShape(largestInIcns(readFileSync(join(ROOT, build.mac.icon))))
 })
 
 test('the running app keeps that shape, with and without the unread dot', () => {
@@ -134,5 +132,5 @@ test('the running app keeps that shape, with and without the unread dot', () => 
   assert.ok(unread.bgra.includes(Buffer.from([0x30, 0x3b, 0xff, 0xff])), 'the image has the red dot')
   assertMacShape(unread)
 
-  assertMacShape(dockIcon(false) ?? bundleIcon())
+  assert.ok(dockIcon(false) === null, 'the Dock is back to the icon of the app bundle')
 })
