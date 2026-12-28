@@ -124,7 +124,10 @@ function withProviderRouting(client: OpenAI): OpenAI {
       return new Proxy(real, {
         get(rt, p, rr): unknown {
           if (p !== 'create') return Reflect.get(rt, p, rr)
-          return (args: { model?: string } & Record<string, unknown>, opts?: unknown) => {
+          return (args: { model?: string } & Record<string, unknown>, opts?: Parameters<OpenAI['responses']['create']>[1]) => {
+            // Each routed SDK client has its own defaults. Keep the caller's timeout
+            // even when the route translates Responses to Chat Completions.
+            const routedOptions = { ...opts, timeout: opts?.timeout ?? target.timeout }
             if (isNovitaModel(args.model)) {
               // Route to Novita only when this deployment actually configured
               // a key — otherwise fall through to the tenant's normal client,
@@ -132,7 +135,7 @@ function withProviderRouting(client: OpenAI): OpenAI {
               // sent the call to api.novita.ai with an empty bearer and the
               // agent died on an unexplained 401 instead of degrading.
               if (env.NOVITA_API_KEY) {
-                return novitaResponsesShim.create(args as never, opts as never)
+                return novitaResponsesShim.create(args as never, routedOptions)
               }
               warnProviderUnconfiguredOnce('Novita', args.model)
             } else if (isOrcaRouterModel(args.model)) {
@@ -140,7 +143,7 @@ function withProviderRouting(client: OpenAI): OpenAI {
               // fall through to the tenant's normal client, not send a bare
               // bearer to api.orcarouter.ai.
               if (env.ORCAROUTER_API_KEY) {
-                return orcarouterResponsesCreate(args, opts)
+                return orcarouterResponsesCreate(args, routedOptions)
               }
               warnProviderUnconfiguredOnce('OrcaRouter', args.model)
             }

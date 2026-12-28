@@ -64,7 +64,7 @@ export const env = {
    * legacy/sub2api client instead, so an unconfigured deployment doesn't
    * break the run; the model just won't resolve to Novita as intended.
    */
-  NOVITA_API_KEY: process.env.NOVITA_API_KEY ?? '',
+  NOVITA_API_KEY: process.env.NOVITA_API_KEY?.trim() ?? '',
   /** Novita's OpenAI-compatible Chat Completions base. Override for a
    *  self-hosted proxy or a pinned API version. */
   NOVITA_BASE_URL: (process.env.NOVITA_BASE_URL ?? 'https://api.novita.ai/openai').replace(/\/+$/, ''),
@@ -74,7 +74,7 @@ export const env = {
    * the legacy/sub2api client instead, so an unconfigured deployment doesn't
    * break the run; the model just won't resolve to OrcaRouter as intended.
    */
-  ORCAROUTER_API_KEY: process.env.ORCAROUTER_API_KEY ?? '',
+  ORCAROUTER_API_KEY: process.env.ORCAROUTER_API_KEY?.trim() ?? '',
   /** OrcaRouter's OpenAI-compatible Responses base. OrcaRouter speaks the
    *  Responses API natively, so the `orcarouter/<model>` route is a pure
    *  base-URL swap (no Chat-Completions translation, unlike Novita). */
