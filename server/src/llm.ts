@@ -36,6 +36,7 @@
  *                              pure base-URL swap (server/src/orcarouter.ts),
  *                              since OrcaRouter speaks the Responses API
  *                              natively — no translation needed.
+ *   - `xindu/<model>`        → Xindu's native Responses endpoint.
  * Everything else about the returned client (chat.completions, images,
  * embeddings, non-prefixed responses.create calls) is the same object
  * callers already know.
@@ -92,6 +93,7 @@ export function __setLlmClientOverrideForTesting(fn: typeof testLlmOverride): vo
  *    - `orcarouter/<model>` → OrcaRouter (server/src/orcarouter.ts), a pure
  *                             base-URL swap — OrcaRouter speaks the Responses
  *                             API natively.
+ *    - `xindu/<model>`      → Xindu, also using native Responses.
  *
  *  Model, not tenant, decides the provider: `getLlmClient` is resolved
  *  once per tenant/hop before the model for that specific call is even
@@ -100,20 +102,13 @@ export function __setLlmClientOverrideForTesting(fn: typeof testLlmOverride): vo
  *  `client.responses.create(...)`, so wrapping just that property is a
  *  complete, minimal interception — everything else (chat.completions,
  *  images, embeddings) passes through to the real client untouched. */
-let novitaUnconfiguredWarned = false
-let orcarouterUnconfiguredWarned = false
-/** One log line per provider, not one per call — this fires on every hop of
- *  every turn of an agent whose model names an unconfigured provider. */
-function warnProviderUnconfiguredOnce(provider: 'Novita' | 'OrcaRouter', model: string | undefined): void {
-  if (provider === 'Novita') {
-    if (novitaUnconfiguredWarned) return
-    novitaUnconfiguredWarned = true
-    console.warn(`[llm] model "${model}" requests Novita but NOVITA_API_KEY is unset — using the tenant's normal client instead`)
-    return
-  }
-  if (orcarouterUnconfiguredWarned) return
-  orcarouterUnconfiguredWarned = true
-  console.warn(`[llm] model "${model}" requests OrcaRouter but ORCAROUTER_API_KEY is unset — using the tenant's normal client instead`)
+const warnedProviders = new Set<string>()
+let xinduClient: OpenAI | undefined
+
+function warnProviderUnconfiguredOnce(provider: 'Novita' | 'OrcaRouter' | 'Xindu', model: string | undefined): void {
+  if (warnedProviders.has(provider)) return
+  warnedProviders.add(provider)
+  console.warn(`[llm] model "${model}" requests ${provider} but ${provider.toUpperCase()}_API_KEY is unset — using the tenant's normal client instead`)
 }
 
 function withProviderRouting(client: OpenAI): OpenAI {
@@ -146,6 +141,14 @@ function withProviderRouting(client: OpenAI): OpenAI {
                 return orcarouterResponsesCreate(args, routedOptions)
               }
               warnProviderUnconfiguredOnce('OrcaRouter', args.model)
+            } else if (args.model?.startsWith('xindu/')) {
+              if (env.XINDU_API_KEY) {
+                const model = args.model.slice('xindu/'.length)
+                if (!model) throw new Error('Expected a model ID after xindu/')
+                xinduClient ??= new OpenAI({ apiKey: env.XINDU_API_KEY, baseURL: env.XINDU_BASE_URL })
+                return xinduClient.responses.create({ ...args, model }, routedOptions)
+              }
+              warnProviderUnconfiguredOnce('Xindu', args.model)
             }
             return (real.create as (a: unknown, o?: unknown) => unknown)(args, opts)
           }

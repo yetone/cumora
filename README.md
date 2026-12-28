@@ -109,6 +109,20 @@ Database migrations are applied via `npm run migrate` (run automatically by `npm
 
 Optional feature groups (OAuth login, email via Resend + Cloudflare Email Routing, R2 storage/CDN, APNs/FCM push, the sub2api per-user LLM gateway, invites, metrics) are declared in `server/src/env.ts`, which is the authoritative list. [`.env.example`](.env.example) annotates a commonly-edited subset of them.
 
+#### Optional model prefixes
+
+For server-side calls such as Convene speeches, a model prefix selects a provider. The process making the request strips the prefix and uses the provider's key. If that key is missing, the normal tenant client receives the original model ID, including the prefix, which it may not recognize.
+
+| Model prefix | Provider key | API |
+| --- | --- | --- |
+| `novita/` | `NOVITA_API_KEY` | Chat Completions via the Responses adapter |
+| `orcarouter/` | `ORCAROUTER_API_KEY` | Responses |
+| `xindu/` | `XINDU_API_KEY` · [Get an API key](https://xindu.xyz) | Responses |
+
+To try Xindu on a test server, keep the usual OpenAI configuration, set `XINDU_API_KEY` and `OPENAI_MODEL=xindu/gpt-6.3-astra`, then restart the server. Start a Convene session in a conversation with an agent that has no model override. Its speech uses Xindu. The decision summary still uses `OPENAI_MODEL_SUPPORT`.
+
+Managed agent pods run ordinary chat turns separately and do not inherit the server's provider keys.
+
 ### Tests
 
 ```bash

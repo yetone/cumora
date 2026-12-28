@@ -79,6 +79,9 @@ export const env = {
    *  Responses API natively, so the `orcarouter/<model>` route is a pure
    *  base-URL swap (no Chat-Completions translation, unlike Novita). */
   ORCAROUTER_BASE_URL: (process.env.ORCAROUTER_BASE_URL ?? 'https://api.orcarouter.ai/v1').replace(/\/+$/, ''),
+  /** Optional native Responses route for explicit xindu/ model IDs. */
+  XINDU_API_KEY: process.env.XINDU_API_KEY?.trim() ?? '',
+  XINDU_BASE_URL: (process.env.XINDU_BASE_URL || 'https://xindu.xyz/v1').replace(/\/+$/, ''),
   /**
    * Webhook URL for process-level alerts (unhandledRejection /
    * uncaughtException). Currently expects a Discord-compatible

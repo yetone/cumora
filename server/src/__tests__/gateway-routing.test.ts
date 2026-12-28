@@ -9,6 +9,14 @@ before(() => {
   mock.method(globalThis, 'fetch', async (...args: Parameters<typeof fetch>) => {
     const request = new Request(...args)
     requests.push(request)
+    const body = await request.clone().json() as { stream?: boolean }
+    if (body.stream) {
+      return new Response(
+        'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"Hello"}\n\n' +
+        'event: response.completed\ndata: {"type":"response.completed","response":{"id":"resp_1","status":"completed","output":[]}}\n\n',
+        { headers: { 'content-type': 'text/event-stream' } },
+      )
+    }
     if (request.url.endsWith('/chat/completions')) {
       return Response.json({ choices: [{ message: { role: 'assistant', content: 'ok' } }] })
     }
@@ -47,4 +55,60 @@ test('prefixed Responses and Chat requests keep the caller’s timeout budget', 
     const body = await request.json() as { model: string }
     assert.equal(body.model, 'example')
   }
+})
+
+test('Xindu needs both the model prefix and its own key and preserves the Responses stream', async (t) => {
+  const previous = { XINDU_API_KEY: env.XINDU_API_KEY, XINDU_BASE_URL: env.XINDU_BASE_URL }
+  t.after(() => { Object.assign(env, previous) })
+  env.XINDU_API_KEY = ''
+  env.XINDU_BASE_URL = 'https://xindu.xyz/v1'
+  const warnings = t.mock.method(console, 'warn', () => {})
+  const client = await getLlmClient(null)
+  const model = 'xindu/gpt-6.3-astra'
+  await client.responses.create({ model, input: 'Hello' })
+  await client.responses.create({ model, input: 'Again' })
+  assert.equal(warnings.mock.callCount(), 1)
+
+  env.XINDU_API_KEY = 'fixture-xindu'
+  await client.responses.create({ model: 'gpt-6.3-astra', input: 'Hello' })
+  assert.equal(requests.length, 3)
+  for (const [i, request] of requests.entries()) {
+    assert.equal(request.url, `${client.baseURL}/responses`)
+    assert.equal(request.headers.get('authorization'), `Bearer ${client.apiKey}`)
+    const body = await request.json() as { model: string }
+    assert.equal(body.model, i < 2 ? model : 'gpt-6.3-astra')
+  }
+
+  const reply = await client.responses.create({ model, input: 'Hello' })
+  assert.equal(reply.output_text, 'ok')
+  assert.equal(requests[3].url, 'https://xindu.xyz/v1/responses')
+  assert.equal(requests[3].headers.get('authorization'), 'Bearer fixture-xindu')
+  assert.equal(requests[3].headers.get('x-stainless-timeout'), '300')
+  assert.deepEqual(await requests[3].json(), { model: 'gpt-6.3-astra', input: 'Hello' })
+
+  const stream = await client.responses.create(
+    { model, stream: true, input: 'Hello', max_output_tokens: 48 },
+    { timeout: 34_000 },
+  )
+  const events = []
+  for await (const event of stream) events.push(event.type)
+  assert.deepEqual(events, ['response.output_text.delta', 'response.completed'])
+  assert.equal(requests.length, 5)
+  const sent = requests[4]
+  assert.equal(sent.url, 'https://xindu.xyz/v1/responses')
+  assert.equal(sent.headers.get('authorization'), 'Bearer fixture-xindu')
+  assert.equal(sent.headers.get('x-stainless-timeout'), '34')
+  assert.deepEqual(await sent.json(), { model: 'gpt-6.3-astra', stream: true, input: 'Hello', max_output_tokens: 48 })
+})
+
+test('a configured Xindu route rejects a missing model ID before sending any request', async (t) => {
+  const previous = env.XINDU_API_KEY
+  t.after(() => { env.XINDU_API_KEY = previous })
+  env.XINDU_API_KEY = 'fixture-xindu'
+  const client = await getLlmClient(null)
+  await assert.rejects(
+    async () => client.responses.create({ model: 'xindu/', input: 'Hello' }),
+    /expected a model ID after xindu\//i,
+  )
+  assert.equal(requests.length, 0)
 })
