@@ -423,7 +423,6 @@ export const zhCN: Record<keyof typeof en, string> = {
   'agents.teammate': '同事',
   'agents.message': '发消息',
   'agents.messageFailed': '对话没有打开。{error}',
-  'agents.edit': '编辑',
   'agents.whisper': '私聊',
   'agents.rehire': '重新雇佣',
   'agents.rehireFailed': '重新雇佣失败。{error}',

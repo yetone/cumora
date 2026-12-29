@@ -9,7 +9,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { describe, it } from 'node:test'
 import {
-  agentState, avatarShown, defaultModelLabelOf, departedAgentsOf, directRoomWith, engineOf, hasMascots, INHERIT_ENGINE, initialEngineChoice, isFormDirty, modelLabelOf, portraitOf, savePlan, type AgentForm, type AvatarPick,
+  agentState, avatarShown, canEditAgent, defaultModelLabelOf, departedAgentsOf, directRoomWith, engineOf, hasMascots, INHERIT_ENGINE, initialEngineChoice, isFormDirty, modelLabelOf, portraitOf, savePlan, type AgentForm, type AvatarPick,
 } from '../src/app/sections/agents/model'
 import type { Mascot } from '../shared/mascot'
 import type { Computer, Conversation, Participant } from '../src/types'
@@ -47,6 +47,15 @@ describe('departed agents and state', () => {
   it('reports offline when an active agent runs on an offline computer and departed once fired', () => {
     assert.equal(agentState(person('rex', { status: 'working', computerId: 'vps' }), hosts.vps), 'offline')
     assert.equal(agentState(person('old', { status: 'working', departedAt: '2026-01-01T00:00:00Z' }), hosts.mbp), 'departed')
+  })
+})
+
+describe('settings', () => {
+  it('opens only for an owner or admin, on an agent that still works here', () => {
+    assert.equal(canEditAgent(person('nova'), true), true)
+    assert.equal(canEditAgent(person('nova'), false), false)
+    assert.equal(canEditAgent(person('nova', { departedAt: '2026-12-20T00:00:00Z' }), true), false)
+    assert.equal(canEditAgent(person('mina', { kind: 'human' }), true), false)
   })
 })
 
@@ -214,7 +223,7 @@ describe('save', () => {
   })
 })
 
-describe('inline edit dirty detection', () => {
+describe('unsaved edits', () => {
   it('stays clean when form matches an existing agent and detects edits on every field', () => {
     const agent = person('nova', {
       name: 'Nova',
@@ -269,12 +278,5 @@ describe('inline edit dirty detection', () => {
     assert.equal(isFormDirty(cloudAgent, form(), hosts, 'cloud'), false)
     assert.equal(isFormDirty(null, form({ name: '   ', systemPrompt: '' }), hosts, 'cloud'), false)
     assert.equal(isFormDirty(null, form({ name: 'Herald', systemPrompt: '' }), hosts, 'cloud'), true)
-  })
-
-  it('keeps agent profile and inline editing free of dialogs and Agents-section dialog routes', async () => {
-    const profileSource = await readFile(new URL('../src/app/sections/agents/Profile.tsx', import.meta.url), 'utf8')
-    const editorSource = await readFile(new URL('../src/app/sections/agents/Editor.tsx', import.meta.url), 'utf8')
-    assert.doesNotMatch(profileSource, /dialogHref|OffboardDialog|ConfirmDialog|<Dialog\b/)
-    assert.doesNotMatch(editorSource, /ConfirmDialog|<Dialog\b/)
   })
 })

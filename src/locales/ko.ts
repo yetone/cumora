@@ -317,7 +317,6 @@ export const ko: Record<keyof typeof en, string> = {
   'agents.teammate': '팀원',
   'agents.message': '메시지 보내기',
   'agents.messageFailed': '채팅을 열지 못했어요. {error}',
-  'agents.edit': '편집',
   'agents.whisper': '귓속말',
   'agents.rehire': '다시 채용',
   'agents.rehireFailed': '다시 채용하지 못했어요. {error}',
@@ -351,7 +350,7 @@ export const ko: Record<keyof typeof en, string> = {
   'agents.discardAction': '버리기',
   'agents.keepEditing': '계속 편집',
 
-  // ─── agent editor (hire dialog + inline Edit tab) ──────────────────
+  // ─── agent editor (hire and agent settings dialogs) ──────────────────
   'agent.newAgent': '새 에이전트',
   'agent.nameLabel': '이름',
   'agent.nameRequired': '이름을 입력하세요.',

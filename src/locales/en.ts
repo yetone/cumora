@@ -827,7 +827,6 @@ export const en = {
   'agents.teammate': 'Teammate',
   'agents.message': 'Message',
   'agents.messageFailed': 'The chat did not open. {error}',
-  'agents.edit': 'Edit',
   'agents.whisper': 'Whisper',
   'agents.rehire': 'Re-hire',
   'agents.rehireFailed': 'Re-hiring failed. {error}',
@@ -860,7 +859,7 @@ export const en = {
   'agents.discard': 'Discard your unsaved changes?',
   'agents.discardAction': 'Discard',
   'agents.keepEditing': 'Keep editing',
-  // ─── agent editor (hire dialog + inline Edit tab) ──────────────────
+  // ─── agent editor (hire and agent settings dialogs) ──────────────────
   'agent.newAgent': 'New agent',
   'agent.nameLabel': 'Name',
   'agent.nameRequired': 'Add a name.',
