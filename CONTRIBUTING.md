@@ -97,8 +97,8 @@ so a busy machine does not fail it. Install its browsers once with
 `npm run test:scroll -- --project 'webkit-*'`.
 
 Both TypeScript projects are `strict`. Tests live in six places:
-`tests/` (frontend lib units), `tests/scroll/` (the transcript's scrolling, in
-real browsers), `server/src/__integration__` (integration, opt-in via the env
+`tests/` (frontend lib units), `tests/scroll/` (the transcript's scrolling and
+an agent's settings, in real browsers), `server/src/__integration__` (integration, opt-in via the env
 var above), `server/src/__tests__` (server units), `workers/email-gate/src`,
 and `workers/r2-gate/src`. `npm test` runs all of those except integration and
 scrolling. The worker glob is `workers/**/*.test.ts`, which is why `npm run

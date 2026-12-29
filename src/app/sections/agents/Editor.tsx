@@ -13,7 +13,7 @@ import { claimHardwareBack } from '../../hardwareBack'
 import { haptic } from '../../haptics'
 import { Avatar } from '../../ui/Avatar'
 import { Combobox } from '../../ui/Combobox'
-import { Menu, Spinner, useMenu } from '../../ui/primitives'
+import { INERT, Menu, Spinner, useMenu } from '../../ui/primitives'
 import { ICheck, IChevronDown, IComputer, IExit, IFullscreen, IFullscreenExit, ISpark } from '../../ui/icons'
 import { pairCommand } from '../me/computerOps'
 import { CopyCode, errorText, ErrorLine, ICloud, IServer, Pending } from '../me/parts'
@@ -89,7 +89,8 @@ function Pick({ label, value, choices, onChange }: { label: string; value: strin
  * The form of the hire dialog (`agent` null) and of an agent's settings.
  * `onSaved` runs inside the save, so the button spins until the roster shows
  * the result. `guard` intercepts leaving when edits are unsaved and asks
- * inline in the footer instead of opening another dialog.
+ * inline in the footer instead of opening another dialog. The form takes no
+ * edits while it saves, because a save closes it.
  */
 export function AgentEditor({ agent, onCancel, onSaved, onOffboarded, guard }: {
   agent: Participant | null
@@ -353,6 +354,7 @@ export function AgentEditor({ agent, onCancel, onSaved, onOffboarded, guard }: {
     <form
       className={editing ? 'nx-agents-editor nx-agents-editor--edit' : 'nx-agents-editor'}
       onSubmit={(e) => { e.preventDefault(); void submit() }}
+      {...(busy ? INERT : {})}
     >
       <div className="nx-agents-editor__body nx-scroll">
         <div className="nx-agents-look">
