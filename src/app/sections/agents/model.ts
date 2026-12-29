@@ -13,6 +13,10 @@ export function agentState(p: Participant, host: Computer | undefined): AgentSta
   return p.status
 }
 
+/** Owners and admins change an agent that still works here. */
+export const canEditAgent = (p: Pick<Participant, 'kind' | 'departedAt'>, admin: boolean): boolean =>
+  admin && p.kind === 'agent' && !p.departedAt
+
 export const isLive = (s: AgentState): boolean => s === 'working' || s === 'thinking'
 export const isBusy = (s: AgentState): boolean => isLive(s) || s === 'waiting'
 

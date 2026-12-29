@@ -4,7 +4,7 @@
  * the top item itself. PanelStack.tsx (desktop) and PanelSheet.tsx (phone)
  * frame them.
  */
-import { useEffect, useLayoutEffect, useRef, type MutableRefObject, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
 import { useT, type MessageKey } from '@/lib/i18n'
 import { useResolvedCalendarId } from '@/lib/useArtifactId'
 import { useMe } from '@/stores/auth'
@@ -16,8 +16,7 @@ import { useDocuments } from '@/stores/documents'
 import { useMessages } from '@/stores/messages'
 import { useParticipants } from '@/stores/participants'
 import { openSettings } from '../MeAvatar'
-import { closePanel, encodePeek, fullHref, href, jumpPanel, navigate, peekBodyKey, popPeek, setAgentPeekTab, type AgentTab, type Peek, type Route, type Section } from '../router'
-import type { LeaveGuard } from '../sections/agents/model'
+import { closePanel, encodePeek, fullHref, href, jumpPanel, navigate, popPeek, type Peek, type Route, type Section } from '../router'
 import { AgentProfile } from '../sections/agents/Profile'
 import { refreshRoster, useAgentActions, useRoster } from '../sections/agents/shared'
 import { EventDetail } from '../sections/calendar/EventDetail'
@@ -115,7 +114,7 @@ function Lead({ p, convoId }: { p: Peek; convoId: string | null }) {
 }
 
 /** Where the stack started, then each level under the top item; a crumb steps back to its level. */
-function Trail({ route, leave }: { route: Route; leave: LeaveGuard }) {
+function Trail({ route }: { route: Route }) {
   const t = useT()
   const convoId = route.section === 'chats' ? route.id : null
   const room = useConversations((s) => (convoId ? s.list.find((c) => c.id === convoId)?.title : undefined))
@@ -124,11 +123,11 @@ function Trail({ route, leave }: { route: Route; leave: LeaveGuard }) {
   const start = room ?? t(SECTION_LABEL[section] ?? 'nav.chats')
   return (
     <nav className="nx-stack__trail" aria-label={t('panel.trail')}>
-      <button type="button" onClick={() => leave(closePanel)}>{start}</button>
+      <button type="button" onClick={closePanel}>{start}</button>
       {below.map((p, i) => (
         <span key={encodePeek(p)} className="nx-stack__crumb">
           <span aria-hidden>›</span>
-          <button type="button" onClick={() => leave(() => jumpPanel(i + 1))}><Label p={p} convoId={convoId} /></button>
+          <button type="button" onClick={() => jumpPanel(i + 1)}><Label p={p} convoId={convoId} /></button>
         </span>
       ))}
     </nav>
@@ -148,35 +147,30 @@ function OpenFull({ p }: { p: Peek }) {
   )
 }
 
-export function StackHead({ route, phone, leave }: { route: Route; phone: boolean; leave: LeaveGuard }) {
+export function StackHead({ route, phone }: { route: Route; phone: boolean }) {
   const t = useT()
   const n = route.stack.length
   const top = route.stack[n - 1]
   const convoId = route.section === 'chats' ? route.id : null
   return (
     <header className="nx-stack__head" data-back={n > 1 || undefined}>
-      {n > 1 && <IconButton label={t('panel.back')} onClick={() => leave(popPeek)}><IChevronLeft /></IconButton>}
+      {n > 1 && <IconButton label={t('panel.back')} onClick={popPeek}><IChevronLeft /></IconButton>}
       <div className="nx-stack__who">
         <Lead p={top} convoId={convoId} />
         <div className="nx-stack__titles">
           <Title p={top} convoId={convoId} />
-          <Trail route={route} leave={leave} />
+          <Trail route={route} />
         </div>
       </div>
       <div className="nx-stack__acts">
         {(!phone || route.section === 'chats') && <OpenFull p={top} />}
-        <IconButton small label={t('panel.close')} onClick={() => leave(closePanel)}><IX /></IconButton>
+        <IconButton small label={t('panel.close')} onClick={closePanel}><IX /></IconButton>
       </div>
     </header>
   )
 }
 
-function ProfilePeek({ id, tab, phone, guard }: {
-  id: string
-  tab: AgentTab
-  phone: boolean
-  guard: MutableRefObject<LeaveGuard | null>
-}) {
+function ProfilePeek({ id, phone }: { id: string; phone: boolean }) {
   const t = useT()
   const me = useMe()
   const roster = useRoster()
@@ -194,12 +188,8 @@ function ProfilePeek({ id, tab, phone, guard }: {
       )}
       <AgentProfile
         id={id}
-        tab={tab}
-        onTab={(next) => setAgentPeekTab(id, next)}
         roster={roster}
         actions={actions}
-        onRefresh={refreshRoster}
-        guard={guard}
       />
     </div>
   )
@@ -217,15 +207,10 @@ function DocPeek({ id }: { id: string }) {
   return <div className="nx-stack__doc"><DocEditor key={doc.id} doc={doc} panel onDeleted={popPeek} /></div>
 }
 
-export function PeekBody({ p, convoId, phone, guard }: {
-  p: Peek
-  convoId: string | null
-  phone: boolean
-  guard: MutableRefObject<LeaveGuard | null>
-}) {
+export function PeekBody({ p, convoId, phone }: { p: Peek; convoId: string | null; phone: boolean }) {
   switch (p.kind) {
     case 'thread': return convoId ? <ThreadView convoId={convoId} rootId={p.id} phone={phone} /> : null
-    case 'agent': return <ProfilePeek id={p.id} tab={p.tab ?? 'profile'} phone={phone} guard={guard} />
+    case 'agent': return <ProfilePeek id={p.id} phone={phone} />
     case 'doc': return <DocPeek id={p.id} />
     case 'board': return <BoardPeek id={p.id} cardId={p.cardId} />
     case 'event': return <EventDetail rawId={p.id} stack={false} bar={false} onClose={popPeek} />
@@ -246,11 +231,11 @@ function typing(target: EventTarget | null): boolean {
  * panel closes, and answers Escape: a desktop closes the panel, a phone steps
  * back one level.
  */
-export function usePanelLife(box: RefObject<HTMLElement | null>, stack: Peek[], phone: boolean, leave: LeaveGuard): void {
+export function usePanelLife(box: RefObject<HTMLElement | null>, stack: Peek[], phone: boolean): void {
   const bottom = stack[0]
   const top = stack[stack.length - 1]
   const bottomKey = bottom ? encodePeek(bottom) : ''
-  const topKey = top ? peekBodyKey(top) : ''
+  const topKey = top ? encodePeek(top) : ''
   useEffect(() => {
     usePanelSource.setState({ id: bottom?.kind === 'thread' ? bottom.id : lastPress() })
   }, [bottomKey])
@@ -272,14 +257,12 @@ export function usePanelLife(box: RefObject<HTMLElement | null>, stack: Peek[], 
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented || dialogOpen() || menuOpen() || typing(e.target)) return
       e.preventDefault()
-      leave(() => {
-        if (phone) popPeek()
-        else closePanel()
-      })
+      if (phone) popPeek()
+      else closePanel()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [phone, leave])
+  }, [phone])
 }
 
 /** Which way the body slides in: forward when a level was added, back when one went. */

@@ -13,7 +13,7 @@ import { claimHardwareBack } from '../../hardwareBack'
 import { haptic } from '../../haptics'
 import { Avatar } from '../../ui/Avatar'
 import { Combobox } from '../../ui/Combobox'
-import { Menu, Spinner, useMenu } from '../../ui/primitives'
+import { INERT, Menu, Spinner, useMenu } from '../../ui/primitives'
 import { ICheck, IChevronDown, IComputer, IExit, IFullscreen, IFullscreenExit, ISpark } from '../../ui/icons'
 import { pairCommand } from '../me/computerOps'
 import { CopyCode, errorText, ErrorLine, ICloud, IServer, Pending } from '../me/parts'
@@ -86,15 +86,14 @@ function Pick({ label, value, choices, onChange }: { label: string; value: strin
 }
 
 /**
- * Create (`agent` null, inside the hire dialog) or edit an agent inline inside
- * the profile sidebar's Edit tab (`inline` true). `onSaved` runs inside the
- * save, so the button spins until the roster shows the result. `guard`
- * intercepts leaving when edits are unsaved and asks inline in the footer
- * instead of opening a dialog.
+ * The form of the hire dialog (`agent` null) and of an agent's settings.
+ * `onSaved` runs inside the save, so the button spins until the roster shows
+ * the result. `guard` intercepts leaving when edits are unsaved and asks
+ * inline in the footer instead of opening another dialog. The form takes no
+ * edits while it saves, because a save closes it.
  */
-export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboarded, guard }: {
+export function AgentEditor({ agent, onCancel, onSaved, onOffboarded, guard }: {
   agent: Participant | null
-  inline?: boolean
   onCancel: () => void
   onSaved: (id: string) => Promise<void>
   onOffboarded?: () => Promise<void>
@@ -223,22 +222,15 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
     if (!dirty) setPendingLeave(null)
   }, [dirty])
   useEffect(() => {
-    if (!inline) return
-    return claimHardwareBack(() => {
-      if (busy || firing) return true
-      if (firingConfirm) {
-        setFiringConfirm(false)
-        setFireError(null)
-        return true
-      }
-      if (!dirty) return false
-      setPendingLeave(() => onCancel)
-      return true
-    })
-  }, [inline, busy, firing, firingConfirm, dirty, onCancel])
-  useEffect(() => {
     if (firingConfirm) fireRef.current?.scrollIntoView({ block: 'nearest' })
   }, [firingConfirm])
+  useEffect(() => {
+    if (!firingConfirm) return
+    return claimHardwareBack(() => {
+      if (!firing) { setFiringConfirm(false); setFireError(null) }
+      return true
+    })
+  }, [firingConfirm, firing])
 
   const clearModelPins = () => {
     setModel('')
@@ -360,8 +352,9 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
 
   return (
     <form
-      className={inline ? 'nx-agents-editor nx-agents-editor--inline' : 'nx-agents-editor'}
+      className={editing ? 'nx-agents-editor nx-agents-editor--edit' : 'nx-agents-editor'}
       onSubmit={(e) => { e.preventDefault(); void submit() }}
+      {...(busy ? INERT : {})}
     >
       <div className="nx-agents-editor__body nx-scroll">
         <div className="nx-agents-look">
@@ -427,7 +420,7 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
           label={t('agent.styleLabel')}
           hint={t('agent.styleHint')}
           error={styleError}
-          action={inline ? (
+          action={editing ? (
             <button
               type="button"
               className="nx-agents-expand"
@@ -444,7 +437,7 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
             data-expanded={expandedStyle || undefined}
             aria-label={t('agent.styleLabel')}
             aria-invalid={styleError ? true : undefined}
-            rows={inline ? 7 : 5}
+            rows={editing ? 7 : 5}
             value={systemPrompt}
             placeholder={t('agent.stylePh')}
             onBlur={() => setTouchedStyle(true)}
@@ -553,7 +546,7 @@ export function AgentEditor({ agent, inline = false, onCancel, onSaved, onOffboa
           </Field>
         )}
         {err && <p className="nx-agents-error" role="alert">{err}</p>}
-        {editing && inline && (
+        {editing && (
           <div className="nx-agents-danger">
             {firingConfirm ? (
               <div ref={fireRef} className="nx-agents-danger-confirm" role="region" aria-label={t('agents.offboardTitle', { name: agent.name })}>

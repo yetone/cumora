@@ -1,19 +1,18 @@
-import { useEffect, useRef, type MutableRefObject, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { engineLabel } from '@/lib/engines'
 import { useT } from '@/lib/i18n'
 import { useMe } from '@/stores/auth'
 import { useParticipants } from '@/stores/participants'
 import type { Computer, Participant } from '@/types'
 import { useAdmin, useCopy } from '../../hooks'
-import type { AgentTab } from '../../router'
 import { Avatar } from '../../ui/Avatar'
-import { Segmented, Spinner } from '../../ui/primitives'
-import { ICheck, ICompose, ICopy, IRepeat } from '../../ui/icons'
+import { IconButton, Spinner } from '../../ui/primitives'
+import { ICheck, ICompose, ICopy, IRepeat, ISettings } from '../../ui/icons'
 import { PrefsGate } from '../me/parts'
 import { useAutonomy } from '../me/trust'
-import { AgentEditor } from './Editor'
-import { agentState, defaultModelLabelOf, engineOf, modelLabelOf, providerLabel, type LeaveGuard } from './model'
-import { LoadError, refreshRoster, StateText, useHost, type AgentActions, type Roster } from './shared'
+import { agentState, canEditAgent, defaultModelLabelOf, engineOf, modelLabelOf, providerLabel } from './model'
+import { openAgentSettings } from './SettingsDialog'
+import { LoadError, StateText, useHost, type AgentActions, type Roster } from './shared'
 import './agents.css'
 
 function Block({ title, children }: { title: string; children: ReactNode }) {
@@ -151,7 +150,14 @@ function ProfileOverview({ p, admin, actions }: { p: Participant; admin: boolean
     <article className="nx-agents-profile" aria-label={p.name}>
       <header className="nx-agents-hero">
         {departed ? <span className="nx-agents-gone">{avatar}</span> : avatar}
-        <h2>{p.name}</h2>
+        <div className="nx-agents-hero__name">
+          <h2>{p.name}</h2>
+          {canEditAgent(p, admin) && (
+            <IconButton small label={t('panel.personSettings', { name: p.name })} onClick={() => openAgentSettings(p.id)}>
+              <ISettings />
+            </IconButton>
+          )}
+        </div>
         {(p.role || !isAgent) && <span className="nx-agents-hero__role">{p.role ?? t('agents.teammate')}</span>}
         {isAgent && <StateText p={p} state={agentState(p, host)} />}
       </header>
@@ -191,38 +197,14 @@ function ProfileSkeleton() {
   )
 }
 
-export function AgentProfile({ id, tab = 'profile', onTab, roster, actions, onRefresh, guard }: {
+export function AgentProfile({ id, roster, actions }: {
   id: string
-  tab?: AgentTab
-  onTab?: (tab: AgentTab) => void
   roster: Roster
   actions: AgentActions
-  onRefresh?: () => Promise<void>
-  guard?: MutableRefObject<LeaveGuard | null>
 }) {
   const t = useT()
   const admin = useAdmin()
   const p = useParticipants((s) => s.byId[id])
-  const editorGuard = useRef<LeaveGuard | null>(null)
-  const editable = admin && p?.kind === 'agent' && !p.departedAt
-  const activeTab: AgentTab = editable && onTab ? tab : 'profile'
-
-  useEffect(() => {
-    if (p && !editable && tab === 'edit') onTab?.('profile')
-  }, [p, editable, tab, onTab])
-
-  useEffect(() => {
-    if (!guard) return
-    if (activeTab !== 'edit') {
-      guard.current = null
-      return
-    }
-    guard.current = (proceed) => {
-      if (editorGuard.current) editorGuard.current(proceed)
-      else proceed()
-    }
-    return () => { guard.current = null }
-  }, [guard, activeTab])
 
   if (roster.state === 'loading') return <ProfileSkeleton />
   if (roster.state === 'error') return <LoadError onRetry={roster.retry} />
@@ -233,49 +215,9 @@ export function AgentProfile({ id, tab = 'profile', onTab, roster, actions, onRe
       </div>
     )
   }
-
-  const switchTab = (next: AgentTab) => {
-    if (!onTab || next === activeTab) return
-    if (activeTab === 'edit' && editorGuard.current) editorGuard.current(() => onTab(next))
-    else onTab(next)
-  }
-  const finish = async () => {
-    await (onRefresh ?? refreshRoster)()
-    onTab?.('profile')
-  }
-
   return (
-    <div className="nx-agents-shell">
-      {editable && onTab && (
-        <div className="nx-agents-tabs">
-          <Segmented<AgentTab>
-            label={p.name}
-            value={activeTab}
-            onChange={switchTab}
-            items={[
-              { key: 'profile', label: t('panel.profile') },
-              { key: 'edit', label: t('agents.edit') },
-            ]}
-          />
-        </div>
-      )}
-      {activeTab === 'edit' ? (
-        <div className="nx-agents-tab-body" role="tabpanel">
-          <AgentEditor
-            key={p.id}
-            agent={p}
-            inline
-            onCancel={() => onTab?.('profile')}
-            onSaved={finish}
-            onOffboarded={finish}
-            guard={editorGuard}
-          />
-        </div>
-      ) : (
-        <div className="nx-agents-pane nx-scroll" role={editable && onTab ? 'tabpanel' : undefined}>
-          <ProfileOverview p={p} admin={admin} actions={actions} />
-        </div>
-      )}
+    <div className="nx-agents-pane nx-scroll">
+      <ProfileOverview p={p} admin={admin} actions={actions} />
     </div>
   )
 }

@@ -4,8 +4,7 @@
  * human-to-human 1:1 DMs hide Coding and Computer, show Routines only when a
  * visible routine posts into that DM (staying hidden before calendar loads),
  * and hide Start a live session in DetailsTab. In 1:1 DMs the gear beside the
- * peer's name opens person settings (inline Edit for admins on active agents,
- * Profile otherwise), while channels omit that gear.
+ * peer's name opens person settings, while channels omit that gear.
  */
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
@@ -14,7 +13,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createServer, type ViteDevServer } from 'vite'
 import { hasRoomRoutines, RECENT_MS } from '../src/app/panel/routines'
-import { isHumanDirect, peerSettingsPeek, shownTab, tabsOf, type PanelRoom, type ParticipantKinds } from '../src/app/panel/tabs'
+import { isHumanDirect, shownTab, tabsOf, type PanelRoom, type ParticipantKinds } from '../src/app/panel/tabs'
 import type { CalendarEvent, Conversation, Participant } from '../src/types'
 
 const BY_ID: ParticipantKinds = {
@@ -127,14 +126,6 @@ describe('room panel tabs', () => {
     assert.equal(shownTab(AGENT_DM, BY_ID, 'computer', { hasRoutines: false }), 'computer')
     assert.equal(shownTab(AGENT_DM, BY_ID, 'members', { hasRoutines: false }), 'details')
     assert.equal(shownTab(GROUP_WITH_AGENT, BY_ID, 'members', { hasRoutines: false }), 'members')
-  })
-
-  it('routes the 1:1 peer gear to inline Edit for admins on active agents and Profile otherwise', () => {
-    assert.deepEqual(peerSettingsPeek({ id: 'nova', kind: 'agent', departedAt: null }, true), { kind: 'agent', id: 'nova', tab: 'edit' })
-    assert.deepEqual(peerSettingsPeek({ id: 'nova', kind: 'agent', departedAt: null }, false), { kind: 'agent', id: 'nova' })
-    assert.deepEqual(peerSettingsPeek({ id: 'nova', kind: 'agent', departedAt: '2026-12-20T00:00:00Z' }, true), { kind: 'agent', id: 'nova' })
-    assert.deepEqual(peerSettingsPeek({ id: 'mina', kind: 'human', departedAt: null }, true), { kind: 'agent', id: 'mina' })
-    assert.deepEqual(peerSettingsPeek({ id: 'mina', kind: 'human', departedAt: null }, false), { kind: 'agent', id: 'mina' })
   })
 
   it('detects only visible routines (active, paused, or recently finished) posting into a room', () => {

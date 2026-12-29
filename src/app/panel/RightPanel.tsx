@@ -18,6 +18,8 @@ import { useParticipants } from '@/stores/participants'
 import type { Conversation } from '@/types'
 import { useAdmin } from '../hooks'
 import { ROOM_SHEET, closePanel, getRoute, goBack, navigate, openPeek, useRoute, withRoute, type Route } from '../router'
+import { canEditAgent } from '../sections/agents/model'
+import { openAgentSettings } from '../sections/agents/SettingsDialog'
 import { Avatar } from '../ui/Avatar'
 import { Dialog, IconButton, Segmented, dialogOpen } from '../ui/primitives'
 import { IHash, IMail, ISettings, IX } from '../ui/icons'
@@ -30,7 +32,7 @@ import { MembersTab } from './MembersTab'
 import { hasRoomRoutines } from './routines'
 import { RoutinesTab } from './RoutinesTab'
 import { InPanel } from './state'
-import { isHumanDirect, peerSettingsPeek, shownTab, tabsOf, type Tab } from './tabs'
+import { isHumanDirect, shownTab, tabsOf, type Tab } from './tabs'
 
 function panelShown(r: Route, open: boolean): boolean {
   return open && r.section === 'chats' && r.id !== null && r.stack.length === 0
@@ -88,7 +90,7 @@ function Identity({ c, onEditTopic }: { c: Conversation; onEditTopic: () => void
       <div className="nx-panel__name" data-gear={peer ? '' : undefined}>
         <b>{c.title}</b>
         {peer && (
-          <IconButton small label={t('panel.personSettings', { name: peer.name })} onClick={() => openPeek(peerSettingsPeek(peer, admin))}>
+          <IconButton small label={t('panel.personSettings', { name: peer.name })} onClick={() => (canEditAgent(peer, admin) ? openAgentSettings(peer.id) : openPeek({ kind: 'agent', id: peer.id }))}>
             <ISettings />
           </IconButton>
         )}

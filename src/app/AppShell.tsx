@@ -10,6 +10,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect } from 'react'
 // their stylesheets have always come before ui.css, which wins the ties.
 import { ChatsLayout } from './chat/ChatsLayout'
 import { Compose, MailSection } from './sections/mail'
+import { AgentSettingsDialog } from './sections/agents/SettingsDialog'
 import { BoardsSection } from './sections/boards'
 import { CalendarSection } from './sections/calendar'
 import { ConveneSection } from './sections/convene'
@@ -53,6 +54,7 @@ export function AppShell() {
       {phone ? <PhoneShell /> : <DesktopShell />}
       <Palette />
       <Compose phone={phone} />
+      <AgentSettingsDialog />
       {!phone && <SettingsDialog />}
     </TooltipLayer>
   )
