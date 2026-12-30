@@ -277,6 +277,19 @@ test('a wink that waits for the dots is not lost when the turn ends meanwhile', 
   assert.equal(last().face, 'calm')
 })
 
+test('a wink that passed while another screen covered the avatar does not take the place of a later turn\'s mark', (t) => {
+  const { avatar, cover, pass, say, status } = setup(t)
+  const { last } = avatar()
+  pass(2)
+  cover(true)
+  say({ type: 'message.new', message: { authorId: 'a', kind: 'text' } })
+  pass(60)
+  status({ status: 'thinking' })
+  cover(false)
+  pass(0.1)
+  assert.deepEqual([last().face, last().rings !== null], ['calm', true])
+})
+
 test('a message winks, then the face is what the message felt like', (t) => {
   const { avatar, director, pass, say } = setup(t)
   const { last } = avatar()

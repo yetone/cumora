@@ -18,12 +18,13 @@
 .nx-mascot-avatar[data-thinking] > [data-part="cloud"],
 .nx-mascot-avatar:not([data-thinking]) > [data-part="dots"] { opacity: 0; visibility: hidden; }
 .nx-avatar.nx-avatar--mascot:has(> [data-thinking]) { background: none; box-shadow: none; }
-/* In a stack the next face covers 10px of this one, so the dots move into the
+/* In a stack the next face covers up to 10px of this one, so the dots move into the
    rest, and the face before them keeps the bite that their disc took out of it. */
-.nx-avatar-stack [data-part="dots"] { scale: 0.62; }
+.nx-avatar-stack > :not(:only-child) [data-part="dots"] { scale: 0.62; }
 .nx-avatar-stack > :not(:last-child) [data-part="dots"] { translate: -60px; }
-.nx-avatar-stack > :has(+ .nx-avatar--mascot > [data-thinking]) {
-  mask: radial-gradient(circle closest-side at calc(250% / 3 - 8px) 50%, transparent calc(100% - 7px), black calc(100% - 6px)) center / 300% 300% no-clip;
+.nx-avatar-stack > :has(+ * [data-thinking]) {
+  --overlap: var(--nx-avatar-overlap, 8px);
+  mask: radial-gradient(circle closest-side at calc(250% / 3 - var(--overlap)) 50%, transparent calc(100% + 1px - var(--overlap)), black calc(100% + 2px - var(--overlap))) center / 300% 300% no-clip;
 }
 /* On the composer's edge the dots stay above the line, and only a strip as big
    as they are covers the messages behind them. */

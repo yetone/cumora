@@ -1421,7 +1421,7 @@ html.nx .nx-composer__input:focus-visible { outline: none; }
 .nx-poll__star { margin-left: 6px; font-size: var(--text-micro); color: var(--primary-ink); }
 .nx-poll__count { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-caption); color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
 .nx-poll__count b { font-weight: 600; color: var(--foreground); }
-.nx-poll__voters { --nx-avatar-ring: var(--card); }
+.nx-poll__voters { --nx-avatar-ring: var(--card); --nx-avatar-overlap: 4px; }
 .nx-poll__voters > * + * { margin-left: -4px; }
 .nx-poll__voter {
   display: inline-grid;

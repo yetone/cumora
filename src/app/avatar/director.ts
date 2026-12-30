@@ -206,8 +206,8 @@ function change(actor: Actor) {
   if (sameDoing(actor.doing, actor.wanted)) return
   const t = timeOf(actor)
   const { mode, tool } = actor.wanted
-  // A wink that still waits for the dots marks the change itself.
-  const winks = stepOf(actor) === POSTED && actor.shown.step !== POSTED
+  // A wink that still waits for the dots marks the change itself, but not one that passed off screen.
+  const winks = stepOf(actor) === POSTED && actor.shown.step !== POSTED && t - actor.head.since < POSTED.lasts
   // For less motion nothing marks a turn's start or end.
   const program = winks ? once(POSTED, mode, tool) : programFor(still() ? null : actor.doing.mode, mode, tool)
   actor.head = { program, index: 0, since: t }
