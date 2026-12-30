@@ -3,9 +3,10 @@
  * (director.ts). The mistakes worth catching: an offline computer still shown as
  * busy, a turn's mark replayed on every mount, work that stops moving once its
  * first cycle ends, an avatar that comes back on screen and replays all it
- * missed, a status that flashes by, two avatars of one agent that disagree, a
- * loop that runs on for nobody, avatars that draw while a screen slides or under
- * another screen, and a reader's wish for less motion ignored.
+ * missed, a status that flashes by, a cloud that flickers away for its thinking
+ * dots, two avatars of one agent that disagree, a loop that runs on for nobody,
+ * avatars that draw while a screen slides or under another screen, and a
+ * reader's wish for less motion ignored.
  */
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
@@ -143,11 +144,11 @@ function setup(t: TestContext, { reduced = false } = {}) {
       const svg: Svg = { scenes, closest: () => (covered ? {} : null) }
       return { scenes, ...director.attach(id, svg, shared.mascotOf({ id })), last: () => scenes.at(-1) ?? assert.fail('nothing drawn') }
     },
-    /** Runs the timers and the frames of the next `seconds`, 20 a second. */
-    pass(seconds: number) {
+    /** Runs the timers and the frames of the next `seconds`, one every `tick`. */
+    pass(seconds: number, tick = 0.05) {
       let frames = 0
       for (const end = now + seconds; now < end - 1e-9;) {
-        now += 0.05
+        now += tick
         for (const timer of [...timers]) if (timer.at <= now) { timers.delete(timer); timer.run() }
         const run = frame
         frame = null
@@ -187,6 +188,93 @@ test('a status shows at once, one that flips for a moment is held, and a tool is
   status({ status: 'avail' })
   pass(3)
   assert.deepEqual([last().acts, last().rings, last().face], [[], null, 'calm'])
+})
+
+const dotted = ({ face }: Scene) => face === 'think'
+/** Seconds that the dots and the cloud each stayed between two swaps, in turn. */
+function staysOf(scenes: Scene[]) {
+  const swaps = scenes.filter((scene, i) => i > 0 && dotted(scene) !== dotted(scenes[i - 1]))
+  return swaps.slice(1).map(({ t }, i) => t - swaps[i].t)
+}
+
+test('a turn that ends just after the dots came keeps them for a moment, then the cloud is back with the whole mark', (t) => {
+  const { avatar, pass, status } = setup(t)
+  const { last, scenes } = avatar()
+  pass(2)
+  status({ status: 'thinking' })
+  pass(motion.RINGS_LAST + 0.1)
+  assert.ok(dotted(last()))
+  status({ status: 'avail' })
+  pass(5)
+  const stays = staysOf(scenes)
+  assert.equal(stays.length, 1, 'the dots come once and go once')
+  assert.ok(stays[0] >= 1.2 && stays[0] < 1.3, `the dots stayed ${stays[0]} s`)
+  assert.ok(scenes.filter(dotted).every(({ rings }) => rings === null), 'no rings around a cloud that is away')
+  const { rings } = scenes.slice(scenes.findIndex(dotted)).find((scene) => !dotted(scene))!
+  assert.ok(rings !== null && rings < 0.1, `the rings are ${rings} s old when the cloud is back`)
+  assert.deepEqual([last().face, last().rings], ['calm', null])
+})
+
+test('neither the dots nor the cloud flash by, whatever interrupts them, and a swap long after the last is immediate', (t) => {
+  const { avatar, pass, say, status } = setup(t)
+  const { last, scenes } = avatar()
+  const post = () => say({ type: 'message.new', message: { authorId: 'a', kind: 'text' } })
+  pass(2)
+  status({ status: 'thinking' })
+  pass(motion.RINGS_LAST + 0.1)
+  post()
+  pass(0.1)
+  assert.ok(dotted(last()), 'the wink waits for the dots')
+  pass(1.2)
+  assert.equal(last().face, 'wink')
+  status({ status: 'working' })
+  pass(0.1)
+  assert.equal(last().face, 'wink', 'the dots wait for the wink')
+  pass(6)
+  status({ status: 'thinking' })
+  pass(10)
+  assert.ok(dotted(last()))
+  post()
+  pass(0.1)
+  assert.equal(last().face, 'wink')
+  pass(POSTED.lasts + 0.1)
+  assert.ok(dotted(last()))
+  status({ status: 'working', tool: 'read' })
+  pass(0.1)
+  assert.deepEqual([dotted(last()), last().acts], [true, []], 'nor does the cloud hold a tool while it is away')
+  pass(3)
+  assert.deepEqual(last().acts.map((act) => act.kind), ['read'])
+  const stays = staysOf(scenes)
+  assert.ok(stays.length > 6 && stays.every((stay) => stay >= 1.2), `they stayed ${stays.map((stay) => stay.toFixed(2))} s`)
+})
+
+test('an avatar that appears with the dots keeps them for a moment too', (t) => {
+  const { avatar, pass, say, status } = setup(t)
+  status({ status: 'thinking' })
+  const { scenes } = avatar()
+  pass(0.3)
+  say({ type: 'message.new', message: { authorId: 'a', kind: 'text' } })
+  pass(2)
+  const back = scenes.find((scene) => !dotted(scene))!
+  assert.equal(back.face, 'wink')
+  assert.ok(back.t - scenes[0].t >= 1.15, `the dots stayed ${back.t - scenes[0].t} s`)
+})
+
+test('a wink that waits for the dots is not lost when the turn ends meanwhile', (t) => {
+  const { avatar, pass, say, status } = setup(t)
+  const { last, scenes } = avatar()
+  pass(2)
+  status({ status: 'working' })
+  // Into the second round of dots, long after the last change of status.
+  pass(2 * motion.RINGS_LAST + 1.2 + 0.2)
+  assert.ok(dotted(last()))
+  const before = scenes.length
+  say({ type: 'message.new', message: { authorId: 'a', kind: 'text' } })
+  pass(0.1)
+  status({ status: 'avail' })
+  pass(5)
+  assert.equal(scenes.slice(before).find((scene) => !dotted(scene))?.face, 'wink')
+  assert.equal(last().face, 'calm')
 })
 
 test('a message winks, then the face is what the message felt like', (t) => {
@@ -295,6 +383,13 @@ test('for less motion each state is one picture, without rings, winks or a runni
   }
   say({ type: 'message.new', message: { authorId: 'a', kind: 'text' } })
   assert.equal(pass(1), 0)
+  status({ status: 'thinking' })
+  // A slow frame: the dots come late, and the next change follows them sooner.
+  pass(0.5, 0.5)
+  assert.equal(last().face, 'think')
+  status({ status: 'avail' })
+  assert.equal(pass(2), 1)
+  assert.equal(last().face, 'calm')
 })
 
 /** The roster of a workspace with the one agent, and what it hears from the server. */

@@ -27,7 +27,8 @@ import { createView } from './view'
 
 /** A status that flips for a moment (a 0.2 s tool call) would flash a whole
  *  state in and out. So the first change shows at once, and each one is then
- *  held at least this long, the latest winning. */
+ *  held at least this long, the latest winning. So are the thinking dots and
+ *  the cloud, which take each other's place. */
 const MIN_HOLD = 1.2
 /** Seconds a new face takes to come. */
 const FACE_IN = 0.45
@@ -58,6 +59,10 @@ interface Actor {
   changedAt: number
   timer: number
   head: Playhead
+  /** The step on screen and when it began, which is not the playhead's while that one waits. */
+  shown: { step: Step; since: number }
+  /** When the dots and the cloud last changed places, or the first of them came. */
+  swappedAt: number
   face: string
   /** The eyes that the face on screen came from, and when it came. */
   before: Eyes
@@ -102,6 +107,7 @@ export const moodOf = (agentId: string): string => moods[agentId] ?? 'calm'
 
 const stepOf = (actor: Actor): Step => actor.head.program.steps[actor.head.index]
 const faceFor = (id: string, { tool, face }: Step): string => (tool ? ACTS[tool].face : face ?? moodOf(id))
+const isDots = (face: string) => faceOf(face).extra === 'dots'
 
 /** The eyes of the face on screen, on their way from the one before. */
 const eyesOf = (actor: Actor, t: number): Eyes => blendEyes(actor.before, faceOf(actor.face), easeOut((t - actor.facedAt) / FACE_IN))
@@ -116,8 +122,15 @@ function draw(id: string, actor: Actor, avatars: Avatar[], now: number) {
   const motion = !still()
   const t = now + actor.offset
   advance(actor.head, t, motion)
-  const step = stepOf(actor)
-  const { since } = actor.head
+  const next = stepOf(actor)
+  const swaps = isDots(faceFor(id, next)) !== isDots(actor.face)
+  // A step that waits begins once it shows, or its rings would turn around a cloud that is away.
+  if (motion && swaps && t - actor.swappedAt < MIN_HOLD) actor.head.since = t
+  else {
+    actor.shown = { step: next, since: actor.head.since }
+    if (swaps) actor.swappedAt = t
+  }
+  const { step, since } = actor.shown
   const face = faceFor(id, step)
   if (face !== actor.face) {
     actor.before = eyesOf(actor, t)
@@ -193,8 +206,11 @@ function change(actor: Actor) {
   if (sameDoing(actor.doing, actor.wanted)) return
   const t = timeOf(actor)
   const { mode, tool } = actor.wanted
+  // A wink that still waits for the dots marks the change itself.
+  const winks = stepOf(actor) === POSTED && actor.shown.step !== POSTED
   // For less motion nothing marks a turn's start or end.
-  actor.head = { program: programFor(still() ? null : actor.doing.mode, mode, tool), index: 0, since: t }
+  const program = winks ? once(POSTED, mode, tool) : programFor(still() ? null : actor.doing.mode, mode, tool)
+  actor.head = { program, index: 0, since: t }
   actor.doing = actor.wanted
   actor.changedAt = t
   wake()
@@ -253,9 +269,11 @@ function join(agentId: string): Actor {
   const since = clock() + offset
   const doing = doingOf(agentId)
   const program = programFor(null, doing.mode, doing.tool)
-  const face = faceFor(agentId, program.steps[0])
+  const [step] = program.steps
+  const face = faceFor(agentId, step)
   const actor: Actor = {
     offset, doing, wanted: doing, changedAt: since, timer: 0, head: { program, index: 0, since },
+    shown: { step, since }, swappedAt: since,
     face, before: faceOf(face), facedAt: since, act: null, leaving: null, avatars: new Set(),
   }
   actors.set(agentId, actor)
@@ -305,6 +323,7 @@ export function stage(id: string, mode: Mode, posted = false): void {
   // A click answers at once: it moves no screen, and it is no status that flickers.
   heldUntil = 0
   window.clearTimeout(actor.timer)
+  actor.swappedAt = -Infinity
   actor.wanted = doingOf(id)
   change(actor)
   if (posted) wink(actor)

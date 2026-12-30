@@ -7,7 +7,7 @@
 import type { Mascot } from '../../../shared/mascot'
 import { createHeld, LEAN, type Act } from './acts'
 import {
-  dotAttrs, faceAttrs, faceOf, glintAttrs, mascotMarkup, movesOf, paintOf, partsOf, pupilAttrs, starAttrs,
+  DOTS, dotAttrs, faceAttrs, faceOf, glintAttrs, mascotMarkup, movesOf, paintOf, partsOf, pupilAttrs, starAttrs,
 } from './mascot'
 import { r2, ringAt, RING_PAINTS, type PlacedEye } from './motion'
 import { writer } from './writer'
@@ -55,8 +55,9 @@ function createRings(body: Element, id: string): (t: number | null) => void {
 /** Fills `svg` with a mascot at rest and returns what draws its next moments. */
 export function createView(svg: SVGSVGElement, mascot: Mascot, face: string): (scene: Scene) => void {
   const id = `nx-mascot-avatar-${seq++}`
-  svg.innerHTML = `<g>${mascotMarkup(mascot, face, id, true)}</g><g color="${paintOf(mascot.color).line}"></g>`
-  const [body, hand] = svg.children as unknown as [SVGGElement, SVGGElement]
+  svg.innerHTML = `<g data-part="cloud"><g>${mascotMarkup(mascot, face, id, true)}</g><g color="${paintOf(mascot.color).line}"></g></g><g data-part="dots">${DOTS}</g>`
+  const [cloud, thought] = svg.children
+  const [body, hand] = cloud.children as unknown as [SVGGElement, SVGGElement]
   const writers = (selector: string) => [...body.querySelectorAll(selector)].map(writer)
   const writeBody = writer(body)
   const [writeFace] = writers('[data-part="face"]')
@@ -66,7 +67,7 @@ export function createView(svg: SVGSVGElement, mascot: Mascot, face: string): (s
     const [closed] = writers(`[data-worn="closed${i}"] > g`)
     return { place, pupil, glint, happy, closed }
   })
-  const dots = writers('[data-worn="dots"] > circle')
+  const dots = [...thought.children].map(writer)
   const stars = writers('[data-worn="stars"] > path')
   const moving = writers('[data-moves]')
   const moves = movesOf(mascot)
@@ -80,6 +81,9 @@ export function createView(svg: SVGSVGElement, mascot: Mascot, face: string): (s
     worn = next
     const look = faceOf(next)
     ;({ arcs, extra } = look)
+    svg.toggleAttribute('data-thinking', extra === 'dots')
+    // The cloud leaves with the face it had.
+    if (extra === 'dots') return
     const on = partsOf(look)
     for (const node of switched) {
       const comes = on.has(node.dataset.worn!)
@@ -92,19 +96,22 @@ export function createView(svg: SVGSVGElement, mascot: Mascot, face: string): (s
 
   return ({ face: next, eyes, t, rings, acts, motion }) => {
     if (next !== worn) wear(next, motion)
+    if (extra === 'dots') {
+      if (motion) dots.forEach((write, i) => { write(dotAttrs(t, i)) })
+      return
+    }
     const at = faceAttrs(...eyes)
     writeFace(at.face)
     for (const [i, { place, pupil, glint, ...shut }] of eyeParts.entries()) {
       const arc = arcs[i]
       if (arc) shut[arc](at.arcs[i])
-      if (arc || extra === 'dots') continue
+      if (arc) continue
       const { rx, ry, transform } = eyes[i]
       place({ transform })
       pupil(pupilAttrs(rx, ry))
       glint(glintAttrs(rx, ry))
     }
     if (motion) {
-      if (extra === 'dots') dots.forEach((write, i) => { write(dotAttrs(t, i)) })
       if (extra === 'stars') stars.forEach((write, i) => { write(starAttrs(t, i)) })
       moving.forEach((write, i) => { write(moves[i](t)) })
     }

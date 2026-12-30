@@ -1245,7 +1245,8 @@ html.nx .nx-composer__input:focus-visible { outline: none; }
    flow, because the transcript pads by the composer's height and would jump
    whenever a head came or went. The hit area reaches above the heads: 28px for
    a mouse, 44px for a finger. Each head carries the avatar-stack ring, since
-   it floats over the newest message. */
+   it floats over the newest message; thinking dots have a cover of their own
+   (avatar/avatar.css). */
 .nx-heads {
   position: absolute;
   left: 24px;

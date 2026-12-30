@@ -42,7 +42,7 @@ export const paintOf = (color: string): { line: string; cheek: string } => own(P
 type Mouth = 'smile' | 'grin' | 'o' | 'flat' | 'frown' | 'wavy'
 /** An eye drawn as an arc instead of an open one. */
 type Arc = 'happy' | 'closed'
-/** Stars and the badge sit beside the body; the dots take the place of the eyes and the mouth. */
+/** Stars and the badge sit beside the body; the dots take the place of the whole cloud. */
 type Extra = 'stars' | 'dots' | 'badge'
 
 export interface Face extends Eyes {
@@ -75,7 +75,7 @@ const FACES = {
   shy: face('smile', { gaze: { yaw: -13, pitch: -11 }, split: 14, eyes: alike(0.22, 0.28) }),
   unimpressed: face('flat', { gaze: { yaw: -11 }, eyes: alike(0.28, 0.13) }),
   sleepy: face('o', { gaze: { pitch: -9 }, eyes: alike(0.27, 0.34, 0, 0.4) }),
-  // What the agent is doing (program.ts). Thinking turns the cloud into its own thought bubble.
+  // What the agent is doing (program.ts).
   think: face(null, { extra: 'dots' }),
   wait: face('smile', { gaze: { pitch: 0 }, eyes: alike(0.28, 0.39), extra: 'badge' }),
   wink: face('smile', { gaze: { roll: 5 }, arcs: [null, 'happy'] }),
@@ -87,7 +87,7 @@ export const faceOf = (id: string): Face => own<Face>(FACES, id) ?? FACES.calm
 
 /** The names of the parts a face wears, of those the markup has. */
 export const partsOf = ({ arcs, mouth, extra }: Face): Set<string | null> =>
-  new Set([mouth, extra, ...arcs.map((arc, i) => (arc ? arc + i : extra === 'dots' ? null : `open${i}`))])
+  new Set([mouth, extra, ...arcs.map((arc, i) => `${arc ?? 'open'}${i}`)])
 
 const MOUTHS: Record<Mouth, string> = {
   smile: 'M-10 0Q0 9 10 0',
@@ -109,7 +109,7 @@ export const glintAttrs = (w: number, h: number): Attrs => ({ cx: r2(w * 0.35), 
 export function dotAttrs(t: number, i: number): Attrs {
   const p = (((t - i * 0.25) / 1.2) % 1 + 1) % 1
   const k = p < 0.5 ? 0.5 - 0.5 * Math.cos(p * 2 * TAU) : 0
-  return { cy: r2(12 - 7 * k), r: r2(10 + 2.5 * k), opacity: r2(0.45 + 0.55 * k) }
+  return { cy: r2(6 - 12 * k), r: r2(19 + 4 * k), opacity: r2(0.7 + 0.3 * k) }
 }
 /** Star `i` at `t` seconds, which twinkles. */
 export function starAttrs(t: number, i: number): Attrs {
@@ -268,16 +268,20 @@ const LAYERS = ['behind', 'on', 'face', 'front'] as const
 export const movesOf = (mascot: Mascot): Array<(t: number) => Attrs> =>
   LAYERS.flatMap((at) => wornParts(mascot).flatMap((part) => (part.at === at && part.move ? [part.move] : [])))
 
+const attrs = (of: Attrs) => Object.entries(of).map(([k, v]) => ` ${k}="${v}"`).join('')
+/** The three dots of a thinking agent, in the color of the text around them. */
+export const DOTS = [0, 1, 2].map((i) => `<circle cx="${(i - 1) * 64}" fill="currentColor"${attrs(dotAttrs(0.45, i))}/>`).join('')
+
 /** The mascot at rest with a face, as the inside of an <svg>. `clip` names its
  *  clip path. The parts the face does not wear are left out, or with `all` they
  *  are there too, for view.ts to switch. */
 export function mascotMarkup(mascot: Mascot, faceId: string, clip: string, all = false): string {
   const worn = faceOf(faceId)
+  if (worn.extra === 'dots' && !all) return DOTS
   const on = partsOf(worn)
   const { line, cheek } = paintOf(mascot.color)
   const extras = wornParts(mascot)
   const layer = (at: Part['at']) => extras.filter((part) => part.at === at).map(({ svg, move }) => (move ? `<g data-moves="">${svg}</g>` : svg)).join('')
-  const attrs = (of: Attrs) => Object.entries(of).map(([k, v]) => ` ${k}="${v}"`).join('')
   const part = (name: string, inside: string) => (all || on.has(name) ? `<g data-worn="${name}">${inside}</g>` : '')
   const stroke = (d: string, width: number) => `<path d="${d}" fill="none" stroke="${INK}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"/>`
   const names = <K extends string>(of: Record<K, unknown>) => Object.keys(of) as K[]
@@ -298,7 +302,6 @@ export function mascotMarkup(mascot: Mascot, faceId: string, clip: string, all =
     + '</g>'
     + eyes.map(({ rx, ry, transform }, i) => part(`open${i}`,
       `<g data-part="eye${i}" transform="${transform}"><ellipse fill="${INK}"${attrs(pupilAttrs(rx, ry))}/><circle fill="${WHITE}"${attrs(glintAttrs(rx, ry))}/></g>`)).join('')
-    + part('dots', [0, 1, 2].map((i) => `<circle cx="${(i - 1) * 34}" fill="${INK}"${attrs(dotAttrs(0.45, i))}/>`).join(''))
     + layer('front')
     + part('stars', STARS.map(({ fill }, i) => `<path d="${STAR}" fill="${fill}"${attrs(starAttrs(0, i))}/>`).join(''))
     + part('badge', `<circle cx="70" cy="-50" r="21" fill="${BADGE}" stroke="${WHITE}" stroke-width="8"/>`)
