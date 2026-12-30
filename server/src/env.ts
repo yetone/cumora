@@ -80,6 +80,17 @@ export const env = {
    *  base-URL swap (no Chat-Completions translation, unlike Novita). */
   ORCAROUTER_BASE_URL: (process.env.ORCAROUTER_BASE_URL ?? 'https://api.orcarouter.ai/v1').replace(/\/+$/, ''),
   /**
+   * Nodecode LLM API key. Optional - when unset, agents configured with a
+   * `nodecode/<model>` model id (see server/src/nodecode.ts) fall back to the
+   * legacy/sub2api client instead, so an unconfigured deployment doesn't
+   * break the run; the model just won't resolve to Nodecode as intended.
+   */
+  NODECODE_API_KEY: process.env.NODECODE_API_KEY ?? '',
+  /** Nodecode's OpenAI-compatible Responses base. Nodecode speaks the
+   *  Responses API natively, so the `nodecode/<model>` route is a pure
+   *  base-URL swap (no Chat-Completions translation, unlike Novita). */
+  NODECODE_BASE_URL: (process.env.NODECODE_BASE_URL ?? 'https://api.nodecode.ai/v1').replace(/\/+$/, ''),
+  /**
    * Webhook URL for process-level alerts (unhandledRejection /
    * uncaughtException). Currently expects a Discord-compatible
    * `{ content: "..." }` JSON payload. When unset, alerts are still
