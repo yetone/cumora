@@ -2,8 +2,11 @@ import { createServer, type Server } from 'node:http'
 import { after, before, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { pool } from '../db/pool.js'
-import { drainRealtimeOutbox, enqueueBroadcast } from '../realtime-outbox.js'
-import { CH_DOC_MENTION, type BroadcastEvent, type DocMentionEvent } from '../redis.js'
+import {
+  drainRealtimeOutbox, enqueueBroadcast, startRealtimeOutboxWorker,
+  stopRealtimeOutboxWorker, withOutboxTransaction,
+} from '../realtime-outbox.js'
+import { CH_DOC_MENTION, redis, type BroadcastEvent, type DocMentionEvent } from '../redis.js'
 import { processDocMention } from '../ws.js'
 import {
   buildApiTestApp, ensureSchemaOnce, resetAllTables,
@@ -292,4 +295,39 @@ test('[integration] a well-formed emoji is untouched', async () => {
     [id],
   )
   assert.equal(rows[0].body, 'ship it \u{1F680} done')
+})
+
+test('[integration] a commit during publication drains the new rows, including overflow, without a poll', { timeout: 10_000 }, async (t) => {
+  const enqueue = (db: Parameters<typeof enqueueBroadcast>[0]) => enqueueBroadcast(db, CH_DOC_MENTION, {
+    type: 'doc.mention', companyId: COMPANY_ID, documentId: 'draft', documentTitle: 'Draft',
+    mentionerId: USER_ID, mentionerName: 'Writer', mentionedIds: ['u-reader'],
+  })
+  let started!: () => void, release!: () => void
+  const publishing = new Promise<void>((resolve) => { started = resolve })
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  let sent = 0
+  t.mock.method(redis, 'publish', async () => {
+    if (++sent === 1) { started(); await gate }
+    return 1
+  })
+  t.after(() => { release(); stopRealtimeOutboxWorker() })
+
+  await enqueue(pool)
+  // Start the real first drain but disarm its interval. Only a nudge can
+  // deliver the next batch; this test need not beat a one-second clock.
+  clearInterval(startRealtimeOutboxWorker())
+  await publishing
+  await withOutboxTransaction(async (db) => {
+    for (let i = 0; i < 33; i++) await enqueue(db) // one more than a full batch
+  })
+  await new Promise<void>((resolve) => setImmediate(resolve))
+  release()
+
+  const deadline = Date.now() + 5_000
+  while (Date.now() < deadline) {
+    const { rowCount } = await pool.query('SELECT id FROM realtime_outbox WHERE published_at IS NULL')
+    if (!rowCount) { assert.equal(sent, 34); return }
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+  assert.fail('Outbox stopped after ' + sent + ' of 34 publications')
 })
