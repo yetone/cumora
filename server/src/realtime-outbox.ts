@@ -49,6 +49,7 @@ const workerId = `outbox-${process.pid}-${randomUUID().slice(0, 8)}`
 
 let workerTimer: NodeJS.Timeout | null = null
 let workerRunning = false
+let drainAgain = false
 let lastCleanupAt = 0
 
 export async function enqueueBroadcast(
@@ -251,9 +252,14 @@ export async function drainRealtimeOutbox(options: {
 function runWorkerTick(): void {
   if (workerRunning) return
   workerRunning = true
+  drainAgain = false
   void drainRealtimeOutbox()
     .then((result) => {
+      // A full batch may have left more behind, even without another
+      // commit. A failed delivery should wait for the usual retry.
+      if (result.failed === 0 && result.claimed === BATCH_SIZE) drainAgain = true
       if (result.failed > 0) {
+        drainAgain = false
         console.warn(`[outbox] ${result.failed} realtime event(s) delayed; Redis delivery will retry`)
       }
       if (result.discarded > 0) {
@@ -261,14 +267,21 @@ function runWorkerTick(): void {
       }
     })
     .catch((error) => {
+      drainAgain = false
       console.warn('[outbox] drain failed', error instanceof Error ? error.message : error)
     })
-    .finally(() => { workerRunning = false })
+    .finally(() => {
+      workerRunning = false
+      if (drainAgain) nudgeRealtimeOutbox()
+    })
 }
 
 export function nudgeRealtimeOutbox(): void {
   if (!workerTimer) return
-  setImmediate(runWorkerTick)
+  // The current claim can predate this commit. Coalesce such nudges
+  // into one follow-up instead of dropping them in runWorkerTick.
+  if (workerRunning) { drainAgain = true; return }
+  setImmediate(() => { if (workerTimer) runWorkerTick() })
 }
 
 export function startRealtimeOutboxWorker(): NodeJS.Timeout {
@@ -283,4 +296,5 @@ export function startRealtimeOutboxWorker(): NodeJS.Timeout {
 export function stopRealtimeOutboxWorker(): void {
   if (workerTimer) clearInterval(workerTimer)
   workerTimer = null
+  drainAgain = false
 }
